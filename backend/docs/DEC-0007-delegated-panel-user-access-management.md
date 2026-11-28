@@ -1,5 +1,7 @@
 # DEC-0007 — Delegated panel user and access management
 
+> Subsequent owner-approved decisions: [DEC-0008](DEC-0008-five-panel-business-contract-closure.md) governs where it supersedes this historical decision, including previously unresolved questions. Consult it before implementing any lifecycle or authority rule.
+
 Status: Business decision approved and amended by the product owner on 2026-11-28. The subsequent explicit single-user rule for companies and startups supersedes earlier five-panel delegation language.
 Related: DEC-0002, DEC-0004, DEC-0005, DEC-0006. Scope: five-panel user administration and permission delegation, not implementation.
 

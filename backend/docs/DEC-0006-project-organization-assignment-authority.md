@@ -1,5 +1,7 @@
 # DEC-0006 — Project organization assignment authority
 
+> Subsequent owner-approved decisions: [DEC-0008](DEC-0008-five-panel-business-contract-closure.md) governs where it supersedes this historical decision, including previously unresolved questions. Consult it before implementing any lifecycle or authority rule.
+
 Status: Business decision explicitly approved by the product owner on 2026-11-28.
 Related: [DEC-0002](DEC-0002-national-csr-pilot-and-five-role-model.md), [DEC-0004](DEC-0004-approval-and-certificate-authority.md), [DEC-0005](DEC-0005-project-funding-and-disbursement-responsibility.md), [Five-panel capability matrix](panel-capability-matrix-five-role-target.md).
 Scope: authority to determine the organization associated with a project, not implementation.
