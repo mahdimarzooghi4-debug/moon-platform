@@ -1,0 +1,81 @@
+name: Moon Consolidated Release Readiness
+# Read-only evidence only. No secret values, account inventory or service mutation.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/moon-consolidated-readiness.yml']
+permissions:
+  contents: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  runtime-readiness:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/consolidated-release-readiness'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Observe running service images and public OIDC discovery
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          result=$(ssh -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" python3 - <<'PY'
+          import json, re, subprocess, urllib.request
+
+          def docker(*args):
+              return subprocess.check_output(["docker", *args], text=True, timeout=20, stderr=subprocess.DEVNULL).strip()
+
+          for service in ("api", "web", "keycloak", "gateway", "moon-db", "keycloak-db", "moon-login-otp-db"):
+              ids = docker("ps", "-a", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=moon-platform", "--filter", "label=com.docker.compose.service=" + service).splitlines()
+              if len(ids) != 1:
+                  raise SystemExit("Missing or ambiguous service: " + service)
+              if not re.fullmatch("[0-9a-f]{64}", ids[0]):
+                  raise SystemExit("Invalid container identity")
+              image, running, health = docker("inspect", "--format", "{{.Config.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]).split("|")
+              if running != "true" or health not in ("healthy", "none"):
+                  raise SystemExit("Service not ready: " + service)
+              if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9./:_@-]{0,255}", image):
+                  raise SystemExit("Unexpected image reference")
+              if service in ("api", "web", "keycloak"):
+                  print("ACTIVE_" + service.upper() + "=" + image)
+              else:
+                  print("RUNNING_" + service.upper().replace("-", "_") + "=" + health)
+
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+          issuer = "https://mahcsr.ir/identity/realms/moon"
+          with opener.open(issuer + "/.well-known/openid-configuration", timeout=20) as response:
+              data = json.loads(response.read(262145))
+          for field, suffix in (("issuer", ""), ("authorization_endpoint", "/protocol/openid-connect/auth"), ("token_endpoint", "/protocol/openid-connect/token"), ("end_session_endpoint", "/protocol/openid-connect/logout")):
+              if data.get(field) != issuer + suffix:
+                  raise SystemExit("OIDC discovery mismatch: " + field)
+          if "S256" not in data.get("code_challenge_methods_supported", []):
+              raise SystemExit("S256 unsupported")
+          print("PUBLIC_OIDC_DISCOVERY_VERIFIED")
+          print("RUNTIME_OBSERVATION_COMPLETE")
+          PY
+          )
+          printf '%s\n' "$result"
+          printf '%s\n' "$result" | grep -Fxq RUNTIME_OBSERVATION_COMPLETE
+          echo "No client configuration, credentials, database rows or SMS delivery inspected. No runtime changes."
