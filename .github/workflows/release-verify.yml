@@ -53,7 +53,7 @@ jobs:
           node-version: '22'
           cache: npm
       - run: npm ci --no-audit --no-fund
-      - run: node --test tests/oidc-logout.test.mjs tests/admin-directory.test.mjs tests/startup-read-model.test.mjs tests/company-read-model.test.mjs tests/organization-routing.test.mjs
+      - run: node --test tests/oidc-logout.test.mjs tests/admin-directory.test.mjs tests/startup-read-model.test.mjs tests/company-read-model.test.mjs tests/organization-routing.test.mjs tests/operational-route-review.test.mjs
       - run: sudo apt-get update && sudo apt-get install -y webp
       - run: npm run build
         env:
