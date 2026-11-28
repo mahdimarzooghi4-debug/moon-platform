@@ -15,7 +15,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
-      - name: Observe running service images and public OIDC discovery
+      - name: Verify staged artifact and local images; observe public OIDC discovery
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
@@ -38,7 +38,31 @@ jobs:
             -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
             -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
             "$DEPLOY_USER@$DEPLOY_HOST" python3 - <<'PY'
-          import json, re, subprocess, urllib.request
+          import hashlib, json, os, re, stat, subprocess, urllib.request
+
+          # Reuse the existing reviewed runtime candidate. No transfer or extraction.
+          staged_sha = "f42014fdbdabe4d3a01474a2afb713be57b3669f"
+          root = "/opt/moon/.sms-transfer-" + staged_sha
+          expected_digest = "5f013d312bccbafe6bd2376c3ee0c81ce9ea215306a3bbd0d2ad7fe5f01641a2"
+          dirfd = os.open(root, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+          try:
+              info = os.fstat(dirfd)
+              if info.st_uid != os.getuid() or stat.S_IMODE(info.st_mode) != 0o700:
+                  raise SystemExit("Unsafe staged artifact directory")
+              fd = os.open("artifact.zip", os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK, dir_fd=dirfd)
+              with os.fdopen(fd, "rb") as archive:
+                  before = os.fstat(archive.fileno())
+                  if (not stat.S_ISREG(before.st_mode) or before.st_uid != os.getuid()
+                      or stat.S_IMODE(before.st_mode) != 0o600 or before.st_nlink != 1
+                      or before.st_size != 653541784):
+                      raise SystemExit("Unsafe or incomplete staged artifact")
+                  digest = hashlib.file_digest(archive, "sha256").hexdigest()
+                  after = os.fstat(archive.fileno())
+                  if digest != expected_digest or (before.st_size, before.st_mtime_ns, before.st_ctime_ns) != (after.st_size, after.st_mtime_ns, after.st_ctime_ns):
+                      raise SystemExit("Staged artifact digest or stability mismatch")
+          finally:
+              os.close(dirfd)
+          print("STAGED_RELEASE_ARTIFACT_VERIFIED=" + staged_sha)
 
           def docker(*args):
               return subprocess.check_output(["docker", *args], text=True, timeout=20, stderr=subprocess.DEVNULL).strip()
@@ -49,7 +73,10 @@ jobs:
                   raise SystemExit("Missing or ambiguous service: " + service)
               if not re.fullmatch("[0-9a-f]{64}", ids[0]):
                   raise SystemExit("Invalid container identity")
-              image, running, health = docker("inspect", "--format", "{{.Config.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]).split("|")
+              image, image_id, running, health = docker("inspect", "--format", "{{.Config.Image}}|{{.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]).split("|")
+              if not re.fullmatch(r"sha256:[0-9a-f]{64}", image_id) or docker("image", "inspect", "--format", "{{.Id}}", image_id) != image_id:
+                  raise SystemExit("Current image unavailable: " + service)
+              print("LOCAL_IMAGE_ID_" + service.upper().replace("-", "_") + "=" + image_id)
               if running != "true" or health not in ("healthy", "none"):
                   raise SystemExit("Service not ready: " + service)
               if not re.fullmatch(r"[a-zA-Z0-9][a-zA-Z0-9./:_@-]{0,255}", image):
@@ -78,4 +105,4 @@ jobs:
           )
           printf '%s\n' "$result"
           printf '%s\n' "$result" | grep -Fxq RUNTIME_OBSERVATION_COMPLETE
-          echo "No client configuration, credentials, database rows or SMS delivery inspected. No runtime changes."
+          echo "No client configuration, credentials, database rows or SMS delivery inspected. No runtime changes. Local image availability is not full rollback rehearsal."
