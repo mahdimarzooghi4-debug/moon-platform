@@ -19,6 +19,8 @@ public sealed record CreateProjectVersionRequest(
     string? FundingTargetCurrency = null,
     JsonElement? ProposalData = null);
 
+public sealed record SubmitCompleteProjectRequest(Guid ExpectedVersionId);
+
 public static class ProjectEndpoints
 {
     public static IEndpointRouteBuilder MapProjectEndpoints(this IEndpointRouteBuilder endpoints)
@@ -106,13 +108,15 @@ public static class ProjectEndpoints
 
         group.MapPost("/{projectId:guid}/submit", async Task<IResult> (
             Guid projectId,
+            SubmitCompleteProjectRequest request,
             ClaimsPrincipal principal,
             HttpContext context,
             IProjectService projectService,
             CancellationToken cancellationToken) =>
         {
-            var result = await projectService.SubmitAsync(
+            var result = await projectService.SubmitCompletePlanAsync(
                 projectId,
+                request.ExpectedVersionId,
                 RequireActor(principal),
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
@@ -157,6 +161,7 @@ public static class ProjectEndpoints
             "project_not_found" => Results.NotFound(body),
             "project_access_denied" or "project_publish_actor_inactive" =>
                 Results.Json(body, statusCode: StatusCodes.Status403Forbidden),
+            "project_version_changed" or
             "project_version_locked" or
             "project_invalid_state" or
             "project_already_published" or

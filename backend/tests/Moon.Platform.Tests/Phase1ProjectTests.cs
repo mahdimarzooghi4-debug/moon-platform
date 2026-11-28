@@ -182,6 +182,43 @@ public sealed class Phase1ProjectTests : IAsyncLifetime
         Assert.Equal(ProjectStatuses.Draft,(await db.Projects.AsNoTracking().SingleAsync()).Status);
     }
 
+    [Fact]
+    public async Task CompletePlanSubmissionRejectsMissingAndStaleVersionsWithoutLockingDraft()
+    {
+        await using var db = CreateDbContext();
+        var service=new ProjectService(db,new AuditWriter(db));
+        var startup=new Organization {Name="Complete plan fixture",Type="startup"};
+        var user=new AppUser {ExternalSubject="complete-plan-owner"};
+        db.Organizations.Add(startup);db.Users.Add(user);
+        db.Memberships.Add(new Membership {UserId=user.Id,OrganizationId=startup.Id,RoleId=SystemRoles.StartupId});
+        await db.SaveChangesAsync();
+        var draft=await service.CreateAsync(startup.Id,"Draft","Fixture",1000,"IRR",user.ExternalSubject,"create",null);
+        var project=draft.Project!;
+        var original=Assert.Single(project.Versions);
+        var denied=await service.SubmitCompletePlanAsync(project.ProjectId,original.VersionId,user.ExternalSubject,"incomplete",null);
+        Assert.Equal("project_plan_incomplete",denied.ErrorCode);
+        Assert.False((await db.ProjectVersions.AsNoTracking().SingleAsync()).IsLocked);
+        Assert.Equal(ProjectStatuses.Draft,(await db.Projects.AsNoTracking().SingleAsync()).Status);
+        var plan=new {planSchemaVersion=1,steps=new Dictionary<string,Dictionary<string,string[]>>
+        {
+            ["1"]=new() {["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
+            ["2"]=new() {["راهکار اجرایی"]=["Plan"],["عنوان فاز"]=["Phase"],["تاریخ شروع"]=["Start"],["تاریخ پایان"]=["End"],
+                ["خروجی قابل تحویل فاز"]=["Deliverable"],["شاخص فاز"]=["Indicator"],["هدف و واحد شاخص فاز"]=["One unit"],
+                ["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["۱۰۰"],["پرداخت فاز (تومان)"]=["100"],
+                ["زمان و شرایط پرداخت فاز"]=["Terms"]},
+            ["3"]=new() {["بودجه کل پروژه (تومان)"]=["۱۰۰"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+        }};
+        var json=System.Text.Json.JsonSerializer.Serialize(plan);
+        var saved=await service.AddVersionAsync(project.ProjectId,"Complete","Fixture",1000,"IRR",user.ExternalSubject,"save",null,proposalDataJson:json);
+        var current=saved.Project!.Versions.Single(x=>x.VersionNumber==saved.Project.CurrentVersionNumber);
+        Assert.Equal("project_version_changed",(await service.SubmitCompletePlanAsync(project.ProjectId,original.VersionId,user.ExternalSubject,"stale",null)).ErrorCode);
+        var submitted=await service.SubmitCompletePlanAsync(project.ProjectId,current.VersionId,user.ExternalSubject,"submit",null);
+        Assert.True(submitted.Succeeded);
+        Assert.Equal(ProjectStatuses.Submitted,submitted.Project!.Status);
+        Assert.True(submitted.Project.Versions.Single(x=>x.VersionId==current.VersionId).IsLocked);
+        Assert.Single(await db.AuditEvents.Where(x=>x.Action=="project.submitted").ToListAsync());
+    }
+
     private MoonDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<MoonDbContext>()

@@ -70,10 +70,11 @@ export function saveStartupProjectVersion(projectId: string, input: ProjectDraft
   });
 }
 
-export function submitStartupProject(projectId: string, accessToken: string) {
+export function submitStartupProject(projectId: string, expectedVersionId: string, accessToken: string) {
   return apiRequest<StartupProject>(`/api/v1/projects/${encodeURIComponent(projectId)}/submit`, {
     method: "POST",
     accessToken,
+    body: { expectedVersionId },
   });
 }
 

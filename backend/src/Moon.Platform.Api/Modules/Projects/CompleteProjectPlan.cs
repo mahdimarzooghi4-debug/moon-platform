@@ -1,0 +1,104 @@
+using System.Globalization;
+using System.Text.Json;
+
+namespace Moon.Platform.Api.Modules.Projects;
+
+// Structural completeness only. It does not assess the quality of the plan,
+// set a payment policy, approve it, or prove coordination with Aineh.
+public static class CompleteProjectPlan
+{
+    private static readonly string[] PhaseFields =
+    [
+        "عنوان فاز", "تاریخ شروع", "تاریخ پایان", "خروجی قابل تحویل فاز",
+        "شاخص فاز", "هدف و واحد شاخص فاز", "روش سنجش فاز",
+        "بودجه فاز (تومان)", "پرداخت فاز (تومان)", "زمان و شرایط پرداخت فاز"
+    ];
+
+    public static string? Validate(ProjectVersion version)
+    {
+        if (string.IsNullOrWhiteSpace(version.ProposalDataJson))
+            return "طرح اجرایی و مالی ثبت نشده است.";
+        try
+        {
+            using var doc = JsonDocument.Parse(version.ProposalDataJson);
+            var root = doc.RootElement;
+            if (!Property(root, "planSchemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number
+                || !schema.TryGetInt32(out var number) || number != 1
+                || !Property(root, "steps", out var steps))
+                return "نسخه ساختار طرح کامل نیست؛ پیش‌نویس را در فرم جدید تکمیل کنید.";
+            if (!Property(steps, "1", out var basic) || !Property(steps, "2", out var execution)
+                || !Property(steps, "3", out var finance))
+                return "اطلاعات پایه، برنامه اجرا و بودجه را تکمیل کنید.";
+            foreach (var field in new[] { "عنوان پروژه", "مسئله مشخص", "جامعه هدف" })
+                if (!Single(basic, field, out _)) return $"اطلاعات پایه: {field} را تکمیل کنید.";
+            if (!Single(execution, "راهکار اجرایی", out _))
+                return "راهکار اجرایی را تکمیل کنید.";
+            var phaseCount = -1;
+            foreach (var field in PhaseFields)
+            {
+                if (!Strings(execution, field, out var values) || values.Length == 0
+                    || (phaseCount >= 0 && values.Length != phaseCount))
+                    return $"اطلاعات همه فازها را کامل کنید: {field}.";
+                phaseCount = values.Length;
+                if (field is "بودجه فاز (تومان)" or "پرداخت فاز (تومان)")
+                    if (values.Any(x => !TryRial(x, out _))) return $"مبلغ نامعتبر: {field}.";
+            }
+            if (!Single(finance, "بودجه کل پروژه (تومان)", out var total) || !TryRial(total, out var rial)
+                || rial <= 0 || version.FundingTargetMinor != rial || version.FundingTargetCurrency != "IRR")
+                return "بودجه کل پروژه و هدف مالی ثبت‌شده باید یکسان و معتبر باشند.";
+            if (!Single(finance, "شرایط پیش‌پرداخت پروژه", out _))
+                return "شرایط پیش‌پرداخت یا نبود آن را صریحاً ثبت کنید.";
+            return null;
+        }
+        catch (JsonException)
+        {
+            return "ساختار طرح ثبت‌شده معتبر نیست.";
+        }
+    }
+
+    private static bool Property(JsonElement value, string name, out JsonElement result)
+    {
+        result = default;
+        return value.ValueKind == JsonValueKind.Object && value.TryGetProperty(name, out result);
+    }
+
+    private static bool Strings(JsonElement value, string name, out string[] result)
+    {
+        result = [];
+        if (!Property(value, name, out var items) || items.ValueKind != JsonValueKind.Array) return false;
+        var list = new List<string>();
+        foreach (var item in items.EnumerateArray())
+        {
+            if (item.ValueKind != JsonValueKind.String || string.IsNullOrWhiteSpace(item.GetString())) return false;
+            list.Add(item.GetString()!.Trim());
+        }
+        result = list.ToArray();
+        return true;
+    }
+
+    private static bool Single(JsonElement value, string name, out string result)
+    {
+        result = "";
+        if (!Strings(value, name, out var values) || values.Length != 1) return false;
+        result = values[0];
+        return true;
+    }
+
+    private static bool TryRial(string toman, out long rial)
+    {
+        rial = 0;
+        var digits = new System.Text.StringBuilder();
+        foreach (var c in toman)
+        {
+            if (c is ',' or '٬' || char.IsWhiteSpace(c)) continue;
+            if (c is >= '۰' and <= '۹') digits.Append((char)('0' + c - '۰'));
+            else if (c is >= '٠' and <= '٩') digits.Append((char)('0' + c - '٠'));
+            else if (c is >= '0' and <= '9') digits.Append(c);
+            else return false;
+        }
+        if (!long.TryParse(digits.ToString(), NumberStyles.None, CultureInfo.InvariantCulture, out var amount)
+            || amount > 900719925474099L) return false; // existing JS exact integer boundary for IRR
+        rial = amount * 10;
+        return true;
+    }
+}
