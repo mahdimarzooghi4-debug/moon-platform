@@ -312,6 +312,8 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             cancellationToken);
         if (requireCompletePlan)
         {
+            // Read PostgreSQL's persisted jsonb representation, even if this context tracked the draft.
+            await dbContext.Entry(currentVersion).ReloadAsync(cancellationToken);
             if (currentVersion.Id != expectedVersionId)
                 return ProjectOperationResult.Failure("project_version_changed", "The reviewed draft version has changed.");
             var error = CompleteProjectPlan.Validate(currentVersion);

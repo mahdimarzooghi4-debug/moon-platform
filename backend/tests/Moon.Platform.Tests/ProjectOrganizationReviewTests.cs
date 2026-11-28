@@ -179,6 +179,28 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.DoesNotContain("complete_submitted_plan_not_available",view.AssignmentBlockers!);
         Assert.Null((await View(draft.Id)).SubmittedPlan);
         Assert.Empty(await db.AuditEvents.ToListAsync());
+        Assert.Contains("submission_audit_missing",view.AssignmentBlockers!);
+        Assert.Contains("submission_audit_missing",view.DecisionAdmission.Blockers);
+        // Test fixture only: record the exact submitted identity via the existing audit writer.
+        var writer = new Moon.Platform.Api.Common.Auditing.AuditWriter(db);
+        var payload = System.Text.Json.JsonSerializer.Serialize(new
+        {
+            VersionId = current.Id, CurrentVersionNumber = current.VersionNumber,
+            IsLocked = true, Status = ProjectStatuses.Submitted, PlanDigest = plan.PlanDigest
+        });
+        await writer.AppendAsync(new("startup","project.submitted","project",project.Id.ToString(),
+            "test-evidence",owner.Id.ToString(),project.Id.ToString(),AfterJson:payload));
+        var matched = await View(project.Id);
+        Assert.DoesNotContain("submission_audit_missing",matched.DecisionAdmission!.Blockers);
+        Assert.DoesNotContain("submission_audit_mismatch",matched.DecisionAdmission.Blockers);
+        Assert.False(matched.DecisionAdmission.ApprovalEnabled);
+        Assert.False(matched.AssignmentEnabled);
+        await writer.AppendAsync(new("startup","project.submitted","project",project.Id.ToString(),
+            "test-duplicate",owner.Id.ToString(),project.Id.ToString(),AfterJson:payload));
+        var ambiguous = await View(project.Id);
+        Assert.Contains("submission_audit_ambiguous",ambiguous.DecisionAdmission!.Blockers);
+        Assert.Contains("submission_audit_ambiguous",ambiguous.AssignmentBlockers!);
+        Assert.False(ambiguous.DecisionAdmission.PublicationEnabled);
     }
 
 }

@@ -112,6 +112,21 @@ public static class ProjectOrganizationReviewEndpoints
             "historical_participation_assessment_pending", "assignment_transition_contract_pending"];
         if (submittedPlan is not { StructurallyComplete: true, PlanDigest: not null })
             decisionBlockers.Add("complete_submitted_plan_not_available");
+        if (submittedPlan is { StructurallyComplete: true, PlanDigest: not null })
+        {
+            // Bind the displayed plan to the original submission audit, not merely a freshly computed hash.
+            var projectKey = project.Id.ToString();
+            var submissions = await db.AuditEvents.AsNoTracking()
+                .Where(x => x.SubjectType == "project" && x.SubjectId == projectKey && x.Action == "project.submitted")
+                .Take(2).ToListAsync(ct);
+            var evidenceBlocker = ProjectSubmissionEvidence.Blocker(submissions, project.Id,
+                project.OrganizationId, submittedPlan);
+            if (evidenceBlocker is not null)
+            {
+                decisionBlockers.Add(evidenceBlocker);
+                blockers.Add(evidenceBlocker);
+            }
+        }
         var associationMatches = version is not null && association?.ReviewedVersionNumber == version.VersionNumber;
         if (!associationMatches) decisionBlockers.Add("current_version_association_not_established");
         if (associationMatches && !candidates.Any(x => x.OrganizationId == association!.RegisteredOrganizationId))

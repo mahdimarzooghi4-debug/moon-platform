@@ -220,6 +220,7 @@ public sealed class Phase1ProjectTests : IAsyncLifetime
         using var payload=System.Text.Json.JsonDocument.Parse(audit.AfterJson!);
         var stored=await db.ProjectVersions.AsNoTracking().SingleAsync(x=>x.Id==current.VersionId);
         Assert.Equal(ProjectPlanFingerprint.Compute(stored),payload.RootElement.GetProperty("PlanDigest").GetString());
+        Assert.Null(ProjectSubmissionEvidence.Blocker([audit],project.ProjectId,startup.Id,CompleteProjectPlan.BuildReview(stored)));
     }
 
     private MoonDbContext CreateDbContext()
