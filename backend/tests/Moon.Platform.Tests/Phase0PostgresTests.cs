@@ -288,7 +288,7 @@ public sealed class Phase0PostgresTests : IAsyncLifetime
                 catch(DbUpdateException e) when(e.InnerException is Npgsql.PostgresException {SqlState:"23505",ConstraintName:"ux_memberships_single_panel_role"}) {return false;}
             }
             var outcomes=await Task.WhenAll(Insert(first.Id),Insert(second.Id));
-            Assert.Single(outcomes.Where(x=>x));
+            Assert.Single(outcomes, x => x);
             Assert.Equal(1,await db.Memberships.CountAsync(x=>x.OrganizationId==org.Id&&x.IsActive));
             var loser=outcomes[0]?second.Id:first.Id;
             var historical=new Membership {OrganizationId=org.Id,UserId=loser,RoleId=role,IsActive=false};
