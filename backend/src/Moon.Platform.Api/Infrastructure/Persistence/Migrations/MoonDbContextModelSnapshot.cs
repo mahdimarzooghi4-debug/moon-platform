@@ -100,6 +100,7 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<byte[]>("IdentityDocument").HasColumnType("bytea");
                     b.Property<byte[]>("PitchDeck").HasColumnType("bytea");
                     b.Property<string>("ActivationSubject").HasMaxLength(36).HasColumnType("character varying(36)");
+                    b.Property<Guid?>("ActivatedOrganizationId").HasColumnType("uuid");
                     b.Property<string>("TrackingCode").IsRequired().HasMaxLength(48).HasColumnType("character varying(48)");
                     b.Property<string>("Name").IsRequired().HasMaxLength(160).HasColumnType("character varying(160)");
                     b.Property<string>("ContactName").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");

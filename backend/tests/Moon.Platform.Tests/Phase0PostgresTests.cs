@@ -270,6 +270,35 @@ public sealed class Phase0PostgresTests : IAsyncLifetime
         await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
     }
 
+    [Fact]
+    public async Task ConcurrentActiveCompanyOrStartupRoleMembershipsHaveOneWinner()
+    {
+        await using var db=CreateDbContext();
+        foreach(var (type,role) in new[] { ("company",SystemRoles.CompanyId),("startup",SystemRoles.StartupId) })
+        {
+            var org=new Organization {Name=type,Type=type};
+            var first=new AppUser {ExternalSubject=type+"-first"};
+            var second=new AppUser {ExternalSubject=type+"-second"};
+            db.Organizations.Add(org);db.Users.AddRange(first,second);await db.SaveChangesAsync();
+            async Task<bool> Insert(Guid user)
+            {
+                await using var writer=CreateDbContext();
+                writer.Memberships.Add(new Membership {OrganizationId=org.Id,UserId=user,RoleId=role});
+                try {await writer.SaveChangesAsync();return true;}
+                catch(DbUpdateException e) when(e.InnerException is Npgsql.PostgresException {SqlState:"23505",ConstraintName:"ux_memberships_single_panel_role"}) {return false;}
+            }
+            var outcomes=await Task.WhenAll(Insert(first.Id),Insert(second.Id));
+            Assert.Single(outcomes.Where(x=>x));
+            Assert.Equal(1,await db.Memberships.CountAsync(x=>x.OrganizationId==org.Id&&x.IsActive));
+            var loser=outcomes[0]?second.Id:first.Id;
+            var historical=new Membership {OrganizationId=org.Id,UserId=loser,RoleId=role,IsActive=false};
+            db.Memberships.Add(historical);await db.SaveChangesAsync();
+            historical.IsActive=true;
+            await Assert.ThrowsAsync<DbUpdateException>(()=>db.SaveChangesAsync());
+            db.ChangeTracker.Clear();
+        }
+    }
+
     private static System.Security.Claims.ClaimsPrincipal TestPrincipal(
         string subject,
         string name,
