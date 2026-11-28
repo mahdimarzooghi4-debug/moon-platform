@@ -138,8 +138,8 @@ public sealed class Phase0PostgresTests : IAsyncLifetime
         await db.SaveChangesAsync();
 
         var organization = await admin.CreateOrganizationAsync(
-            "Admin Managed Startup",
-            "startup",
+            "Admin Managed Organization",
+            "supervisor",
             actor.ExternalSubject,
             "admin-create-org",
             "127.0.0.1");
@@ -147,14 +147,14 @@ public sealed class Phase0PostgresTests : IAsyncLifetime
         var membership = await admin.GrantMembershipAsync(
             target.Id,
             organization.OrganizationId,
-            SystemRoles.Startup,
+            SystemRoles.Supervisor,
             actor.ExternalSubject,
             "admin-grant-membership",
             "127.0.0.1");
 
         Assert.NotNull(membership);
         Assert.True(membership!.IsActive);
-        Assert.Equal(SystemRoles.Startup, membership.RoleCode);
+        Assert.Equal(SystemRoles.Supervisor, membership.RoleCode);
 
         var users = await admin.ListUsersAsync();
         var listedTarget = Assert.Single(users, x => x.UserId == target.Id);
@@ -163,7 +163,7 @@ public sealed class Phase0PostgresTests : IAsyncLifetime
         var roles = await admin.ListRolesAsync();
         Assert.Equal(7, roles.Count);
         Assert.DoesNotContain(roles, x => x.Code == SystemRoles.Auditor);
-        Assert.Contains(roles, x => x.Code == SystemRoles.Startup && x.ActiveMemberCount == 1);
+        Assert.Contains(roles, x => x.Code == SystemRoles.Supervisor && x.ActiveMemberCount == 1);
 
         Assert.True(await admin.SetMembershipActiveAsync(
             membership.MembershipId,
@@ -199,6 +199,44 @@ public sealed class Phase0PostgresTests : IAsyncLifetime
         Assert.Contains("identity.membership.deactivated", auditActions);
         Assert.Contains("identity.user.deactivated", auditActions);
         Assert.Contains("identity.organization.deactivated", auditActions);
+    }
+
+    [Fact]
+    public async Task Generic_admin_cannot_bypass_single_user_registration_or_reactivate_legacy_memberships()
+    {
+        await using var db = CreateDbContext();
+        var admin = new AdminAccessService(db, new AuditWriter(db));
+        var first = new AppUser { ExternalSubject = "fixture-first" };
+        var second = new AppUser { ExternalSubject = "fixture-second", IsActive = false };
+        var company = new Organization { Name = "Company", Type = "company" };
+        var startup = new Organization { Name = "Startup", Type = "startup" };
+        var org = new Organization { Name = "Organization", Type = "supervisor" };
+        var pending = new Organization { Name = "Pending company", Type = "company", Status = "pending_activation" };
+        db.Users.AddRange(first,second); db.Organizations.AddRange(company,startup,org,pending);
+        var old = new Membership { UserId = second.Id, OrganizationId = company.Id, RoleId = SystemRoles.CompanyId, IsActive = false };
+        var existing = new Membership { UserId = first.Id, OrganizationId = company.Id, RoleId = SystemRoles.CompanyId };
+        var wrong = new Membership { UserId = first.Id, OrganizationId = org.Id, RoleId = SystemRoles.StartupId, IsActive = false };
+        db.Memberships.AddRange(old,existing,wrong);
+        await db.SaveChangesAsync();
+        foreach (var type in new[] { "company", "startup", "fund_manager" })
+            await Assert.ThrowsAsync<ArgumentException>(() => admin.CreateOrganizationAsync("Denied",type,"admin","create",null));
+        Assert.Null(await admin.GrantMembershipAsync(first.Id,company.Id,SystemRoles.Company,"admin","grant-company",null));
+        Assert.Null(await admin.GrantMembershipAsync(first.Id,startup.Id,SystemRoles.Startup,"admin","grant-startup",null));
+        Assert.Null(await admin.GrantMembershipAsync(first.Id,org.Id,SystemRoles.ProductOwner,"admin","wrong-role",null));
+        Assert.Null(await admin.GrantMembershipAsync(first.Id,org.Id,SystemRoles.SystemAdmin,"admin","escalate",null));
+        Assert.False(await admin.SetMembershipActiveAsync(old.Id,true,"admin","activate-old",null));
+        Assert.False(await admin.SetMembershipActiveAsync(wrong.Id,true,"admin","activate-wrong",null));
+        Assert.False(await admin.SetUserActiveAsync(second.Id,true,"admin","enable-user",null));
+        Assert.False(await admin.SetOrganizationStatusAsync(pending.Id,"active","admin","enable-org",null));
+        Assert.False(await admin.SetOrganizationStatusAsync(pending.Id,"inactive","admin","disable-pending",null));
+        Assert.Equal(1,await db.Memberships.CountAsync(x=>x.OrganizationId==company.Id&&x.IsActive));
+        Assert.True(await admin.SetMembershipActiveAsync(existing.Id,false,"admin","revoke",null));
+        Assert.False(await admin.SetMembershipActiveAsync(existing.Id,true,"admin","regrant",null));
+        Assert.False(PanelMembershipAdmission.AllowsGenericRoleCode("company",SystemRoles.Company));
+        Assert.False(PanelMembershipAdmission.AllowsGenericRoleCode("startup",SystemRoles.Startup));
+        Assert.False(PanelMembershipAdmission.AllowsGenericRoleCode("fund_manager",SystemRoles.Finance));
+        Assert.False(PanelMembershipAdmission.AllowsGenericGrant("supervisor",SystemRoles.ProductOwnerId,SystemRoles.Supervisor));
+        Assert.True(PanelMembershipAdmission.AllowsGenericGrant("supervisor",SystemRoles.SupervisorId,SystemRoles.Supervisor));
     }
 
     [Fact]

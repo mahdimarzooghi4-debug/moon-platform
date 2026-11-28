@@ -28,15 +28,8 @@ public static class AdminManagementEndpoints
             if (organization is null)
                 return Results.BadRequest(new { code = "active_organization_required" });
 
-            var allowed = request.RoleCode switch
-            {
-                SystemRoles.ProductOwner or SystemRoles.Evaluator => organization.Type == "creative_house",
-                SystemRoles.Supervisor => organization.Type is "emdad" or "supervisor",
-                SystemRoles.Finance => organization.Type is "fund" or "fund_manager",
-                SystemRoles.Company => organization.Type == "company",
-                SystemRoles.Startup => organization.Type == "startup",
-                _ => false
-            };
+            // Generic provisioning is not a registration or replacement workflow.
+            var allowed = PanelMembershipAdmission.AllowsGenericRoleCode(organization.Type, request.RoleCode);
 
             if (!allowed)
                 return Results.BadRequest(new { code = "role_organization_mismatch" });
@@ -51,6 +44,8 @@ public static class AdminManagementEndpoints
                 return Results.BadRequest(new { code = "invalid_account_details" });
 
             var role = await database.Roles.SingleAsync(item => item.Code == request.RoleCode, cancellationToken);
+            if (!PanelMembershipAdmission.AllowsGenericGrant(organization.Type, role.Id, role.Code))
+                return Results.BadRequest(new { code = "role_organization_mismatch" });
             var names = request.DisplayName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
             if (names.Length != 2)
                 return Results.BadRequest(new { code = "full_name_required" });

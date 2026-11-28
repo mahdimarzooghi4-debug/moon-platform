@@ -195,7 +195,9 @@ public static class CompanyApplicationReviewEndpoints
             var membership = (await db.Memberships.FromSqlInterpolated(
                 $"SELECT * FROM moon.memberships WHERE \"UserId\" = {pendingUser.Id} AND \"OrganizationId\" = {organizationId} AND \"RoleId\" = {SystemRoles.CompanyId} FOR UPDATE")
                 .ToListAsync(ct)).SingleOrDefault();
-            if (membership is null || membership.IsActive)
+            if (membership is null || membership.IsActive
+                || await db.Memberships.AsNoTracking().AnyAsync(x =>
+                    x.OrganizationId == organizationId && x.Id != membership.Id && x.IsActive, ct))
                 return Results.Conflict(new { code = "activation_lineage_conflict" });
 
             await keycloak.EnableAsync(activationSubject, ct);
