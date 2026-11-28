@@ -29,7 +29,8 @@ public static class AdminAccessEndpoints
     {
         var group = endpoints
             .MapGroup("/api/v1/admin")
-            .RequireAuthorization(AdminAccessPolicies.SystemAdmin);
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
+            .AddEndpointFilter<ActiveMoonAdminFilter>();
 
         group.MapGet("/users", async Task<IResult> (
             ClaimsPrincipal principal,

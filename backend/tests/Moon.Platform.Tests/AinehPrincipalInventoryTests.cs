@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
 using Xunit;
@@ -28,6 +29,48 @@ public sealed class AinehPrincipalInventoryTests : IAsyncLifetime
 
     private static ClaimsPrincipal Principal(string subject, string role) =>
         new(new ClaimsIdentity([new Claim("sub",subject), new Claim("roles",role)],"fixture"));
+
+    [Fact]
+    public async Task ActiveAdminFilterRejectsStaleTokenAfterDeactivationBeforeInvokingHandler()
+    {
+        await using var db=Db();
+        var admin=new AppUser {ExternalSubject="filter-admin"};
+        var inactive=new AppUser {ExternalSubject="filter-inactive",IsActive=false};
+        db.Users.AddRange(admin,inactive);
+        await db.SaveChangesAsync();
+        using var services=new ServiceCollection().AddSingleton(db).BuildServiceProvider();
+        var filter=new ActiveMoonAdminFilter();
+        var calls=0;
+        async Task<object?> Invoke(ClaimsPrincipal principal)
+        {
+            var http=new DefaultHttpContext {User=principal,RequestServices=services};
+            var context=new DefaultEndpointFilterInvocationContext(http);
+            var result=await filter.InvokeAsync(context,_ =>
+            {
+                calls++;
+                return ValueTask.FromResult<object?>(Results.NoContent());
+            });
+            Assert.Equal("no-store",http.Response.Headers.CacheControl.ToString());
+            return result;
+        }
+        var originalToken=Principal(admin.ExternalSubject,SystemRoles.SystemAdmin);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(new ClaimsPrincipal()));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(Principal(admin.ExternalSubject,SystemRoles.ProductOwner)));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(Principal(inactive.ExternalSubject,SystemRoles.SystemAdmin)));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(Principal("missing",SystemRoles.SystemAdmin)));
+        Assert.Equal(0,calls);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NoContent>(await Invoke(originalToken));
+        Assert.Equal(1,calls);
+        // Same signed identity after persisted status changes in a separate context.
+        await using(var writer=Db())
+        {
+            var stored=await writer.Users.SingleAsync(x=>x.Id==admin.Id);
+            stored.IsActive=false;
+            await writer.SaveChangesAsync();
+        }
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(originalToken));
+        Assert.Equal(1,calls);
+    }
 
     [Fact]
     public async Task InventoryRequiresActiveSignedAdminAndNeverInfersPrincipalAuthority()

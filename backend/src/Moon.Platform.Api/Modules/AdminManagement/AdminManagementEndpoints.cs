@@ -14,7 +14,8 @@ public static class AdminManagementEndpoints
     {
         var admin = endpoints
             .MapGroup("/api/v1/admin/management")
-            .RequireAuthorization(AdminAccessPolicies.SystemAdmin);
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
+            .AddEndpointFilter<ActiveMoonAdminFilter>();
 
         admin.MapPost("/users", async Task<IResult> (
             ProvisionAdminUser request,
