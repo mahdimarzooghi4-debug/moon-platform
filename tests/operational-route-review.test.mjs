@@ -20,6 +20,6 @@ test("retired fund cannot gain admin scope; old success paths are nontransaction
  assert.equal(operationalArea("/panel/admin/fund"),"admin-fund");
  assert.equal(operationalArea("/panel/startup/projects/x/stages/y/report/fund-released"),"startup-stages");
  assert.equal(operationalArea("/panel/creative-house/milestone-evaluations/detail"),"aineh-stages");
- assert.equal(operationalArea("/panel/admin/reports/individual-participations"),"admin-reports");
+ assert.equal(operationalArea("/panel/admin/reports/individual-participations"),"admin-individual-participations");
  assert.equal(operationalArea("/"),"unknown");
 });
