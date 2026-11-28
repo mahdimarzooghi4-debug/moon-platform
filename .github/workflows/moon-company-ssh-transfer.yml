@@ -188,7 +188,7 @@ jobs:
           # Verify their exact bytes against the staged source before invoking them.
           backup_hash=$(sha256sum deploy/production/backup-databases.sh | cut -d' ' -f1)
           preflight_hash=$(sha256sum deploy/production/preflight.sh | cut -d' ' -f1)
-          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+          backup_result=$(ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
             "bash -s -- '$RELEASE_SHA' '$GITHUB_RUN_ID' '$GITHUB_RUN_ATTEMPT' '$backup_hash' '$preflight_hash'" <<'REMOTE'
           set -euo pipefail
           umask 077
@@ -206,16 +206,19 @@ jobs:
           printf '%s  %s\n' "$backup_hash" deploy/production/backup-databases.sh | sha256sum -c --status
           printf '%s  %s\n' "$preflight_hash" deploy/production/preflight.sh | sha256sum -c --status
           # Do not print rendered Compose or sensitive environment values.
-          bash deploy/production/preflight.sh >/dev/null 2>&1 || { echo "PRODUCTION_PREFLIGHT_BLOCKED"; exit 1; }
+          bash deploy/production/preflight.sh </dev/null >/dev/null 2>&1 || { echo "PRODUCTION_PREFLIGHT_BLOCKED"; exit 1; }
           echo "PRODUCTION_PREFLIGHT_VERIFIED"
           backup_dir="$root/backup-$run_id-$attempt"
           mkdir -m 700 -- "$backup_dir"
-          bash deploy/production/backup-databases.sh "$backup_dir" >/dev/null 2>&1 || { echo "LOCAL_DATABASE_BACKUP_FAILED"; exit 1; }
+          # Prevent pg_dump/docker compose exec from consuming the SSH heredoc.
+          bash deploy/production/backup-databases.sh "$backup_dir" </dev/null >/dev/null 2>&1 || { echo "LOCAL_DATABASE_BACKUP_FAILED"; exit 1; }
           shopt -s nullglob
           moon=("$backup_dir"/moon-*.dump)
           identity=("$backup_dir"/keycloak-*.dump)
           checksums=("$backup_dir"/sha256-*.txt)
-          test "${#moon[@]}" = 1 && test "${#identity[@]}" = 1 && test "${#checksums[@]}" = 1
+          test "${#moon[@]}" = 1
+          test "${#identity[@]}" = 1
+          test "${#checksums[@]}" = 1
           for file in "${moon[@]}" "${identity[@]}" "${checksums[@]}"; do
             test -f "$file" && test ! -L "$file" && test -O "$file"
             test "$(stat -c %a "$file")" = 600
@@ -228,4 +231,9 @@ jobs:
           echo "Private local backup directory: $backup_dir"
           echo "Archive catalog and checksums verified; isolated restore and encrypted off-host backup remain required."
           REMOTE
+          )
+          printf '%s\n' "$backup_result"
+          # A zero SSH exit alone is insufficient: require positive completion evidence.
+          printf '%s\n' "$backup_result" | grep -Fxq PRODUCTION_PREFLIGHT_VERIFIED
+          printf '%s\n' "$backup_result" | grep -Fxq LOCAL_TWO_DATABASE_BACKUP_VERIFIED
 
