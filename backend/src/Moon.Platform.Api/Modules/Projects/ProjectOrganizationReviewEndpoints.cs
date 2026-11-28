@@ -14,7 +14,8 @@ public sealed record OrganizationReviewVersion(Guid VersionId, int VersionNumber
 public sealed record ProjectOrganizationReviewView(Guid ProjectId, Guid StartupOrganizationId, string ProjectStatus,
     IReadOnlyList<ProjectOrganizationCandidate> Candidates, LegacyParticipationEvidence LegacyEvidence,
     bool AssignmentEnabled, RecordedReceivingOrganization? RecordedAssociation = null,
-    OrganizationReviewVersion? CurrentVersion = null, IReadOnlyList<string>? AssignmentBlockers = null);
+    OrganizationReviewVersion? CurrentVersion = null, IReadOnlyList<string>? AssignmentBlockers = null,
+    SubmittedPlanReview? SubmittedPlan = null);
 
 public static class ProjectOrganizationReviewEndpoints
 {
@@ -62,13 +63,16 @@ public static class ProjectOrganizationReviewEndpoints
             from p in db.Projects.AsNoTracking()
             join owner in db.Organizations.AsNoTracking() on p.OrganizationId equals owner.Id
             where p.Id == projectId && owner.Type == "startup"
-            select new { p.Id, p.OrganizationId, p.Status, p.CurrentVersionNumber }).SingleOrDefaultAsync(ct);
+            select new { p.Id, p.OrganizationId, p.Status, p.CurrentVersionNumber, p.SubmittedAtUtc }).SingleOrDefaultAsync(ct);
         if (project is null) return Results.NotFound();
 
-        var version = await db.ProjectVersions.AsNoTracking()
-            .Where(x => x.ProjectId == projectId && x.VersionNumber == project.CurrentVersionNumber)
-            .Select(x => new OrganizationReviewVersion(x.Id, x.VersionNumber, x.IsLocked && x.LockedAtUtc != null))
-            .SingleOrDefaultAsync(ct);
+        var versionRow = await db.ProjectVersions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProjectId == projectId && x.VersionNumber == project.CurrentVersionNumber, ct);
+        var version = versionRow is null ? null :
+            new OrganizationReviewVersion(versionRow.Id, versionRow.VersionNumber, versionRow.IsLocked && versionRow.LockedAtUtc != null);
+        var submittedPlan = versionRow is not null && version is { IsLocked: true }
+            && project.Status == ProjectStatuses.Submitted && project.SubmittedAtUtc != null
+            ? CompleteProjectPlan.BuildReview(versionRow) : null;
         var candidates = await db.Organizations.AsNoTracking()
             .Where(x => x.Status == "active" && (x.Type == "supervisor" || x.Type == "emdad"))
             .OrderBy(x => x.Name).ThenBy(x => x.Id)
@@ -93,6 +97,8 @@ public static class ProjectOrganizationReviewEndpoints
             "historical_participation_assessment_pending"];
         if (version is null || !version.IsLocked || project.Status != ProjectStatuses.Submitted)
             blockers.Add("current_submitted_version_not_available");
+        if (submittedPlan is not { StructurallyComplete: true })
+            blockers.Add("complete_submitted_plan_not_available");
         if (association is not null)
             blockers.Add("existing_immutable_association");
         if (evidence.HasCommitments || evidence.HasPaymentRecords || evidence.HasVerifiedStateOrTimestamp || evidence.HasReconciledStateOrTimestamp)
@@ -101,6 +107,6 @@ public static class ProjectOrganizationReviewEndpoints
         // This is observed historical evidence, not a lock decision, assignment
         // permission, official account verification, or proof of absence of money.
         return Results.Ok(new ProjectOrganizationReviewView(project.Id, project.OrganizationId, project.Status,
-            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association, CurrentVersion: version, AssignmentBlockers: blockers));
+            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association, CurrentVersion: version, AssignmentBlockers: blockers, SubmittedPlan: submittedPlan));
     }
 }

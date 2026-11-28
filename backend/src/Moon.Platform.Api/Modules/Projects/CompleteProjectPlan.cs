@@ -5,6 +5,12 @@ namespace Moon.Platform.Api.Modules.Projects;
 
 // Structural completeness only. It does not assess the quality of the plan,
 // set a payment policy, approve it, or prove coordination with Aineh.
+public sealed record ReviewPlanField(string Label, string? Value);
+public sealed record ReviewPlanRow(int Number, IReadOnlyList<ReviewPlanField> Fields);
+public sealed record ReviewPlanSection(string Title, IReadOnlyList<ReviewPlanField> Fields, IReadOnlyList<ReviewPlanRow> Rows);
+public sealed record SubmittedPlanReview(Guid VersionId, int VersionNumber, bool StructurallyComplete,
+    string? ValidationMessage, IReadOnlyList<ReviewPlanSection> Sections);
+
 public static class CompleteProjectPlan
 {
     private static readonly string[] PhaseFields =
@@ -54,6 +60,53 @@ public static class CompleteProjectPlan
         {
             return "ساختار طرح ثبت‌شده معتبر نیست.";
         }
+    }
+
+    // Allowlisted presentation of the submitted version only. Never expose the
+    // arbitrary proposal JSON, private attachments or unknown properties.
+    public static SubmittedPlanReview BuildReview(ProjectVersion version)
+    {
+        var error = Validate(version);
+        if (error is not null)
+            return new(version.Id, version.VersionNumber, false, error, []);
+        using var doc = JsonDocument.Parse(version.ProposalDataJson!);
+        var steps = doc.RootElement.GetProperty("steps");
+        var basic = steps.GetProperty("1");
+        var execution = steps.GetProperty("2");
+        var finance = steps.GetProperty("3");
+        Property(steps, "4", out var reporting);
+
+        return new(version.Id, version.VersionNumber, true, null,
+        [
+            new("اطلاعات پایه", Fields(basic, ["عنوان پروژه", "حوزه اثر اجتماعی", "موقعیت / منطقه اجرا", "جامعه هدف", "مسئله مشخص"]), []),
+            new("راهکار و مراحل اجرا", Fields(execution, ["راهکار اجرایی"]), Rows(execution, PhaseFields)),
+            new("بودجه و شرایط پرداخت پیشنهادی", Fields(finance, ["بودجه کل پروژه (تومان)", "توضیح بودجه", "شرایط پیش‌پرداخت پروژه"]), []),
+            new("شاخص‌های تکمیلی پروژه", [], Rows(finance, ["عنوان شاخص", "مقدار هدف", "واحد سنجش", "روش سنجش"])),
+            new("ردیف‌های هزینه ثبت‌شده", [], Rows(finance, ["شرح هزینه", "مرحله مرتبط", "مبلغ (تومان)"])),
+            new("ریسک و برنامه گزارش‌دهی", Fields(reporting, ["ریسک‌های اصلی و راهکار کاهش", "زمان ارسال گزارش", "نوع مستندات"]), [])
+        ]);
+    }
+
+    private static ReviewPlanField[] Fields(JsonElement source, string[] labels) =>
+        labels.Select(label => new ReviewPlanField(label, Single(source, label, out var value) ? value : null)).ToArray();
+
+    // Keep original positional alignment, including missing optional cells;
+    // never shift entries or fill unknown values with a fabricated amount.
+    private static ReviewPlanRow[] Rows(JsonElement source, string[] labels)
+    {
+        var columns = labels.Select(label =>
+        {
+            if (!Property(source, label, out var items) || items.ValueKind != JsonValueKind.Array)
+                return Array.Empty<string?>();
+            return items.EnumerateArray().Select(item =>
+                item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString())
+                    ? item.GetString()!.Trim() : null).ToArray();
+        }).ToArray();
+        var count = columns.Max(x => x.Length);
+        return Enumerable.Range(0, count)
+            .Select(index => new ReviewPlanRow(index + 1, labels.Select((label, column) =>
+                new ReviewPlanField(label, index < columns[column].Length ? columns[column][index] : null)).ToArray()))
+            .Where(row => row.Fields.Any(field => field.Value is not null)).ToArray();
     }
 
     private static bool Property(JsonElement value, string name, out JsonElement result)
