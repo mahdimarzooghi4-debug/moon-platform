@@ -114,44 +114,10 @@ public static class AdminManagementEndpoints
             }
         });
 
-        admin.MapGet("/projects", async Task<IResult> (
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-            Results.Ok(await service.ListProjectsAsync(cancellationToken)));
-
-        admin.MapGet("/projects/{id}", async Task<IResult> (
-            string id,
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-        {
-            var item = await service.GetProjectAsync(id, cancellationToken);
-            return item is null ? Results.NotFound() : Results.Ok(item);
-        });
-
-        admin.MapPut("/projects/{id}", async Task<IResult> (
-            string id,
-            SaveAdminManagedProjectRequest request,
-            ClaimsPrincipal principal,
-            HttpContext context,
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-        {
-            try
-            {
-                var item = await service.SaveProjectAsync(
-                    id,
-                    request,
-                    RequireActor(principal),
-                    context.TraceIdentifier,
-                    context.Connection.RemoteIpAddress?.ToString(),
-                    cancellationToken);
-                return item is null ? Results.NotFound() : Results.Ok(item);
-            }
-            catch (ArgumentException exception)
-            {
-                return Results.BadRequest(new { code = "invalid_admin_project", message = exception.Message });
-            }
-        });
+        // Central oversight is read-only; legacy shadow rows are not authoritative.
+        admin.MapGet("/projects", AdminProjectOversightEndpoints.ListAsync);
+        admin.MapGet("/projects/{id}", AdminProjectOversightEndpoints.DetailAsync);
+        admin.MapPut("/projects/{id}", AdminProjectOversightEndpoints.RejectMutation);
 
         admin.MapGet("/content/news", async Task<IResult> (
             IAdminManagementService service,

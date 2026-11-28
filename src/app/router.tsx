@@ -100,7 +100,7 @@ const AdminOrganizationsPage = lazy(() => import("../features/admin-panel/organi
 const CompanyApplicationsPage = lazy(() => import("../features/admin-panel/company-applications"));
 const AdminOrganizationDetailPage = lazy(() => import("../features/admin-panel/organization-detail"));
 const AdminProjectsPage = lazy(() => import("../features/admin-panel/projects"));
-const AdminProjectDetailPage = lazy(() => import("../features/admin-panel/project-detail"));
+const AdminProjectDetailPage = AdminProjectsPage;
 const AdminSupportPage = lazy(() => import("../features/admin-panel/support-requests"));
 const AdminContentManagementPage = lazy(() => import("../features/admin-panel/content"));
 const AdminSettingsPage = lazy(() => import("../features/admin-panel/settings"));
