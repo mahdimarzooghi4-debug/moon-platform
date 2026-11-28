@@ -19,6 +19,8 @@ public static class ProjectOrganizationReviewEndpoints
     {
         endpoints.MapGet("/api/v1/creative-house/project-organization-review/{projectId:guid}", ReadAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapGet("/api/v1/creative-house/dashboard", AinehDashboardEndpoints.ReadAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapGet("/api/v1/creative-house/project-review-queue", AinehProjectReviewQueueEndpoints.ListAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
     }

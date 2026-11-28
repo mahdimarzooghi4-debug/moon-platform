@@ -12,6 +12,20 @@ public sealed record AinehReviewPage(IReadOnlyList<AinehReviewRow> Items, int To
 
 public static class AinehProjectReviewQueueEndpoints
 {
+    internal static IQueryable<AinehReviewRow> SubmittedRows(MoonDbContext db)
+    {
+        return from p in db.Projects.AsNoTracking()
+                   join owner in db.Organizations.AsNoTracking() on p.OrganizationId equals owner.Id
+                   join version in db.ProjectVersions.AsNoTracking()
+                       on new { ProjectId = p.Id, VersionNumber = p.CurrentVersionNumber }
+                       equals new { version.ProjectId, version.VersionNumber }
+                   where owner.Type == "startup" && p.SubmittedAtUtc != null
+                         && p.Status == ProjectStatuses.Submitted && version.IsLocked && version.LockedAtUtc != null
+                   select new AinehReviewRow(p.Id, version.Id, version.VersionNumber, version.Title,
+                       version.Description, owner.Id, owner.Name, p.SubmittedAtUtc,
+                       version.FundingTargetMinor, version.FundingTargetCurrency, p.Status);
+    }
+
     public static async Task<IResult> ListAsync(int? page, string? q, Guid? projectId, ClaimsPrincipal principal,
         HttpContext http, MoonDbContext db, CancellationToken ct)
     {
@@ -25,16 +39,7 @@ public static class AinehProjectReviewQueueEndpoints
         if (term.Length > 200) return Results.BadRequest(new { code = "search_too_long" });
         const int size = 30;
         var current = Math.Clamp(page ?? 1, 1, int.MaxValue / size);
-        var rows = from p in db.Projects.AsNoTracking()
-                   join owner in db.Organizations.AsNoTracking() on p.OrganizationId equals owner.Id
-                   join version in db.ProjectVersions.AsNoTracking()
-                       on new { ProjectId = p.Id, VersionNumber = p.CurrentVersionNumber }
-                       equals new { version.ProjectId, version.VersionNumber }
-                   where owner.Type == "startup" && p.SubmittedAtUtc != null
-                         && p.Status == ProjectStatuses.Submitted && version.IsLocked && version.LockedAtUtc != null
-                   select new AinehReviewRow(p.Id, version.Id, version.VersionNumber, version.Title,
-                       version.Description, owner.Id, owner.Name, p.SubmittedAtUtc,
-                       version.FundingTargetMinor, version.FundingTargetCurrency, p.Status);
+        var rows = SubmittedRows(db);
         if (projectId.HasValue) rows = rows.Where(x => x.ProjectId == projectId.Value);
         if (term.Length > 0) rows = rows.Where(x => x.Title.Contains(term) || x.StartupName.Contains(term));
         var total = await rows.CountAsync(ct);

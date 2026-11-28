@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Modules.Projects;
+using Moon.Platform.Api.Modules.StartupRegistration;
 using Xunit;
 
 namespace Moon.Platform.Tests;
@@ -34,6 +35,25 @@ public sealed class AinehReviewQueueTests : IAsyncLifetime
             var principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("sub",user.ExternalSubject),new Claim("roles",role)},"fixture"));
             return await AinehProjectReviewQueueEndpoints.ListAsync(page,q,id,principal,new DefaultHttpContext(),db,CancellationToken.None);
         }
+        db.StartupApplications.AddRange(
+            new StartupApplication { TrackingCode="fixture-1",Name="Fixture",ContactName="Fixture",Mobile="09000000000",Email="fixture@example.invalid",Description="fixture" },
+            new StartupApplication { TrackingCode="fixture-2",Name="Fixture 2",ContactName="Fixture",Mobile="09000000001",Email="fixture@example.invalid",Description="fixture",Status="pending_activation" });
+        await db.SaveChangesAsync();
+        async Task<IResult> Dashboard(string role=SystemRoles.ProductOwner)
+        {
+            var principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("sub",user.ExternalSubject),new Claim("roles",role)},"fixture"));
+            var http=new DefaultHttpContext();
+            var result=await AinehDashboardEndpoints.ReadAsync(principal,http,db,CancellationToken.None);
+            Assert.Equal("no-store",http.Response.Headers.CacheControl.ToString());
+            return result;
+        }
+        var snapshot=Assert.IsType<AinehDashboardSnapshot>(((IValueHttpResult)await Dashboard()).Value);
+        Assert.Equal(1,snapshot.ActiveRegisteredStartups);
+        Assert.Equal(1,snapshot.PendingStartupApplications);
+        Assert.Equal(1,snapshot.PendingStartupActivations);
+        Assert.Equal(1,snapshot.SubmittedProjectReviewQueue);
+        Assert.Equal(0,snapshot.PublishedProjects);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Dashboard(SystemRoles.Evaluator));
         var view=Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read()).Value);
         Assert.Equal(1,view.Total); Assert.Equal(locked.Id,Assert.Single(view.Items).VersionId);
         Assert.Equal(0,Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read("Old")).Value).Total);
@@ -41,6 +61,7 @@ public sealed class AinehReviewQueueTests : IAsyncLifetime
         Assert.Empty(Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read(page:2)).Value).Items);
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(role:SystemRoles.SystemAdmin));
         membership.IsActive=false; await db.SaveChangesAsync();
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Dashboard());
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read());
     }
 }
