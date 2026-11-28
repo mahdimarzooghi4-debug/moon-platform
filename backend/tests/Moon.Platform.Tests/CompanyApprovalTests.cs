@@ -119,7 +119,7 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             var context = new DefaultHttpContext();
             var result = await CompanyApplicationReviewEndpoints.ListAsync(page, q, new ClaimsPrincipal(), context,
                 new FixedIdentity(actor ?? admin), config, db, new AuditWriter(db), CancellationToken.None);
-            if (((IStatusCodeHttpResult)result).StatusCode == 200)
+            if (result is IStatusCodeHttpResult { StatusCode: 200 })
                 Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
             return result;
         }
