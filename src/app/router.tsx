@@ -45,7 +45,6 @@ const PrivacyPolicyPage = lazy(() => import("../privacy-policy"));
 const TermsPage = lazy(() => import("../terms"));
 const Article172GuidePage = lazy(() => import("../article-172-guide"));
 const CompanyCertificateUnavailablePage = lazy(() => import("../features/article-172/Unavailable").then(module => ({ default: module.CompanyCertificateUnavailable })));
-const EmdadCertificateUnavailablePage = lazy(() => import("../features/article-172/Unavailable").then(module => ({ default: module.EmdadCertificateUnavailable })));
 const SearchResultsPage = lazy(() => import("../search-results"));
 const SearchResultsInitialPage = lazy(() => import("../search-results/states/initial"));
 const SearchResultsLoadingPage = lazy(() => import("../search-results/states/loading"));
@@ -86,19 +85,19 @@ const StartupFinancingFeePage = lazy(() => import("../features/startup-panel/fin
 const StartupSettingsPage = lazy(() => import("../features/startup-panel/settings"));
 
 const CompanyPanelDashboardPage = lazy(() => import("../features/company-panel"));
-const CompanyProjectsPage = lazy(() => import("../features/company-panel/projects"));
-const CompanyProjectDetailPage = lazy(() => import("../features/company-panel/project-detail"));
-const CompanyProjectParticipationPage = lazy(() => import("../features/company-panel/project-participation"));
-const CompanyPaymentSuccessPage = lazy(() => import("../features/company-panel/payment-success"));
-const CompanyPaymentReceiptPage = lazy(() => import("../features/company-panel/payment-receipt"));
-const CompanyParticipationsPage = lazy(() => import("../features/company-panel/participations"));
-const CompanyParticipationDetailPage = lazy(() => import("../features/company-panel/participation-detail"));
-const CompanyReportsPage = lazy(() => import("../features/company-panel/reports"));
-const CompanyReportDetailPage = lazy(() => import("../features/company-panel/report-detail"));
-const CompanyOrganizationAccountPage = lazy(() => import("../features/company-panel/account"));
-const CompanyEditOrganizationInfoPage = lazy(() => import("../features/company-panel/account-edit-organization"));
-const CompanyEditOrganizationRepresentativePage = lazy(() => import("../features/company-panel/account-edit-representative"));
-const CompanyEditTaxAndDocumentsPage = lazy(() => import("../features/company-panel/account-edit-tax-documents"));
+const CompanyProjectsPage = CompanyPanelDashboardPage;
+const CompanyProjectDetailPage = CompanyPanelDashboardPage;
+const CompanyProjectParticipationPage = CompanyPanelDashboardPage;
+const CompanyPaymentSuccessPage = CompanyPanelDashboardPage;
+const CompanyPaymentReceiptPage = CompanyPanelDashboardPage;
+const CompanyParticipationsPage = CompanyPanelDashboardPage;
+const CompanyParticipationDetailPage = CompanyPanelDashboardPage;
+const CompanyReportsPage = CompanyPanelDashboardPage;
+const CompanyReportDetailPage = CompanyPanelDashboardPage;
+const CompanyOrganizationAccountPage = CompanyPanelDashboardPage;
+const CompanyEditOrganizationInfoPage = CompanyPanelDashboardPage;
+const CompanyEditOrganizationRepresentativePage = CompanyPanelDashboardPage;
+const CompanyEditTaxAndDocumentsPage = CompanyPanelDashboardPage;
 
 const AdminPanelDashboardPage = lazy(() => import("../features/admin-panel"));
 const AdminUsersRolesPage = lazy(() => import("../features/admin-panel/users"));
@@ -124,7 +123,7 @@ const AdminAccessPolicyPage = lazy(() => import("../features/admin-panel/access-
 const CreativeHouseDashboardPage = lazy(() => import("../panels/creative-house"));
 const CreativeHouseStartupEvaluationsPage = lazy(() => import("../panels/creative-house/startup-evaluations/LiveStartupEvaluations"));
 const CreativeHouseProjectEvaluationsPage = lazy(() => import("../panels/creative-house/project-evaluations"));
-const CreativeHouseProjectEvaluationDetailPage = lazy(() => import("../panels/creative-house/project-evaluation-detail"));
+const CreativeHouseProjectEvaluationDetailPage = CreativeHouseProjectEvaluationsPage;
 const CreativeHouseMilestoneEvaluationsPage = lazy(() => import("../panels/creative-house/milestone-evaluations"));
 const CreativeHouseMilestoneEvaluationDetailPage = lazy(() => import("../panels/creative-house/milestone-evaluation-detail"));
 const CreativeHouseReportsPage = lazy(() => import("../panels/creative-house/reports"));
@@ -145,18 +144,7 @@ const FundManagerProfitSplitPage = lazy(() => import("../panels/fund-manager/pro
 const FundManagerProfitSplitDetailPage = lazy(() => import("../panels/fund-manager/profit-split-detail"));
 const FundManagerReportsPage = lazy(() => import("../panels/fund-manager/reports"));
 
-const EmdadDashboardPage = lazy(() => import("../panels/emdad"));
-const EmdadReleaseRequestsPage = lazy(() => import("../panels/emdad/release-requests"));
-const EmdadReleaseRequestDetailPage = lazy(() => import("../panels/emdad/release-requests/detail"));
-const EmdadReleaseSuccessPage = lazy(() => import("../panels/emdad/release-requests/success"));
-const EmdadPaymentHistoryPage = lazy(() => import("../panels/emdad/payment-history"));
-const EmdadPaymentDetailPage = lazy(() => import("../panels/emdad/payment-history/detail"));
-const EmdadFinancialReportsPage = lazy(() => import("../panels/emdad/financial-reports"));
-const EmdadFundSynergyPage = lazy(() => import("../panels/emdad/fund-synergy"));
-const EmdadFundSynergyAllocationPage = lazy(() => import("../panels/emdad/fund-synergy/allocation"));
-const EmdadFundSynergySuccessPage = lazy(() => import("../panels/emdad/fund-synergy/success"));
-const EmdadFundSynergyHistoryPage = lazy(() => import("../panels/emdad/fund-synergy-history"));
-const EmdadFundReturnsPage = lazy(() => import("../panels/emdad/fund-returns"));
+const OrganizationPanelPage = lazy(() => import("../panels/organization"));
 
 function lazyElement(Page: React.LazyExoticComponent<React.ComponentType>) {
   return (
@@ -307,6 +295,8 @@ export function AppRouter() {
         <Route path="/panel/admin/users/:userId" element={lazyElement(AdminUserDetailPage)} />
         <Route path="/panel/admin/users" element={lazyElement(AdminUsersRolesPage)} />
         <Route path="/panel/admin/organizations/:organizationId" element={lazyElement(AdminOrganizationDetailPage)} />
+        <Route path="/panel/admin/companies" element={lazyElement(AdminOrganizationsPage)} />
+        <Route path="/panel/admin/startups" element={lazyElement(AdminOrganizationsPage)} />
         <Route path="/panel/admin/organizations" element={lazyElement(AdminOrganizationsPage)} />
         <Route path="/panel/admin/company-applications" element={lazyElement(CompanyApplicationsPage)} />
         <Route path="/panel/admin/projects/:projectId" element={lazyElement(AdminProjectDetailPage)} />
@@ -327,6 +317,7 @@ export function AppRouter() {
         <Route path="/panel/creative-house/startup-evaluations/detail" element={<Navigate to="/panel/creative-house/startup-evaluations" replace />} />
         <Route path="/panel/creative-house/project-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/project-evaluations/detail" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
+        <Route path="/panel/creative-house/project-evaluations/:projectId" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
         <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(CreativeHouseMilestoneEvaluationsPage)} />
         <Route path="/panel/creative-house/milestone-evaluations/detail" element={lazyElement(CreativeHouseMilestoneEvaluationDetailPage)} />
         <Route path="/panel/creative-house/reports" element={lazyElement(CreativeHouseReportsPage)} />
@@ -347,21 +338,25 @@ export function AppRouter() {
         <Route path="/panel/fund-manager/profit-split/detail" element={lazyElement(FundManagerProfitSplitDetailPage)} />
         <Route path="/panel/fund-manager/reports" element={lazyElement(FundManagerReportsPage)} />
 
-        <Route path="/panel/emdad" element={lazyElement(EmdadDashboardPage)} />
-        <Route path="/panel/emdad/release-requests" element={lazyElement(EmdadReleaseRequestsPage)} />
-        <Route path="/panel/emdad/release-requests/detail" element={lazyElement(EmdadReleaseRequestDetailPage)} />
-        <Route path="/panel/emdad/release-requests/success" element={lazyElement(EmdadReleaseSuccessPage)} />
-        <Route path="/panel/emdad/article172-approvals" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/article172-approvals/detail" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/article172-approvals/success" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/payment-history" element={lazyElement(EmdadPaymentHistoryPage)} />
-        <Route path="/panel/emdad/payment-history/detail" element={lazyElement(EmdadPaymentDetailPage)} />
-        <Route path="/panel/emdad/financial-reports" element={lazyElement(EmdadFinancialReportsPage)} />
-        <Route path="/panel/emdad/fund-synergy" element={lazyElement(EmdadFundSynergyPage)} />
-        <Route path="/panel/emdad/fund-synergy/allocation" element={lazyElement(EmdadFundSynergyAllocationPage)} />
-        <Route path="/panel/emdad/fund-synergy/success" element={lazyElement(EmdadFundSynergySuccessPage)} />
-        <Route path="/panel/emdad/fund-synergy/history" element={lazyElement(EmdadFundSynergyHistoryPage)} />
-        <Route path="/panel/emdad/fund-returns" element={lazyElement(EmdadFundReturnsPage)} />
+        <Route path="/panel/organization" element={lazyElement(OrganizationPanelPage)} />
+        <Route path="/panel/organization/:section" element={lazyElement(OrganizationPanelPage)} />
+        <Route path="/panel/emdad/fund-payments" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/*" element={<Navigate to="/panel/organization/unavailable" replace />} />
+        <Route path="/panel/emdad" element={<Navigate to="/panel/organization" replace />} />
+        <Route path="/panel/emdad/release-requests" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests/detail" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests/success" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/article172-approvals" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/article172-approvals/detail" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/article172-approvals/success" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/payment-history" element={<Navigate to="/panel/organization/transactions" replace />} />
+        <Route path="/panel/emdad/payment-history/detail" element={<Navigate to="/panel/organization/transactions" replace />} />
+        <Route path="/panel/emdad/financial-reports" element={<Navigate to="/panel/organization/reports" replace />} />
+        <Route path="/panel/emdad/fund-synergy" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/allocation" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/success" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/history" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-returns" element={<Navigate to="/panel/organization/retired-fund" replace />} />
 
         <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/fund-released" element={lazyElement(StartupProjectStageFundReleasedPage)} />
         <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/evaluation/approved" element={lazyElement(StartupProjectStageEvaluationPage)} />

@@ -46,6 +46,7 @@ function canUseDevPanelPreview(pathname: string) {
       "/panel/creative-house",
       "/panel/fund-manager",
       "/panel/emdad",
+      "/panel/organization",
     ].some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
   }
   return false;
