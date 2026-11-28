@@ -121,22 +121,9 @@ public static class ProjectEndpoints
             return ToHttpResult(result, context);
         });
 
-        group.MapPost("/{projectId:guid}/publish", async Task<IResult> (
-            Guid projectId,
-            ClaimsPrincipal principal,
-            HttpContext context,
-            IProjectService projectService,
-            CancellationToken cancellationToken) =>
-        {
-            var result = await projectService.PublishAsync(
-                projectId,
-                RequireActor(principal),
-                context.TraceIdentifier,
-                context.Connection.RemoteIpAddress?.ToString(),
-                cancellationToken);
-
-            return ToHttpResult(result, context);
-        }).RequireAuthorization(ProjectPolicies.Publisher);
+        // Publication requires the authoritative organization association, not the startup owner.
+        group.MapPost("/{projectId:guid}/publish", (HttpContext context) => ProjectReviewBoundary.Unavailable(context))
+            .RequireAuthorization(ProjectPolicies.Publisher);
 
         var publicProjects = endpoints.MapGroup("/api/v1/public/projects");
         publicProjects.MapGet("", async (MoonDbContext db, CancellationToken ct) =>

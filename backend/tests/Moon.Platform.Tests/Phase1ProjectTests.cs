@@ -153,6 +153,35 @@ public sealed class Phase1ProjectTests : IAsyncLifetime
         Assert.Empty(await db.ProjectVersions.ToListAsync());
     }
 
+    [Fact]
+    public async Task ProjectAccessRequiresCanonicalStartupRoleAndStartupOrganization()
+    {
+        await using var db = CreateDbContext();
+        var service = new ProjectService(db, new AuditWriter(db));
+        var startup = new Organization {Name="Startup",Type="startup"};
+        var company = new Organization {Name="Company",Type="company"};
+        var owner = new AppUser {ExternalSubject="canonical-owner"};
+        var outsider = new AppUser {ExternalSubject="legacy-incompatible"};
+        db.Organizations.AddRange(startup,company);
+        db.Users.AddRange(owner,outsider);
+        db.Memberships.AddRange(
+            new Membership {UserId=owner.Id,OrganizationId=startup.Id,RoleId=SystemRoles.StartupId},
+            new Membership {UserId=outsider.Id,OrganizationId=startup.Id,RoleId=SystemRoles.SupervisorId},
+            new Membership {UserId=outsider.Id,OrganizationId=company.Id,RoleId=SystemRoles.CompanyId});
+        await db.SaveChangesAsync();
+        Assert.False((await service.CreateAsync(company.Id,"Denied","Denied",outsider.ExternalSubject,"company-denied",null)).Succeeded);
+        Assert.False((await service.CreateAsync(startup.Id,"Denied","Denied",outsider.ExternalSubject,"role-denied",null)).Succeeded);
+        var created=await service.CreateAsync(startup.Id,"Owned","Draft",owner.ExternalSubject,"owner",null);
+        Assert.True(created.Succeeded);
+        var project=created.Project!.ProjectId;
+        Assert.False((await service.GetAsync(project,outsider.ExternalSubject)).Succeeded);
+        Assert.False((await service.AddVersionAsync(project,"Denied","Denied",outsider.ExternalSubject,"version-denied",null)).Succeeded);
+        Assert.False((await service.SubmitAsync(project,outsider.ExternalSubject,"submit-denied",null)).Succeeded);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>service.ListForOrganizationAsync(startup.Id,outsider.ExternalSubject));
+        Assert.Single(await service.ListForOrganizationAsync(startup.Id,owner.ExternalSubject));
+        Assert.Equal(ProjectStatuses.Draft,(await db.Projects.AsNoTracking().SingleAsync()).Status);
+    }
+
     private MoonDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<MoonDbContext>()

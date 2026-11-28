@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Evaluations;
+using Moon.Platform.Api.Modules.Identity;
 
 namespace Moon.Platform.Api.Modules.Projects;
 
@@ -478,11 +479,15 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             from membership in dbContext.Memberships.AsNoTracking()
             join user in dbContext.Users.AsNoTracking() on membership.UserId equals user.Id
             join organization in dbContext.Organizations.AsNoTracking() on membership.OrganizationId equals organization.Id
+            join role in dbContext.Roles.AsNoTracking() on membership.RoleId equals role.Id
             where user.ExternalSubject == actorSubject
                   && user.IsActive
                   && membership.OrganizationId == organizationId
                   && membership.IsActive
                   && organization.Status == "active"
+                  && organization.Type == "startup"
+                  && role.Id == SystemRoles.StartupId
+                  && role.Code == SystemRoles.Startup
             select membership.Id)
             .AnyAsync(cancellationToken);
     }
