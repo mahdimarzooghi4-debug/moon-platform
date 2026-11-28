@@ -19,6 +19,21 @@ public static class ProjectOrganizationReviewEndpoints
     {
         endpoints.MapGet("/api/v1/creative-house/project-organization-review/{projectId:guid}", ReadAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapGet("/api/v1/creative-house/project-review-queue", AinehProjectReviewQueueEndpoints.ListAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
+    }
+
+    internal static async Task<bool> HasAinehMembershipAsync(MoonDbContext db, string subject, CancellationToken ct)
+    {
+        return await (
+            from user in db.Users.AsNoTracking()
+            join membership in db.Memberships.AsNoTracking() on user.Id equals membership.UserId
+            join house in db.Organizations.AsNoTracking() on membership.OrganizationId equals house.Id
+            join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
+            where user.ExternalSubject == subject && user.IsActive && membership.IsActive
+                && house.Type == "creative_house" && house.Status == "active"
+                && role.Id == SystemRoles.ProductOwnerId && role.Code == SystemRoles.ProductOwner
+            select membership.Id).AnyAsync(ct);
     }
 
     public static async Task<IResult> ReadAsync(Guid projectId, ClaimsPrincipal principal, HttpContext http,
@@ -33,15 +48,7 @@ public static class ProjectOrganizationReviewEndpoints
         await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         // Existing product_owner claim plus current persisted creative-house membership.
         // No evaluator, startup, organization or system-admin override.
-        var authorized = await (
-            from user in db.Users.AsNoTracking()
-            join membership in db.Memberships.AsNoTracking() on user.Id equals membership.UserId
-            join house in db.Organizations.AsNoTracking() on membership.OrganizationId equals house.Id
-            join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
-            where user.ExternalSubject == subject && user.IsActive && membership.IsActive
-                && house.Type == "creative_house" && house.Status == "active"
-                && role.Id == SystemRoles.ProductOwnerId && role.Code == SystemRoles.ProductOwner
-            select membership.Id).AnyAsync(ct);
+        var authorized = await HasAinehMembershipAsync(db, subject, ct);
         if (!authorized) return Results.Forbid();
 
         // The existing Project.OrganizationId identifies the project-owning startup.

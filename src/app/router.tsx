@@ -124,7 +124,7 @@ const AdminAccessPolicyPage = lazy(() => import("../features/admin-panel/access-
 const CreativeHouseDashboardPage = lazy(() => import("../panels/creative-house"));
 const CreativeHouseStartupEvaluationsPage = lazy(() => import("../panels/creative-house/startup-evaluations/LiveStartupEvaluations"));
 const CreativeHouseProjectEvaluationsPage = lazy(() => import("../panels/creative-house/project-evaluations"));
-const CreativeHouseProjectEvaluationDetailPage = lazy(() => import("../panels/creative-house/project-evaluation-detail"));
+const CreativeHouseProjectEvaluationDetailPage = CreativeHouseProjectEvaluationsPage;
 const CreativeHouseMilestoneEvaluationsPage = lazy(() => import("../panels/creative-house/milestone-evaluations"));
 const CreativeHouseMilestoneEvaluationDetailPage = lazy(() => import("../panels/creative-house/milestone-evaluation-detail"));
 const CreativeHouseReportsPage = lazy(() => import("../panels/creative-house/reports"));
@@ -327,6 +327,7 @@ export function AppRouter() {
         <Route path="/panel/creative-house/startup-evaluations/detail" element={<Navigate to="/panel/creative-house/startup-evaluations" replace />} />
         <Route path="/panel/creative-house/project-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/project-evaluations/detail" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
+        <Route path="/panel/creative-house/project-evaluations/:projectId" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
         <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(CreativeHouseMilestoneEvaluationsPage)} />
         <Route path="/panel/creative-house/milestone-evaluations/detail" element={lazyElement(CreativeHouseMilestoneEvaluationDetailPage)} />
         <Route path="/panel/creative-house/reports" element={lazyElement(CreativeHouseReportsPage)} />
