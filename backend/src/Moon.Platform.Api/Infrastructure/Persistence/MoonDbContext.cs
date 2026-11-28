@@ -24,6 +24,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectVersion> ProjectVersions => Set<ProjectVersion>();
+    public DbSet<ProjectReceivingOrganization> ProjectReceivingOrganizations => Set<ProjectReceivingOrganization>();
     public DbSet<ProjectEvaluation> ProjectEvaluations => Set<ProjectEvaluation>();
     public DbSet<ProjectDecision> ProjectDecisions => Set<ProjectDecision>();
     public DbSet<FundingCommitment> FundingCommitments => Set<FundingCommitment>();
@@ -147,6 +148,21 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.Property(x => x.CreatedBySubject).HasMaxLength(200).IsRequired();
             entity.HasIndex(x => new { x.ProjectId, x.VersionNumber }).IsUnique();
             entity.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ProjectReceivingOrganization>(entity =>
+        {
+            entity.ToTable("project_receiving_organizations");
+            entity.HasKey(x => x.ProjectId);
+            entity.Property(x => x.ProjectId).ValueGeneratedNever();
+            entity.HasIndex(x => x.AssociationId).IsUnique();
+            entity.Property(x => x.SelectedBySubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(120).IsRequired();
+            entity.HasOne<ProjectVersion>().WithMany()
+                .HasForeignKey(x => new { x.ProjectId, x.ReviewedVersionNumber })
+                .HasPrincipalKey(x => new { x.ProjectId, x.VersionNumber }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.RegisteredOrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ProjectEvaluation>(entity =>

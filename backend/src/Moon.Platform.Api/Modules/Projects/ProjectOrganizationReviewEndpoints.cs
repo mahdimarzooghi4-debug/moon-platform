@@ -9,9 +9,10 @@ namespace Moon.Platform.Api.Modules.Projects;
 public sealed record ProjectOrganizationCandidate(Guid OrganizationId, string Name);
 public sealed record LegacyParticipationEvidence(bool HasCommitments, bool HasPaymentRecords,
     bool HasVerifiedStateOrTimestamp, bool HasReconciledStateOrTimestamp);
+public sealed record RecordedReceivingOrganization(Guid AssociationId, Guid RegisteredOrganizationId, int ReviewedVersionNumber);
 public sealed record ProjectOrganizationReviewView(Guid ProjectId, Guid StartupOrganizationId, string ProjectStatus,
     IReadOnlyList<ProjectOrganizationCandidate> Candidates, LegacyParticipationEvidence LegacyEvidence,
-    bool AssignmentEnabled);
+    bool AssignmentEnabled, RecordedReceivingOrganization? RecordedAssociation = null);
 
 public static class ProjectOrganizationReviewEndpoints
 {
@@ -77,10 +78,13 @@ public static class ProjectOrganizationReviewEndpoints
                 || x.VerifiedAtUtc != null, ct),
             await commitments.AnyAsync(x => x.Status == CommitmentStatuses.Reconciled || x.ReconciledAtUtc != null, ct)
                 || await payments.AnyAsync(x => x.Status == PaymentStatuses.Reconciled || x.ReconciledAtUtc != null, ct));
+        var association = await db.ProjectReceivingOrganizations.AsNoTracking().Where(x => x.ProjectId == projectId)
+            .Select(x => new RecordedReceivingOrganization(x.AssociationId, x.RegisteredOrganizationId, x.ReviewedVersionNumber))
+            .SingleOrDefaultAsync(ct);
         await tx.CommitAsync(ct);
         // This is observed historical evidence, not a lock decision, assignment
         // permission, official account verification, or proof of absence of money.
         return Results.Ok(new ProjectOrganizationReviewView(project.Id, project.OrganizationId, project.Status,
-            candidates, evidence, AssignmentEnabled: false));
+            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association));
     }
 }

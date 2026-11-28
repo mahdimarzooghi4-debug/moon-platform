@@ -55,6 +55,7 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.Equal(owner.Id,empty.StartupOrganizationId);
         Assert.Equal(org.Id,Assert.Single(empty.Candidates).OrganizationId);
         Assert.False(empty.AssignmentEnabled);
+        Assert.Null(empty.RecordedAssociation);
         Assert.False(empty.LegacyEvidence.HasPaymentRecords);
         var commitment=new FundingCommitment { ProjectId=project.Id, CommittedBySubject="fixture-contributor",
             AmountMinor=100, Currency="IRR", IdempotencyKey="fixture-commitment" };
@@ -77,6 +78,8 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.False(verified.LegacyEvidence.HasReconciledStateOrTimestamp);
         Assert.False(verified.AssignmentEnabled);
         Assert.False((await View(other.Id)).LegacyEvidence.HasCommitments);
+        Assert.Null((await View(other.Id)).RecordedAssociation);
+        Assert.Empty(await db.ProjectReceivingOrganizations.ToListAsync());
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(project.Id,SystemRoles.SystemAdmin));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(project.Id,SystemRoles.Evaluator));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NotFound>(await Read(Guid.NewGuid()));
