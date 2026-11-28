@@ -145,3 +145,42 @@ jobs:
           esac
           echo "Verified artifact path: $remote/artifact.zip"
           echo "No images loaded; no runtime changes performed."
+
+      - name: Check out the exact staged candidate for runtime evidence
+        uses: actions/checkout@v4
+        with:
+          ref: f42014fdbdabe4d3a01474a2afb713be57b3669f
+          persist-credentials: false
+      - name: Capture read-only production runtime baseline
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git diff --quiet
+          git diff --cached --quiet
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          snapshot="/opt/moon/.sms-transfer-$RELEASE_SHA/runtime-baseline-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          # The reviewed script reads only selected nonsecret Docker fields and
+          # saves an exclusive mode-600 snapshot inside the existing private directory.
+          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "python3 - capture --release-sha '$RELEASE_SHA' --snapshot '$snapshot'" \
+            < deploy/production/sms-runtime-baseline.py
+          echo "Private runtime snapshot: $snapshot"
+          echo "No service restarted, image loaded, client changed or migration executed."
