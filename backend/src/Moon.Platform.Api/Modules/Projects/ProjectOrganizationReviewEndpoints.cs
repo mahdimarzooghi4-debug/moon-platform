@@ -15,7 +15,10 @@ public sealed record ProjectOrganizationReviewView(Guid ProjectId, Guid StartupO
     IReadOnlyList<ProjectOrganizationCandidate> Candidates, LegacyParticipationEvidence LegacyEvidence,
     bool AssignmentEnabled, RecordedReceivingOrganization? RecordedAssociation = null,
     OrganizationReviewVersion? CurrentVersion = null, IReadOnlyList<string>? AssignmentBlockers = null,
-    SubmittedPlanReview? SubmittedPlan = null);
+    SubmittedPlanReview? SubmittedPlan = null, ProjectDecisionAdmission? DecisionAdmission = null);
+
+public sealed record ProjectDecisionAdmission(bool ApprovalEnabled, bool PublicationEnabled,
+    bool AssociationMatchesVersion, IReadOnlyList<string> Blockers);
 
 public static class ProjectOrganizationReviewEndpoints
 {
@@ -103,10 +106,23 @@ public static class ProjectOrganizationReviewEndpoints
             blockers.Add("existing_immutable_association");
         if (evidence.HasCommitments || evidence.HasPaymentRecords || evidence.HasVerifiedStateOrTimestamp || evidence.HasReconciledStateOrTimestamp)
             blockers.Add("legacy_financial_evidence_present");
+        // Review readiness is not operational authorization. An old decision
+        // or a selected recipient alone cannot admit the new approval flow.
+        List<string> decisionBlockers = ["principal_authority_contract_pending", "project_decision_contract_pending",
+            "historical_participation_assessment_pending", "assignment_transition_contract_pending"];
+        if (submittedPlan is not { StructurallyComplete: true, PlanDigest: not null })
+            decisionBlockers.Add("complete_submitted_plan_not_available");
+        var associationMatches = version is not null && association?.ReviewedVersionNumber == version.VersionNumber;
+        if (!associationMatches) decisionBlockers.Add("current_version_association_not_established");
+        if (associationMatches && !candidates.Any(x => x.OrganizationId == association!.RegisteredOrganizationId))
+            decisionBlockers.Add("recorded_recipient_not_active_candidate");
+        if (await db.ProjectDecisions.AsNoTracking().AnyAsync(x => x.ProjectId == projectId, ct))
+            decisionBlockers.Add("historical_decision_requires_review");
+        var decisionAdmission = new ProjectDecisionAdmission(false, false, associationMatches, decisionBlockers);
         await tx.CommitAsync(ct);
         // This is observed historical evidence, not a lock decision, assignment
         // permission, official account verification, or proof of absence of money.
         return Results.Ok(new ProjectOrganizationReviewView(project.Id, project.OrganizationId, project.Status,
-            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association, CurrentVersion: version, AssignmentBlockers: blockers, SubmittedPlan: submittedPlan));
+            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association, CurrentVersion: version, AssignmentBlockers: blockers, SubmittedPlan: submittedPlan, DecisionAdmission: decisionAdmission));
     }
 }

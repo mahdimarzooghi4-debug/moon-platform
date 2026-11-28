@@ -63,6 +63,9 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.NotNull(empty.SubmittedPlan);
         Assert.False(empty.SubmittedPlan!.StructurallyComplete);
         Assert.Empty(empty.SubmittedPlan.Sections);
+        Assert.Null(empty.SubmittedPlan.PlanDigest);
+        Assert.False(empty.DecisionAdmission!.ApprovalEnabled);
+        Assert.Contains("complete_submitted_plan_not_available",empty.DecisionAdmission.Blockers);
         Assert.Contains("complete_submitted_plan_not_available",empty.AssignmentBlockers!);
         Assert.Contains("principal_authority_contract_pending",empty.AssignmentBlockers!);
         Assert.Contains("assignment_transition_contract_pending",empty.AssignmentBlockers!);
@@ -100,6 +103,9 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.Equal(new RecordedReceivingOrganization(recorded.AssociationId,org.Id,1),withAssociation.RecordedAssociation);
         Assert.Contains("existing_immutable_association",withAssociation.AssignmentBlockers!);
         Assert.False(withAssociation.AssignmentEnabled);
+        Assert.True(withAssociation.DecisionAdmission!.AssociationMatchesVersion);
+        Assert.False(withAssociation.DecisionAdmission.ApprovalEnabled);
+        Assert.False(withAssociation.DecisionAdmission.PublicationEnabled);
         Assert.Null((await View(other.Id)).RecordedAssociation);
         Assert.Null((await View(other.Id)).CurrentVersion);
         Assert.Null((await View(other.Id)).SubmittedPlan);
@@ -152,6 +158,12 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.True(plan.StructurallyComplete);
         Assert.Equal(current.Id,plan.VersionId);
         Assert.Equal(2,plan.VersionNumber);
+        Assert.Equal(ProjectPlanFingerprint.Compute(current),plan.PlanDigest);
+        Assert.Matches("^[0-9a-f]{64}$",plan.PlanDigest!);
+        Assert.Equal("2000",plan.Stages![1].BudgetRial);
+        Assert.Equal("2000",plan.Stages[1].ProposedPaymentRial);
+        Assert.False(view.DecisionAdmission!.AssociationMatchesVersion);
+        Assert.Contains("current_version_association_not_established",view.DecisionAdmission.Blockers);
         var phases=plan.Sections.Single(x=>x.Title=="راهکار و مراحل اجرا").Rows;
         Assert.Equal(2,phases.Count);
         Assert.Contains(phases[1].Fields,x=>x.Label=="خروجی قابل تحویل فاز"&&x.Value=="Output B");

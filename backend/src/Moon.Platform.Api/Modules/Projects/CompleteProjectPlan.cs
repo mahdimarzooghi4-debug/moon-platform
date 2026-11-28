@@ -9,7 +9,8 @@ public sealed record ReviewPlanField(string Label, string? Value);
 public sealed record ReviewPlanRow(int Number, IReadOnlyList<ReviewPlanField> Fields);
 public sealed record ReviewPlanSection(string Title, IReadOnlyList<ReviewPlanField> Fields, IReadOnlyList<ReviewPlanRow> Rows);
 public sealed record SubmittedPlanReview(Guid VersionId, int VersionNumber, bool StructurallyComplete,
-    string? ValidationMessage, IReadOnlyList<ReviewPlanSection> Sections);
+    string? ValidationMessage, IReadOnlyList<ReviewPlanSection> Sections, string? PlanDigest = null,
+    IReadOnlyList<ProposedStageTerms>? Stages = null);
 
 public static class CompleteProjectPlan
 {
@@ -76,15 +77,26 @@ public static class CompleteProjectPlan
         var finance = steps.GetProperty("3");
         Property(steps, "4", out var reporting);
 
+        var stageRows = Rows(execution, PhaseFields);
+        var stages = stageRows.Select(row =>
+        {
+            // Validate() already requires all phase cells and exact valid amounts.
+            string Value(int index) => row.Fields[index].Value!;
+            if (!TryRial(Value(7), out var budget) || !TryRial(Value(8), out var payment))
+                throw new InvalidOperationException("Validated phase amount could not be reproduced.");
+            return new ProposedStageTerms(row.Number, Value(0), Value(1), Value(2), Value(3),
+                Value(4), Value(5), Value(6), budget.ToString(CultureInfo.InvariantCulture),
+                payment.ToString(CultureInfo.InvariantCulture), Value(9));
+        }).ToArray();
         return new(version.Id, version.VersionNumber, true, null,
         [
             new("اطلاعات پایه", Fields(basic, ["عنوان پروژه", "حوزه اثر اجتماعی", "موقعیت / منطقه اجرا", "جامعه هدف", "مسئله مشخص"]), []),
-            new("راهکار و مراحل اجرا", Fields(execution, ["راهکار اجرایی"]), Rows(execution, PhaseFields)),
+            new("راهکار و مراحل اجرا", Fields(execution, ["راهکار اجرایی"]), stageRows),
             new("بودجه و شرایط پرداخت پیشنهادی", Fields(finance, ["بودجه کل پروژه (تومان)", "توضیح بودجه", "شرایط پیش‌پرداخت پروژه"]), []),
             new("شاخص‌های تکمیلی پروژه", [], Rows(finance, ["عنوان شاخص", "مقدار هدف", "واحد سنجش", "روش سنجش"])),
             new("ردیف‌های هزینه ثبت‌شده", [], Rows(finance, ["شرح هزینه", "مرحله مرتبط", "مبلغ (تومان)"])),
             new("ریسک و برنامه گزارش‌دهی", Fields(reporting, ["ریسک‌های اصلی و راهکار کاهش", "زمان ارسال گزارش", "نوع مستندات"]), [])
-        ]);
+        ], ProjectPlanFingerprint.Compute(version), stages);
     }
 
     private static ReviewPlanField[] Fields(JsonElement source, string[] labels) =>

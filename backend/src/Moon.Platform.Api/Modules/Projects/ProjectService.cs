@@ -343,6 +343,8 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
                 project.SubmittedAtUtc,
                 project.CurrentVersionNumber,
                 currentVersion.IsLocked,
+                VersionId = currentVersion.Id,
+                PlanDigest = requireCompletePlan ? ProjectPlanFingerprint.Compute(currentVersion) : null,
                 currentVersion.FundingTargetMinor,
                 currentVersion.FundingTargetCurrency
             }),

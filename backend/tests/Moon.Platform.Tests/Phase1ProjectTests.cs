@@ -216,7 +216,10 @@ public sealed class Phase1ProjectTests : IAsyncLifetime
         Assert.True(submitted.Succeeded);
         Assert.Equal(ProjectStatuses.Submitted,submitted.Project!.Status);
         Assert.True(submitted.Project.Versions.Single(x=>x.VersionId==current.VersionId).IsLocked);
-        Assert.Single(await db.AuditEvents.Where(x=>x.Action=="project.submitted").ToListAsync());
+        var audit=Assert.Single(await db.AuditEvents.Where(x=>x.Action=="project.submitted").ToListAsync());
+        using var payload=System.Text.Json.JsonDocument.Parse(audit.AfterJson!);
+        var stored=await db.ProjectVersions.AsNoTracking().SingleAsync(x=>x.Id==current.VersionId);
+        Assert.Equal(ProjectPlanFingerprint.Compute(stored),payload.RootElement.GetProperty("PlanDigest").GetString());
     }
 
     private MoonDbContext CreateDbContext()

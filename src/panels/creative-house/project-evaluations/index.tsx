@@ -12,8 +12,8 @@ type Row={projectId:string;versionId:string;versionNumber:number;title:string;de
 type Page={items:Row[];total:number;page:number;pageSize:number};
 type PlanField={label:string;value:string|null};
 type PlanRow={number:number;fields:PlanField[]};
-type SubmittedPlan={versionId:string;versionNumber:number;structurallyComplete:boolean;validationMessage:string|null;sections:{title:string;fields:PlanField[];rows:PlanRow[]}[]};
-type Review={projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null};
+type SubmittedPlan={versionId:string;versionNumber:number;structurallyComplete:boolean;validationMessage:string|null;planDigest:string|null;sections:{title:string;fields:PlanField[];rows:PlanRow[]}[]};
+type Review={projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null;decisionAdmission:{approvalEnabled:boolean;publicationEnabled:boolean;associationMatchesVersion:boolean;blockers:string[]}};
 async function read<T>(path:string,signal:AbortSignal):Promise<T>{
   const session=await getValidSession();
   if(!session)throw new Error("missing_session");
@@ -68,6 +68,10 @@ const assignmentBlockerLabels=new Map([
   ["current_submitted_version_not_available","نسخه جاری ارسال‌شده و قفل‌شده در دسترس نیست."],
   ["existing_immutable_association","رکورد انتساب غیرقابل‌تغییر موجود است."],
   ["complete_submitted_plan_not_available","ساختار کامل طرح ارسال‌شده در دسترس نیست."],
+  ["project_decision_contract_pending","قرارداد ثبت تصمیم نهایی پروژه تکمیل نشده است."],
+  ["current_version_association_not_established","انتساب سازمان به نسخه جاری احراز نشده است."],
+  ["recorded_recipient_not_active_candidate","سازمان ثبت‌شده در فهرست سازمان‌های فعال نیست."],
+  ["historical_decision_requires_review","تصمیم تاریخی پروژه نیازمند بررسی مستقل است."],
   ["legacy_financial_evidence_present","شواهد مالی قدیمی نیازمند بررسی مستقل است."]
 ]);
 function PlanFields({fields}:{fields:PlanField[]}){
@@ -78,6 +82,7 @@ function PlanReview({plan}:{plan:SubmittedPlan}){
     <h2>طرح اجرایی و مالی نسخه ارسالی</h2>
     {!plan.structurallyComplete?<p role="alert">ساختار طرح برای بررسی کامل قابل استفاده نیست. {plan.validationMessage??"اطلاعات کافی موجود نیست."}</p>:<>
       <p>ساختار طرح ثبت شده است؛ این وضعیت به معنی تأیید محتوا، بودجه یا شرایط پرداخت نیست.</p>
+      <p>اثر انگشت نسخه طرح: <bdi>{plan.planDigest??"ناموجود"}</bdi></p>
       {plan.sections.map(section=><section className="aineh-plan-section" key={section.title}>
         <h3>{section.title}</h3>
         {section.fields.length>0&&<PlanFields fields={section.fields}/>}
@@ -105,7 +110,10 @@ function Detail({id}:{id:string}){
         ||detail.currentVersion?.versionId!==queued.versionId||detail.currentVersion.versionNumber!==queued.versionNumber
         ||detail.currentVersion.isLocked!==true||detail.assignmentEnabled!==false||!Array.isArray(detail.assignmentBlockers)
         ||!detail.submittedPlan||detail.submittedPlan.versionId!==queued.versionId||detail.submittedPlan.versionNumber!==queued.versionNumber
-        ||!Array.isArray(detail.submittedPlan.sections))throw new Error("stale");
+        ||!Array.isArray(detail.submittedPlan.sections)
+        ||(detail.submittedPlan.structurallyComplete&&!/^[0-9a-f]{64}$/.test(detail.submittedPlan.planDigest??""))
+        ||!detail.decisionAdmission||detail.decisionAdmission.approvalEnabled!==false
+        ||detail.decisionAdmission.publicationEnabled!==false||!Array.isArray(detail.decisionAdmission.blockers))throw new Error("stale");
       if(!controller.signal.aborted){setRow(page.items[0]);setReview(detail);}
     })().catch(()=>{if(!controller.signal.aborted)setError(true);});
     return ()=>controller.abort();
@@ -118,6 +126,7 @@ function Detail({id}:{id:string}){
       <h2>انتساب ثبت‌شده سازمان</h2>{review.recordedAssociation?<dl><dt>سازمان</dt><dd>{review.candidates.find(x=>x.organizationId===review.recordedAssociation!.registeredOrganizationId)?.name??review.recordedAssociation.registeredOrganizationId}</dd><dt>نسخه مبنای انتساب</dt><dd>{fa.format(review.recordedAssociation.reviewedVersionNumber)}</dd><dt>شناسه انتساب</dt><dd><bdi>{review.recordedAssociation.associationId}</bdi></dd></dl>:<p>رکورد انتساب یافت نشد؛ وضعیت تاریخی نامعلوم است.</p>}
       <h2>سوابق ثبت‌شده مالی (صرفاً شواهد)</h2><dl>{[["تعهد مشارکت",review.legacyEvidence.hasCommitments],["رکورد پرداخت",review.legacyEvidence.hasPaymentRecords],["نشانه تأیید",review.legacyEvidence.hasVerifiedStateOrTimestamp],["نشانه تسویه",review.legacyEvidence.hasReconciledStateOrTimestamp]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value?"وجود دارد":"در داده فعلی یافت نشد"}</dd></div>)}</dl>
       <h2>موانع فعال‌سازی انتساب</h2><ul>{review.assignmentBlockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
+      <h2>آمادگی تصمیم نهایی و انتشار</h2><ul>{review.decisionAdmission.blockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
       <p>انتساب سازمان، تأیید و انتشار در این صفحه هنوز فعال نیست. نبود رکورد مالی به معنی مجاز بودن انتساب نیست.</p>
     </>}
   </section>;
