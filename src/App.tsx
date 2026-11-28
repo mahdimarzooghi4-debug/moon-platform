@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { BrowserRouter, useLocation } from "react-router-dom";
 import { AppProviders } from "./app/AppProviders";
 import { AppRouter } from "./app/router";
 import { AuthGate } from "./auth/AuthGate";
@@ -25,13 +26,11 @@ const FUND_MANAGER_FINANCIAL_HISTORY_DETAIL_PATH = "/panel/fund-manager/financia
 const FUND_MANAGER_FINANCIALS_PATH = "/panel/fund-manager/financials";
 
 export default function App() {
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+  return <BrowserRouter><AppShell /></BrowserRouter>;
+}
 
-  useEffect(() => {
-    const syncPathname = () => setPathname(window.location.pathname);
-    window.addEventListener("popstate", syncPathname);
-    return () => window.removeEventListener("popstate", syncPathname);
-  }, []);
+function AppShell() {
+  const { pathname } = useLocation();
 
   useEffect(() => {
     const isPublicPage = !pathname.startsWith("/panel/");

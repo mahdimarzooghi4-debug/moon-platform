@@ -1,5 +1,5 @@
 import { Link, useLocation } from "react-router-dom";
-import { clearSession } from "../../../auth/oidc";
+import { logout } from "../../../auth/oidc";
 
 const ASSET_ROOT = "/assets/admin-panel";
 
@@ -40,8 +40,7 @@ export function AdminSidebar({ active }: AdminSidebarProps) {
   const { pathname } = useLocation();
   const selected = pathname === "/panel/admin/company-applications" ? "companies" : active;
   const handleLogout = () => {
-    clearSession();
-    window.location.assign("/auth");
+    logout();
   };
 
   return (

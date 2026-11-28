@@ -65,4 +65,41 @@ try {
     await page.locator(".mah-auth-entry").waitFor({state:"visible"});
     assert.equal(await page.locator("#app").evaluate(el=>getComputedStyle(el).paddingBlockStart),"0px","auth unaffected");
   } finally {await page.close();}
+
+  // Mock-only authorization regression, no dev preview and no live identity provider.
+  const authPage=await browser.newPage({viewport:{width:1440,height:900}});
+  try {
+    let deny=false;
+    let blockedRequest;
+    let release;
+    const pending=new Promise(resolve=>{release=resolve;});
+    await authPage.addInitScript(()=>{
+      sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-token",expiresAt:Date.now()+600000,roles:["company"]}));
+    });
+    const identity={userId:"fixture-user",externalSubject:"fixture",isActive:true,identityRoles:[],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-company",organizationName:"Fixture company",organizationType:"company",roleCode:"company",roleName:"Company"}]};
+    await authPage.route("**/*",async route=>{
+      const url=new URL(route.request().url());
+      if(url.pathname==="/api/v1/me"){
+        if(deny){blockedRequest=true;await pending;return route.fulfill({json:{...identity,isActive:false}});}
+        return route.fulfill({json:identity});
+      }
+      if(url.pathname==="/api/v1/public/projects")return route.fulfill({json:[]});
+      if(url.origin!==base)return route.abort();
+      if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});
+      return route.continue();
+    });
+    await authPage.goto(base+"/panel/company",{waitUntil:"domcontentloaded"});
+    await authPage.getByText("Fixture company",{exact:true}).first().waitFor({state:"visible"});
+    deny=true;
+    await authPage.locator('.company-nav a[href="/panel/company/projects"]').click();
+    await authPage.waitForURL("**/panel/company/projects");
+    await authPage.getByText("در حال بررسی دسترسی امن...",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await authPage.locator(".company-panel-shell").count(),0,"prior authorization cannot mount a new protected route");
+    for(let attempt=0;!blockedRequest&&attempt<50;attempt++)await new Promise(resolve=>setTimeout(resolve,20));
+    assert.ok(blockedRequest,"navigation requested fresh identity");
+    release();
+    await authPage.waitForURL("**/auth?error=forbidden");
+    assert.equal(await authPage.locator(".company-panel-shell").count(),0,"revoked account cannot render company workspace");
+  } finally {await authPage.close();}
+
 } finally {await browser.close();}

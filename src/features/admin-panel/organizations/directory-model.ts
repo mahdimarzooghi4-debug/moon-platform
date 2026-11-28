@@ -10,7 +10,12 @@ export function directoryKind(type: string): DirectoryKind | null {
   return null;
 }
 export function statusLabel(status: string): string {
-  return ({active:"فعال",inactive:"غیرفعال",pending_activation:"در انتظار فعال‌سازی"} as Record<string,string>)[status] ?? status;
+  switch (status) {
+    case "active": return "فعال";
+    case "inactive": return "غیرفعال";
+    case "pending_activation": return "در انتظار فعال‌سازی";
+    default: return status;
+  }
 }
 export function filterDirectory(items: AdminOrganization[], kind: DirectoryKind, query: string, status: string) {
   const term = query.trim().toLocaleLowerCase("fa");

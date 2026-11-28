@@ -1,5 +1,5 @@
 import { lazy, Suspense, useLayoutEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import MobilePublicHeader from "../shared/MobilePublicHeader";
 const CompanyRegistrationPage = lazy(() => import("../features/company-registration/LiveRegistration"));
 import StartupRegistrationPage from "../features/startup-registration";
@@ -172,7 +172,7 @@ function RoutedMobilePublicHeader() {
 
 export function AppRouter() {
   return (
-    <BrowserRouter>
+    <>
       <RoutedMobilePublicHeader />
       <Routes>
         <Route path="/" element={lazyElement(LandingPage)} />
@@ -375,6 +375,6 @@ export function AppRouter() {
         <Route path="/projects/:projectId" element={lazyElement(ProjectDetailsPage)} />
         <Route path="*" element={lazyElement(NotFoundPage)} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
 }

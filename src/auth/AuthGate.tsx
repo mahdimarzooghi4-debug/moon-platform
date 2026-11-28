@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { useEffect, useState } from "react";
+import { useLocation } from "react-router-dom";
 import {
   getCurrentIdentity,
   panelRolesFromIdentity,
@@ -157,7 +158,7 @@ function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathn
 }
 
 export function AuthGate({ children }: { children: ReactNode }) {
-  const pathname = window.location.pathname;
+  const { pathname } = useLocation();
 
   if (pathname === "/auth/callback") {
     return <CallbackScreen />;
@@ -171,5 +172,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
-  return <ProtectedPanelGate pathname={pathname}>{children}</ProtectedPanelGate>;
+  return <ProtectedPanelGate key={pathname} pathname={pathname}>{children}</ProtectedPanelGate>;
 }

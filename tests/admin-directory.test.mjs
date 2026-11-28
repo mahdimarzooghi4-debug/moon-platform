@@ -17,4 +17,6 @@ test("directory separates actual registered types without remapping legacy roles
  assert.equal(statusLabel("inactive"),"غیرفعال");
  assert.equal(statusLabel("pending_activation"),"در انتظار فعال‌سازی");
  assert.equal(statusLabel("unrecognized"),"unrecognized");
+ assert.equal(statusLabel("constructor"),"constructor");
+ assert.equal(statusLabel("__proto__"),"__proto__");
 });
