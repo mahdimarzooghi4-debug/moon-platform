@@ -10,7 +10,7 @@ const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
 const fa=new Intl.NumberFormat("fa-IR");
 type Row={projectId:string;versionId:string;versionNumber:number;title:string;description:string;startupId:string;startupName:string;submittedAtUtc:string|null;fundingTargetMinor:number|null;fundingTargetCurrency:string|null;status:string};
 type Page={items:Row[];total:number;page:number;pageSize:number};
-type Review={projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean};
+type Review={projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[]};
 async function read<T>(path:string,signal:AbortSignal):Promise<T>{
   const session=await getValidSession();
   if(!session)throw new Error("missing_session");
@@ -58,6 +58,14 @@ function Queue(){
     {result&&<nav aria-label="صفحه‌بندی">{page>1&&<button onClick={()=>setPage(x=>x-1)}>قبلی</button>}{page*result.pageSize<result.total&&<button onClick={()=>setPage(x=>x+1)}>بعدی</button>}</nav>}
   </section>;
 }
+const assignmentBlockerLabels=new Map([
+  ["principal_authority_contract_pending","قرارداد احراز اختیار مدیر اصلی آینه تکمیل نشده است."],
+  ["assignment_transition_contract_pending","زمان و شرایط مجاز ثبت انتساب تعیین نشده است."],
+  ["historical_participation_assessment_pending","ارزیابی معتبر سوابق مشارکت مالی تکمیل نشده است."],
+  ["current_submitted_version_not_available","نسخه جاری ارسال‌شده و قفل‌شده در دسترس نیست."],
+  ["existing_immutable_association","رکورد انتساب غیرقابل‌تغییر موجود است."],
+  ["legacy_financial_evidence_present","شواهد مالی قدیمی نیازمند بررسی مستقل است."]
+]);
 function Detail({id}:{id:string}){
   const [row,setRow]=useState<Row|null>(null);
   const [review,setReview]=useState<Review|null>(null);
@@ -68,7 +76,10 @@ function Detail({id}:{id:string}){
       const page=await read<Page>("/api/v1/creative-house/project-review-queue?projectId="+encodeURIComponent(id),controller.signal);
       if(page.items.length!==1)throw new Error("not_in_queue");
       const detail=await read<Review>("/api/v1/creative-house/project-organization-review/"+encodeURIComponent(id),controller.signal);
-      if(detail.projectId!==id||detail.startupOrganizationId!==page.items[0].startupId||detail.projectStatus!=="submitted")throw new Error("stale");
+      const queued=page.items[0];
+      if(queued.projectId!==id||detail.projectId!==id||detail.startupOrganizationId!==queued.startupId||detail.projectStatus!=="submitted"
+        ||detail.currentVersion?.versionId!==queued.versionId||detail.currentVersion.versionNumber!==queued.versionNumber
+        ||detail.currentVersion.isLocked!==true||detail.assignmentEnabled!==false||!Array.isArray(detail.assignmentBlockers))throw new Error("stale");
       if(!controller.signal.aborted){setRow(page.items[0]);setReview(detail);}
     })().catch(()=>{if(!controller.signal.aborted)setError(true);});
     return ()=>controller.abort();
@@ -77,7 +88,9 @@ function Detail({id}:{id:string}){
     {error?<p role="alert">پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود.</p>:!row||!review?<p role="status">در حال دریافت پرونده…</p>:<>
       <h2>{row.title}</h2><p>استارتاپ: {row.startupName}</p><p>نسخه ثبت‌شده: {fa.format(row.versionNumber)} / <bdi>{row.versionId}</bdi></p><p>هدف مالی: {amount(row)}</p><p className="whitespace-pre-wrap break-words">{row.description}</p>
       <h2>سازمان‌های ثبت‌شده قابل بررسی</h2>{review.candidates.length===0?<p>موردی ثبت نشده است.</p>:<ul>{review.candidates.map(x=><li key={x.organizationId}>{x.name}</li>)}</ul>}
+      <h2>انتساب ثبت‌شده سازمان</h2>{review.recordedAssociation?<dl><dt>سازمان</dt><dd>{review.candidates.find(x=>x.organizationId===review.recordedAssociation!.registeredOrganizationId)?.name??review.recordedAssociation.registeredOrganizationId}</dd><dt>نسخه مبنای انتساب</dt><dd>{fa.format(review.recordedAssociation.reviewedVersionNumber)}</dd><dt>شناسه انتساب</dt><dd><bdi>{review.recordedAssociation.associationId}</bdi></dd></dl>:<p>رکورد انتساب یافت نشد؛ وضعیت تاریخی نامعلوم است.</p>}
       <h2>سوابق ثبت‌شده مالی (صرفاً شواهد)</h2><dl>{[["تعهد مشارکت",review.legacyEvidence.hasCommitments],["رکورد پرداخت",review.legacyEvidence.hasPaymentRecords],["نشانه تأیید",review.legacyEvidence.hasVerifiedStateOrTimestamp],["نشانه تسویه",review.legacyEvidence.hasReconciledStateOrTimestamp]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value?"وجود دارد":"در داده فعلی یافت نشد"}</dd></div>)}</dl>
+      <h2>موانع فعال‌سازی انتساب</h2><ul>{review.assignmentBlockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
       <p>انتساب سازمان، تأیید و انتشار در این صفحه هنوز فعال نیست. نبود رکورد مالی به معنی مجاز بودن انتساب نیست.</p>
     </>}
   </section>;

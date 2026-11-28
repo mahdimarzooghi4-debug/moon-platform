@@ -10,9 +10,11 @@ public sealed record ProjectOrganizationCandidate(Guid OrganizationId, string Na
 public sealed record LegacyParticipationEvidence(bool HasCommitments, bool HasPaymentRecords,
     bool HasVerifiedStateOrTimestamp, bool HasReconciledStateOrTimestamp);
 public sealed record RecordedReceivingOrganization(Guid AssociationId, Guid RegisteredOrganizationId, int ReviewedVersionNumber);
+public sealed record OrganizationReviewVersion(Guid VersionId, int VersionNumber, bool IsLocked);
 public sealed record ProjectOrganizationReviewView(Guid ProjectId, Guid StartupOrganizationId, string ProjectStatus,
     IReadOnlyList<ProjectOrganizationCandidate> Candidates, LegacyParticipationEvidence LegacyEvidence,
-    bool AssignmentEnabled, RecordedReceivingOrganization? RecordedAssociation = null);
+    bool AssignmentEnabled, RecordedReceivingOrganization? RecordedAssociation = null,
+    OrganizationReviewVersion? CurrentVersion = null, IReadOnlyList<string>? AssignmentBlockers = null);
 
 public static class ProjectOrganizationReviewEndpoints
 {
@@ -60,9 +62,13 @@ public static class ProjectOrganizationReviewEndpoints
             from p in db.Projects.AsNoTracking()
             join owner in db.Organizations.AsNoTracking() on p.OrganizationId equals owner.Id
             where p.Id == projectId && owner.Type == "startup"
-            select new { p.Id, p.OrganizationId, p.Status }).SingleOrDefaultAsync(ct);
+            select new { p.Id, p.OrganizationId, p.Status, p.CurrentVersionNumber }).SingleOrDefaultAsync(ct);
         if (project is null) return Results.NotFound();
 
+        var version = await db.ProjectVersions.AsNoTracking()
+            .Where(x => x.ProjectId == projectId && x.VersionNumber == project.CurrentVersionNumber)
+            .Select(x => new OrganizationReviewVersion(x.Id, x.VersionNumber, x.IsLocked && x.LockedAtUtc != null))
+            .SingleOrDefaultAsync(ct);
         var candidates = await db.Organizations.AsNoTracking()
             .Where(x => x.Status == "active" && (x.Type == "supervisor" || x.Type == "emdad"))
             .OrderBy(x => x.Name).ThenBy(x => x.Id)
@@ -81,10 +87,20 @@ public static class ProjectOrganizationReviewEndpoints
         var association = await db.ProjectReceivingOrganizations.AsNoTracking().Where(x => x.ProjectId == projectId)
             .Select(x => new RecordedReceivingOrganization(x.AssociationId, x.RegisteredOrganizationId, x.ReviewedVersionNumber))
             .SingleOrDefaultAsync(ct);
+        // These are known missing contracts, not a computed eligibility decision.
+        // No evidence assessment or principal designation is inferred from current roles.
+        List<string> blockers = ["principal_authority_contract_pending", "assignment_transition_contract_pending",
+            "historical_participation_assessment_pending"];
+        if (version is null || !version.IsLocked || project.Status != ProjectStatuses.Submitted)
+            blockers.Add("current_submitted_version_not_available");
+        if (association is not null)
+            blockers.Add("existing_immutable_association");
+        if (evidence.HasCommitments || evidence.HasPaymentRecords || evidence.HasVerifiedStateOrTimestamp || evidence.HasReconciledStateOrTimestamp)
+            blockers.Add("legacy_financial_evidence_present");
         await tx.CommitAsync(ct);
         // This is observed historical evidence, not a lock decision, assignment
         // permission, official account verification, or proof of absence of money.
         return Results.Ok(new ProjectOrganizationReviewView(project.Id, project.OrganizationId, project.Status,
-            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association));
+            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association, CurrentVersion: version, AssignmentBlockers: blockers));
     }
 }

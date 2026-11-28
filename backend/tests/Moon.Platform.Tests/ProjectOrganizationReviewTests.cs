@@ -40,6 +40,9 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         var other = new Project { OrganizationId=owner.Id, CreatedBySubject="fixture-startup" };
         db.Organizations.AddRange(house,owner,org,inactive);
         db.Users.Add(user); db.Memberships.Add(member); db.Projects.AddRange(project,other);
+        var version=new ProjectVersion {ProjectId=project.Id,VersionNumber=1,Title="Fixture reviewed",CreatedBySubject="fixture-startup",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
+        db.ProjectVersions.Add(version);
+        project.Status=ProjectStatuses.Submitted; project.SubmittedAtUtc=DateTimeOffset.UtcNow;
         await db.SaveChangesAsync();
         async Task<IResult> Read(Guid id, string role=SystemRoles.ProductOwner)
         {
@@ -56,6 +59,11 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.Equal(org.Id,Assert.Single(empty.Candidates).OrganizationId);
         Assert.False(empty.AssignmentEnabled);
         Assert.Null(empty.RecordedAssociation);
+        Assert.Equal(new OrganizationReviewVersion(version.Id,1,true),empty.CurrentVersion);
+        Assert.Contains("principal_authority_contract_pending",empty.AssignmentBlockers!);
+        Assert.Contains("assignment_transition_contract_pending",empty.AssignmentBlockers!);
+        Assert.Contains("historical_participation_assessment_pending",empty.AssignmentBlockers!);
+        Assert.DoesNotContain("legacy_financial_evidence_present",empty.AssignmentBlockers!);
         Assert.False(empty.LegacyEvidence.HasPaymentRecords);
         var commitment=new FundingCommitment { ProjectId=project.Id, CommittedBySubject="fixture-contributor",
             AmountMinor=100, Currency="IRR", IdempotencyKey="fixture-commitment" };
@@ -77,9 +85,19 @@ public sealed class ProjectOrganizationReviewTests : IAsyncLifetime
         Assert.True(verified.LegacyEvidence.HasVerifiedStateOrTimestamp);
         Assert.False(verified.LegacyEvidence.HasReconciledStateOrTimestamp);
         Assert.False(verified.AssignmentEnabled);
+        Assert.Contains("legacy_financial_evidence_present",verified.AssignmentBlockers!);
         Assert.False((await View(other.Id)).LegacyEvidence.HasCommitments);
         Assert.Null((await View(other.Id)).RecordedAssociation);
         Assert.Empty(await db.ProjectReceivingOrganizations.ToListAsync());
+        var recorded=new ProjectReceivingOrganization {ProjectId=project.Id,RegisteredOrganizationId=org.Id,
+            ReviewedVersionNumber=1,SelectedBySubject=user.ExternalSubject,CorrelationId="fixture-recorded",SelectedAtUtc=DateTimeOffset.UtcNow};
+        db.ProjectReceivingOrganizations.Add(recorded);await db.SaveChangesAsync();
+        var withAssociation=await View(project.Id);
+        Assert.Equal(new RecordedReceivingOrganization(recorded.AssociationId,org.Id,1),withAssociation.RecordedAssociation);
+        Assert.Contains("existing_immutable_association",withAssociation.AssignmentBlockers!);
+        Assert.False(withAssociation.AssignmentEnabled);
+        Assert.Null((await View(other.Id)).RecordedAssociation);
+        Assert.Null((await View(other.Id)).CurrentVersion);
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(project.Id,SystemRoles.SystemAdmin));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(project.Id,SystemRoles.Evaluator));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NotFound>(await Read(Guid.NewGuid()));
