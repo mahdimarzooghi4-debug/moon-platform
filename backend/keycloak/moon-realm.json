@@ -14,7 +14,6 @@
       { "name": "startup" },
       { "name": "finance" },
       { "name": "supervisor" },
-      { "name": "auditor" },
       { "name": "system_admin" }
     ]
   },
@@ -43,6 +42,9 @@
       "webOrigins": [
         "http://localhost:5173"
       ],
+      "attributes": {
+        "post.logout.redirect.uris": "http://localhost:5173/auth"
+      },
       "protocolMappers": [
         {
           "name": "moon-realm-roles",

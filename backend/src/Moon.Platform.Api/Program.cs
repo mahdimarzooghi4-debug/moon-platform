@@ -1,3 +1,4 @@
+using Moon.Platform.Api.Modules.Support;
 using System.Security.Claims;
 using MassTransit;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -19,6 +20,7 @@ using Moon.Platform.Api.Modules.Execution;
 using Moon.Platform.Api.Modules.Funding;
 using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Modules.StartupRegistration;
+using Moon.Platform.Api.Modules.CompanyRegistration;
 using Moon.Platform.Api.Modules.Projects;
 using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
@@ -214,6 +216,8 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddHttpClient<SmsIrProvider>(client => client.Timeout = TimeSpan.FromSeconds(10));
+if (builder.Configuration.GetValue<bool>("ExternalServices:Sms:RegistrationNotificationsEnabled"))
+    builder.Services.AddHostedService<RegistrationSmsDispatcher>();
 builder.Services.AddScoped<ISmsProvider>(services =>
     string.Equals(builder.Configuration["ExternalServices:Sms:Provider"], "SmsIr", StringComparison.OrdinalIgnoreCase)
         ? services.GetRequiredService<SmsIrProvider>()
@@ -298,6 +302,9 @@ app.MapGet("/api/v1/organizations/{organizationId:guid}/access", (Guid organizat
 })).RequireAuthorization(OrganizationPolicies.Member);
 
 app.MapStartupRegistrationEndpoints();
+app.MapCompanyRegistrationEndpoints();
+app.MapCompanyApplicationReviewEndpoints();
+app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
