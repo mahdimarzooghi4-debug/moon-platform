@@ -10,3 +10,5 @@
 .moon-organization-card{padding:16px;background:white;border:1px solid #e4ebf1;border-radius:12px;overflow-wrap:anywhere}
 .moon-organization-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
 @media(max-width:767px){.moon-organization-shell{margin-top:16px;flex-direction:column}.moon-organization-sidebar{flex-basis:auto}.moon-organization-main{padding:16px}}
+
+.moon-organization-sidebar nav{display:flex;flex-direction:column;width:100%;gap:4px;text-align:right}.moon-organization-sidebar nav a{padding:8px 10px;border-radius:8px;color:white;text-decoration:none}.moon-organization-sidebar nav a[aria-current=page]{background:#2094e3}.moon-organization-card a{display:inline-block;color:#1267a5;margin-top:8px}.moon-organization-card p{margin:8px 0}

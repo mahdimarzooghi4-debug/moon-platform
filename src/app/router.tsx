@@ -45,7 +45,6 @@ const PrivacyPolicyPage = lazy(() => import("../privacy-policy"));
 const TermsPage = lazy(() => import("../terms"));
 const Article172GuidePage = lazy(() => import("../article-172-guide"));
 const CompanyCertificateUnavailablePage = lazy(() => import("../features/article-172/Unavailable").then(module => ({ default: module.CompanyCertificateUnavailable })));
-const EmdadCertificateUnavailablePage = lazy(() => import("../features/article-172/Unavailable").then(module => ({ default: module.EmdadCertificateUnavailable })));
 const SearchResultsPage = lazy(() => import("../search-results"));
 const SearchResultsInitialPage = lazy(() => import("../search-results/states/initial"));
 const SearchResultsLoadingPage = lazy(() => import("../search-results/states/loading"));
@@ -146,18 +145,6 @@ const FundManagerProfitSplitDetailPage = lazy(() => import("../panels/fund-manag
 const FundManagerReportsPage = lazy(() => import("../panels/fund-manager/reports"));
 
 const OrganizationPanelPage = lazy(() => import("../panels/organization"));
-const EmdadDashboardPage = lazy(() => import("../panels/emdad"));
-const EmdadReleaseRequestsPage = lazy(() => import("../panels/emdad/release-requests"));
-const EmdadReleaseRequestDetailPage = lazy(() => import("../panels/emdad/release-requests/detail"));
-const EmdadReleaseSuccessPage = lazy(() => import("../panels/emdad/release-requests/success"));
-const EmdadPaymentHistoryPage = lazy(() => import("../panels/emdad/payment-history"));
-const EmdadPaymentDetailPage = lazy(() => import("../panels/emdad/payment-history/detail"));
-const EmdadFinancialReportsPage = lazy(() => import("../panels/emdad/financial-reports"));
-const EmdadFundSynergyPage = lazy(() => import("../panels/emdad/fund-synergy"));
-const EmdadFundSynergyAllocationPage = lazy(() => import("../panels/emdad/fund-synergy/allocation"));
-const EmdadFundSynergySuccessPage = lazy(() => import("../panels/emdad/fund-synergy/success"));
-const EmdadFundSynergyHistoryPage = lazy(() => import("../panels/emdad/fund-synergy-history"));
-const EmdadFundReturnsPage = lazy(() => import("../panels/emdad/fund-returns"));
 
 function lazyElement(Page: React.LazyExoticComponent<React.ComponentType>) {
   return (
@@ -349,21 +336,24 @@ export function AppRouter() {
         <Route path="/panel/fund-manager/reports" element={lazyElement(FundManagerReportsPage)} />
 
         <Route path="/panel/organization" element={lazyElement(OrganizationPanelPage)} />
-        <Route path="/panel/emdad" element={lazyElement(EmdadDashboardPage)} />
-        <Route path="/panel/emdad/release-requests" element={lazyElement(EmdadReleaseRequestsPage)} />
-        <Route path="/panel/emdad/release-requests/detail" element={lazyElement(EmdadReleaseRequestDetailPage)} />
-        <Route path="/panel/emdad/release-requests/success" element={lazyElement(EmdadReleaseSuccessPage)} />
-        <Route path="/panel/emdad/article172-approvals" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/article172-approvals/detail" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/article172-approvals/success" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/payment-history" element={lazyElement(EmdadPaymentHistoryPage)} />
-        <Route path="/panel/emdad/payment-history/detail" element={lazyElement(EmdadPaymentDetailPage)} />
-        <Route path="/panel/emdad/financial-reports" element={lazyElement(EmdadFinancialReportsPage)} />
-        <Route path="/panel/emdad/fund-synergy" element={lazyElement(EmdadFundSynergyPage)} />
-        <Route path="/panel/emdad/fund-synergy/allocation" element={lazyElement(EmdadFundSynergyAllocationPage)} />
-        <Route path="/panel/emdad/fund-synergy/success" element={lazyElement(EmdadFundSynergySuccessPage)} />
-        <Route path="/panel/emdad/fund-synergy/history" element={lazyElement(EmdadFundSynergyHistoryPage)} />
-        <Route path="/panel/emdad/fund-returns" element={lazyElement(EmdadFundReturnsPage)} />
+        <Route path="/panel/organization/:section" element={lazyElement(OrganizationPanelPage)} />
+        <Route path="/panel/emdad/fund-payments" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/*" element={<Navigate to="/panel/organization/unavailable" replace />} />
+        <Route path="/panel/emdad" element={<Navigate to="/panel/organization" replace />} />
+        <Route path="/panel/emdad/release-requests" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests/detail" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests/success" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/article172-approvals" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/article172-approvals/detail" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/article172-approvals/success" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/payment-history" element={<Navigate to="/panel/organization/transactions" replace />} />
+        <Route path="/panel/emdad/payment-history/detail" element={<Navigate to="/panel/organization/transactions" replace />} />
+        <Route path="/panel/emdad/financial-reports" element={<Navigate to="/panel/organization/reports" replace />} />
+        <Route path="/panel/emdad/fund-synergy" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/allocation" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/success" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/history" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-returns" element={<Navigate to="/panel/organization/retired-fund" replace />} />
 
         <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/fund-released" element={lazyElement(StartupProjectStageFundReleasedPage)} />
         <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/evaluation/approved" element={lazyElement(StartupProjectStageEvaluationPage)} />
