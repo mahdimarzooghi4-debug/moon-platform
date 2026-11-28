@@ -162,6 +162,9 @@ public static class AdminAccessEndpoints
             }
         });
 
+        // Inventory only. A system administrator claim is not principal designation.
+        group.MapGet("/aineh-principal-inventory", AinehPrincipalInventoryEndpoints.ReadAsync);
+
         group.MapGet("/roles", async Task<IResult> (
             IAdminAccessService adminAccess,
             CancellationToken cancellationToken) =>

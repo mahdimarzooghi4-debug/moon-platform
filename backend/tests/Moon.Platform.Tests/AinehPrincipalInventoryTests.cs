@@ -1,0 +1,89 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Identity;
+using Xunit;
+
+namespace Moon.Platform.Tests;
+
+public sealed class AinehPrincipalInventoryTests : IAsyncLifetime
+{
+    private MoonDbContext Db() => new(new DbContextOptionsBuilder<MoonDbContext>()
+        .UseNpgsql(Environment.GetEnvironmentVariable("TEST_POSTGRES") ??
+            "Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-local-only").Options);
+
+    public async Task InitializeAsync()
+    {
+        await using var db=Db();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await using var db=Db();
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    private static ClaimsPrincipal Principal(string subject, string role) =>
+        new(new ClaimsIdentity([new Claim("sub",subject), new Claim("roles",role)],"fixture"));
+
+    [Fact]
+    public async Task InventoryRequiresActiveSignedAdminAndNeverInfersPrincipalAuthority()
+    {
+        await using var db=Db();
+        var admin=new AppUser {ExternalSubject="admin-fixture"};
+        var owner=new AppUser {ExternalSubject="owner-fixture",DisplayName="Owner"};
+        var second=new AppUser {ExternalSubject="second-fixture",DisplayName="Second"};
+        var disabled=new AppUser {ExternalSubject="disabled-fixture",IsActive=false};
+        var house=new Organization {Name="Aineh",Type="creative_house"};
+        var org=new Organization {Name="Other",Type="supervisor"};
+        db.Users.AddRange(admin,owner,second,disabled);
+        db.Organizations.AddRange(house,org);
+        var first=new Membership {UserId=owner.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId};
+        var other=new Membership {UserId=second.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId};
+        db.Memberships.AddRange(first,other,
+            new Membership {UserId=disabled.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId},
+            new Membership {UserId=owner.Id,OrganizationId=house.Id,RoleId=SystemRoles.EvaluatorId},
+            new Membership {UserId=owner.Id,OrganizationId=org.Id,RoleId=SystemRoles.ProductOwnerId});
+        await db.SaveChangesAsync();
+        async Task<IResult> Read(string subject,string role)
+        {
+            var http=new DefaultHttpContext();
+            var result=await AinehPrincipalInventoryEndpoints.ReadAsync(Principal(subject,role),http,db,CancellationToken.None);
+            Assert.Equal("no-store",http.Response.Headers.CacheControl.ToString());
+            return result;
+        }
+        async Task<AinehPrincipalInventoryView> View() =>
+            Assert.IsType<AinehPrincipalInventoryView>(((IValueHttpResult)await Read(admin.ExternalSubject,SystemRoles.SystemAdmin)).Value);
+
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(owner.ExternalSubject,SystemRoles.ProductOwner));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(disabled.ExternalSubject,SystemRoles.SystemAdmin));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read("unknown",SystemRoles.SystemAdmin));
+        var view=await View();
+        Assert.Equal(house.Id,Assert.Single(view.Contexts).OrganizationId);
+        Assert.Equal(2,view.ActiveCanonicalMemberships.Count);
+        Assert.Contains(view.ActiveCanonicalMemberships,x=>x.MembershipId==first.Id);
+        Assert.Contains(view.ActiveCanonicalMemberships,x=>x.MembershipId==other.Id);
+        Assert.All(view.ActiveCanonicalMemberships,x=>Assert.Equal(house.Id,x.OrganizationId));
+        Assert.False(view.AppointmentEnabled);
+        Assert.Contains("moon_principal_bootstrap_contract_pending",view.Blockers);
+        other.IsActive=false;
+        await db.SaveChangesAsync();
+        var single=await View();
+        Assert.Equal(first.Id,Assert.Single(single.ActiveCanonicalMemberships).MembershipId);
+        Assert.False(single.AppointmentEnabled);
+        house.Status="inactive";
+        await db.SaveChangesAsync();
+        var inactive=await View();
+        Assert.Empty(inactive.ActiveCanonicalMemberships);
+        Assert.Contains("single_active_aineh_context_not_established",inactive.Blockers);
+        house.Status="active";
+        db.Organizations.Add(new Organization {Name="Unexpected second house",Type="creative_house"});
+        await db.SaveChangesAsync();
+        Assert.Contains("single_active_aineh_context_not_established",(await View()).Blockers);
+        Assert.Empty(await db.AuditEvents.ToListAsync());
+        Assert.Equal(5,await db.Memberships.CountAsync());
+    }
+}
