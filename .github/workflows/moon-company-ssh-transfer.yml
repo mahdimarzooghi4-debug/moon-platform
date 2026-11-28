@@ -1,0 +1,239 @@
+name: Moon Company Candidate SSH Transfer
+# One-time operator-authorized transfer only. No docker load, migration or deployment.
+on:
+  pull_request:
+    branches: [feat/keycloak-central-sms-login]
+    paths:
+      - '.github/workflows/moon-company-ssh-transfer.yml'
+permissions: {}
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  transfer-reviewed-candidate:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.number == 324 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'feat/company-registration-foundation'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    permissions:
+      contents: read
+      actions: read
+    env:
+      RELEASE_SHA: f42014fdbdabe4d3a01474a2afb713be57b3669f
+      SOURCE_RUN: '46165863517'
+      SOURCE_ARTIFACT: '15272265170'
+      SOURCE_DIGEST: 5f013d312bccbafe6bd2376c3ee0c81ce9ea215306a3bbd0d2ad7fe5f01641a2
+    steps:
+      - name: Download and verify the original reviewed artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/moon-ssh-transfer"
+          mkdir -p "$out"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN" > "$out/run.json"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT" > "$out/artifact.json"
+          python3 - "$out" <<'PY'
+          import json, os, pathlib, sys
+          p = pathlib.Path(sys.argv[1])
+          run = json.loads((p / "run.json").read_text())
+          artifact = json.loads((p / "artifact.json").read_text())
+          sha = os.environ["RELEASE_SHA"]
+          assert run["id"] == int(os.environ["SOURCE_RUN"])
+          assert run["head_sha"] == sha and run["conclusion"] == "success"
+          assert run["name"] == "Moon SMS Release Bundle"
+          assert artifact["id"] == int(os.environ["SOURCE_ARTIFACT"])
+          assert artifact["name"] == "moon-sms-candidate-" + sha
+          assert artifact["workflow_run"]["id"] == run["id"]
+          assert artifact["workflow_run"]["head_sha"] == sha and artifact["expired"] is False
+          assert artifact["digest"] == "sha256:" + os.environ["SOURCE_DIGEST"]
+          PY
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT/zip" > "$out/artifact.zip"
+          echo "$SOURCE_DIGEST  $out/artifact.zip" | sha256sum -c -
+          test "$(stat -c %s "$out/artifact.zip")" = 653541784
+      - name: Transfer verified ZIP only with strict SSH and resumable rsync
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/moon/.sms-transfer-$RELEASE_SHA"
+          # Dedicated staging path, independent of the operator's existing download.
+          # A completed file is never overwritten.
+          state=$(ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$SOURCE_DIGEST'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir="$1"
+          digest="$2"
+          command -v rsync >/dev/null
+          if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then mkdir -m 700 -- "$dir"; fi
+          test -d "$dir" && test ! -L "$dir" && test -O "$dir"
+          test "$(stat -c %a "$dir")" = 700
+          cd "$dir"
+          for f in artifact.zip artifact.zip.partial; do
+            if [ -e "$f" ] || [ -L "$f" ]; then
+              test -f "$f" && test ! -L "$f" && test -O "$f"
+              test "$(stat -c %a "$f")" = 600
+              test "$(stat -c %h "$f")" = 1
+            fi
+          done
+          if [ -f artifact.zip ]; then
+            echo "$digest  artifact.zip" | sha256sum -c - >/dev/null
+            echo COMPLETE
+          else
+            if [ -f artifact.zip.partial ]; then
+              test "$(stat -c %s artifact.zip.partial)" -le 653541784
+            fi
+            echo PARTIAL
+          fi
+          REMOTE
+          )
+          case "$state" in
+            COMPLETE) echo "Previously transferred artifact verified; no transfer necessary." ;;
+            PARTIAL)
+              # --append-verify preserves the partial file across disconnects and checks
+              # its prefix. The independent pinned full digest is still mandatory.
+              for attempt in 1 2 3; do
+                if rsync --partial --append-verify --chmod=F600 --info=progress2 --outbuf=L --timeout=180 \
+                    -e "ssh -i $keydir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keydir/known_hosts -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4" \
+                    "$RUNNER_TEMP/moon-ssh-transfer/artifact.zip" "$target:$remote/artifact.zip.partial"; then
+                  break
+                else
+                  status=$?
+                  if [ "$attempt" -eq 3 ]; then exit "$status"; fi
+                  case "$status" in 10|12|30|35|255) sleep "$((attempt * 15))" ;; *) exit "$status" ;; esac
+                fi
+              done
+              ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$SOURCE_DIGEST'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir="$1"
+          digest="$2"
+          test -d "$dir" && test ! -L "$dir" && test -O "$dir"
+          test "$(stat -c %a "$dir")" = 700
+          cd "$dir"
+          test -f artifact.zip.partial && test ! -L artifact.zip.partial && test -O artifact.zip.partial
+          test "$(stat -c %a artifact.zip.partial)" = 600
+          test "$(stat -c %h artifact.zip.partial)" = 1
+          test "$(stat -c %s artifact.zip.partial)" = 653541784
+          echo "$digest  artifact.zip.partial" | sha256sum -c -
+          test ! -e artifact.zip && test ! -L artifact.zip
+          # Atomic no-overwrite publication of the verified ZIP.
+          ln -- artifact.zip.partial artifact.zip
+          rm -- artifact.zip.partial
+          echo "REMOTE_ARTIFACT_VERIFIED"
+          REMOTE
+              ;;
+            *) echo "Unexpected remote state; no transfer performed" >&2; exit 1 ;;
+          esac
+          echo "Verified artifact path: $remote/artifact.zip"
+          echo "No images loaded; no runtime changes performed."
+
+      - name: Check out the exact staged candidate for runtime evidence
+        uses: actions/checkout@v4
+        with:
+          ref: f42014fdbdabe4d3a01474a2afb713be57b3669f
+          persist-credentials: false
+      - name: Capture read-only production runtime baseline
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$RELEASE_SHA" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$GITHUB_RUN_ID" =~ ^[0-9]+$ && "$GITHUB_RUN_ATTEMPT" =~ ^[0-9]+$ ]]
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          git diff --quiet
+          git diff --cached --quiet
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          snapshot="/opt/moon/.sms-transfer-$RELEASE_SHA/runtime-baseline-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT.json"
+          # The reviewed script reads only selected nonsecret Docker fields and
+          # saves an exclusive mode-600 snapshot inside the existing private directory.
+          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "python3 - capture --release-sha '$RELEASE_SHA' --snapshot '$snapshot'" \
+            < deploy/production/sms-runtime-baseline.py
+          echo "Private runtime snapshot: $snapshot"
+          echo "No service restarted, image loaded, client changed or migration executed."
+          # Run only the already reviewed production backup and preflight scripts.
+          # Verify their exact bytes against the staged source before invoking them.
+          backup_hash=$(sha256sum deploy/production/backup-databases.sh | cut -d' ' -f1)
+          preflight_hash=$(sha256sum deploy/production/preflight.sh | cut -d' ' -f1)
+          backup_result=$(ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "bash -s -- '$RELEASE_SHA' '$GITHUB_RUN_ID' '$GITHUB_RUN_ATTEMPT' '$backup_hash' '$preflight_hash'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          sha="$1"
+          run_id="$2"
+          attempt="$3"
+          backup_hash="$4"
+          preflight_hash="$5"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ && "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
+          [[ "$backup_hash" =~ ^[a-f0-9]{64}$ && "$preflight_hash" =~ ^[a-f0-9]{64}$ ]]
+          root="/opt/moon/.sms-transfer-$sha"
+          test -d "$root" && test ! -L "$root" && test -O "$root"
+          test "$(stat -c %a "$root")" = 700
+          cd /opt/moon/app
+          printf '%s  %s\n' "$backup_hash" deploy/production/backup-databases.sh | sha256sum -c --status
+          printf '%s  %s\n' "$preflight_hash" deploy/production/preflight.sh | sha256sum -c --status
+          # Do not print rendered Compose or sensitive environment values.
+          bash deploy/production/preflight.sh </dev/null >/dev/null 2>&1 || { echo "PRODUCTION_PREFLIGHT_BLOCKED"; exit 1; }
+          echo "PRODUCTION_PREFLIGHT_VERIFIED"
+          backup_dir="$root/backup-$run_id-$attempt"
+          mkdir -m 700 -- "$backup_dir"
+          # Prevent pg_dump/docker compose exec from consuming the SSH heredoc.
+          bash deploy/production/backup-databases.sh "$backup_dir" </dev/null >/dev/null 2>&1 || { echo "LOCAL_DATABASE_BACKUP_FAILED"; exit 1; }
+          shopt -s nullglob
+          moon=("$backup_dir"/moon-*.dump)
+          identity=("$backup_dir"/keycloak-*.dump)
+          checksums=("$backup_dir"/sha256-*.txt)
+          test "${#moon[@]}" = 1
+          test "${#identity[@]}" = 1
+          test "${#checksums[@]}" = 1
+          for file in "${moon[@]}" "${identity[@]}" "${checksums[@]}"; do
+            test -f "$file" && test ! -L "$file" && test -O "$file"
+            test "$(stat -c %a "$file")" = 600
+          done
+          sha256sum -c --status "${checksums[0]}"
+          compose=(docker compose --env-file deploy/production/.env.production -f deploy/production/compose.yaml)
+          "${compose[@]}" exec -T moon-db pg_restore --list < "${moon[0]}" >/dev/null 2>&1
+          "${compose[@]}" exec -T keycloak-db pg_restore --list < "${identity[0]}" >/dev/null 2>&1
+          echo "LOCAL_TWO_DATABASE_BACKUP_VERIFIED"
+          echo "Private local backup directory: $backup_dir"
+          echo "Archive catalog and checksums verified; isolated restore and encrypted off-host backup remain required."
+          REMOTE
+          )
+          printf '%s\n' "$backup_result"
+          # A zero SSH exit alone is insufficient: require positive completion evidence.
+          printf '%s\n' "$backup_result" | grep -Fxq PRODUCTION_PREFLIGHT_VERIFIED
+          printf '%s\n' "$backup_result" | grep -Fxq LOCAL_TWO_DATABASE_BACKUP_VERIFIED
+
