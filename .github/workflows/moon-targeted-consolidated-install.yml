@@ -85,17 +85,37 @@ jobs:
               try:
                   return subprocess.check_output(args, env=env, timeout=timeout, stderr=subprocess.DEVNULL, text=True).strip()
               except (subprocess.SubprocessError, OSError):
-                  raise RuntimeError("COMMAND_FAILED_" + args[0].upper()) from None
+                  # Report only a fixed command category, never argv, stdout or stderr.
+                  category = "_".join(args[:2]).upper() if args[:2] in (("docker", "compose"), ("docker", "load"), ("docker", "inspect"), ("docker", "image"), ("docker", "ps")) else args[0].upper()
+                  raise RuntimeError("COMMAND_FAILED_" + category.replace(" ", "_")) from None
           def docker(*args, **kw):
               return run("docker", *args, **kw)
           def observe(service):
-              ids = docker("ps", "-aq", "--no-trunc", "--filter", "label=com.docker.compose.project=moon-platform",
-                           "--filter", "label=com.docker.compose.service=" + service).splitlines()
+              try:
+                  ids = docker("ps", "-a", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=moon-platform",
+                               "--filter", "label=com.docker.compose.service=" + service).splitlines()
+              except RuntimeError:
+                  raise RuntimeError("CONTAINER_LIST_FAILED_" + service) from None
               require(len(ids) == 1 and re.fullmatch("[0-9a-f]{64}", ids[0]), "SERVICE_ID_" + service)
-              fields = docker("inspect", "--format", "{{.Id}}|{{.Image}}|{{.Config.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]).split("|")
+              try:
+                  fields = docker("inspect", "--format", "{{.Id}}|{{.Image}}|{{.Config.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]).split("|")
+              except RuntimeError:
+                  raise RuntimeError("CONTAINER_INSPECT_FAILED_" + service) from None
               require(len(fields) == 5 and fields[3] == "true" and fields[4] in ("healthy", "none"), "SERVICE_NOT_READY_" + service)
               require(re.fullmatch("sha256:[0-9a-f]{64}", fields[1]), "IMAGE_ID_" + service)
-              require(docker("image", "inspect", "--format", "{{.Id}}", fields[2]) == fields[1], "TAG_DRIFT_" + service)
+              # A vendor tag may be absent even though the running immutable image is local.
+              # Only API/web tags are used by this installer and its rollback.
+              try:
+                  actual = docker("image", "inspect", "--format", "{{.Id}}", fields[1])
+              except RuntimeError:
+                  raise RuntimeError("LOCAL_IMAGE_LOOKUP_FAILED_" + service) from None
+              require(actual == fields[1], "LOCAL_IMAGE_ID_MISMATCH_" + service)
+              if service in TARGETS:
+                  try:
+                      tagged = docker("image", "inspect", "--format", "{{.Id}}", fields[2])
+                  except RuntimeError:
+                      raise RuntimeError("ROLLBACK_TAG_LOOKUP_FAILED_" + service) from None
+                  require(tagged == fields[1], "ROLLBACK_TAG_DRIFT_" + service)
               return fields
           def label(container, key):
               return docker("inspect", "--format", '{{index .Config.Labels "' + key + '"}}', container)
@@ -164,7 +184,9 @@ jobs:
                   install()
           def install():
               before = {s: observe(s) for s in ALL}
+              print("ALL_SEVEN_RUNNING_IMAGES_VERIFIED", flush=True)
               require(healthy(), "BASELINE_PUBLIC_HEALTH_FAILED")
+              print("BASELINE_PUBLIC_HEALTH_VERIFIED", flush=True)
               verify_logout_registration()
               print("LIVE_LOGOUT_REDIRECT_PROBE_PASSED", flush=True)
               require(before["keycloak"][2] == "moon-platform/keycloak:" + OLD["keycloak"], "KEYCLOAK_BASELINE_CHANGED")
