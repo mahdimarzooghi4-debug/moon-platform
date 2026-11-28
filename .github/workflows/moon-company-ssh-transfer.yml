@@ -184,3 +184,48 @@ jobs:
             < deploy/production/sms-runtime-baseline.py
           echo "Private runtime snapshot: $snapshot"
           echo "No service restarted, image loaded, client changed or migration executed."
+          # Run only the already reviewed production backup and preflight scripts.
+          # Verify their exact bytes against the staged source before invoking them.
+          backup_hash=$(sha256sum deploy/production/backup-databases.sh | cut -d' ' -f1)
+          preflight_hash=$(sha256sum deploy/production/preflight.sh | cut -d' ' -f1)
+          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" \
+            "bash -s -- '$RELEASE_SHA' '$GITHUB_RUN_ID' '$GITHUB_RUN_ATTEMPT' '$backup_hash' '$preflight_hash'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          sha="$1"
+          run_id="$2"
+          attempt="$3"
+          backup_hash="$4"
+          preflight_hash="$5"
+          [[ "$sha" =~ ^[a-f0-9]{40}$ && "$run_id" =~ ^[0-9]+$ && "$attempt" =~ ^[0-9]+$ ]]
+          [[ "$backup_hash" =~ ^[a-f0-9]{64}$ && "$preflight_hash" =~ ^[a-f0-9]{64}$ ]]
+          root="/opt/moon/.sms-transfer-$sha"
+          test -d "$root" && test ! -L "$root" && test -O "$root"
+          test "$(stat -c %a "$root")" = 700
+          cd /opt/moon/app
+          printf '%s  %s\n' "$backup_hash" deploy/production/backup-databases.sh | sha256sum -c --status
+          printf '%s  %s\n' "$preflight_hash" deploy/production/preflight.sh | sha256sum -c --status
+          # Do not print rendered Compose or sensitive environment values.
+          bash deploy/production/preflight.sh >/dev/null 2>&1 || { echo "PRODUCTION_PREFLIGHT_BLOCKED"; exit 1; }
+          echo "PRODUCTION_PREFLIGHT_VERIFIED"
+          backup_dir="$root/backup-$run_id-$attempt"
+          mkdir -m 700 -- "$backup_dir"
+          bash deploy/production/backup-databases.sh "$backup_dir" >/dev/null 2>&1 || { echo "LOCAL_DATABASE_BACKUP_FAILED"; exit 1; }
+          shopt -s nullglob
+          moon=("$backup_dir"/moon-*.dump)
+          identity=("$backup_dir"/keycloak-*.dump)
+          checksums=("$backup_dir"/sha256-*.txt)
+          test "${#moon[@]}" = 1 && test "${#identity[@]}" = 1 && test "${#checksums[@]}" = 1
+          for file in "${moon[@]}" "${identity[@]}" "${checksums[@]}"; do
+            test -f "$file" && test ! -L "$file" && test -O "$file"
+            test "$(stat -c %a "$file")" = 600
+          done
+          sha256sum -c --status "${checksums[0]}"
+          compose=(docker compose --env-file deploy/production/.env.production -f deploy/production/compose.yaml)
+          "${compose[@]}" exec -T moon-db pg_restore --list < "${moon[0]}" >/dev/null 2>&1
+          "${compose[@]}" exec -T keycloak-db pg_restore --list < "${identity[0]}" >/dev/null 2>&1
+          echo "LOCAL_TWO_DATABASE_BACKUP_VERIFIED"
+          echo "Private local backup directory: $backup_dir"
+          echo "Archive catalog and checksums verified; isolated restore and encrypted off-host backup remain required."
+          REMOTE
+
