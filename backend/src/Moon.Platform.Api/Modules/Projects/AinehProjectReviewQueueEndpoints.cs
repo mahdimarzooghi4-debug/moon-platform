@@ -12,7 +12,24 @@ public sealed record AinehReviewPage(IReadOnlyList<AinehReviewRow> Items, int To
 
 public static class AinehProjectReviewQueueEndpoints
 {
-    internal static IQueryable<AinehReviewRow> SubmittedRows(MoonDbContext db)
+    // EF must compose filters and ordering over member-initialized columns,
+    // not a positional DTO constructor. Materialize the public DTO last.
+    internal sealed class QueryRow
+    {
+        public Guid ProjectId { get; init; }
+        public Guid VersionId { get; init; }
+        public int VersionNumber { get; init; }
+        public string Title { get; init; } = string.Empty;
+        public string Description { get; init; } = string.Empty;
+        public Guid StartupId { get; init; }
+        public string StartupName { get; init; } = string.Empty;
+        public DateTimeOffset? SubmittedAtUtc { get; init; }
+        public long? FundingTargetMinor { get; init; }
+        public string? FundingTargetCurrency { get; init; }
+        public string Status { get; init; } = string.Empty;
+    }
+
+    internal static IQueryable<QueryRow> SubmittedRows(MoonDbContext db)
     {
         return from p in db.Projects.AsNoTracking()
                    join owner in db.Organizations.AsNoTracking() on p.OrganizationId equals owner.Id
@@ -21,9 +38,14 @@ public static class AinehProjectReviewQueueEndpoints
                        equals new { version.ProjectId, version.VersionNumber }
                    where owner.Type == "startup" && p.SubmittedAtUtc != null
                          && p.Status == ProjectStatuses.Submitted && version.IsLocked && version.LockedAtUtc != null
-                   select new AinehReviewRow(p.Id, version.Id, version.VersionNumber, version.Title,
-                       version.Description, owner.Id, owner.Name, p.SubmittedAtUtc,
-                       version.FundingTargetMinor, version.FundingTargetCurrency, p.Status);
+                   select new QueryRow
+                   {
+                       ProjectId = p.Id, VersionId = version.Id, VersionNumber = version.VersionNumber,
+                       Title = version.Title, Description = version.Description,
+                       StartupId = owner.Id, StartupName = owner.Name, SubmittedAtUtc = p.SubmittedAtUtc,
+                       FundingTargetMinor = version.FundingTargetMinor,
+                       FundingTargetCurrency = version.FundingTargetCurrency, Status = p.Status
+                   };
     }
 
     public static async Task<IResult> ListAsync(int? page, string? q, Guid? projectId, ClaimsPrincipal principal,
@@ -44,7 +66,10 @@ public static class AinehProjectReviewQueueEndpoints
         if (term.Length > 0) rows = rows.Where(x => x.Title.Contains(term) || x.StartupName.Contains(term));
         var total = await rows.CountAsync(ct);
         var items = await rows.OrderByDescending(x => x.SubmittedAtUtc).ThenBy(x => x.ProjectId)
-            .Skip((current - 1) * size).Take(size).ToListAsync(ct);
+            .Skip((current - 1) * size).Take(size)
+            .Select(x => new AinehReviewRow(x.ProjectId, x.VersionId, x.VersionNumber, x.Title,
+                x.Description, x.StartupId, x.StartupName, x.SubmittedAtUtc,
+                x.FundingTargetMinor, x.FundingTargetCurrency, x.Status)).ToListAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(new AinehReviewPage(items,total,current,size));
     }
