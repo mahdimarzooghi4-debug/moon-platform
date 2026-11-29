@@ -669,7 +669,12 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 await db.SaveChangesAsync();
                 var startupCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",startup.ExternalSubject),
                     new Claim("roles",SystemRoles.Startup)],"fixture"));
-                var revisedJson=json.Replace("30000","20001",StringComparison.Ordinal);
+                var legacyRevisedJson=json.Replace("30000","20001",StringComparison.Ordinal);
+                var revisedPlan=System.Text.Json.Nodes.JsonNode.Parse(legacyRevisedJson)!.AsObject();
+                revisedPlan["planSchemaVersion"]=2;
+                revisedPlan["steps"]!["2"]![CompleteProjectPlan.StageEvidenceField]=
+                    new System.Text.Json.Nodes.JsonArray(System.Text.Json.Nodes.JsonValue.Create("Fixture stage evidence"));
+                var revisedJson=revisedPlan.ToJsonString();
                 var submit=new SubmitShortfallPlan(project.Id,closed.AuditId!.Value,0,Guid.NewGuid(),
                     "Revised fixture","Reduced scope",revisedJson);
                 async Task<ShortfallPlanState> Submit(ClaimsPrincipal who,SubmitShortfallPlan cmd)
@@ -684,6 +689,11 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 }
                 Assert.Equal("startup_authority_required",(await Submit(principalCaller,submit)).Code);
                 Assert.Equal("redesign_plan_incomplete_or_budget_mismatch",(await Submit(startupCaller,submit with {ProposalJson=json})).Code);
+                // Correct budget alone is not enough for a new redesign: v1 remains historical only.
+                Assert.Equal("redesign_plan_incomplete_or_budget_mismatch",(await Submit(startupCaller,
+                    submit with {ProposalJson=legacyRevisedJson})).Code);
+                Assert.Single(await db.ProjectVersions.AsNoTracking().ToListAsync());
+                Assert.False(await db.AuditEvents.AnyAsync(x=>x.Action==ShortfallRedesignCommands.Action));
                 await using(var writer=Db())
                 {
                     var denied=await ShortfallPlanEndpoints.ReadStartupAsync(project.Id,principalCaller,new DefaultHttpContext(),writer,default);
