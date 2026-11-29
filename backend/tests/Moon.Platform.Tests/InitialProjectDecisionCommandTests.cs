@@ -112,6 +112,12 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             CancellationToken cancellationToken) => Task.FromResult(destinationEligible);
     }
 
+    private sealed class ResidualDispositionFixture(VerifiedResidualDisposition proof) : IResidualDispositionAdmission
+    {
+        public Task<VerifiedResidualDisposition?> VerifyAsync(ClaimsPrincipal caller, RecordResidualDispositionCommand command,
+            MoonDbContext db, CancellationToken cancellationToken) => Task.FromResult<VerifiedResidualDisposition?>(proof);
+    }
+
     private sealed class FixedClock(DateTimeOffset now):TimeProvider
     {
         public override DateTimeOffset GetUtcNow()=>now;
@@ -332,6 +338,29 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     var created = Assert.Single(responses, x => x.Code == "recorded");
                     Assert.Equal(created.AuditId, Assert.Single(responses, x => x.Code == "already_recorded").AuditId);
                     Assert.Equal(new ResidualChoiceResult("already_recorded", created.AuditId), await Choose(choice, choiceProof));
+                    var disposition = new RecordResidualDispositionCommand(Guid.NewGuid(), project.Id,
+                        association.RegisteredOrganizationId, stopped.StopAuditId.Value, reconciled.AuditId!.Value,
+                        created.AuditId!.Value, null, null, null, Guid.NewGuid());
+                    var paymentTime = DateTimeOffset.UtcNow;
+                    var returnShare = reconciled.Record.Shares[0];
+                    var returnProof = new VerifiedResidualDisposition(disposition, officer.ExternalSubject,
+                        returnShare.ContributorRef, returnShare.WholeRial!.Value, bankAccount, verified.Id,
+                        paymentTime, new string('d', 64), null, "fixture-bank-return", "fixture-bank-reconciliation");
+                    async Task<ResidualDispositionResult> Return(ClaimsPrincipal who, VerifiedResidualDisposition proof)
+                    {
+                        await using var writer = Db();
+                        return await new DirectResidualDisposition(writer, new ResidualDispositionFixture(proof),
+                            new FixedClock(paymentTime.AddMinutes(1))).RecordAsync(who, proof.Command);
+                    }
+
+                    Assert.Equal("payout_authority_required", (await Return(contributor, returnProof)).Code);
+                    Assert.Equal("residual_disposition_evidence_unverified",
+                        (await Return(residualCaller, returnProof with { AmountRial = returnProof.AmountRial - 1 })).Code);
+                    var returns = await Task.WhenAll(Return(residualCaller, returnProof), Return(residualCaller, returnProof));
+                    var returned = Assert.Single(returns, x => x.Code == "recorded");
+                    Assert.Equal(returned.AuditId, Assert.Single(returns, x => x.Code == "already_recorded").AuditId);
+                    Assert.Equal("residual_disposition_already_recorded", (await Return(residualCaller, returnProof with
+                        { Command = disposition with { CommandId = Guid.NewGuid() } })).Code);
                     Assert.Equal("instruction_already_recorded", (await Choose(choice with
                         { CommandId = Guid.NewGuid(), Kind = ResidualInstructionKinds.DelegateAineh }, choiceProof)).Code);
                     var delegateChoice = choice with { CommandId = Guid.NewGuid(), Kind = ResidualInstructionKinds.DelegateAineh };
@@ -339,7 +368,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                         choiceProof with { ContributorRef = reconciled.Record.Shares[1].ContributorRef });
                     Assert.Equal("recorded", delegation.Code);
                     var selection = new DelegatedResidualSelectionCommand(Guid.NewGuid(), project.Id,
-                        association.RegisteredOrganizationId, stopped.StopAuditId.Value, reconciled.AuditId.Value,
+                        association.RegisteredOrganizationId, stopped.StopAuditId.Value, reconciled.AuditId!.Value,
                         delegation.AuditId!.Value, project.Id);
                     async Task<ResidualChoiceResult> Select(ClaimsPrincipal who, DelegatedResidualSelectionCommand input, bool eligible = true)
                     {
@@ -383,12 +412,62 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     Assert.Equal("destination_capacity_not_verified", (await Select(principalCaller, validSelection, false)).Code);
                     var selections = await Task.WhenAll(Select(principalCaller, validSelection), Select(principalCaller, validSelection));
                     var selected = Assert.Single(selections, x => x.Code == "recorded");
-                    Assert.Equal(selected.AuditId, Assert.Single(selections, x => x.Code == "already_recorded").AuditId);
+                    var retried = Assert.Single(selections, x => x.Code == "already_recorded");
+                    Assert.Equal(selected.AuditId, retried.AuditId);
+                    Assert.NotNull(selected.ReservationAuditId);
+                    Assert.Equal(selected.ReservationAuditId, retried.ReservationAuditId);
                     Assert.Equal("delegated_destination_already_selected",
                         (await Select(principalCaller, validSelection with { CommandId = Guid.NewGuid() })).Code);
                     Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.Action == DirectResidualChoices.SelectionAction));
                     Assert.Empty(await db.DirectContributionReservations.Where(x => x.ProjectId == destination.Id).ToListAsync());
                     Assert.Empty(await db.DirectFundingReceipts.Where(x => x.ProjectId == destination.Id).ToListAsync());
+
+                    var destinationAssociation = await db.ProjectReceivingOrganizations.AsNoTracking()
+                        .SingleAsync(x => x.ProjectId == destination.Id);
+                    var destinationPublished = await db.Projects.AsNoTracking().Where(x => x.Id == destination.Id)
+                        .Select(x => x.PublishedAtUtc).SingleAsync();
+                    var ordinary = new ReserveContributionCommand(Guid.NewGuid(), destination.Id, destinationVersion.Id,
+                        destinationAssociation.AssociationId, verified.Id, 300000);
+                    var ordinaryProof = new VerifiedContributionAdmission(ordinary.CommandId, destination.Id,
+                        destinationVersion.Id, destinationAssociation.AssociationId, verified.Id, Guid.NewGuid(), "INDIVIDUAL",
+                        ordinary.AmountRial, destinationPublished!.Value, destinationPublished!.Value.AddDays(20),
+                        true, true, "fixture-ordinary-destination");
+                    await using (var writer = Db())
+                        Assert.Equal("funding_capacity_exceeded",
+                            (await new DirectContributionReservationCommands(writer, new ReservationFixture(ordinaryProof, null))
+                                .ReserveAsync(contributor, ordinary)).Code);
+
+                    var transferCommand = new RecordDirectReceiptCommand(destination.Id,
+                        association.RegisteredOrganizationId, destinationVersion.Id, destinationAssociation.AssociationId,
+                        Guid.NewGuid(), Guid.NewGuid());
+                    var transferShare = reconciled.Record.Shares[1];
+                    var heldIdentity = transferShare.ContributorRef.Split(':');
+                    var transferCredit = receiptProof with
+                    {
+                        EvidenceId = transferCommand.EvidenceId, ProjectId = destination.Id,
+                        ProjectVersionId = destinationVersion.Id, AssociationId = destinationAssociation.AssociationId,
+                        ContributorRef = Guid.Parse(heldIdentity[1]), ContributorKind = heldIdentity[0],
+                        AmountRial = transferShare.WholeRial!.Value, ReceivedAtUtc = DateTimeOffset.UtcNow,
+                        TransactionFingerprint = new string('f', 64)
+                    };
+                    var credited = await Record(transferCommand, transferCredit);
+                    Assert.Equal("recorded", credited.Code);
+                    var credit = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(x => x.Id == credited.ReceiptId);
+                    var transfer = new RecordResidualDispositionCommand(Guid.NewGuid(), project.Id,
+                        association.RegisteredOrganizationId, stopped.StopAuditId.Value, reconciled.AuditId!.Value,
+                        delegation.AuditId!.Value, selected.AuditId, selected.ReservationAuditId, destination.Id, Guid.NewGuid());
+                    var transferProof = new VerifiedResidualDisposition(transfer, officer.ExternalSubject,
+                        transferShare.ContributorRef, credit.AmountRial, bankAccount, verified.Id, credit.ReceivedAtUtc,
+                        credit.TransactionFingerprint, credit.Id, "fixture-transfer", "fixture-transfer-reconciliation");
+                    await using (var writer = Db())
+                        Assert.Equal("recorded", (await new DirectResidualDisposition(writer,
+                            new ResidualDispositionFixture(transferProof), TimeProvider.System).RecordAsync(residualCaller, transfer)).Code);
+
+                    var remainingReservation = ordinary with { CommandId = Guid.NewGuid(), AmountRial = 250000 };
+                    await using (var writer = Db())
+                        Assert.Equal("reserved", (await new DirectContributionReservationCommands(writer,
+                            new ReservationFixture(ordinaryProof with { CommandId = remainingReservation.CommandId,
+                                AmountRial = remainingReservation.AmountRial }, null)).ReserveAsync(contributor, remainingReservation)).Code);
                 }
                 else
                 {

@@ -6,6 +6,8 @@ using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Modules.Projects;
 
+using Moon.Platform.Api.Modules.Execution;
+
 namespace Moon.Platform.Api.Modules.Funding;
 
 public sealed record ReserveContributionCommand(Guid CommandId,Guid ProjectId,Guid ExpectedVersionId,
@@ -98,6 +100,9 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
             .SumAsync(x=>(decimal)x.AmountRial,ct);
         var pending=await db.DirectContributionReservations.AsNoTracking().Where(x=>x.ProjectId==p.Id
             && !db.DirectReservationResolutions.Any(r=>r.ReservationId==x.Id)).SumAsync(x=>(decimal)x.AmountRial,ct);
+        var pendingResidual=await DirectResidualCapacity.ReadPendingAsync(db,p.Id,v.Id,a.AssociationId,a.RegisteredOrganizationId,ct);
+        if(pendingResidual is null)return new("residual_capacity_history_invalid");
+        pending+=pendingResidual.Value.Amount;
         if(raised>long.MaxValue||pending>long.MaxValue) return new("financial_amount_overflow");
         var capacity=FundingCapacityBoundary.Check(new(v.FundingTargetMinor.Value,(long)raised,(long)pending,
             proof.CompleteHistory,true,proof.CurrentAccountReady),cmd.AmountRial);
@@ -143,7 +148,10 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
                 || r.ContributorRef!=reservation.ContributorRef||r.ContributorKind!=reservation.ContributorKind
                 || r.AmountRial!=reservation.AmountRial||r.ReceivedAtUtc<reservation.ReservedAtUtc
                 || proof.NoPaymentConclusivelyEstablished) return new("reservation_receipt_mismatch");
-            if(await db.DirectReservationResolutions.AsNoTracking().AnyAsync(x=>x.ReceiptId==rid,ct))
+            var receiptKey=rid.ToString("D");
+            if(await db.DirectReservationResolutions.AsNoTracking().AnyAsync(x=>x.ReceiptId==rid,ct)
+                ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.Action==DirectResidualDisposition.TransferReceiptAction
+                    &&x.SubjectType=="residual_transfer_receipt"&&x.SubjectId==receiptKey,ct))
                 return new("receipt_already_linked");
         }
         else if(!proof.NoPaymentConclusivelyEstablished) return new("payment_outcome_unresolved");

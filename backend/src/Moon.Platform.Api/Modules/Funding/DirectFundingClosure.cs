@@ -5,11 +5,13 @@ using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Projects;
 
+using Moon.Platform.Api.Modules.Execution;
+
 namespace Moon.Platform.Api.Modules.Funding;
 
 public sealed record DirectFundingSnapshot(Guid ProjectId,Guid VersionId,Guid AssociationId,Guid OrganizationId,
     string PlanDigest,DateTimeOffset PublishedAtUtc,long TargetRial,long ReceivedRial,int UnresolvedReservations,
-    string HistoryDigest,DateTimeOffset? ReservedWindowEndUtc,DateTimeOffset? LatestReceiptUtc);
+    string HistoryDigest,DateTimeOffset? ReservedWindowEndUtc,DateTimeOffset? LatestReceiptUtc,decimal PendingResidualRial=0);
 public sealed record VerifiedFundingClosure(Guid ProjectId,string HistoryDigest,DateTimeOffset PublishedAtUtc,
     DateTimeOffset FundingClosesAtUtc,string EvidenceRef,bool CompleteHistory,bool InFlightResolved);
 public sealed record DirectFundingClosureRecord(Guid ProjectId,Guid VersionId,Guid AssociationId,Guid OrganizationId,
@@ -149,8 +151,13 @@ public sealed class DirectFundingClosure(MoonDbContext db,IDirectFundingClosureA
             Reservations=reservations.Select(r=>new{r.Id,r.AmountRial,r.FundingClosesAtUtc,r.AccountVerificationEventId}),
             Resolutions=resolutions.Select(r=>new{r.ReservationId,r.CommandId,r.ReceiptId,r.EvidenceRef})
         })));
+        var pendingResidual=await DirectResidualCapacity.ReadPendingAsync(db,projectId,v.Id,a.AssociationId,a.RegisteredOrganizationId,ct);
+        if(pendingResidual is null)return null;
+        var unresolvedCount=reservations.Count-resolutions.Count;
+        if(pendingResidual.Value.Count>int.MaxValue-unresolvedCount)return null;
         return new(projectId,v.Id,a.AssociationId,a.RegisteredOrganizationId,digest,p.PublishedAtUtc.Value,
-            v.FundingTargetMinor.Value,(long)total,reservations.Count-resolutions.Count,history,
-            reservations.FirstOrDefault()?.FundingClosesAtUtc,receipts.Count==0?null:receipts.Max(r=>r.ReceivedAtUtc));
+            v.FundingTargetMinor.Value,(long)total,unresolvedCount+pendingResidual.Value.Count,history,
+            reservations.FirstOrDefault()?.FundingClosesAtUtc,receipts.Count==0?null:receipts.Max(r=>r.ReceivedAtUtc),
+            pendingResidual.Value.Amount);
     }
 }

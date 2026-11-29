@@ -90,8 +90,8 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
         if(await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.CommandId==cmd.CommandId,ct))
             return new("receipt_command_already_recorded");
         if(await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.TransactionFingerprint==proof.TransactionFingerprint,ct)
-            ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.Action==Moon.Platform.Api.Modules.Execution.DirectExecutionPayments.PaymentAction
-                &&x.SubjectType=="execution_bank_transaction"&&x.SubjectId==proof.TransactionFingerprint,ct))
+            ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>(x.Action==Moon.Platform.Api.Modules.Execution.DirectExecutionPayments.PaymentAction
+                ||x.Action==Moon.Platform.Api.Modules.Execution.DirectResidualDisposition.ReturnAction)&&x.SubjectType=="execution_bank_transaction"&&x.SubjectId==proof.TransactionFingerprint,ct))
             return new("bank_transaction_already_recorded");
         var receipt=new DirectFundingReceipt
         {
@@ -135,3 +135,4 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
         catch(JsonException){return false;}
     }
 }
+

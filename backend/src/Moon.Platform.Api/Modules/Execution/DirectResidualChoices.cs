@@ -29,7 +29,7 @@ public interface IResidualChoiceAdmission
 public sealed record DelegatedResidualSelectionCommand(Guid CommandId, Guid ProjectId, Guid OrganizationId,
     Guid StopAuditId, Guid ReconciliationAuditId, Guid DelegationAuditId, Guid DestinationProjectId);
 
-public sealed record ResidualChoiceResult(string Code, Guid? AuditId = null);
+public sealed record ResidualChoiceResult(string Code, Guid? AuditId = null, Guid? ReservationAuditId = null);
 
 public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmission admission, TimeProvider clock)
 {
@@ -82,13 +82,17 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
                 && existing[0].SubjectId == share.ContributorRef && existing[0].ActorSubject == actor
                 && existing[0].AfterJson == JsonSerializer.Serialize(new RecordedChoice(command, share,
                     proof.NotificationEvidenceRef, proof.DecisionDeadlineUtc)))
-                return new("already_recorded", existing[0].Id);
+                return command.Kind == ResidualInstructionKinds.Transfer && command.DestinationProjectId is Guid destination
+                    ? await BackfillHoldAsync(transaction, existing[0].Id, command.ProjectId, command.OrganizationId,
+                        destination, share, actor!, ct)
+                    : new("already_recorded", existing[0].Id);
             return new("instruction_already_recorded");
         }
 
-        (Guid? destinationOrganizationId, long? capacity) = command.Kind == ResidualInstructionKinds.Transfer
-            ? await ReadDestinationAsync(command.ProjectId, command.OrganizationId, command.DestinationProjectId, ct)
-            : (null, null);
+        (Guid? destinationOrganizationId, long? capacity, DirectFundingSnapshot? destinationSnapshot) =
+            command.Kind == ResidualInstructionKinds.Transfer
+                ? await ReadDestinationAsync(command.ProjectId, command.OrganizationId, command.DestinationProjectId, ct)
+                : (null, null, null);
 
         var blocker = ResidualInstructionBoundary.Blocker(new(command.ProjectId, command.OrganizationId,
             share.ContributorRef, command.Kind, share.WholeRial, true, true, true, true,
@@ -97,13 +101,14 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
         if (blocker is not null)
             return new(blocker);
 
-        // This audit records the contributor’s request. Capacity is rechecked at execution.
         var payload = new RecordedChoice(command, share, proof.NotificationEvidenceRef, proof.DecisionDeadlineUtc);
         var auditId = await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor!, Action, "residual_choice",
             share.ContributorRef, commandKey, OrganizationId: command.OrganizationId.ToString("D"), ProjectId: projectKey,
             AfterJson: JsonSerializer.Serialize(payload)), ct);
+        Guid? holdId = destinationSnapshot is null
+            ? null : await AppendHoldAsync(auditId, command.ProjectId, share, destinationSnapshot, actor!, ct);
         await transaction.CommitAsync(ct);
-        return new("recorded", auditId);
+        return new("recorded", auditId, holdId);
     }
 
     public async Task<ResidualChoiceResult> SelectDelegatedDestinationAsync(ClaimsPrincipal caller,
@@ -161,11 +166,12 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
         {
             if (existing.Count == 1 && existing[0].CorrelationId == commandKey && existing[0].SubjectId == delegationKey
                 && existing[0].ActorSubject == actor && existing[0].AfterJson == payload)
-                return new("already_recorded", existing[0].Id);
+                return await BackfillHoldAsync(transaction, existing[0].Id, command.ProjectId, command.OrganizationId,
+                    command.DestinationProjectId, share, actor, ct);
             return new("delegated_destination_already_selected");
         }
 
-        var (destinationOrganization, capacity) = await ReadDestinationAsync(command.ProjectId, command.OrganizationId,
+        var (destinationOrganization, capacity, destinationSnapshot) = await ReadDestinationAsync(command.ProjectId, command.OrganizationId,
             command.DestinationProjectId, ct);
         var blocker = ResidualInstructionBoundary.DelegatedSelectionBlocker(new(command.ProjectId, command.OrganizationId,
             share.ContributorRef, ResidualInstructionKinds.Transfer, share.WholeRial, true, true, false, false,
@@ -176,9 +182,39 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
 
         var auditId = await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor, SelectionAction, "residual_delegation",
             delegationKey, commandKey, OrganizationId: organizationKey, ProjectId: projectKey, AfterJson: payload), ct);
+        var holdId = await AppendHoldAsync(auditId, command.ProjectId, share, destinationSnapshot!, actor, ct);
         await transaction.CommitAsync(ct);
-        return new("recorded", auditId);
+        return new("recorded", auditId, holdId);
     }
+
+    private async Task<ResidualChoiceResult> BackfillHoldAsync(Microsoft.EntityFrameworkCore.Storage.IDbContextTransaction transaction,
+        Guid instructionAuditId, Guid source, Guid organization, Guid destination, RecordedResidualShare share,
+        string actor, CancellationToken ct)
+    {
+        var (valid, existingHold) = await DirectResidualCapacity.FindByInstructionAsync(db, instructionAuditId, ct);
+        if (!valid)
+            return new("residual_capacity_history_invalid");
+        if (existingHold is not null)
+            return new("already_recorded", instructionAuditId, existingHold);
+
+        // A previously recorded choice is durable. Only reserve it on exact,
+        // authorized replay and while the original destination remains eligible.
+        var (destinationOrganization, capacity, snapshot) = await ReadDestinationAsync(source, organization, destination, ct);
+        if (destinationOrganization != organization)
+            return new("same_organization_destination_required", instructionAuditId);
+        if (share.WholeRial is not > 0 || capacity is not long available || available < share.WholeRial.Value)
+            return new("destination_capacity_not_verified", instructionAuditId);
+
+        var holdId = await AppendHoldAsync(instructionAuditId, source, share, snapshot!, actor, ct);
+        await transaction.CommitAsync(ct);
+        return new("already_recorded", instructionAuditId, holdId);
+    }
+
+    private Task<Guid> AppendHoldAsync(Guid instructionAuditId, Guid source, RecordedResidualShare share,
+        DirectFundingSnapshot snapshot, string actor, CancellationToken ct) =>
+        DirectResidualCapacity.AppendAsync(db,
+            new(instructionAuditId, source, snapshot.ProjectId, snapshot.OrganizationId, share.WholeRial!.Value,
+                share.ContributorRef, snapshot.VersionId, snapshot.AssociationId), actor, ct);
 
     private async Task LockProjectsAsync(Guid source, Guid? destination, CancellationToken ct)
     {
@@ -188,37 +224,33 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
                 $"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
     }
 
-    private async Task<(Guid? OrganizationId, long? Capacity)> ReadDestinationAsync(Guid source, Guid organization,
+    private async Task<(Guid? OrganizationId, long? Capacity, DirectFundingSnapshot? Snapshot)> ReadDestinationAsync(Guid source, Guid organization,
         Guid? destination, CancellationToken ct)
     {
         if (destination is not Guid projectId || projectId == source)
-            return (null, null);
+            return (null, null, null);
 
         var receiving = await db.ProjectReceivingOrganizations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ProjectId == projectId, ct);
         var destinationOrganization = receiving?.RegisteredOrganizationId;
-        return (destinationOrganization, destinationOrganization == organization ? await ReadCapacityAsync(projectId, ct) : null);
-    }
-
-    private async Task<long?> ReadCapacityAsync(Guid projectId, CancellationToken ct)
-    {
-        if (!await admission.IsDestinationEligibleAsync(projectId, db, ct))
-            return null;
+        if (destinationOrganization != organization || !await admission.IsDestinationEligibleAsync(projectId, db, ct))
+            return (destinationOrganization, null, null);
 
         var projectKey = projectId.ToString("D");
         if (await db.AuditEvents.AsNoTracking().AnyAsync(x => x.ProjectId == projectKey
             && (x.Action == DirectFundingClosure.Action || x.Action == "execution.project.stopped"
                 || x.Action == "execution.operational_closed" || x.Action == "execution.start.authorized"), ct))
-            return null;
+            return (destinationOrganization, null, null);
 
         var snapshot = await DirectFundingClosure.ReadSnapshotAsync(db, projectId, ct);
         if (snapshot is null || snapshot.ReceivedRial > snapshot.TargetRial)
-            return null;
+            return (destinationOrganization, null, null);
 
         var pending = await db.DirectContributionReservations.AsNoTracking().Where(x => x.ProjectId == projectId
             && !db.DirectReservationResolutions.Any(r => r.ReservationId == x.Id)).SumAsync(x => (decimal)x.AmountRial, ct);
         var remaining = snapshot.TargetRial - snapshot.ReceivedRial;
-        return pending >= remaining ? 0 : remaining - (long)pending;
+        pending += snapshot.PendingResidualRial;
+        return (destinationOrganization, pending >= remaining ? 0 : remaining - (long)pending, snapshot);
     }
 
     private static bool ValidEvidence(string? value) =>

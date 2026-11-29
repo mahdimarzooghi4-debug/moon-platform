@@ -152,10 +152,10 @@ public sealed class DirectExecutionPayments(MoonDbContext db,IExecutionPaymentAd
                 ||proof.AmountRial>gross-proof.StageOffsetRial-prior.Sum(x=>(decimal)x.AmountRial)
                 ||proof.AmountRial>baseline.BudgetRial-Allocated(history))return new("stage_payment_capacity_exceeded");
         }
-        // All participating commands hold the shared principal lock. Cross-project
-        // bank transaction identity is checked across receipts and payouts.
+        // Serialize the bank fingerprint across receipts, execution payments and residual returns.
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"moon.direct-receipt:"+proof.TransactionFingerprint},0))",ct);
         if(await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.TransactionFingerprint==proof.TransactionFingerprint,ct)
-            ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.Action==PaymentAction&&x.SubjectType=="execution_bank_transaction"
+            ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>(x.Action==PaymentAction||x.Action==DirectResidualDisposition.ReturnAction)&&x.SubjectType=="execution_bank_transaction"
                 &&x.SubjectId==proof.TransactionFingerprint,ct))return new("bank_transaction_already_recorded");
         var value=new RecordedExecutionPayment(cmd.Identity,cmd.AdvanceAuditId,cmd.StageSequence,proof.StartupOrganizationId,
             proof.AmountRial,proof.StageOffsetRial,reportApproval,proof.AccountRef,proof.AccountVerificationEventId,
@@ -274,3 +274,4 @@ public sealed class DirectExecutionPayments(MoonDbContext db,IExecutionPaymentAd
     private static bool Valid(ExecutionPaymentIdentity x)=>x.ProjectId!=Guid.Empty&&x.VersionId!=Guid.Empty&&x.AssociationId!=Guid.Empty
         &&x.OrganizationId!=Guid.Empty&&x.StartAuditId!=Guid.Empty&&ApprovedReportingBoundary.ValidDigest(x.PlanDigest);
 }
+
