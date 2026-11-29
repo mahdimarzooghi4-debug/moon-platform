@@ -62,7 +62,13 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
             return new("publication_not_confirmed");
         var version = await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v =>
             v.ProjectId == project.Id && v.VersionNumber == project.CurrentVersionNumber, ct);
-        if (version is null || !version.IsLocked || version.LockedAtUtc is null
+        var originalVersion=version;
+        var redesign=await ShortfallRedesignCommands.ReadAsync(db,project.Id,ct);
+        if(redesign.Code!="ok")return new(redesign.Code);
+        if(redesign.Last?.Kind==ShortfallRedesignCommands.Approved)
+            version=await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v=>v.ProjectId==project.Id
+                &&v.Id==redesign.Last.VersionId,ct);
+        if (version is null || originalVersion is null || !version.IsLocked || version.LockedAtUtc is null
             || version.Id != command.ExpectedVersionId || proof.VersionId != version.Id)
             return new("project_version_changed");
         var plan = CompleteProjectPlan.BuildReview(version);
@@ -76,7 +82,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
         if (association is null || association.AssociationId != command.ExpectedAssociationId
             || association.AssociationId != proof.AssociationId
             || association.RegisteredOrganizationId != proof.RegisteredOrganizationId
-            || association.ReviewedVersionNumber != version.VersionNumber)
+            || association.ReviewedVersionNumber != originalVersion.VersionNumber)
             return new("current_association_not_verified");
         if (!await db.Organizations.AsNoTracking().AnyAsync(o => o.Id == association.RegisteredOrganizationId
             && o.Status == "active" && (o.Type == "supervisor" || o.Type == "emdad"), ct))
@@ -101,10 +107,16 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
         var closure=await DirectFundingClosure.ReadCurrentAsync(db,project.Id,ct);
         if(closure.Code!="already_closed"||closure.AuditId!=proof.FundingClosureAuditId||closure.Closure is null)
             return new("funding_closure_unverified");
-        if(closure.Closure.Outcome!=DirectFundingClosure.Full)
-            return new("shortfall_redesign_approval_required");
+        if(closure.Closure.Outcome==DirectFundingClosure.Shortfall)
+        {
+            if(redesign.Last?.Kind!=ShortfallRedesignCommands.Approved||redesign.Last.ClosureAuditId!=closure.AuditId
+                ||redesign.Last.VersionId!=version.Id||redesign.Last.BudgetRial!=closure.Closure.ReceivedRial)
+                return new("shortfall_redesign_approval_required");
+        }
+        else if(closure.Closure.Outcome!=DirectFundingClosure.Full||redesign.Last is not null)
+            return new("funding_closure_unverified");
         if(closure.Closure.ReceivedRial!=proof.Funding.VerifiedReconciledRial
-            ||closure.Closure.TargetRial!=proof.Funding.ApprovedBudgetRial)
+            ||closure.Closure.ReceivedRial!=proof.Funding.ApprovedBudgetRial)
             return new("funding_closure_amount_mismatch");
         IReadOnlyList<ScheduledStage> schedule;
         try { schedule = ApprovedExecutionSchedule.Build(command.OfficialStartDate, proof.ApprovedRelativeStages); }
@@ -121,7 +133,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
             {
                 VersionId = version.Id, PlanDigest = plan.PlanDigest, association.AssociationId,
                 association.RegisteredOrganizationId, command.OfficialStartDate,
-                proof.FundingEvidenceRef, proof.FundingClosureAuditId, proof.Funding.ApprovedBudgetRial,
+                proof.FundingEvidenceRef, proof.FundingClosureAuditId, RedesignApprovalAuditId=redesign.Last?.Kind==ShortfallRedesignCommands.Approved?redesign.AuditId:null, proof.Funding.ApprovedBudgetRial,
                 proof.Funding.VerifiedReconciledRial, RelativeStages = proof.ApprovedRelativeStages, Schedule = schedule
             })), ct);
         await tx.CommitAsync(ct);

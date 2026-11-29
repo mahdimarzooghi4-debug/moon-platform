@@ -73,6 +73,11 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
 
         var version = await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v=>v.ProjectId==project.Id
             && v.VersionNumber==project.CurrentVersionNumber,ct);
+        var redesign=await ShortfallRedesignCommands.ReadAsync(db,project.Id,ct);
+        if(redesign.Code!="ok")return new(redesign.Code);
+        if(redesign.Last?.Kind==ShortfallRedesignCommands.Approved)
+            version=await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v=>v.ProjectId==project.Id
+                &&v.Id==redesign.Last.VersionId,ct);
         if (version is null || version.Id!=identity.ApprovedVersionId || !version.IsLocked || version.LockedAtUtc is null)
             return new("approved_plan_changed");
         var plan = CompleteProjectPlan.BuildReview(version);

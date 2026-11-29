@@ -61,7 +61,13 @@ public sealed class ProjectStoppageCommands(MoonDbContext db,IProjectStoppageAdm
             return new("project_already_closed");
         var version=await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v=>v.ProjectId==project.Id
             && v.VersionNumber==project.CurrentVersionNumber,ct);
-        if(version is null || version.Id!=command.ExpectedVersionId || proof.VersionId!=version.Id
+        var originalVersion=version;
+        var redesign=await ShortfallRedesignCommands.ReadAsync(db,project.Id,ct);
+        if(redesign.Code!="ok")return new(redesign.Code);
+        if(redesign.Last?.Kind==ShortfallRedesignCommands.Approved)
+            version=await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v=>v.ProjectId==project.Id
+                &&v.Id==redesign.Last.VersionId,ct);
+        if(version is null || originalVersion is null || version.Id!=command.ExpectedVersionId || proof.VersionId!=version.Id
             || !version.IsLocked || version.LockedAtUtc is null)
             return new("approved_plan_changed");
         var plan=CompleteProjectPlan.BuildReview(version);
@@ -70,7 +76,7 @@ public sealed class ProjectStoppageCommands(MoonDbContext db,IProjectStoppageAdm
         var association=await db.ProjectReceivingOrganizations.AsNoTracking().SingleOrDefaultAsync(a=>a.ProjectId==project.Id,ct);
         if(association is null || association.AssociationId!=command.ExpectedAssociationId
             || association.AssociationId!=proof.AssociationId || association.RegisteredOrganizationId!=proof.OrganizationId
-            || association.ReviewedVersionNumber!=version.VersionNumber)
+            || association.ReviewedVersionNumber!=originalVersion.VersionNumber)
             return new("current_association_not_verified");
         var correlation=command.CommandId.ToString("D");
         await db.Database.ExecuteSqlInterpolatedAsync(

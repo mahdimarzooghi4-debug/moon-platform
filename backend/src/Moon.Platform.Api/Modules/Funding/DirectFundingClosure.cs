@@ -24,7 +24,7 @@ public interface IDirectFundingClosureAdmission
     Task<VerifiedFundingClosure?> VerifyAsync(DirectFundingSnapshot snapshot,MoonDbContext db,CancellationToken ct);
 }
 
-public sealed class DirectFundingClosure(MoonDbContext db,IDirectFundingClosureAdmission admission)
+public sealed class DirectFundingClosure(MoonDbContext db,IDirectFundingClosureAdmission admission,TimeProvider? clock=null)
 {
     public const string Action="funding.direct.closed";
     public const string Actor="system:moon-funding-closure";
@@ -60,7 +60,7 @@ public sealed class DirectFundingClosure(MoonDbContext db,IDirectFundingClosureA
         // silently be counted as an eligible within-window contribution.
         if(snapshot.LatestReceiptUtc is DateTimeOffset latest&&latest>=proof.FundingClosesAtUtc)
             return new("late_receipt_requires_review");
-        if(snapshot.ReceivedRial<snapshot.TargetRial&&DateTimeOffset.UtcNow<proof.FundingClosesAtUtc)
+        if(snapshot.ReceivedRial<snapshot.TargetRial&&(clock??TimeProvider.System).GetUtcNow()<proof.FundingClosesAtUtc)
             return new("funding_window_open");
         var outcome=snapshot.ReceivedRial==snapshot.TargetRial?Full:snapshot.ReceivedRial==0?Zero:Shortfall;
         var record=new DirectFundingClosureRecord(projectId,snapshot.VersionId,snapshot.AssociationId,snapshot.OrganizationId,

@@ -61,11 +61,17 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             MoonDbContext db,CancellationToken ct)=>Task.FromResult<ProjectStartProof?>(proof);
     }
 
+    private sealed class FixedClock(DateTimeOffset now):TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow()=>now;
+    }
+
     [Theory]
-    [InlineData("APPROVE",false)]
-    [InlineData("APPROVE",true)]
-    [InlineData("REJECT",false)]
-    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication)
+    [InlineData("APPROVE",false,false)]
+    [InlineData("APPROVE",false,true)]
+    [InlineData("APPROVE",true,false)]
+    [InlineData("REJECT",false,false)]
+    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication,bool shortfall)
     {
         await using var db = Db();
         var owner = new Organization { Name="Startup fixture", Type="startup" };
@@ -233,10 +239,11 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 reservationProof with {CommandId=competing.CommandId}));
             Assert.Single(attempts,x=>x.Code=="reserved");
             Assert.Single(attempts,x=>x.Code=="funding_capacity_exceeded");
-            async Task<DirectFundingClosureResult> Close(bool complete=true)
+            async Task<DirectFundingClosureResult> Close(bool complete=true,bool expired=false)
             {
                 await using var writer=Db();
-                return await new DirectFundingClosure(writer,new ClosureFixture(published.AddDays(20),complete)).CloseAsync(project.Id);
+                return await new DirectFundingClosure(writer,new ClosureFixture(published.AddDays(20),complete),
+                    expired?new FixedClock(published.AddDays(21)):null).CloseAsync(project.Id);
             }
             Assert.Equal("pending_payment_unresolved",(await Close()).Code);
             var pending=await db.DirectContributionReservations.AsNoTracking().SingleAsync();
@@ -274,20 +281,66 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal("closure_evidence_unverified",(await Close(false)).Code);
             Assert.Equal("funding_window_open",(await Close()).Code);
             var finalReceipt=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
-            var finalProof=receiptProof with {EvidenceId=finalReceipt.EvidenceId,AmountRial=99999,
+            var finalProof=receiptProof with {EvidenceId=finalReceipt.EvidenceId,AmountRial=shortfall?9:99999,
                 ReceivedAtUtc=DateTimeOffset.UtcNow,TransactionFingerprint=new string('c',64)};
             Assert.Equal("recorded",(await Record(finalReceipt,finalProof)).Code);
-            var closures=await Task.WhenAll(Close(),Close());
+            var closures=await Task.WhenAll(Close(expired:shortfall),Close(expired:shortfall));
             var closed=Assert.Single(closures,x=>x.Code=="closed");
             Assert.Single(closures,x=>x.Code=="already_closed");
-            Assert.Equal(DirectFundingClosure.Full,closed.Closure!.Outcome);
-            Assert.Equal(300000L,closed.Closure.ReceivedRial);
+            Assert.Equal(shortfall?DirectFundingClosure.Shortfall:DirectFundingClosure.Full,closed.Closure!.Outcome);
+            Assert.Equal(shortfall?200010L:300000L,closed.Closure.ReceivedRial);
             Assert.Equal("funding_closed",(await Reserve(final,reservationProof with {CommandId=final.CommandId})).Code);
             var startCmd=new ProjectStartAuthorizationCommand(project.Id,version.Id,digest,association.AssociationId,
                 new DateOnly(2028,1,1),Guid.NewGuid());
             var startProof=new ProjectStartProof(reviewer.ExternalSubject,"fixture-only-start",version.Id,digest,
                 association.AssociationId,association.RegisteredOrganizationId,
                 new ExecutionStartFacts(300000,300000,true,true,true,true,false,false,true,true,true),[new(1,1,30)],closed.AuditId);
+            if(shortfall)
+            {
+                var startup=new AppUser{ExternalSubject="fixture-startup"};
+                db.Users.Add(startup);
+                db.Memberships.Add(new Membership{UserId=startup.Id,OrganizationId=owner.Id,RoleId=SystemRoles.StartupId});
+                await db.SaveChangesAsync();
+                var startupCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",startup.ExternalSubject),
+                    new Claim("roles",SystemRoles.Startup)],"fixture"));
+                var revisedJson=json.Replace("30000","20001",StringComparison.Ordinal);
+                var submit=new SubmitShortfallPlan(project.Id,closed.AuditId!.Value,0,Guid.NewGuid(),
+                    "Revised fixture","Reduced scope",revisedJson);
+                async Task<ShortfallPlanState> Submit(ClaimsPrincipal who,SubmitShortfallPlan cmd)
+                {
+                    await using var writer=Db();
+                    return await new ShortfallRedesignCommands(writer).SubmitAsync(who,cmd);
+                }
+                async Task<ShortfallPlanState> Review(ClaimsPrincipal who,ReviewShortfallPlan cmd)
+                {
+                    await using var writer=Db();
+                    return await new ShortfallRedesignCommands(writer).ReviewAsync(who,cmd);
+                }
+                Assert.Equal("startup_authority_required",(await Submit(principalCaller,submit)).Code);
+                Assert.Equal("redesign_plan_incomplete_or_budget_mismatch",(await Submit(startupCaller,submit with {ProposalJson=json})).Code);
+                var proposed=await Submit(startupCaller,submit);
+                Assert.Equal("applied",proposed.Code);
+                var first=proposed.Last!;
+                var review=new ReviewShortfallPlan(project.Id,submit.ClosureAuditId,first.VersionId,first.PlanDigest,
+                    proposed.Revision,Guid.NewGuid(),false,"Revise scope");
+                Assert.Equal("aineh_authority_required",(await Review(startupCaller,review)).Code);
+                Assert.Equal("redesign_baseline_changed",(await Review(principalCaller,review with {PlanDigest=new string('0',64)})).Code);
+                var rejected=await Review(principalCaller,review);
+                Assert.Equal("applied",rejected.Code);
+                var resubmitted=await Submit(startupCaller,submit with {ExpectedRevision=rejected.Revision,CommandId=Guid.NewGuid()});
+                Assert.Equal("applied",resubmitted.Code);
+                var secondPlan=resubmitted.Last!;
+                var accepted=await Review(principalCaller,review with {VersionId=secondPlan.VersionId,PlanDigest=secondPlan.PlanDigest,
+                    ExpectedRevision=resubmitted.Revision,CommandId=Guid.NewGuid(),Approve=true,Reason=null});
+                Assert.Equal("applied",accepted.Code);
+                Assert.Equal(ShortfallRedesignCommands.Approved,accepted.Last!.Kind);
+                Assert.Equal(1,(await db.Projects.AsNoTracking().SingleAsync()).CurrentVersionNumber);
+                Assert.Equal(association.AssociationId,(await db.ProjectReceivingOrganizations.AsNoTracking().SingleAsync()).AssociationId);
+                Assert.Equal(3,await db.ProjectVersions.CountAsync());
+                startCmd=startCmd with {ExpectedVersionId=secondPlan.VersionId,ExpectedPlanDigest=secondPlan.PlanDigest};
+                startProof=startProof with {VersionId=secondPlan.VersionId,PlanDigest=secondPlan.PlanDigest,
+                    Funding=new ExecutionStartFacts(200010,200010,true,true,true,true,true,true,true,true,true)};
+            }
             async Task<ProjectStartAuthorizationResult> Start(ProjectStartProof proof)
             {
                 await using var writer=Db();
