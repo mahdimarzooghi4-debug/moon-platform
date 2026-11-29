@@ -153,6 +153,76 @@ public sealed class Phase1ProjectTests : IAsyncLifetime
         Assert.Empty(await db.ProjectVersions.ToListAsync());
     }
 
+    [Fact]
+    public async Task ProjectAccessRequiresCanonicalStartupRoleAndStartupOrganization()
+    {
+        await using var db = CreateDbContext();
+        var service = new ProjectService(db, new AuditWriter(db));
+        var startup = new Organization {Name="Startup",Type="startup"};
+        var company = new Organization {Name="Company",Type="company"};
+        var owner = new AppUser {ExternalSubject="canonical-owner"};
+        var outsider = new AppUser {ExternalSubject="legacy-incompatible"};
+        db.Organizations.AddRange(startup,company);
+        db.Users.AddRange(owner,outsider);
+        db.Memberships.AddRange(
+            new Membership {UserId=owner.Id,OrganizationId=startup.Id,RoleId=SystemRoles.StartupId},
+            new Membership {UserId=outsider.Id,OrganizationId=startup.Id,RoleId=SystemRoles.SupervisorId},
+            new Membership {UserId=outsider.Id,OrganizationId=company.Id,RoleId=SystemRoles.CompanyId});
+        await db.SaveChangesAsync();
+        Assert.False((await service.CreateAsync(company.Id,"Denied","Denied",outsider.ExternalSubject,"company-denied",null)).Succeeded);
+        Assert.False((await service.CreateAsync(startup.Id,"Denied","Denied",outsider.ExternalSubject,"role-denied",null)).Succeeded);
+        var created=await service.CreateAsync(startup.Id,"Owned","Draft",owner.ExternalSubject,"owner",null);
+        Assert.True(created.Succeeded);
+        var project=created.Project!.ProjectId;
+        Assert.False((await service.GetAsync(project,outsider.ExternalSubject)).Succeeded);
+        Assert.False((await service.AddVersionAsync(project,"Denied","Denied",outsider.ExternalSubject,"version-denied",null)).Succeeded);
+        Assert.False((await service.SubmitAsync(project,outsider.ExternalSubject,"submit-denied",null)).Succeeded);
+        await Assert.ThrowsAsync<UnauthorizedAccessException>(()=>service.ListForOrganizationAsync(startup.Id,outsider.ExternalSubject));
+        Assert.Single(await service.ListForOrganizationAsync(startup.Id,owner.ExternalSubject));
+        Assert.Equal(ProjectStatuses.Draft,(await db.Projects.AsNoTracking().SingleAsync()).Status);
+    }
+
+    [Fact]
+    public async Task CompletePlanSubmissionRejectsMissingAndStaleVersionsWithoutLockingDraft()
+    {
+        await using var db = CreateDbContext();
+        var service=new ProjectService(db,new AuditWriter(db));
+        var startup=new Organization {Name="Complete plan fixture",Type="startup"};
+        var user=new AppUser {ExternalSubject="complete-plan-owner"};
+        db.Organizations.Add(startup);db.Users.Add(user);
+        db.Memberships.Add(new Membership {UserId=user.Id,OrganizationId=startup.Id,RoleId=SystemRoles.StartupId});
+        await db.SaveChangesAsync();
+        var draft=await service.CreateAsync(startup.Id,"Draft","Fixture",1000,"IRR",user.ExternalSubject,"create",null);
+        var project=draft.Project!;
+        var original=Assert.Single(project.Versions);
+        var denied=await service.SubmitCompletePlanAsync(project.ProjectId,original.VersionId,user.ExternalSubject,"incomplete",null);
+        Assert.Equal("project_plan_incomplete",denied.ErrorCode);
+        Assert.False((await db.ProjectVersions.AsNoTracking().SingleAsync()).IsLocked);
+        Assert.Equal(ProjectStatuses.Draft,(await db.Projects.AsNoTracking().SingleAsync()).Status);
+        var plan=new {planSchemaVersion=1,steps=new Dictionary<string,Dictionary<string,string[]>>
+        {
+            ["1"]=new() {["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
+            ["2"]=new() {["راهکار اجرایی"]=["Plan"],["عنوان فاز"]=["Phase"],["تاریخ شروع"]=["Start"],["تاریخ پایان"]=["End"],
+                ["خروجی قابل تحویل فاز"]=["Deliverable"],["شاخص فاز"]=["Indicator"],["هدف و واحد شاخص فاز"]=["One unit"],
+                ["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["۱۰۰"],["پرداخت فاز (تومان)"]=["100"],
+                ["زمان و شرایط پرداخت فاز"]=["Terms"]},
+            ["3"]=new() {["بودجه کل پروژه (تومان)"]=["۱۰۰"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+        }};
+        var json=System.Text.Json.JsonSerializer.Serialize(plan);
+        var saved=await service.AddVersionAsync(project.ProjectId,"Complete","Fixture",1000,"IRR",user.ExternalSubject,"save",null,proposalDataJson:json);
+        var current=saved.Project!.Versions.Single(x=>x.VersionNumber==saved.Project.CurrentVersionNumber);
+        Assert.Equal("project_version_changed",(await service.SubmitCompletePlanAsync(project.ProjectId,original.VersionId,user.ExternalSubject,"stale",null)).ErrorCode);
+        var submitted=await service.SubmitCompletePlanAsync(project.ProjectId,current.VersionId,user.ExternalSubject,"submit",null);
+        Assert.True(submitted.Succeeded);
+        Assert.Equal(ProjectStatuses.Submitted,submitted.Project!.Status);
+        Assert.True(submitted.Project.Versions.Single(x=>x.VersionId==current.VersionId).IsLocked);
+        var audit=Assert.Single(await db.AuditEvents.Where(x=>x.Action=="project.submitted").ToListAsync());
+        using var payload=System.Text.Json.JsonDocument.Parse(audit.AfterJson!);
+        var stored=await db.ProjectVersions.AsNoTracking().SingleAsync(x=>x.Id==current.VersionId);
+        Assert.Equal(ProjectPlanFingerprint.Compute(stored),payload.RootElement.GetProperty("PlanDigest").GetString());
+        Assert.Null(ProjectSubmissionEvidence.Blocker([audit],project.ProjectId,startup.Id,CompleteProjectPlan.BuildReview(stored)));
+    }
+
     private MoonDbContext CreateDbContext()
     {
         var options = new DbContextOptionsBuilder<MoonDbContext>()

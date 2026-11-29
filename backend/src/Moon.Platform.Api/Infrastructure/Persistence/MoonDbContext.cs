@@ -21,11 +21,14 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<PrincipalDesignationEvent> PrincipalDesignationEvents => Set<PrincipalDesignationEvent>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectVersion> ProjectVersions => Set<ProjectVersion>();
+    public DbSet<ProjectReceivingOrganization> ProjectReceivingOrganizations => Set<ProjectReceivingOrganization>();
     public DbSet<ProjectEvaluation> ProjectEvaluations => Set<ProjectEvaluation>();
     public DbSet<ProjectDecision> ProjectDecisions => Set<ProjectDecision>();
+    public DbSet<OfficialAccountEvent> OfficialAccountEvents => Set<OfficialAccountEvent>();
     public DbSet<FundingCommitment> FundingCommitments => Set<FundingCommitment>();
     public DbSet<FundingPayment> FundingPayments => Set<FundingPayment>();
     public DbSet<PaymentWebhookReceipt> PaymentWebhookReceipts => Set<PaymentWebhookReceipt>();
@@ -41,6 +44,10 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<OfficialAccountEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Official account history is append-only.");
+        if (ChangeTracker.Entries<PrincipalDesignationEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Principal designation history is append-only.");
         GuardLockedProjectVersions();
         GuardFinalEvaluations();
         GuardDecisionsAppendOnly();
@@ -54,6 +61,10 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<OfficialAccountEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Official account history is append-only.");
+        if (ChangeTracker.Entries<PrincipalDesignationEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Principal designation history is append-only.");
         GuardLockedProjectVersions();
         GuardFinalEvaluations();
         GuardDecisionsAppendOnly();
@@ -125,6 +136,23 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<PrincipalDesignationEvent>(entity =>
+        {
+            entity.ToTable("principal_designation_events");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.ScopeKey).HasMaxLength(60).IsRequired();
+            entity.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.TargetSubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.ActorSubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.EvidenceRef).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(128).IsRequired();
+            entity.HasIndex(x => new { x.ScopeKey, x.Revision }).IsUnique();
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.TargetUserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<PrincipalDesignationEvent>().WithMany().HasForeignKey(x => x.PreviousEventId).OnDelete(DeleteBehavior.Restrict);
+        });
+
         modelBuilder.Entity<Project>(entity =>
         {
             entity.ToTable("projects");
@@ -147,6 +175,21 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.Property(x => x.CreatedBySubject).HasMaxLength(200).IsRequired();
             entity.HasIndex(x => new { x.ProjectId, x.VersionNumber }).IsUnique();
             entity.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ProjectReceivingOrganization>(entity =>
+        {
+            entity.ToTable("project_receiving_organizations");
+            entity.HasKey(x => x.ProjectId);
+            entity.Property(x => x.ProjectId).ValueGeneratedNever();
+            entity.HasIndex(x => x.AssociationId).IsUnique();
+            entity.Property(x => x.SelectedBySubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(120).IsRequired();
+            entity.HasOne<ProjectVersion>().WithMany()
+                .HasForeignKey(x => new { x.ProjectId, x.ReviewedVersionNumber })
+                .HasPrincipalKey(x => new { x.ProjectId, x.VersionNumber }).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.RegisteredOrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ProjectEvaluation>(entity =>
@@ -176,6 +219,21 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasIndex(x => x.EvaluationId).IsUnique();
             entity.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ProjectEvaluation>().WithMany().HasForeignKey(x => x.EvaluationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OfficialAccountEvent>(entity =>
+        {
+            entity.ToTable("official_account_events");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.ActorSubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.EvidenceRef).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(128).IsRequired();
+            entity.HasIndex(x => new { x.OrganizationId, x.Revision }).IsUnique();
+            entity.HasIndex(x => x.CorrelationId).IsUnique();
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<OfficialAccountEvent>().WithMany().HasForeignKey(x => x.PreviousEventId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<FundingCommitment>(entity =>
