@@ -321,6 +321,7 @@ app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
 app.MapOrganizationReceiptEndpoints();
 app.MapFinancialCorrectionPanelEndpoints();
+app.MapAdminProjectFinanceEndpoints();
 app.MapCompanyReceiptEndpoints();
 app.MapOrganizationProjectActivityEndpoints();
 app.MapPaymentEndpoints();

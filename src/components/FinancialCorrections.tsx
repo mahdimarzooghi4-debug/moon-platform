@@ -89,7 +89,7 @@ type Correction = { requestAuditId: string; projectId: string; projectTitle: str
   requestedAtUtc: string; status: string; canApprove: boolean };
 type Page = { items: Correction[]; hasNextPage: boolean };
 
-export function FinancialCorrections({ organizationId, projectId }: { organizationId?: string; projectId?: string }) {
+export function FinancialCorrections({ organizationId, projectId, onChanged }: { organizationId?: string; projectId?: string; onChanged?: () => void }) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const path = organizationId ? `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/corrections`
@@ -126,7 +126,7 @@ export function FinancialCorrections({ organizationId, projectId }: { organizati
         <td>{currency.format(BigInt(row.correctedAmountRial))} ریال</td>
         <td>{row.reason}<br /><bdi>{row.evidenceRef}</bdi></td>
         <td>{correctionLabel(row.status)}
-          {row.canApprove && <ApproveCorrection path={path} requestAuditId={row.requestAuditId} onComplete={() => setAttempt(x => x + 1)} />}
+          {row.canApprove && <ApproveCorrection path={path} requestAuditId={row.requestAuditId} onComplete={() => { setAttempt(x => x + 1); onChanged?.(); }} />}
           {!organizationId && row.status === "pending" && !row.canApprove && <p>تأیید مستقل در دسترس نیست.</p>}
         </td>
       </tr>)}</tbody>

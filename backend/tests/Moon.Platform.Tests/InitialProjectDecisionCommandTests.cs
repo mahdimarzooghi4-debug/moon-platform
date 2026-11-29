@@ -1,3 +1,4 @@
+using Moon.Platform.Api.Modules.AdminManagement;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -910,6 +911,14 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 return await new DirectFinancialCorrectionProjection(writer).ReadAsync(project.Id, organizationId);
             }
             Assert.Equal("correction_approval_pending", (await ProjectCorrection(association.RegisteredOrganizationId)).Code);
+            await using(var financeWriter=Db())
+            {
+                var pendingFinance=await AdminProjectFinanceEndpoints.ReadAsync(project.Id,moonCaller,new DefaultHttpContext(),financeWriter,default);
+                var pendingView=Assert.IsType<AdminProjectFinanceView>(Assert.IsAssignableFrom<IValueHttpResult>(pendingFinance).Value);
+                Assert.Equal("correction_pending",pendingView.Status);
+                Assert.Null(pendingView.CorrectedReceiptsRial);
+                Assert.Null(pendingView.OriginalPayoutsRial);
+            }
             Assert.Equal("correction_projection_scope_changed", (await ProjectCorrection(Guid.NewGuid())).Code);
             var approveCorrection=new ApproveFinancialCorrection(target,correction.AuditId!.Value,Guid.NewGuid());
             async Task<FinancialCorrectionResult> ApproveCorrection(ClaimsPrincipal who,ApproveFinancialCorrection input,bool evidence=true)
@@ -1040,6 +1049,20 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal(2, combinedAmounts.Corrections.Count);
             Assert.Equal(amounts.CorrectedReceiptsRial, combinedAmounts.CorrectedReceiptsRial);
             Assert.Equal(amounts.OriginalPayoutsRial - 1, combinedAmounts.CorrectedPayoutsRial);
+            await using(var financeWriter=Db())
+            {
+                var http=new DefaultHttpContext();
+                var finance=await AdminProjectFinanceEndpoints.ReadAsync(project.Id,moonCaller,http,financeWriter,default);
+                var view=Assert.IsType<AdminProjectFinanceView>(Assert.IsAssignableFrom<IValueHttpResult>(finance).Value);
+                Assert.Equal("recorded",view.Status);
+                Assert.Equal(association.RegisteredOrganizationId,view.OrganizationId);
+                Assert.Equal(combinedAmounts.OriginalReceiptsRial.ToString("0",System.Globalization.CultureInfo.InvariantCulture),view.OriginalReceiptsRial);
+                Assert.Equal(combinedAmounts.CorrectedPayoutsRial.ToString("0",System.Globalization.CultureInfo.InvariantCulture),view.CorrectedPayoutsRial);
+                Assert.Equal(2,view.ApprovedCorrectionCount);
+                Assert.Equal("no-store",http.Response.Headers.CacheControl.ToString());
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await AdminProjectFinanceEndpoints.ReadAsync(
+                    project.Id,officerCaller,new DefaultHttpContext(),financeWriter,default));
+            }
             await using (var writer = Db())
             {
                 await using var tx = await writer.Database.BeginTransactionAsync();
