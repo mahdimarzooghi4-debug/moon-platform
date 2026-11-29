@@ -103,13 +103,13 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Task.FromResult<VerifiedResidualReconciliation?>(new(cmd.CommandId,cmd.ProjectId,cmd.OrganizationId,cmd.StopAuditId,
                 baseline.HistoryDigest,baseline.ReceivedRial,remaining,complete,true,caller.FindFirstValue("sub")!,"fixture-residual"));
     }
-    private sealed class ResidualChoiceFixture(VerifiedResidualChoice proof) : IResidualChoiceAdmission
+    private sealed class ResidualChoiceFixture(VerifiedResidualChoice proof, bool destinationEligible = false) : IResidualChoiceAdmission
     {
         public Task<VerifiedResidualChoice?> VerifyAsync(ClaimsPrincipal caller, ResidualChoiceCommand command,
             CancellationToken cancellationToken) => Task.FromResult<VerifiedResidualChoice?>(proof with { Command = command });
 
         public Task<bool> IsDestinationEligibleAsync(Guid projectId, MoonDbContext db,
-            CancellationToken cancellationToken) => Task.FromResult(false);
+            CancellationToken cancellationToken) => Task.FromResult(destinationEligible);
     }
 
     private sealed class FixedClock(DateTimeOffset now):TimeProvider
@@ -335,9 +335,60 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     Assert.Equal("instruction_already_recorded", (await Choose(choice with
                         { CommandId = Guid.NewGuid(), Kind = ResidualInstructionKinds.DelegateAineh }, choiceProof)).Code);
                     var delegateChoice = choice with { CommandId = Guid.NewGuid(), Kind = ResidualInstructionKinds.DelegateAineh };
-                    Assert.Equal("recorded", (await Choose(delegateChoice,
-                        choiceProof with { ContributorRef = reconciled.Record.Shares[1].ContributorRef })).Code);
+                    var delegation = await Choose(delegateChoice,
+                        choiceProof with { ContributorRef = reconciled.Record.Shares[1].ContributorRef });
+                    Assert.Equal("recorded", delegation.Code);
+                    var selection = new DelegatedResidualSelectionCommand(Guid.NewGuid(), project.Id,
+                        association.RegisteredOrganizationId, stopped.StopAuditId.Value, reconciled.AuditId.Value,
+                        delegation.AuditId!.Value, project.Id);
+                    async Task<ResidualChoiceResult> Select(ClaimsPrincipal who, DelegatedResidualSelectionCommand input, bool eligible = true)
+                    {
+                        await using var writer = Db();
+                        return await new DirectResidualChoices(writer, new ResidualChoiceFixture(choiceProof, eligible), choiceClock)
+                            .SelectDelegatedDestinationAsync(who, input);
+                    }
+
+                    Assert.Equal("aineh_principal_required", (await Select(contributor, selection)).Code);
+                    Assert.Equal("verified_delegation_required",
+                        (await Select(principalCaller, selection with { DelegationAuditId = created.AuditId!.Value })).Code);
+                    Assert.Equal("same_organization_destination_required", (await Select(principalCaller, selection)).Code);
                     Assert.Equal(2, await db.AuditEvents.CountAsync(x => x.Action == DirectResidualChoices.Action));
+                    Assert.Empty(await db.AuditEvents.Where(x => x.Action == DirectResidualChoices.SelectionAction).ToListAsync());
+
+                    var destination = new Project { OrganizationId = owner.Id, CreatedBySubject = "fixture-startup",
+                        Status = ProjectStatuses.Submitted, SubmittedAtUtc = DateTimeOffset.UtcNow };
+                    var destinationVersion = new ProjectVersion { ProjectId = destination.Id, VersionNumber = 1,
+                        Title = "Replacement fixture", CreatedBySubject = "fixture-startup", ProposalDataJson = json,
+                        FundingTargetMinor = 300000, FundingTargetCurrency = "IRR",
+                        IsLocked = true, LockedAtUtc = DateTimeOffset.UtcNow };
+                    db.Projects.Add(destination);
+                    db.ProjectVersions.Add(destinationVersion);
+                    await db.SaveChangesAsync();
+                    await db.Entry(destinationVersion).ReloadAsync();
+                    var destinationDigest = ProjectPlanFingerprint.Compute(destinationVersion);
+                    await new AuditWriter(db).AppendAsync(new AuditWriteRequest("fixture-startup", "project.submitted",
+                        "project", destination.Id.ToString(), Guid.NewGuid().ToString(), OrganizationId: owner.Id.ToString(),
+                        ProjectId: destination.Id.ToString(), AfterJson: JsonSerializer.Serialize(new
+                        {
+                            VersionId = destinationVersion.Id, CurrentVersionNumber = 1, PlanDigest = destinationDigest,
+                            IsLocked = true, Status = ProjectStatuses.Submitted
+                        })));
+                    Assert.True((await Run(command with { ProjectId = destination.Id, ExpectedVersionId = destinationVersion.Id,
+                        ExpectedPlanDigest = destinationDigest, ReceivingOrganizationId = association.RegisteredOrganizationId,
+                        CommandId = Guid.NewGuid() })).Succeeded);
+                    await using (var writer = Db())
+                        Assert.Equal("published", (await new ApprovedProjectPublication(writer).PublishAsync(destination.Id)).Code);
+
+                    var validSelection = selection with { DestinationProjectId = destination.Id };
+                    Assert.Equal("destination_capacity_not_verified", (await Select(principalCaller, validSelection, false)).Code);
+                    var selections = await Task.WhenAll(Select(principalCaller, validSelection), Select(principalCaller, validSelection));
+                    var selected = Assert.Single(selections, x => x.Code == "recorded");
+                    Assert.Equal(selected.AuditId, Assert.Single(selections, x => x.Code == "already_recorded").AuditId);
+                    Assert.Equal("delegated_destination_already_selected",
+                        (await Select(principalCaller, validSelection with { CommandId = Guid.NewGuid() })).Code);
+                    Assert.Equal(1, await db.AuditEvents.CountAsync(x => x.Action == DirectResidualChoices.SelectionAction));
+                    Assert.Empty(await db.DirectContributionReservations.Where(x => x.ProjectId == destination.Id).ToListAsync());
+                    Assert.Empty(await db.DirectFundingReceipts.Where(x => x.ProjectId == destination.Id).ToListAsync());
                 }
                 else
                 {

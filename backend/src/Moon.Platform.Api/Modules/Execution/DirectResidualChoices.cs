@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Funding;
+using Moon.Platform.Api.Modules.Identity;
 
 namespace Moon.Platform.Api.Modules.Execution;
 
@@ -25,11 +26,15 @@ public interface IResidualChoiceAdmission
     Task<bool> IsDestinationEligibleAsync(Guid projectId, MoonDbContext db, CancellationToken cancellationToken);
 }
 
+public sealed record DelegatedResidualSelectionCommand(Guid CommandId, Guid ProjectId, Guid OrganizationId,
+    Guid StopAuditId, Guid ReconciliationAuditId, Guid DelegationAuditId, Guid DestinationProjectId);
+
 public sealed record ResidualChoiceResult(string Code, Guid? AuditId = null);
 
 public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmission admission, TimeProvider clock)
 {
     public const string Action = "funding.residual.choice_recorded";
+    public const string SelectionAction = "funding.residual.delegated_destination_selected";
 
     public async Task<ResidualChoiceResult> RecordAsync(ClaimsPrincipal caller, ResidualChoiceCommand command,
         CancellationToken ct = default)
@@ -49,11 +54,7 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({Action + ":" + command.CommandId.ToString("D")},0))", ct);
 
-        // Lock both projects in stable order for concurrent destination checks.
-        var projectIds = new[] { command.ProjectId, command.DestinationProjectId ?? command.ProjectId };
-        foreach (var projectId in projectIds.Distinct().Order())
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+        await LockProjectsAsync(command.ProjectId, command.DestinationProjectId, ct);
 
         var residual = await DirectStoppedResidual.ReadCurrentAsync(db, command.ProjectId,
             command.OrganizationId, command.StopAuditId, ct);
@@ -85,17 +86,9 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
             return new("instruction_already_recorded");
         }
 
-        Guid? destinationOrganizationId = null;
-        long? capacity = null;
-        if (command.Kind == ResidualInstructionKinds.Transfer && command.DestinationProjectId is Guid destination
-            && destination != command.ProjectId)
-        {
-            var receiving = await db.ProjectReceivingOrganizations.AsNoTracking()
-                .SingleOrDefaultAsync(x => x.ProjectId == destination, ct);
-            destinationOrganizationId = receiving?.RegisteredOrganizationId;
-            if (destinationOrganizationId == command.OrganizationId)
-                capacity = await ReadCapacityAsync(destination, ct);
-        }
+        (Guid? destinationOrganizationId, long? capacity) = command.Kind == ResidualInstructionKinds.Transfer
+            ? await ReadDestinationAsync(command.ProjectId, command.OrganizationId, command.DestinationProjectId, ct)
+            : (null, null);
 
         var blocker = ResidualInstructionBoundary.Blocker(new(command.ProjectId, command.OrganizationId,
             share.ContributorRef, command.Kind, share.WholeRial, true, true, true, true,
@@ -111,6 +104,100 @@ public sealed class DirectResidualChoices(MoonDbContext db, IResidualChoiceAdmis
             AfterJson: JsonSerializer.Serialize(payload)), ct);
         await transaction.CommitAsync(ct);
         return new("recorded", auditId);
+    }
+
+    public async Task<ResidualChoiceResult> SelectDelegatedDestinationAsync(ClaimsPrincipal caller,
+        DelegatedResidualSelectionCommand command, CancellationToken ct = default)
+    {
+        if (command.CommandId == Guid.Empty || command.ProjectId == Guid.Empty || command.OrganizationId == Guid.Empty
+            || command.StopAuditId == Guid.Empty || command.ReconciliationAuditId == Guid.Empty
+            || command.DelegationAuditId == Guid.Empty || command.DestinationProjectId == Guid.Empty)
+            return new("invalid_delegated_selection");
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await new ScopedCapabilityService(db).AuthorizeAinehPrincipalAsync(caller, ct))
+            return new("aineh_principal_required");
+
+        var commandKey = command.CommandId.ToString("D");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({SelectionAction + ":" + commandKey},0))", ct);
+        await LockProjectsAsync(command.ProjectId, command.DestinationProjectId, ct);
+
+        var residual = await DirectStoppedResidual.ReadCurrentAsync(db, command.ProjectId,
+            command.OrganizationId, command.StopAuditId, ct);
+        if (residual.Code != "already_reconciled" || residual.AuditId != command.ReconciliationAuditId
+            || residual.Record is null)
+            return new("residual_reconciliation_changed");
+
+        var projectKey = command.ProjectId.ToString("D");
+        var organizationKey = command.OrganizationId.ToString("D");
+        var delegation = await db.AuditEvents.AsNoTracking().SingleOrDefaultAsync(x => x.Id == command.DelegationAuditId
+            && x.Action == Action && x.ProjectId == projectKey && x.OrganizationId == organizationKey
+            && x.SubjectType == "residual_choice", ct);
+        RecordedChoice? choice;
+        try
+        {
+            choice = delegation is null ? null : JsonSerializer.Deserialize<RecordedChoice>(delegation.AfterJson ?? "null");
+        }
+        catch (JsonException)
+        {
+            return new("verified_delegation_required");
+        }
+
+        if (choice?.Command is not { } original || choice.Share is not { } share || delegation is null
+            || original.Kind != ResidualInstructionKinds.DelegateAineh || original.DestinationProjectId is not null
+            || original.ProjectId != command.ProjectId || original.OrganizationId != command.OrganizationId
+            || original.StopAuditId != command.StopAuditId || original.ReconciliationAuditId != command.ReconciliationAuditId
+            || delegation.SubjectId != share.ContributorRef || delegation.CorrelationId != original.CommandId.ToString("D")
+            || !residual.Record.Shares.Contains(share))
+            return new("verified_delegation_required");
+
+        var actor = caller.FindFirstValue("sub")!;
+        var delegationKey = command.DelegationAuditId.ToString("D");
+        var payload = JsonSerializer.Serialize(new { Command = command, Share = share });
+        var existing = await db.AuditEvents.AsNoTracking().Where(x => x.Action == SelectionAction
+            && (x.SubjectId == delegationKey || x.CorrelationId == commandKey)).Take(2).ToListAsync(ct);
+        if (existing.Count != 0)
+        {
+            if (existing.Count == 1 && existing[0].CorrelationId == commandKey && existing[0].SubjectId == delegationKey
+                && existing[0].ActorSubject == actor && existing[0].AfterJson == payload)
+                return new("already_recorded", existing[0].Id);
+            return new("delegated_destination_already_selected");
+        }
+
+        var (destinationOrganization, capacity) = await ReadDestinationAsync(command.ProjectId, command.OrganizationId,
+            command.DestinationProjectId, ct);
+        var blocker = ResidualInstructionBoundary.DelegatedSelectionBlocker(new(command.ProjectId, command.OrganizationId,
+            share.ContributorRef, ResidualInstructionKinds.Transfer, share.WholeRial, true, true, false, false,
+            null, clock.GetUtcNow(), false, false, true, false, command.DestinationProjectId, destinationOrganization,
+            capacity, capacity.HasValue));
+        if (blocker is not null)
+            return new(blocker);
+
+        var auditId = await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor, SelectionAction, "residual_delegation",
+            delegationKey, commandKey, OrganizationId: organizationKey, ProjectId: projectKey, AfterJson: payload), ct);
+        await transaction.CommitAsync(ct);
+        return new("recorded", auditId);
+    }
+
+    private async Task LockProjectsAsync(Guid source, Guid? destination, CancellationToken ct)
+    {
+        var projectIds = new[] { source, destination ?? source };
+        foreach (var projectId in projectIds.Distinct().Order())
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+    }
+
+    private async Task<(Guid? OrganizationId, long? Capacity)> ReadDestinationAsync(Guid source, Guid organization,
+        Guid? destination, CancellationToken ct)
+    {
+        if (destination is not Guid projectId || projectId == source)
+            return (null, null);
+
+        var receiving = await db.ProjectReceivingOrganizations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProjectId == projectId, ct);
+        var destinationOrganization = receiving?.RegisteredOrganizationId;
+        return (destinationOrganization, destinationOrganization == organization ? await ReadCapacityAsync(projectId, ct) : null);
     }
 
     private async Task<long?> ReadCapacityAsync(Guid projectId, CancellationToken ct)

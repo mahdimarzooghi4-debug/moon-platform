@@ -69,6 +69,9 @@ public sealed class ScopedCapabilityService(MoonDbContext db)
         return houses.Count==1 && (await AuthorizeAsync(caller,"aineh",houses[0],operation,ct)).Allowed;
     }
 
+    public Task<bool> AuthorizeAinehPrincipalAsync(ClaimsPrincipal caller, CancellationToken ct = default) =>
+        AuthorizeAinehAsync(caller, PrincipalCapabilityBoundary.ManageSubordinateAccess, ct);
+
     // Startup has no delegated users. Check the actual project owner and the sole
     // active startup account in the same transaction, before accepting report evidence.
     public async Task<bool> AuthorizeStartupReportAsync(ClaimsPrincipal caller,Guid projectId,CancellationToken ct=default)
