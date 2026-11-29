@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using Moon.Platform.Api.Common.Auditing;
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
@@ -11,11 +14,15 @@ using Moon.Platform.Api.Modules.Execution;
 namespace Moon.Platform.Api.Modules.Projects;
 
 public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revision = 0, Guid? ReportId = null,
-    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null);
+    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false);
 public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId);
 public sealed record ProjectReportReview(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason);
+public sealed record PrepareReportPublicDraft(Guid VersionId, string PlanDigest, int? Stage, string ReportDigest,
+    int ExpectedRevision, Guid CommandId, string Text);
+public sealed record PreparedReportPublicDraft(ReportIdentity Identity, Guid ReportId, string ReportDigest,
+    int Revision, string PublicDigest);
 public sealed record StartProjectFromPanel(Guid VersionId, string PlanDigest, Guid AssociationId, DateOnly OfficialStartDate, Guid CommandId);
 public sealed record StopProjectFromPanel(Guid VersionId, string PlanDigest, Guid AssociationId, string Reason, Guid CommandId);
 public sealed record ProjectExecutionActions(Guid VersionId, string PlanDigest, Guid AssociationId, bool CanStart, bool CanStop);
@@ -43,6 +50,8 @@ public static class ProjectLifecyclePanelEndpoints
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/start", StartAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/stop", StopAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/public-draft", PreparePublicDraftAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/artifact", DownloadReportAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
@@ -153,6 +162,77 @@ public static class ProjectLifecyclePanelEndpoints
         {
             var bytes = await store.ReadVerifiedAsync(new(identity, reportId, ReportArtifactKind.PrivateReport, reportDigest), ct);
             return Results.File(bytes, "application/octet-stream", $"report-{reportId:N}.bin");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        {
+            return EvidenceUnavailable("report_evidence_unavailable");
+        }
+    }
+
+    // A candidate public text is private until separately approved and published.
+    public static async Task<IResult> PreparePublicDraftAsync(Guid projectId, Guid reportId, PrepareReportPublicDraft input,
+        ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var identity = new ReportIdentity(projectId, input.VersionId, input.PlanDigest, input.Stage);
+        if (!ApprovedReportingBoundary.ValidIdentity(identity) || reportId == Guid.Empty
+            || input.CommandId == Guid.Empty || input.ExpectedRevision < 1
+            || !ApprovedReportingBoundary.ValidDigest(input.ReportDigest) || string.IsNullOrWhiteSpace(input.Text))
+            return Results.BadRequest(new { code = "invalid_public_draft" });
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var authority = new ScopedCapabilityService(db);
+        if (!await authority.AuthorizeAinehAsync(caller, input.Stage is null
+            ? "project.final_report.approve" : "stage.performance.approve", ct))
+            return Results.Forbid();
+        var store = Admission<IReportArtifactStore>(context);
+        var options = Admission<ReportArtifactIntakeOptions>(context);
+        if (store is null || options is not { MaxBytes: > 0 }) return EvidenceUnavailable("report_evidence_unavailable");
+        var encoding = new UTF8Encoding(false, true);
+        byte[] bytes;
+        try
+        {
+            if (encoding.GetByteCount(input.Text) > options.MaxBytes) return Results.StatusCode(413);
+            bytes = encoding.GetBytes(input.Text);
+        }
+        catch (EncoderFallbackException) { return Results.BadRequest(new { code = "invalid_public_draft" }); }
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+        var viewResult = await ReadAsync(db, projectId, false, caller, Admission<IRecordedReportAdmission>(context),
+            false, false, PublicationEnabled(context), ct, ArtifactIntakeAvailable(context));
+        if (viewResult is not IValueHttpResult { Value: ProjectLifecycleView view }
+            || view.ReportVersionId != input.VersionId || view.ReportPlanDigest != input.PlanDigest
+            || !view.Reports.Any(row => row.Stage == input.Stage && row.CanPreparePublicDraft
+                && row.Revision == input.ExpectedRevision && row.ReportId == reportId && row.ReportDigest == input.ReportDigest))
+            return Results.Conflict(new { code = "report_revision_changed" });
+        var project = await db.Projects.AsNoTracking().SingleAsync(p => p.Id == projectId, ct);
+        var subject = caller.FindFirstValue("sub")!;
+        var correlation = input.CommandId.ToString("D");
+        var scope = projectId.ToString("D") + ":" + (input.Stage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "final");
+        var receipt = new PreparedReportPublicDraft(identity, reportId, input.ReportDigest, input.ExpectedRevision,
+            Convert.ToHexStringLower(SHA256.HashData(bytes)));
+        var json = JsonSerializer.Serialize(receipt);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({"moon.report-command:" + correlation}, 0))", ct);
+        var existing = await db.AuditEvents.AsNoTracking().Where(a => a.CorrelationId == correlation).Take(2).ToListAsync(ct);
+        if (existing.Count != 0 && (existing.Count != 1 || existing[0].Action != "execution.report.public_draft_prepared"
+            || existing[0].ActorSubject != subject || existing[0].SubjectType != "approved_report"
+            || existing[0].SubjectId != scope || existing[0].ProjectId != projectId.ToString("D")
+            || existing[0].OrganizationId != project.OrganizationId.ToString("D") || existing[0].AfterJson != json))
+            return Results.Conflict(new { code = "command_already_recorded" });
+        try
+        {
+            await store.ReadVerifiedAsync(new(identity, reportId, ReportArtifactKind.PrivateReport, input.ReportDigest), ct);
+            var key = new ReportArtifactKey(identity, reportId, ReportArtifactKind.PublicRepresentation, receipt.PublicDigest);
+            if (existing.Count == 0)
+            {
+                await store.PutAsync(key, bytes, ct);
+                await new AuditWriter(db).AppendAsync(new AuditWriteRequest(subject, "execution.report.public_draft_prepared",
+                    "approved_report", scope, correlation, OrganizationId: project.OrganizationId.ToString("D"),
+                    ProjectId: projectId.ToString("D"), AfterJson: json), ct);
+            }
+            else await store.ReadVerifiedAsync(key, ct);
+            await tx.CommitAsync(ct);
+            return Results.Ok(receipt);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
         {
@@ -307,10 +387,11 @@ public static class ProjectLifecyclePanelEndpoints
                     var canReject = state == "started" && pendingReview && admission?.Supports(ApprovedReportingBoundary.Rejected) == true && (stage is null ? reviewFinal : rejectStage);
                     var canDownload = state == "started" && pendingReview && !includeDraft && artifactIntakeAvailable
                         && (stage is null ? reviewFinal : approveStage || rejectStage);
+                    var canPrepare = canDownload && (stage is null ? reviewFinal : approveStage);
                     reports.Add(new(stage, reportState.State, reportState.Revision,
                         canApprove || canReject || canDownload ? reportState.ReportId : null,
                         canApprove || canReject || canDownload ? reportState.ReportDigest : null, canSubmit, canApprove, canReject, canUpload, canDownload,
-                        includeDraft && reportState.State == ApprovedReportingBoundary.Rejected ? events.MaxBy(e=>e.Revision)?.RejectionReason : null));
+                        includeDraft && reportState.State == ApprovedReportingBoundary.Rejected ? events.MaxBy(e=>e.Revision)?.RejectionReason : null, canPrepare));
                 }
                 catch (Exception e) when (e is InvalidOperationException or JsonException or OverflowException)
                 {

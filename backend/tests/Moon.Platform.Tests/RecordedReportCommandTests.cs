@@ -112,6 +112,36 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence"};
         Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
+        {
+            var services=new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IReportArtifactStore>(services,store);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IRecordedReportAdmission>(services,actualAdmission);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services,new ReportArtifactIntakeOptions(1024));
+            await using var provider=Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+            var context=new Microsoft.AspNetCore.Http.DefaultHttpContext {RequestServices=provider};
+            var reviewerCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),
+                new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+            var input=new PrepareReportPublicDraft(version.Id,digest,1,submit.ReportDigest,1,Guid.NewGuid(),"Public draft fixture");
+            async Task<Microsoft.AspNetCore.Http.IResult> Prepare(PrepareReportPublicDraft draft,ClaimsPrincipal actor)
+            {
+                await using var writer=Db();
+                return await ProjectLifecyclePanelEndpoints.PreparePublicDraftAsync(project.Id,submit.ReportId,draft,actor,context,writer,default);
+            }
+            var denied=await Prepare(input,new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",author.ExternalSubject),
+                new Claim("roles",SystemRoles.Startup)],"fixture")));
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(denied);
+            var stale=await Prepare(input with {ExpectedRevision=2},reviewerCaller);
+            Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)stale).StatusCode);
+            var result=await Prepare(input,reviewerCaller);
+            var receipt=Assert.IsType<PreparedReportPublicDraft>(((Microsoft.AspNetCore.Http.IValueHttpResult)result).Value);
+            Assert.Equal(submit.ReportDigest,receipt.ReportDigest);
+            Assert.Equal(System.Text.Encoding.UTF8.GetBytes(input.Text),await store.ReadVerifiedAsync(
+                new(identity,submit.ReportId,ReportArtifactKind.PublicRepresentation,receipt.PublicDigest)));
+            Assert.Equal(receipt,((Microsoft.AspNetCore.Http.IValueHttpResult)await Prepare(input,reviewerCaller)).Value);
+            Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Prepare(input with {Text="different"},reviewerCaller)).StatusCode);
+            Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.public_draft_prepared"));
+            Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.publication_requested"));
+        }
         Assert.Equal("report_evidence_not_verified",(await RunActual(rejection with {Kind="APPROVED",RejectionReason=null},reviewer,SystemRoles.ProductOwner)).Code);
         Assert.Equal("applied",(await RunActual(rejection,reviewer,SystemRoles.ProductOwner)).Code);
         // Even a trusted fixture claiming every stage is complete cannot

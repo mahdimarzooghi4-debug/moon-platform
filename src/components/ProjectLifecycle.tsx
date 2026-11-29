@@ -6,7 +6,7 @@ import { StartupReportArtifactForm } from "./StartupReportArtifactForm";
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
-  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean;
 };
 
 type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
@@ -122,7 +122,7 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
         {panel === "startup" && report.canSubmit && !report.canUploadArtifact &&
           <p>مسیر دریافت فایل گزارش در دسترس نیست.</p>}
         {panel === "aineh" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject || report.canDownloadArtifact) &&
-          <ProjectReportForm projectId={projectId} report={report} versionId={data.reportVersionId}
+          <ProjectReportForm key={JSON.stringify([projectId,data.reportVersionId,report.stage,report.revision,report.reportId])} projectId={projectId} report={report} versionId={data.reportVersionId}
             planDigest={data.reportPlanDigest} onComplete={() => setAttempt(value => value + 1)} />}
       </li>)}
     </ul></>}
@@ -136,6 +136,27 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  const [publicText,setPublicText]=useState("");
+  const [publicDigest,setPublicDigest]=useState("");
+  async function preparePublicDraft() {
+    if(busy||!report.canPreparePublicDraft||!report.reportId||!report.reportDigest||!publicText.trim())return;
+    setBusy(true);setMessage("");setPublicDigest("");
+    try{
+      const session=await getValidSession();if(!session)throw Error("access");
+      const response=await fetch(base+`/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(report.reportId)}/public-draft`,{
+        method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.accessToken}`},
+        body:JSON.stringify({versionId,planDigest,stage:report.stage,reportDigest:report.reportDigest,expectedRevision:report.revision,commandId:crypto.randomUUID(),text:publicText})
+      });
+      if(!response.ok)throw Error("draft");
+      const result=await response.json();
+      if(result.identity?.projectId!==projectId||result.identity?.approvedVersionId!==versionId||result.identity?.planDigest!==planDigest
+        ||result.identity?.stageSequence!==report.stage||result.reportId!==report.reportId||result.reportDigest!==report.reportDigest
+        ||result.revision!==report.revision||typeof result.publicDigest!=="string"||!/^[0-9a-f]{64}$/.test(result.publicDigest))throw Error("receipt");
+      setPublicDigest(result.publicDigest);
+    }catch{setMessage("ثبت پیش‌نویس عمومی تأیید نشد.");}
+    finally{setBusy(false);}
+  }
 
   async function download() {
     if (busy || !report.canDownloadArtifact || !report.reportId || !report.reportDigest) return;
@@ -200,6 +221,12 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
       <p>شناسهٔ گزارش <bdi>{report.reportId}</bdi></p>
       {report.canDownloadArtifact && <><button type="button" disabled={busy} onClick={()=>void download()}>دریافت فایل خصوصی گزارش</button>
       <p>فایل بررسی امنیتی نشده است؛ فقط در محیط آزمایشی ایمن باز شود.</p></>}
+      {report.canPreparePublicDraft && <fieldset><legend>پیش‌نویس نسخه عمومی</legend>
+        <p>متن پیشنهادی را بدون اطلاعات خصوصی تهیه کنید. ذخیره آن به معنی تأیید حریم خصوصی یا انتشار نیست.</p>
+        <label>متن پیشنهادی<textarea value={publicText} disabled={busy} onChange={e=>{setPublicText(e.target.value);setPublicDigest("");}}/></label>
+        <button type="button" disabled={busy||!publicText.trim()} onClick={()=>void preparePublicDraft()}>ثبت پیش‌نویس عمومی</button>
+        {publicDigest && <p role="status">پیش‌نویس ثبت شد؛ منتشر نشده است. <bdi>{publicDigest}</bdi></p>}
+      </fieldset>}
       {(report.canApprove || report.canReject) && <><label>نتیجهٔ بررسی
         <select value={decision} onChange={event => setDecision(event.target.value)}>
           {report.canApprove && <option value="approve">تأیید</option>}
