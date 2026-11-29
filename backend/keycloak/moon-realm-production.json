@@ -89,6 +89,19 @@
           }
         },
         {
+          "name": "moon-principal-session-state",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-session-state-mapper",
+          "consentRequired": false,
+          "config": {
+            "access.token.claim": "true",
+            "id.token.claim": "false",
+            "userinfo.token.claim": "false",
+            "introspection.token.claim": "false",
+            "lightweight.claim": "false"
+          }
+        },
+        {
           "name": "moon-api-audience",
           "protocol": "openid-connect",
           "protocolMapper": "oidc-audience-mapper",

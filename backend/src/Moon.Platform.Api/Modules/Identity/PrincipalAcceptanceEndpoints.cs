@@ -104,7 +104,7 @@ public static class PrincipalAcceptanceEndpoints
                 ((a.SubjectType=="user"&&a.SubjectId==userId&&a.Action=="identity.user.deactivated")||
                  (a.SubjectType=="membership"&&a.SubjectId==memberId&&a.Action=="identity.membership.deactivated")||
                  (a.SubjectType=="organization"&&a.SubjectId==orgId&&a.Action=="identity.organization.deactivated")),ct))return null;
-            if(Claim(caller,"sid") is not string sid)return null;
+            if(Claim(caller,"session_state") is not string sid)return null;
             var mobile=await sessions.ReadCurrentMobileAsync(own.User.ExternalSubject,sid,scope.Role,ct);
             if(mobile is null)return null;
             var evidence=PrincipalMobileEvidence.Verify(caller,own.User.ExternalSubject,mobile,evt.OccurredAtUtc,DateTimeOffset.UtcNow);

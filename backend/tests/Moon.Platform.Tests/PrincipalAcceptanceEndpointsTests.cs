@@ -34,7 +34,7 @@ public sealed class PrincipalAcceptanceEndpointsTests:IAsyncLifetime
         const string mobile="09120000100";var challenge=Guid.NewGuid();var sid=Guid.NewGuid().ToString("D");
         ClaimsPrincipal Caller(AppUser u,DateTimeOffset? consumed)
         {
-            var claims=new List<Claim>{new("sub",u.ExternalSubject),new("roles",SystemRoles.ProductOwner),new("azp","moon-web"),new("sid",sid)};
+            var claims=new List<Claim>{new("sub",u.ExternalSubject),new("roles",SystemRoles.ProductOwner),new("azp","moon-web"),new("session_state",sid)};
             if(consumed is DateTimeOffset when)
             {
                 var digest=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(u.ExternalSubject+"\n"+mobile))).ToLowerInvariant();
