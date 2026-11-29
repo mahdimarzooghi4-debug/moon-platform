@@ -318,6 +318,9 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var requests=await db.AuditEvents.AsNoTracking().Where(a=>a.Action==ApprovedReportPublication.RequestedAction).ToListAsync();
         var stageRequest=requests.Single(a=>a.SubjectId==project.Id.ToString()+":1");
         var finalRequest=requests.Single(a=>a.SubjectId==project.Id.ToString()+":final");
+        var notifications=new ReportNotificationPreparation(db,publisher);
+        Assert.Equal("publication_not_verified",(await notifications.PrepareAsync(stageRequest.Id)).Code);
+        Assert.False(await db.OutboxMessages.AnyAsync(x=>x.EventType==ReportNotificationNotice.EventType));
         var missingStore=new LocalReportArtifactStore(Path.Combine(root,"missing-public"));
         Assert.Equal("publication_evidence_unavailable",(await new ApprovedReportPublication(db,missingStore).PublishAsync(stageRequest.Id)).Code);
         Assert.Empty((await publisher.ReadPublicAsync(project.Id))!);
@@ -345,6 +348,11 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.DoesNotContain(finalManifestDigest,JsonSerializer.Serialize(publicReports));
         Assert.Equal(10,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
         Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action==ApprovedReportPublication.CompletedAction));
+        var publicationRows=await db.AuditEvents.AsNoTracking().Where(a=>a.Action==ApprovedReportPublication.CompletedAction).ToListAsync();
+        foreach(var publishedRow in publicationRows)
+            Assert.Equal("contributor_history_unverified",(await notifications.PrepareAsync(publishedRow.Id)).Code);
+        Assert.False(await db.OutboxMessages.AnyAsync(x=>x.EventType==ReportNotificationNotice.EventType));
+        Assert.False(await db.AuditEvents.AnyAsync(x=>x.Action==ReportNotificationPreparation.PreparedAction));
         Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.operational_closed"));
         Assert.Empty(await db.FundingPayments.ToListAsync());
         Assert.Empty(await db.Set<ExecutionDisbursement>().ToListAsync());

@@ -92,6 +92,15 @@ public sealed class ApprovedReportPublication(MoonDbContext db, IReportArtifactS
         return result.OrderBy(x=>x.Stage is null).ThenBy(x=>x.Stage).ToArray();
     }
 
+    // Internal consumer must hold the project lock and revalidate the exact public representation.
+    internal async Task<RecordedReportState?> VerifyPublishedAsync(Guid completionId, ReportIdentity identity, CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)return null;
+        var candidate=await LoadAsync(identity,ct);
+        if(candidate?.Completion?.Id!=completionId)return null;
+        return ApprovedReportingBoundary.Replay(identity,candidate.History);
+    }
+
     private static ReportPublicationRequest? ReadRequest(AuditEvent row)
     {
         // Existing command serializes the outer identity member as lower case.
