@@ -31,10 +31,10 @@ public sealed class PrincipalAcceptanceEndpointsTests:IAsyncLifetime
         var appointment=new PrincipalDesignationEvent{ScopeKey="aineh",OrganizationId=org.Id,Revision=1,Kind=PrincipalDesignationKinds.Appointed,
             TargetUserId=user.Id,TargetSubject=user.ExternalSubject,ActorSubject="fixture-moon",EvidenceRef="fixture-appointment",CorrelationId=Guid.NewGuid().ToString(),OccurredAtUtc=at};
         db.PrincipalDesignationEvents.Add(appointment);await db.SaveChangesAsync();
-        const string mobile="09120000100";var challenge=Guid.NewGuid();var sid=Guid.NewGuid().ToString("D");
+        const string mobile="09120000100";var challenge=Guid.NewGuid();const string sid="aBCdEfGhIjKlMnOpQrStUvWx";
         ClaimsPrincipal Caller(AppUser u,DateTimeOffset? consumed)
         {
-            var claims=new List<Claim>{new("sub",u.ExternalSubject),new("roles",SystemRoles.ProductOwner),new("azp","moon-web"),new("session_state",sid)};
+            var claims=new List<Claim>{new("sub",u.ExternalSubject),new("roles",SystemRoles.ProductOwner),new("azp","moon-web"),new("sid",sid)};
             if(consumed is DateTimeOffset when)
             {
                 var digest=Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(u.ExternalSubject+"\n"+mobile))).ToLowerInvariant();

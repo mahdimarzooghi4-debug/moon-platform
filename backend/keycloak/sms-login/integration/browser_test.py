@@ -166,12 +166,11 @@ def accept(page, verifier, state, nonce, code, user):
     audience = claims["aud"] if isinstance(claims["aud"], list) else [claims["aud"]]
     assert "moon-api" in audience
     assert claims.get("azp") == "moon-web"
-    # A dedicated official session-state mapper signs the actual user-session
-    # identifier into the access token; never trust an unsigned browser input.
-    session_id = claims.get("session_state")
-    assert isinstance(session_id, str) and len(session_id) == 36
+    # Keycloak 26.6+ uses opaque random strings rather than UUID session IDs.
+    # Compare signed sid to the actual token response without logging either.
+    session_id = claims.get("sid")
+    assert isinstance(session_id, str) and session_id and not any(c.isspace() for c in session_id)
     assert session_id == tokens["session_state"]
-    assert "session_state" not in payload(tokens["id_token"])
     proof = claims["moon_sms_proof"].split(":")
     assert len(proof) == 4 and proof[0] == "v1"
     assert 0 <= int(time.time()*1000) - int(proof[1]) < 120000
@@ -183,7 +182,7 @@ def accept(page, verifier, state, nonce, code, user):
         grant_type="refresh_token", client_id="moon-web",
         refresh_token=tokens["refresh_token"])).encode())
     assert payload(refreshed["access_token"])["moon_sms_proof"] == claims["moon_sms_proof"]
-    assert payload(refreshed["access_token"])["session_state"] == session_id
+    assert payload(refreshed["access_token"])["sid"] == session_id
 
 with sync_playwright() as p:
     browser = p.chromium.launch()

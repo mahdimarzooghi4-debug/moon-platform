@@ -149,7 +149,7 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
 
     public async Task<string?> ReadCurrentMobileAsync(string subject,string sessionId,string role,CancellationToken ct)
     {
-        if(!Guid.TryParseExact(subject,"D",out _)||!Guid.TryParseExact(sessionId,"D",out _)
+        if(!Guid.TryParseExact(subject,"D",out _)||!IsOpaqueSessionId(sessionId)
             ||role is not (SystemRoles.ProductOwner or SystemRoles.Supervisor))return null;
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
@@ -182,6 +182,12 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         catch(Exception e) when(!ct.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
         {return null;}
     }
+
+    // OIDC sid is opaque; Keycloak 26.6+ no longer uses UUIDs.
+    // Bound input for resource safety, reject controls/whitespace, compare exact
+    // ordinal values from the authoritative session inventory. Never parse as GUID.
+    internal static bool IsOpaqueSessionId(string? value) =>
+        value is {Length:>0 and <=512} && !value.Any(c=>char.IsControl(c)||char.IsWhiteSpace(c));
 
     internal static string? NormalizeMobile(string? value) =>
         value is not null && System.Text.RegularExpressions.Regex.IsMatch(value, @"\A09[0-9]{9}\z")
