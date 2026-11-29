@@ -21,6 +21,7 @@ public sealed record RecordedReportResult(string Code, RecordedReportState? Stat
 // Publication is deliberately excluded from this user command.
 public interface IRecordedReportAdmission
 {
+    bool Supports(string kind) => true;
     Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller, RecordReportCommand command,
         MoonDbContext db, CancellationToken ct);
 }
@@ -54,6 +55,7 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
                 ? "project.final_report.approve"
                 : command.Kind==ApprovedReportingBoundary.Approved ? "stage.performance.approve" : "stage.report.review",ct);
         if(!authorized) return new("report_authority_required");
+        if (!admission.Supports(command.Kind)) return new("report_evidence_not_verified");
         var proof = await admission.VerifyAsync(caller,command,db,ct);
         if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.EvidenceRef)
             || proof.EvidenceRef.Length > 200)
@@ -90,7 +92,8 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             return new("report_lifecycle_closed");
         var starts = await db.AuditEvents.AsNoTracking().Where(a=>a.SubjectType=="project" && a.SubjectId==projectKey
             && a.Action=="execution.start.authorized").Take(2).ToListAsync(ct);
-        if (starts.Count != 1 || !MatchesStart(starts[0],identity))
+        if (starts.Count != 1 || starts[0].ProjectId != projectKey || starts[0].OrganizationId != project.OrganizationId.ToString()
+            || !MatchesStart(starts[0],identity))
             return new("start_authorization_not_verified");
 
         var scope = projectKey + ":" + (identity.StageSequence?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "final");

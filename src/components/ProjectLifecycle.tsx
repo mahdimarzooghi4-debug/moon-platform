@@ -6,7 +6,7 @@ import { StartupReportArtifactForm } from "./StartupReportArtifactForm";
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
-  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string;
 };
 
 type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
@@ -113,6 +113,7 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
     {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>
       {data.reports.map(report => <li key={report.stage ?? "final"}>
         {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
+        {panel === "startup" && report.rejectionReason && <p>دلیل رد: {report.rejectionReason}</p>}
         {panel === "startup" && data.reportVersionId && data.reportPlanDigest && report.canUploadArtifact &&
           <StartupReportArtifactForm key={JSON.stringify([projectId, data.reportVersionId, data.reportPlanDigest, report.stage, report.revision])}
             projectId={projectId} versionId={data.reportVersionId} planDigest={data.reportPlanDigest}
@@ -120,7 +121,7 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
             onComplete={() => setAttempt(value => value + 1)} />}
         {panel === "startup" && report.canSubmit && !report.canUploadArtifact &&
           <p>مسیر دریافت فایل گزارش در دسترس نیست.</p>}
-        {panel === "aineh" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject) &&
+        {panel === "aineh" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject || report.canDownloadArtifact) &&
           <ProjectReportForm projectId={projectId} report={report} versionId={data.reportVersionId}
             planDigest={data.reportPlanDigest} onComplete={() => setAttempt(value => value + 1)} />}
       </li>)}
@@ -135,6 +136,25 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
+
+  async function download() {
+    if (busy || !report.canDownloadArtifact || !report.reportId || !report.reportDigest) return;
+    setBusy(true); setMessage("");
+    try {
+      const session=await getValidSession(); if(!session)throw Error("access");
+      const query=new URLSearchParams({approvedVersionId:versionId,planDigest,reportDigest:report.reportDigest,revision:String(report.revision)});
+      if(report.stage!==null)query.set("stageSequence",String(report.stage));
+      const response=await fetch(base+`/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(report.reportId)}/artifact?${query}`,{
+        cache:"no-store",headers:{Authorization:`Bearer ${session.accessToken}`}
+      });
+      if(!response.ok)throw Error("download");
+      const url=URL.createObjectURL(await response.blob());
+      const link=document.createElement("a");link.href=url;link.download="report-"+report.reportId+".bin";
+      document.body.appendChild(link);link.click();link.remove();
+      window.setTimeout(()=>URL.revokeObjectURL(url),1000);
+    }catch{setMessage("دریافت نسخه دقیق مستندات تأیید نشد.");}
+    finally{setBusy(false);}
+  }
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -178,7 +198,9 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
 
   return <form onSubmit={submit}>
       <p>شناسهٔ گزارش <bdi>{report.reportId}</bdi></p>
-      <label>نتیجهٔ بررسی
+      {report.canDownloadArtifact && <><button type="button" disabled={busy} onClick={()=>void download()}>دریافت فایل خصوصی گزارش</button>
+      <p>فایل بررسی امنیتی نشده است؛ فقط در محیط آزمایشی ایمن باز شود.</p></>}
+      {(report.canApprove || report.canReject) && <><label>نتیجهٔ بررسی
         <select value={decision} onChange={event => setDecision(event.target.value)}>
           {report.canApprove && <option value="approve">تأیید</option>}
           {report.canReject && <option value="reject">رد</option>}
@@ -188,7 +210,8 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
         onChange={event => setReason(event.target.value)} /></label>}
     <button type="submit" disabled={busy || !report.reportId || !report.reportDigest}>
       {busy ? "در حال بررسی…" : "ثبت نتیجهٔ بررسی"}
-    </button>
+    </button></>}
+    {!report.canApprove && <p>تأیید عملکرد تا تکمیل شواهد معتبر غیرفعال است.</p>}
     {message && <p role="alert">{message}</p>}
   </form>;
 }

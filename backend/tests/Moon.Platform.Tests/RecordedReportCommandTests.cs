@@ -12,11 +12,12 @@ namespace Moon.Platform.Tests;
 
 public sealed class RecordedReportCommandTests : IAsyncLifetime
 {
+    private readonly string root=Path.Combine(Path.GetTempPath(),"moon-intake-"+Guid.NewGuid().ToString("N"));
     private readonly string _testConnection = TestPostgresDatabase.CreateConnectionString();
     private MoonDbContext Db()=>new(new DbContextOptionsBuilder<MoonDbContext>()
         .UseNpgsql(_testConnection).Options);
     public async Task InitializeAsync(){await using var db=Db();await db.Database.MigrateAsync();}
-    public async Task DisposeAsync(){await using var db=Db();await TestPostgresDatabase.DeleteAsync(db);}
+    public async Task DisposeAsync(){await using var db=Db();await TestPostgresDatabase.DeleteAsync(db);if(Directory.Exists(root))Directory.Delete(root,true);}
     private sealed class FixtureAdmission(VerifiedReportProof? proof):IRecordedReportAdmission
     {
         public Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller,RecordReportCommand command,MoonDbContext db,CancellationToken ct)=>Task.FromResult(proof);
@@ -34,7 +35,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         db.Memberships.Add(new Membership{UserId=reviewer.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
         db.Memberships.Add(new Membership{UserId=author.Id,OrganizationId=owner.Id,RoleId=SystemRoles.StartupId});
         var project=new Project{OrganizationId=owner.Id,CreatedBySubject=author.ExternalSubject,Status=ProjectStatuses.Published,
-            PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
+            SubmittedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
         db.Projects.Add(project);
         var json=JsonSerializer.Serialize(new {planSchemaVersion=1,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
@@ -53,16 +54,16 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         await new AuditWriter(db).AppendAsync(new AuditWriteRequest(reviewer.ExternalSubject,"execution.start.authorized","project",
             project.Id.ToString(),"fixture-start",OrganizationId:owner.Id.ToString(),ProjectId:project.Id.ToString(),
             AfterJson:JsonSerializer.Serialize(new {VersionId=version.Id,PlanDigest=digest})));
-        var submit=new RecordReportCommand(identity,"SUBMITTED",Guid.NewGuid(),new string('a',64),0,Guid.NewGuid());
+        var bytes=System.Text.Encoding.UTF8.GetBytes("actual test report draft");
+        var store=new LocalReportArtifactStore(root);
+        var actualAdmission=new StoredReportDraftAdmission(store);
+        var submit=new RecordReportCommand(identity,"SUBMITTED",Guid.NewGuid(),
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),0,Guid.NewGuid());
         // Real private draft intake: no recorded report or publication is created.
-        var root=Path.Combine(Path.GetTempPath(),"moon-intake-"+Guid.NewGuid().ToString("N"));
-        try
         {
-            var store=new LocalReportArtifactStore(root);
             var intake=new StartupReportArtifactIntake(db,store);
             ClaimsPrincipal Caller(AppUser u)=>new(new ClaimsIdentity(
                 [new Claim("sub",u.ExternalSubject),new Claim("roles",SystemRoles.Startup)],"fixture"));
-            var bytes=System.Text.Encoding.UTF8.GetBytes("actual test report draft");
             Assert.Equal("report_authority_required",(await intake.StoreAsync(Caller(reviewer),identity,submit.ReportId,bytes)).Code);
             Assert.Equal("approved_plan_changed",(await intake.StoreAsync(Caller(author),identity with {PlanDigest=new string('f',64)},submit.ReportId,bytes)).Code);
             Assert.Equal("approved_plan_changed",(await intake.StoreAsync(Caller(author),identity with {StageSequence=2},submit.ReportId,bytes)).Code);
@@ -86,7 +87,6 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(2,view.Reports.Count);
             Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.recorded"||a.Action=="execution.report.publication_requested"));
         }
-        finally { if(Directory.Exists(root))Directory.Delete(root,true); }
         var authorProof=new VerifiedReportProof(author.ExternalSubject,"fixture-only-report",null,null,null);
         var performance=new StagePerformanceFacts(true,true,true,true,true,false,true);
         var reviewProof=new VerifiedReportProof(reviewer.ExternalSubject,"fixture-only-review",new string('b',64),performance,null);
@@ -100,11 +100,20 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal("report_authority_required",(await Run(submit,reviewer,SystemRoles.Startup,
             authorProof with {ActorSubject=reviewer.ExternalSubject})).Code);
         Assert.Equal("report_evidence_not_verified",(await Run(submit,author,SystemRoles.Startup,null)).Code);
-        Assert.Equal("applied",(await Run(submit,author,SystemRoles.Startup,authorProof)).Code);
+        async Task<RecordedReportResult> RunActual(RecordReportCommand c,AppUser u,string role)
+        {
+            await using var writer=Db();
+            var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",role)],"fixture"));
+            return await new RecordedReportCommands(writer,actualAdmission).ExecuteAsync(caller,c);
+        }
+        Assert.Equal("report_evidence_not_verified",(await RunActual(submit with {ReportDigest=new string('f',64)},author,SystemRoles.Startup)).Code);
+        Assert.Equal("applied",(await RunActual(submit,author,SystemRoles.Startup)).Code);
+        Assert.False(actualAdmission.Supports(ApprovedReportingBoundary.Approved));
         var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence"};
         Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
-        Assert.Equal("applied",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
+        Assert.Equal("report_evidence_not_verified",(await RunActual(rejection with {Kind="APPROVED",RejectionReason=null},reviewer,SystemRoles.ProductOwner)).Code);
+        Assert.Equal("applied",(await RunActual(rejection,reviewer,SystemRoles.ProductOwner)).Code);
         // Even a trusted fixture claiming every stage is complete cannot
         // close the project when the actual stage is rejected.
         var final=submit with {Identity=identity with {StageSequence=null},ReportId=Guid.NewGuid(),

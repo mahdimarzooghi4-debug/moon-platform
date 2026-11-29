@@ -151,6 +151,7 @@ if (builder.Environment.IsDevelopment()
 {
     builder.Services.AddSingleton<IReportArtifactStore>(new LocalReportArtifactStore(reportRoot));
     builder.Services.AddSingleton(new ReportArtifactIntakeOptions(reportLimit));
+    builder.Services.AddScoped<IRecordedReportAdmission, StoredReportDraftAdmission>();
 }
 if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
     builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
