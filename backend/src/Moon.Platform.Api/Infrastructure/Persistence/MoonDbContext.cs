@@ -21,6 +21,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Membership> Memberships => Set<Membership>();
+    public DbSet<PrincipalDesignationEvent> PrincipalDesignationEvents => Set<PrincipalDesignationEvent>();
     public DbSet<AuditEvent> AuditEvents => Set<AuditEvent>();
     public DbSet<Project> Projects => Set<Project>();
     public DbSet<ProjectVersion> ProjectVersions => Set<ProjectVersion>();
@@ -42,6 +43,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<PrincipalDesignationEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Principal designation history is append-only.");
         GuardLockedProjectVersions();
         GuardFinalEvaluations();
         GuardDecisionsAppendOnly();
@@ -55,6 +58,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<PrincipalDesignationEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Principal designation history is append-only.");
         GuardLockedProjectVersions();
         GuardFinalEvaluations();
         GuardDecisionsAppendOnly();
@@ -124,6 +129,23 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<PrincipalDesignationEvent>(entity =>
+        {
+            entity.ToTable("principal_designation_events");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.ScopeKey).HasMaxLength(60).IsRequired();
+            entity.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.TargetSubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.ActorSubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.EvidenceRef).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(128).IsRequired();
+            entity.HasIndex(x => new { x.ScopeKey, x.Revision }).IsUnique();
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.TargetUserId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<PrincipalDesignationEvent>().WithMany().HasForeignKey(x => x.PreviousEventId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Project>(entity =>
