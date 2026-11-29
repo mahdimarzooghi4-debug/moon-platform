@@ -21,9 +21,9 @@ public sealed class ProjectPlanFingerprintTests
             ["3"]=new(){["بودجه کل پروژه (تومان)"]=["100"],["شرایط پیش‌پرداخت پروژه"]=["None"]},
             ["4"]=new(){["نوع مستندات"]=["General evidence"]}
         };
-        ProjectVersion V(int schema)=>new(){Id=id,ProjectId=project,VersionNumber=1,Title="Project",
+        ProjectVersion V(int schema,string? proposalJson=null)=>new(){Id=id,ProjectId=project,VersionNumber=1,Title="Project",
             FundingTargetMinor=1000,FundingTargetCurrency="IRR",
-            ProposalDataJson=System.Text.Json.JsonSerializer.Serialize(new {planSchemaVersion=schema,steps})};
+            ProposalDataJson=proposalJson??System.Text.Json.JsonSerializer.Serialize(new {planSchemaVersion=schema,steps})};
         var legacy=CompleteProjectPlan.BuildReview(V(1));
         Assert.True(legacy.StructurallyComplete);
         Assert.False(legacy.StageEvidenceRequirementsComplete);
@@ -43,8 +43,7 @@ public sealed class ProjectPlanFingerprintTests
         Assert.False(CompleteProjectPlan.BuildReview(V(1)).StageEvidenceRequirementsComplete);
         steps["2"][CompleteProjectPlan.StageEvidenceField]=["B proof","A proof"];
         Assert.NotEqual(review.PlanDigest,CompleteProjectPlan.BuildReview(V(2)).PlanDigest);
-        var ambiguous=V(2);
-        ambiguous.ProposalDataJson=ambiguous.ProposalDataJson!.Replace("\"planSchemaVersion\":2","\"planSchemaVersion\":1,\"planSchemaVersion\":2");
+        var ambiguous=V(2,V(2).ProposalDataJson!.Replace("\"planSchemaVersion\":2","\"planSchemaVersion\":1,\"planSchemaVersion\":2"));
         Assert.False(CompleteProjectPlan.BuildReview(ambiguous).StructurallyComplete);
     }
 
