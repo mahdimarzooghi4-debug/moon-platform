@@ -33,6 +33,17 @@ public sealed class DirectFinancialCorrectionProjection(MoonDbContext db)
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+        var result = await ReadLockedAsync(db, projectId, organizationId, ct);
+        if (result.Amounts is not null)
+            await transaction.CommitAsync(ct);
+        return result;
+    }
+
+    internal static async Task<FinancialCorrectionProjectionResult> ReadLockedAsync(MoonDbContext db,
+        Guid projectId, Guid organizationId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+            return new("transaction_required");
         var receiving = await db.ProjectReceivingOrganizations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ProjectId == projectId, ct);
         if (receiving is null || receiving.RegisteredOrganizationId != organizationId)
@@ -121,7 +132,6 @@ public sealed class DirectFinancialCorrectionProjection(MoonDbContext db)
                 correctedPayouts += delta;
         }
 
-        await transaction.CommitAsync(ct);
         return new("projected", new(projectId, organizationId, originalReceipts, originalPayouts,
             correctedReceipts, correctedPayouts, applications.AsReadOnly()));
     }

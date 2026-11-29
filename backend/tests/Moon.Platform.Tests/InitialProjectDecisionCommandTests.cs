@@ -768,6 +768,34 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal(amounts.OriginalPayoutsRial, amounts.CorrectedPayoutsRial);
             Assert.Equal(amounts.CorrectedReceiptsRial - amounts.CorrectedPayoutsRial, amounts.CorrectedReceiptLessPayoutRial);
             Assert.Equal("correction_already_approved",(await ApproveCorrection(moonCaller,approveCorrection)).Code);
+            var correctedReport = new RecordSettlementReportCommand(paymentIdentity, Guid.NewGuid(),
+                new string('e', 64), Guid.NewGuid());
+            async Task<DirectSettlementResult> RecordCorrectedSettlement(ClaimsPrincipal who, bool complete)
+            {
+                await using var writer = Db();
+                return await new DirectCorrectedSettlement(writer, new SettlementFixture(complete, true))
+                    .RecordAsync(who, correctedReport);
+            }
+            Assert.Equal("organization_settlement_authority_required", (await RecordCorrectedSettlement(moonCaller, true)).Code);
+            Assert.Equal("financial_obligations_unresolved", (await RecordCorrectedSettlement(officerCaller, false)).Code);
+            var correctedSettlement = await RecordCorrectedSettlement(officerCaller, true);
+            Assert.Equal("reported", correctedSettlement.Code);
+            Assert.Equal("settlement_report_already_recorded", (await RecordCorrectedSettlement(officerCaller, true)).Code);
+            var correctedVerification = new VerifySettlementReportCommand(paymentIdentity, correctedSettlement.AuditId!.Value, Guid.NewGuid());
+            async Task<DirectSettlementResult> VerifyCorrectedSettlement(ClaimsPrincipal who, bool verified)
+            {
+                await using var writer = Db();
+                return await new DirectCorrectedSettlement(writer, new SettlementFixture(true, verified))
+                    .VerifyAsync(who, correctedVerification);
+            }
+            Assert.Equal("moon_settlement_authority_required", (await VerifyCorrectedSettlement(officerCaller, true)).Code);
+            Assert.Equal("moon_settlement_verification_required", (await VerifyCorrectedSettlement(moonCaller, false)).Code);
+            Assert.Equal("verified", (await VerifyCorrectedSettlement(moonCaller, true)).Code);
+            await using (var writer = Db())
+            {
+                await using var tx = await writer.Database.BeginTransactionAsync();
+                Assert.Equal("verified", (await DirectCorrectedSettlement.ReadCurrentAsync(writer, paymentIdentity)).Code);
+            }
             var payoutRow = await db.AuditEvents.AsNoTracking().FirstAsync(x => x.Action == DirectExecutionPayments.PaymentAction);
             var payoutRecord = JsonSerializer.Deserialize<RecordedExecutionPayment>(payoutRow.AfterJson!)!;
             var payoutTarget = new CorrectionTarget(project.Id, association.RegisteredOrganizationId,
@@ -784,6 +812,11 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal(2, combinedAmounts.Corrections.Count);
             Assert.Equal(amounts.CorrectedReceiptsRial, combinedAmounts.CorrectedReceiptsRial);
             Assert.Equal(amounts.OriginalPayoutsRial - 1, combinedAmounts.CorrectedPayoutsRial);
+            await using (var writer = Db())
+            {
+                await using var tx = await writer.Database.BeginTransactionAsync();
+                Assert.Equal("settlement_history_stale", (await DirectCorrectedSettlement.ReadCurrentAsync(writer, paymentIdentity)).Code);
+            }
             Assert.Equal(100001L,(await db.DirectFundingReceipts.AsNoTracking().SingleAsync(x=>x.Id==receipt.Id)).AmountRial);
             Assert.True(await DirectFinancialCorrection.HasUnresolvedProjectionAsync(db,project.Id));
             Assert.Equal("financial_correction_unresolved",(await Reserve(final,reservationProof with {CommandId=final.CommandId})).Code);
