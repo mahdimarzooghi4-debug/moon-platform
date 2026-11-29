@@ -429,7 +429,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.Equal("contributor_share_not_found", (await Choose(choice, choiceProof with { ContributorRef = "other" })).Code);
                 if (wholeResidual)
                 {
-                    Assert.Equal("decision_window_closed", (await Choose(choice,
+                    Assert.Equal("deadline_boundary_policy_required", (await Choose(choice,
                         choiceProof with { DecisionDeadlineUtc = choiceClock.GetUtcNow() })).Code);
                     Assert.Equal("same_organization_destination_required", (await Choose(choice with
                         { Kind = ResidualInstructionKinds.Transfer, DestinationProjectId = project.Id }, choiceProof)).Code);
