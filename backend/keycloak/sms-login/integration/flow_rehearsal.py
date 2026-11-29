@@ -108,6 +108,20 @@ try:
     mapper("activate", ["--approve-sha", sha, "--snapshot-digest", "0"*64], False)
     assert "PRESENT" in mapper("activate", mapper_approved)
     assert "PRESENT" in mapper("activate", mapper_approved)
+    # Verify effective read-back and fail closed on broadened claim exposure.
+    mapper_path = "/clients/" + urllib.parse.quote(saved["clientId"], safe="") + "/protocol-mappers/models"
+    proof_mapper = next(m for m in call(mapper_path) if m["name"] == "moon-sms-consumption-proof-v1")
+    assert proof_mapper["config"]["introspection.token.claim"] == "false"
+    item_path = mapper_path + "/" + urllib.parse.quote(proof_mapper["id"], safe="")
+    altered = dict(proof_mapper, config=dict(proof_mapper["config"], **{"introspection.token.claim": "true"}))
+    call(item_path, "PUT", altered)
+    try:
+        mapper("verify", mapper_evidence, False)
+        mapper("activate", mapper_approved, False)
+        mapper("rollback", mapper_approved, False)
+    finally:
+        call(item_path, "PUT", proof_mapper)
+    assert "PRESENT" in mapper("verify", mapper_evidence)
     assert "ABSENT" in mapper("rollback", mapper_approved)
     assert "ABSENT" in mapper("rollback", mapper_approved)
     assert "PRESENT" in mapper("activate", mapper_approved)

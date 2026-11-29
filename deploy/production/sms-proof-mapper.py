@@ -26,6 +26,7 @@ EXPECTED = {
         "user.session.note": "moon.sms.proof.v1", "claim.name": CLAIM,
         "jsonType.label": "String", "access.token.claim": "true",
         "id.token.claim": "false", "userinfo.token.claim": "false",
+        "introspection.token.claim": "false",
     },
 }
 def digest(value):
@@ -41,7 +42,11 @@ def observe(admin):
     require(len(matching) <= 1, "Ambiguous OTP proof mapper")
     item = matching[0] if matching else None
     if item is not None:
-        require(all(item.get(k) == v for k, v in EXPECTED.items()) and isinstance(item.get("id"), str)
+        # Keycloak 26.7.3 returns effective mapper configuration and may omit
+        # the deprecated consentRequired field. Explicitly disable introspection;
+        # do not accept extra keys or mismatched claim destinations.
+        require(all(item.get(k) == v for k, v in EXPECTED.items() if k != "consentRequired")
+                and item.get("consentRequired", False) is False and isinstance(item.get("id"), str)
                 and bool(item["id"]), "Unexpected OTP proof mapper; manual review required")
     # Keep only hashes of other mapper configurations in the private snapshot.
     others = sorted((x for x in rows if x not in matching), key=lambda x: x["id"])
