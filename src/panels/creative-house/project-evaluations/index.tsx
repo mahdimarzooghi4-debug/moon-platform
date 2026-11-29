@@ -1,5 +1,6 @@
 import {useEffect,useState} from "react";
-import {Link,useParams} from "react-router-dom";
+import {Link,useParams,useSearchParams} from "react-router-dom";
+import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
 import {getValidSession,logout} from "../../../auth/oidc";
 import "../index.css";
 import "./live-review.css";
@@ -28,10 +29,20 @@ function amount(row:Row){
 const navigation=[["","داشبورد"],["/startup-evaluations","ارزیابی استارتاپ‌ها"],["/project-evaluations","ارزیابی پروژه‌ها"],["/milestone-evaluations","ارزیابی مراحل پروژه"],["/reports","گزارش‌ها"],["/evaluation-history","سوابق ارزیابی"],["/settings","تنظیمات"]] as const;
 export default function AyenehProjectEvaluations(){
   const {projectId}=useParams();
+  const [search] = useSearchParams();
+  const followup = search.get("view") === "followup";
   return <div className="creative-house-dashboard aineh-live-review" dir="rtl">
     <main data-name="Main Content" className="aineh-review-main">
       <header><h1>ارزیابی پروژه‌ها</h1><p>پرونده‌های واقعی ارسال‌شده و نسخه قفل‌شده پروژه</p></header>
-      {projectId?<Detail key={projectId} id={projectId}/>:<Queue/>}
+      {projectId
+        ? followup
+          ? <section className="aineh-review-card"><Link to={listPath+"?view=followup"}>بازگشت به پیگیری پروژه‌ها</Link>
+              <ProjectLifecycle key={projectId} projectId={projectId} panel="aineh" /></section>
+          : <Detail key={projectId} id={projectId}/>
+        : <><nav aria-label="نمای پروژه‌ها">
+            <Link to={listPath} aria-current={!followup ? "page" : undefined}>صف بررسی اولیه</Link>{" · "}
+            <Link to={listPath+"?view=followup"} aria-current={followup ? "page" : undefined}>پیگیری پروژه‌های بررسی‌شده</Link>
+          </nav>{followup ? <FollowupQueue /> : <Queue />}</>}
     </main>
     <aside data-name="colored-sidebar" className="aineh-review-sidebar">
       <Link to={root} data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/project-evaluations/logo.png" alt="سامانه ماه"/></Link>
@@ -40,6 +51,34 @@ export default function AyenehProjectEvaluations(){
       <button type="button" onClick={logout}>خروج از سیستم</button>
     </aside>
   </div>;
+}
+type FollowupPage = { items: { projectId: string; title: string; startupName: string }[]; hasNextPage: boolean };
+function FollowupQueue() {
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<FollowupPage>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(undefined);
+    setError(false);
+    void read<FollowupPage>("/api/v1/creative-house/project-followup?page="+page, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setResult(value); })
+      .catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [page]);
+  return <section className="aineh-review-card">
+    <h2>پیگیری پروژه‌های بررسی‌شده</h2>
+    {error ? <p role="alert">دریافت فهرست پروژه‌ها انجام نشد.</p>
+      : !result ? <p role="status">در حال دریافت پروژه‌ها…</p>
+      : !result.items.length ? <p>پروژه‌ای در این فهرست وجود ندارد.</p>
+      : <ul>{result.items.map(row => <li key={row.projectId}>
+          <Link to={listPath+"/"+row.projectId+"?view=followup"}>{row.title}</Link> · {row.startupName}
+        </li>)}</ul>}
+    {(page > 1 || result?.hasNextPage) && <nav aria-label="صفحه‌بندی پیگیری">
+      <button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>صفحهٔ قبل</button>
+      <button type="button" disabled={!result?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>
+    </nav>}
+  </section>;
 }
 function Queue(){
   const [input,setInput]=useState("");

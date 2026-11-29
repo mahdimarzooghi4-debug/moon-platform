@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
 import { StartupSidebar } from "../components/StartupSidebar";
 import { currentProjectVersion, formatProjectStatus, getStartupOrganizationId, getStartupProject } from "../projects/api";
 import type { StartupProject } from "../projects/api";
@@ -91,7 +92,7 @@ export default function StartupProjectDetail() {
                 <div><span>وضعیت</span><strong>{formatProjectStatus(project.status)}</strong></div>
                 <div><span>زمان ارسال</span><strong>{project.submittedAtUtc ? new Date(project.submittedAtUtc).toLocaleDateString("fa-IR") : "هنوز ارسال نشده"}</strong></div>
               </div>
-              <p>انتشار یا تأیید پروژه به معنی مجوز شروع اجرا نیست. وضعیت سازمان دریافت‌کننده، مجوز شروع، دریافت وجه و گزارش مراحل در این نما هنوز ناموجود است.</p>
+              <ProjectLifecycle projectId={projectId} panel="startup" />
             </section>
             <section className="startup-project-detail-impact" data-name="target-impact">
               <h2>شاخص‌های اثر ثبت‌شده</h2>

@@ -925,6 +925,21 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 var projectHistory = Assert.IsType<OrganizationActivityPage<OrganizationProjectEntry>>(
                     Assert.IsAssignableFrom<IValueHttpResult>(projectResponse).Value);
                 Assert.Equal("operationally_closed", Assert.Single(projectHistory.Items).Status);
+                var startupLifecycle = await ProjectLifecyclePanelEndpoints.ReadStartupAsync(project.Id, authorCaller,
+                    new DefaultHttpContext(), writer, default);
+                var lifecycle = Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(startupLifecycle).Value);
+                Assert.Equal("operationally_closed", lifecycle.Status);
+                Assert.NotNull(lifecycle.StartedAtUtc);
+                Assert.NotNull(lifecycle.CompletedAtUtc);
+                Assert.Contains(lifecycle.Reports, report => report.Stage is null && report.Status == ApprovedReportingBoundary.Approved);
+                var ainehFollowup = await ProjectLifecyclePanelEndpoints.ListAinehAsync(1, principalCaller,
+                    new DefaultHttpContext(), writer, default);
+                var followup = Assert.IsType<AinehFollowupPage>(Assert.IsAssignableFrom<IValueHttpResult>(ainehFollowup).Value);
+                Assert.Equal(project.Id, Assert.Single(followup.Items).ProjectId);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, authorCaller, new DefaultHttpContext(), writer, default));
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await ProjectLifecyclePanelEndpoints.ReadStartupAsync(project.Id, principalCaller, new DefaultHttpContext(), writer, default));
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OrganizationReceiptEndpoints.ListAsync(
                     association.RegisteredOrganizationId, 1, moonCaller, new DefaultHttpContext(), writer, default));
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OrganizationReceiptEndpoints.ListAsync(
