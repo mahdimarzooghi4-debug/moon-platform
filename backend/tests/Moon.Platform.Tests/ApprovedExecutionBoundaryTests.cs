@@ -1,4 +1,5 @@
 using Moon.Platform.Api.Modules.Execution;
+using Moon.Platform.Api.Modules.Projects;
 using Xunit;
 
 namespace Moon.Platform.Tests;
@@ -20,6 +21,35 @@ public sealed class ApprovedExecutionBoundaryTests
         Assert.Throws<InvalidOperationException>(()=>ApprovedExecutionSchedule.Build(start,[new(1,0,2)]));
         Assert.Throws<InvalidOperationException>(()=>ApprovedExecutionSchedule.Build(start,[new(1,4,3)]));
         Assert.Throws<ArgumentOutOfRangeException>(()=>ApprovedExecutionSchedule.Build(DateOnly.MaxValue,[new(1,1,2)]));
+    }
+
+    private static ProposedStageTerms Stage(int sequence, string first, string last) =>
+        new(sequence,"Stage",first,last,"Output","KPI","Target","Method","100","100","Terms");
+
+    [Fact]
+    public void RelativeTermsAreReadFromExactApprovedStageRows()
+    {
+        var terms=ApprovedExecutionSchedule.ReadApprovedTerms([Stage(1,"۱","۳۰"),Stage(2,"٢","31")]);
+        Assert.Equal(new[]{new RelativeStageTerm(1,1,30),new RelativeStageTerm(2,2,31)},terms);
+        Assert.Null(ApprovedExecutionSchedule.ReadApprovedTerms([]));
+        Assert.Null(ApprovedExecutionSchedule.ReadApprovedTerms([Stage(2,"1","30")]));
+        Assert.Null(ApprovedExecutionSchedule.ReadApprovedTerms([Stage(1,"30","1")]));
+    }
+
+    [Theory]
+    [InlineData("1405/09/01")]
+    [InlineData("2028-01-01")]
+    [InlineData("next month")]
+    [InlineData("1.5")]
+    [InlineData("0")]
+    [InlineData("-1")]
+    [InlineData("1 day")]
+    [InlineData("2147483648")]
+    [InlineData("")]
+    public void AmbiguousOrInvalidDayTermsAreNeverInferred(string value)
+    {
+        Assert.Null(ApprovedExecutionSchedule.ReadApprovedTerms([Stage(1,value,"30")]));
+        Assert.Null(ApprovedExecutionSchedule.ReadApprovedTerms([Stage(1,"1",value)]));
     }
 
     [Fact]

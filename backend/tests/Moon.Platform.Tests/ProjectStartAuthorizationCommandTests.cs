@@ -84,6 +84,9 @@ public sealed class ProjectStartAuthorizationCommandTests : IAsyncLifetime
         Assert.Equal("current_association_not_verified",(await Run(command,proof with {AssociationId=Guid.NewGuid()})).Code);
         Assert.Equal("funding_history_unresolved",(await Run(command,proof with {Funding=facts with {PendingResolved=false}})).Code);
         Assert.Equal("approved_relative_stages_required",(await Run(command,proof with {ApprovedRelativeStages=[]})).Code);
+        Assert.Equal("approved_relative_stages_changed",(await Run(command,proof with {ApprovedRelativeStages=[new(1,2,30)]})).Code);
+        Assert.Equal("approved_relative_stages_changed",(await Run(command,proof with {ApprovedRelativeStages=[new(1,1,31)]})).Code);
+        Assert.Equal("approved_relative_stages_changed",(await Run(command,proof with {ApprovedRelativeStages=[new(2,1,30)]})).Code);
         Assert.Empty(await db.AuditEvents.ToListAsync());
         var results=await Task.WhenAll(Run(command,proof),Run(command with {CommandId=Guid.NewGuid()},proof));
         Assert.All(results,x=>Assert.Equal("funding_closure_unverified",x.Code));

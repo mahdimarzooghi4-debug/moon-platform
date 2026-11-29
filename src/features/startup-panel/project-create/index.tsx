@@ -60,11 +60,11 @@ function ProjectStepper({ activeStep, onNavigate }: { activeStep: number; onNavi
   );
 }
 
-function Field({ label, placeholder }: { label: string; placeholder: string }) {
+function Field({ label, placeholder, displayLabel }: { label: string; placeholder: string; displayLabel?: string }) {
   return (
     <label className="startup-create-field">
-      <span>{label}</span>
-      <input type="text" name={label} placeholder={placeholder} />
+      <span>{displayLabel ?? label}</span>
+      <input type="text" name={label} placeholder={placeholder} inputMode={displayLabel ? "numeric" : undefined} />
     </label>
   );
 }
@@ -199,8 +199,8 @@ function StepTwo() {
 
       <div className="startup-create-phase-grid">
         <Field label="عنوان فاز" placeholder="عنوان فاز اجرایی" />
-        <Field label="تاریخ شروع" placeholder="زمان شروع طبق طرح پیشنهادی" />
-        <Field label="تاریخ پایان" placeholder="زمان پایان طبق طرح پیشنهادی" />
+        <Field label="تاریخ شروع" displayLabel="روز شروع فاز از آغاز رسمی پروژه" placeholder="عدد روز؛ مثلاً ۱" />
+        <Field label="تاریخ پایان" displayLabel="روز پایان فاز از آغاز رسمی پروژه" placeholder="عدد روز؛ مثلاً ۳۰" />
         <Field label="خروجی قابل تحویل فاز" placeholder="تعهد قابل تحویل این فاز" />
         <Field label="شاخص فاز" placeholder="شاخص قابل سنجش فاز" />
         <Field label="هدف و واحد شاخص فاز" placeholder="هدف و واحد اندازه‌گیری" />

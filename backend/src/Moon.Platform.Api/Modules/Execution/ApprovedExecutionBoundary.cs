@@ -1,3 +1,6 @@
+using Moon.Platform.Api.Modules.Projects;
+using System.Globalization;
+
 namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record RelativeStageTerm(int Sequence, int FirstDay, int LastDay);
@@ -22,6 +25,45 @@ public static class ApprovedExecutionSchedule
                 officialStart.AddDays(t.LastDay - 1)));
         }
         return result;
+    }
+
+    // DEC-0008/27 and EP-01a: a relative stage term is an explicitly
+    // recorded positive calendar-day index, day one = official start.
+    // Only whole decimal day indices (ASCII/Persian/Arabic digits) are
+    // supported by this technical encoding. Never infer from calendar dates,
+    // prose, durations expressed in another unit or missing values.
+    public static IReadOnlyList<RelativeStageTerm>? ReadApprovedTerms(IReadOnlyList<ProposedStageTerms>? stages)
+    {
+        if (stages is null || stages.Count == 0) return null;
+        var result = new List<RelativeStageTerm>(stages.Count);
+        for (var i = 0; i < stages.Count; i++)
+        {
+            var stage = stages[i];
+            if (stage.Number != i + 1 || !TryDay(stage.ProposedStart, out var first)
+                || !TryDay(stage.ProposedEnd, out var last) || last < first) return null;
+            result.Add(new(stage.Number, first, last));
+        }
+        return result;
+    }
+
+    private static bool TryDay(string? text, out int day)
+    {
+        day = 0;
+        if (string.IsNullOrEmpty(text) || text.Length > 10) return false;
+        var digits = new char[text.Length];
+        for (var i = 0; i < text.Length; i++)
+        {
+            var c = text[i];
+            digits[i] = c switch
+            {
+                >= '0' and <= '9' => c,
+                >= '۰' and <= '۹' => (char)('0' + c - '۰'),
+                >= '٠' and <= '٩' => (char)('0' + c - '٠'),
+                _ => '\0'
+            };
+            if (digits[i] == '\0') return false;
+        }
+        return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out day) && day > 0;
     }
 
     // No inference of delay from missing evidence; actual completion must be

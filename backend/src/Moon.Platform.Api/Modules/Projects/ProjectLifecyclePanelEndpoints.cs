@@ -277,6 +277,7 @@ public static class ProjectLifecyclePanelEndpoints
             && (approvedRedesign is null || approvedRedesign.PlanDigest == plan.PlanDigest))
         {
             var canStart = startAdmissionAvailable && started.Length == 0
+                && ApprovedExecutionSchedule.ReadApprovedTerms(plan.Stages) is not null
                 && (funding == DirectFundingClosure.Full || (funding == DirectFundingClosure.Shortfall && approvedRedesign is not null))
                 && await scopeAuthority.AuthorizeAinehAsync(caller, "project.start.authorize", ct);
             var canStop = stopAdmissionAvailable && await scopeAuthority.AuthorizeAinehAsync(caller, "project.stop", ct);

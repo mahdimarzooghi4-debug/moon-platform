@@ -102,8 +102,14 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
             return new("command_already_recorded");
         var blocker = ExecutionStartBoundary.Blocker(proof.Funding);
         if (blocker is not null) return new(blocker);
-        if (plan.Stages is null || proof.ApprovedRelativeStages.Count != plan.Stages.Count)
+        if (plan.Stages is null || proof.ApprovedRelativeStages is null
+            || proof.ApprovedRelativeStages.Count != plan.Stages.Count)
             return new("approved_relative_stages_required");
+        var approvedTerms = ApprovedExecutionSchedule.ReadApprovedTerms(plan.Stages);
+        if (approvedTerms is null)
+            return new("approved_relative_stages_unresolved");
+        if (!approvedTerms.SequenceEqual(proof.ApprovedRelativeStages))
+            return new("approved_relative_stages_changed");
         var closure=await DirectFundingClosure.ReadCurrentAsync(db,project.Id,ct);
         if(closure.Code!="already_closed"||closure.AuditId!=proof.FundingClosureAuditId||closure.Closure is null)
             return new("funding_closure_unverified");
@@ -119,7 +125,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
             ||closure.Closure.ReceivedRial!=proof.Funding.ApprovedBudgetRial)
             return new("funding_closure_amount_mismatch");
         IReadOnlyList<ScheduledStage> schedule;
-        try { schedule = ApprovedExecutionSchedule.Build(command.OfficialStartDate, proof.ApprovedRelativeStages); }
+        try { schedule = ApprovedExecutionSchedule.Build(command.OfficialStartDate, approvedTerms); }
         catch (Exception e) when (e is InvalidOperationException or ArgumentOutOfRangeException)
         { return new("invalid_approved_relative_schedule"); }
 
@@ -134,7 +140,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
                 VersionId = version.Id, PlanDigest = plan.PlanDigest, association.AssociationId,
                 association.RegisteredOrganizationId, command.OfficialStartDate,
                 proof.FundingEvidenceRef, proof.FundingClosureAuditId, RedesignApprovalAuditId=redesign.Last?.Kind==ShortfallRedesignCommands.Approved?redesign.AuditId:null, proof.Funding.ApprovedBudgetRial,
-                proof.Funding.VerifiedReconciledRial, RelativeStages = proof.ApprovedRelativeStages, Schedule = schedule
+                proof.Funding.VerifiedReconciledRial, RelativeStages = approvedTerms, Schedule = schedule
             })), ct);
         await tx.CommitAsync(ct);
         return new("applied", auditId);

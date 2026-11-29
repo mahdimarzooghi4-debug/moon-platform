@@ -713,6 +713,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 return await new ProjectStartAuthorizationCommands(writer,new StartFixture(proof))
                     .ExecuteAsync(principalCaller,startCmd);
             }
+            Assert.Equal("approved_relative_stages_changed",(await Start(startProof with {ApprovedRelativeStages=[new(1,1,31)]})).Code);
             Assert.Equal("funding_closure_unverified",(await Start(startProof with {FundingClosureAuditId=Guid.NewGuid()})).Code);
             using (var startPanelServices = new ServiceCollection().AddSingleton<IProjectStartAdmission>(new StartFixture(startProof))
                 .BuildServiceProvider())
