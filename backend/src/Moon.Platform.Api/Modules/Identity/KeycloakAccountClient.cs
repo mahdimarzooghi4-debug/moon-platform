@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
-public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator
+public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator, IMoonPrincipalTargetAccount
 {
     public async Task<string?> CreateDisabledAsync(
         string username, string firstName, string lastName, string email, string temporaryPassword,
@@ -147,10 +147,17 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         {return false;}
     }
 
-    public async Task<string?> ReadCurrentMobileAsync(string subject,string sessionId,string role,CancellationToken ct)
+    public Task<string?> ReadEligibleMobileAsync(string subject,CancellationToken ct) =>
+        ReadVerifiedMobileAsync(subject,null,SystemRoles.SystemAdmin,ct);
+
+    public Task<string?> ReadCurrentMobileAsync(string subject,string sessionId,string role,CancellationToken ct) =>
+        IsOpaqueSessionId(sessionId) ? ReadVerifiedMobileAsync(subject,sessionId,role,ct) : Task.FromResult<string?>(null);
+
+    private async Task<string?> ReadVerifiedMobileAsync(string subject,string? sessionId,string role,CancellationToken ct)
     {
-        if(!Guid.TryParseExact(subject,"D",out _)||!IsOpaqueSessionId(sessionId)
-            ||role is not (SystemRoles.ProductOwner or SystemRoles.Supervisor))return null;
+        if(!Guid.TryParseExact(subject,"D",out _)
+            ||role is not (SystemRoles.ProductOwner or SystemRoles.Supervisor or SystemRoles.SystemAdmin)
+            ||(sessionId is null&&role!=SystemRoles.SystemAdmin))return null;
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         try
@@ -172,6 +179,7 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             using var roles=await Read("/role-mappings/realm/composite");
             if(roles is null||roles.RootElement.ValueKind!=JsonValueKind.Array||!roles.RootElement.EnumerateArray().Any(r=>
                 StringProperty(r,"name")==role&&r.TryGetProperty("clientRole",out var cr)&&cr.ValueKind==JsonValueKind.False))return null;
+            if(sessionId is null)return mobile; // owner appointment checks live account, not a login session
             using var sessions=await Read("/sessions");
             if(sessions is null||sessions.RootElement.ValueKind!=JsonValueKind.Array||!sessions.RootElement.EnumerateArray().Any(s=>
                 StringProperty(s,"id")==sessionId&&StringProperty(s,"userId")==subject

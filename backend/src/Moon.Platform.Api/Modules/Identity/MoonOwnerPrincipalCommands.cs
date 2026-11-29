@@ -36,7 +36,7 @@ public sealed class MoonOwnerAppointmentBinding
     {
         if(decisionId==Guid.Empty||targetId==Guid.Empty||commandId==Guid.Empty
             ||string.IsNullOrWhiteSpace(subject)||subject.Length>200
-            ||KeycloakAccountClient.NormalizeMobile(mobile)!=mobile)return null;
+            ||KeycloakAccountClient.NormalizeMobile(mobile) is null)return null;
         var data=JsonSerializer.SerializeToUtf8Bytes(new[]{"moon-owner-appointment:v1",decisionId.ToString("D"),
             targetId.ToString("D"),subject,commandId.ToString("D"),mobile});
         return Prefix+decisionId.ToString("D")+":"+Convert.ToHexString(HMACSHA256.HashData(key,data)).ToLowerInvariant();
@@ -86,7 +86,7 @@ public sealed class MoonOwnerPrincipalCommands(MoonDbContext db,MoonOwnerAppoint
                 ||cmd.Operation!=PrincipalDesignationOperations.Appoint)return null;
             var proof=await owner.VerifyAsync(caller,cmd,ct);
             if(proof is null||proof.DecisionId==Guid.Empty||string.IsNullOrWhiteSpace(proof.OwnerSubject)
-                ||proof.OwnerSubject.Length>200||KeycloakAccountClient.NormalizeMobile(proof.DesignatedMobile)!=proof.DesignatedMobile)return null;
+                ||proof.OwnerSubject.Length>200||KeycloakAccountClient.NormalizeMobile(proof.DesignatedMobile) is null)return null;
             var target=await ActiveTarget(db,cmd.TargetUserId,ct);
             if(target is null||await accounts.ReadEligibleMobileAsync(target.ExternalSubject,ct)!=proof.DesignatedMobile)return null;
             // Owner decision must not be reused, including with a different command.
