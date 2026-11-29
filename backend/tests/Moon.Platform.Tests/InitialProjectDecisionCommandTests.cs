@@ -91,17 +91,30 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 caller.FindFirstValue("sub")!,"fixture-bank-correction"):null);
     }
 
+    private sealed class StopFixture(VerifiedStoppageProof proof):IProjectStoppageAdmission
+    {
+        public Task<VerifiedStoppageProof?> VerifyAsync(ClaimsPrincipal caller,StopProjectCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult<VerifiedStoppageProof?>(proof);
+    }
+    private sealed class ResidualFixture(long remaining,bool complete=true):IStoppedResidualAdmission
+    {
+        public Task<VerifiedResidualReconciliation?> VerifyAsync(ClaimsPrincipal caller,ResidualReconciliationCommand cmd,
+            ResidualFinancialBaseline baseline,MoonDbContext db,CancellationToken ct)=>
+            Task.FromResult<VerifiedResidualReconciliation?>(new(cmd.CommandId,cmd.ProjectId,cmd.OrganizationId,cmd.StopAuditId,
+                baseline.HistoryDigest,baseline.ReceivedRial,remaining,complete,true,caller.FindFirstValue("sub")!,"fixture-residual"));
+    }
     private sealed class FixedClock(DateTimeOffset now):TimeProvider
     {
         public override DateTimeOffset GetUtcNow()=>now;
     }
 
     [Theory]
-    [InlineData("APPROVE",false,false)]
-    [InlineData("APPROVE",false,true)]
-    [InlineData("APPROVE",true,false)]
-    [InlineData("REJECT",false,false)]
-    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication,bool shortfall)
+    [InlineData("APPROVE",false,false,false)]
+    [InlineData("APPROVE",false,true,false)]
+    [InlineData("APPROVE",false,false,true)]
+    [InlineData("APPROVE",true,false,false)]
+    [InlineData("REJECT",false,false,false)]
+    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication,bool shortfall,bool stopEarly)
     {
         await using var db = Db();
         var owner = new Organization { Name="Startup fixture", Type="startup" };
@@ -251,6 +264,46 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Empty(await db.LedgerJournals.ToListAsync());
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_funding_receipts"));
             Assert.Null(Assert.Single(await PublicProjectCatalog.ListAsync(db,project.Id)).RaisedMinor);
+            if(stopEarly)
+            {
+                var secondReceipt=receiptCommand with{CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
+                Assert.Equal("recorded",(await Record(secondReceipt,receiptProof with{EvidenceId=secondReceipt.EvidenceId,
+                    ContributorRef=Guid.NewGuid(),AmountRial=100001,ReceivedAtUtc=DateTimeOffset.UtcNow,
+                    TransactionFingerprint=new string('7',64)})).Code);
+                var stopCmd=new StopProjectCommand(project.Id,version.Id,digest,association.AssociationId,"Fixture stop",Guid.NewGuid());
+                var stopProof=new VerifiedStoppageProof(reviewer.ExternalSubject,version.Id,digest,association.AssociationId,
+                    association.RegisteredOrganizationId,"fixture-only-stop",Guid.NewGuid(),new string('8',64));
+                StopProjectResult stopped;
+                await using(var writer=Db())
+                    stopped=await new ProjectStoppageCommands(writer,new StopFixture(stopProof)).ExecuteAsync(principalCaller,stopCmd);
+                Assert.Equal("applied",stopped.Code);
+                var residualCmd=new ResidualReconciliationCommand(project.Id,association.RegisteredOrganizationId,stopped.StopAuditId!.Value,Guid.NewGuid());
+                var residualCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
+                    new Claim("roles",SystemRoles.Supervisor)],"fixture"));
+                async Task<ResidualReconciliationResult> Reconcile(ClaimsPrincipal who,ResidualReconciliationCommand input,long remaining,bool complete=true)
+                {
+                    await using var writer=Db();
+                    return await new DirectStoppedResidual(writer,new ResidualFixture(remaining,complete)).RecordAsync(who,input);
+                }
+                Assert.Equal("residual_organization_authority_required",(await Reconcile(principalCaller,residualCmd,100001)).Code);
+                Assert.Equal("residual_financial_history_unverified",(await Reconcile(residualCaller,residualCmd with{StopAuditId=Guid.NewGuid()},100001)).Code);
+                Assert.Equal("residual_evidence_unverified",(await Reconcile(residualCaller,residualCmd,100001,false)).Code);
+                Assert.Equal("residual_evidence_unverified",(await Reconcile(residualCaller,residualCmd,200003)).Code);
+                var residuals=await Task.WhenAll(Reconcile(residualCaller,residualCmd,100001),
+                    Reconcile(residualCaller,residualCmd with{CommandId=Guid.NewGuid()},100001));
+                var reconciled=Assert.Single(residuals,x=>x.Code=="reconciled");
+                Assert.Single(residuals,x=>x.Code=="already_reconciled");
+                Assert.Equal(200002L,reconciled.Record!.ReceivedRial);
+                Assert.All(reconciled.Record.Shares,x=>{Assert.Equal("100001",x.Numerator);Assert.Equal("2",x.Denominator);Assert.Null(x.WholeRial);});
+                await using(var writer=Db())
+                {
+                    await using var tx=await writer.Database.BeginTransactionAsync();
+                    Assert.Equal("already_reconciled",(await DirectStoppedResidual.ReadCurrentAsync(writer,project.Id,
+                        association.RegisteredOrganizationId,stopped.StopAuditId.Value)).Code);
+                }
+                Assert.Empty(await db.FundingPayments.ToListAsync());
+                return;
+            }
             var published=(await db.Projects.AsNoTracking().SingleAsync()).PublishedAtUtc!.Value;
             var reserve=new ReserveContributionCommand(Guid.NewGuid(),project.Id,version.Id,association.AssociationId,verified.Id,100000);
             var reservationProof=new VerifiedContributionAdmission(reserve.CommandId,project.Id,version.Id,association.AssociationId,

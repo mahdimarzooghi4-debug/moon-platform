@@ -104,7 +104,7 @@ public sealed class DirectFundingClosure(MoonDbContext db,IDirectFundingClosureA
         return new("already_closed",row.Id,r);
     }
 
-    private static async Task<DirectFundingSnapshot?> ReadSnapshotAsync(MoonDbContext db,Guid projectId,CancellationToken ct)
+    internal static async Task<DirectFundingSnapshot?> ReadSnapshotAsync(MoonDbContext db,Guid projectId,CancellationToken ct)
     {
         if(await DirectFinancialCorrection.HasUnresolvedProjectionAsync(db,projectId,ct))return null;
         var p=await db.Projects.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==projectId,ct);
