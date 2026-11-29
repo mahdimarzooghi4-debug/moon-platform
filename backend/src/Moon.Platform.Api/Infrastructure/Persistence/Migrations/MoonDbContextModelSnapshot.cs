@@ -1084,6 +1084,25 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("progress_reports", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.OfficialAccountEvent", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uuid");
+                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                    b.Property<int>("Revision").HasColumnType("integer");
+                    b.Property<Guid?>("PreviousEventId").HasColumnType("uuid");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<Guid>("AccountRef").HasColumnType("uuid");
+                    b.Property<string>("ActorSubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("EvidenceRef").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("CorrelationId").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
+                    b.Property<DateTimeOffset>("OccurredAtUtc").HasColumnType("timestamp with time zone");
+                    b.HasKey("Id");
+                    b.HasIndex("CorrelationId").IsUnique();
+                    b.HasIndex("PreviousEventId");
+                    b.HasIndex("OrganizationId", "Revision").IsUnique();
+                    b.ToTable("official_account_events", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.FundingCommitment", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1870,6 +1889,14 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("StageId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.OfficialAccountEvent", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.Organization", null)
+                        .WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("Moon.Platform.Api.Modules.Funding.OfficialAccountEvent", null)
+                        .WithMany().HasForeignKey("PreviousEventId").OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.FundingCommitment", b =>
