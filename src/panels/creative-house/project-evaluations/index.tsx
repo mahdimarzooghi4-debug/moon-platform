@@ -1,516 +1,243 @@
+import {useEffect,useState} from "react";
+import {Link,useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
+import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
+import {getValidSession,logout} from "../../../auth/oidc";
 import "../index.css";
-import { Link } from "react-router-dom";
+import "./live-review.css";
 
-const imgChatGptImage1 = "/assets/creative-house/project-evaluations/logo.png";
-const imgStatIcon = "/assets/creative-house/project-evaluations/stat-1.svg";
-const imgStatIcon1 = "/assets/creative-house/project-evaluations/stat-2.svg";
-const imgStatIcon2 = "/assets/creative-house/project-evaluations/stat-3.svg";
-const imgStatIcon3 = "/assets/creative-house/project-evaluations/stat-4.svg";
-const imgDashboardIcon = "/assets/creative-house/project-evaluations/nav-dashboard.svg";
-const imgUsersIcon = "/assets/creative-house/project-evaluations/nav-startups.svg";
-const imgProjectIcon = "/assets/creative-house/project-evaluations/nav-projects.svg";
-const imgMilestoneIcon = "/assets/creative-house/project-evaluations/nav-milestones.svg";
-const imgReportsIcon = "/assets/creative-house/project-evaluations/nav-reports.svg";
-const imgHistoryIcon = "/assets/creative-house/project-evaluations/nav-history.svg";
-const imgSettingsIcon = "/assets/creative-house/project-evaluations/nav-settings.svg";
-const imgLogoutIcon = "/assets/creative-house/project-evaluations/nav-logout.svg";
+const root="/panel/creative-house";
+const listPath=root+"/project-evaluations";
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+const fa=new Intl.NumberFormat("fa-IR");
+type Row={projectId:string;versionId:string;versionNumber:number;title:string;description:string;startupId:string;startupName:string;submittedAtUtc:string|null;fundingTargetMinor:number|null;fundingTargetCurrency:string|null;status:string};
+type Page={items:Row[];total:number;page:number;pageSize:number};
+type PlanField={label:string;value:string|null};
+type PlanRow={number:number;fields:PlanField[]};
+type SubmittedPlan={versionId:string;versionNumber:number;structurallyComplete:boolean;validationMessage:string|null;planDigest:string|null;sections:{title:string;fields:PlanField[];rows:PlanRow[]}[]};
+type Review={actions?:{canApprove:boolean;canReject:boolean}|null;projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null;decisionAdmission:{approvalEnabled:boolean;publicationEnabled:boolean;associationMatchesVersion:boolean;blockers:string[]}};
+async function read<T>(path:string,signal:AbortSignal):Promise<T>{
+  const session=await getValidSession();
+  if(!session)throw new Error("missing_session");
+  const response=await fetch(base+path,{signal,cache:"no-store",headers:{Authorization:"Bearer "+session.accessToken}});
+  if(!response.ok)throw new Error("review_unavailable");
+  return response.json() as Promise<T>;
+}
+function amount(row:Row){
+  if(row.fundingTargetMinor===null||!row.fundingTargetCurrency||!Number.isSafeInteger(row.fundingTargetMinor))return "ناموجود";
+  return fa.format(row.fundingTargetMinor)+" "+row.fundingTargetCurrency+" (واحد ثبت‌شده)";
+}
+const navigation=[["","داشبورد"],["/startup-evaluations","ارزیابی استارتاپ‌ها"],["/project-evaluations","ارزیابی پروژه‌ها"],["/milestone-evaluations","ارزیابی مراحل پروژه"],["/reports","گزارش‌ها"],["/evaluation-history","سوابق ارزیابی"],["/settings","تنظیمات"]] as const;
+export default function AyenehProjectEvaluations(){
+  const {projectId}=useParams();
+  const [search] = useSearchParams();
+  const pathname=useLocation().pathname;
+  const section=pathname===root+"/milestone-evaluations"?"milestone-evaluations":pathname===root+"/reports"?"reports":pathname===root+"/evaluation-history"?"evaluation-history":"project-evaluations";
+  const followup = section!=="project-evaluations"||search.get("view") === "followup";
+  return <div className="creative-house-dashboard aineh-live-review" dir="rtl">
+    <main data-name="Main Content" className="aineh-review-main">
+      <header><h1>{navigation.find(([path])=>path==="/"+section)?.[1]??"ارزیابی پروژه‌ها"}</h1><p>{followup?"پیگیری وضعیت واقعی و گزارش‌های هر پروژه":"پرونده‌های واقعی ارسال‌شده و نسخه قفل‌شده پروژه"}</p></header>
+      {projectId
+        ? followup
+          ? <section className="aineh-review-card"><Link to={listPath+"?view=followup"}>بازگشت به پیگیری پروژه‌ها</Link>
+              <ProjectLifecycle key={projectId} projectId={projectId} panel="aineh" /></section>
+          : <Detail key={projectId} id={projectId}/>
+        : <><nav aria-label="نمای پروژه‌ها">
+            <Link to={listPath} aria-current={!followup ? "page" : undefined}>صف بررسی اولیه</Link>{" · "}
+            <Link to={listPath+"?view=followup"} aria-current={followup ? "page" : undefined}>پیگیری پروژه‌های بررسی‌شده</Link>
+          </nav>{followup ? <FollowupQueue /> : <Queue />}</>}
+    </main>
+    <aside data-name="colored-sidebar" className="aineh-review-sidebar">
+      <Link to={root} data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/project-evaluations/logo.png" alt="سامانه ماه"/></Link>
+      <div data-name="panel-identity"><p>خانه خلاق و نوآوری آینه</p></div>
+      <nav>{navigation.map(([path,label])=><Link key={path} to={root+path} aria-current={path==="/"+section?"page":undefined}>{label}</Link>)}</nav>
+      <button type="button" onClick={logout}>خروج از سیستم</button>
+    </aside>
+  </div>;
+}
+type FollowupPage = { items: { projectId: string; title: string; startupName: string }[]; hasNextPage: boolean };
+function FollowupQueue() {
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<FollowupPage>();
+  const [error, setError] = useState(false);
+  useEffect(() => {
+    const controller = new AbortController();
+    setResult(undefined);
+    setError(false);
+    void read<FollowupPage>("/api/v1/creative-house/project-followup?page="+page, controller.signal)
+      .then(value => { if (!controller.signal.aborted) setResult(value); })
+      .catch(() => { if (!controller.signal.aborted) setError(true); });
+    return () => controller.abort();
+  }, [page]);
+  return <section className="aineh-review-card">
+    <h2>پیگیری پروژه‌های بررسی‌شده</h2>
+    {error ? <p role="alert">دریافت فهرست پروژه‌ها انجام نشد.</p>
+      : !result ? <p role="status">در حال دریافت پروژه‌ها…</p>
+      : !result.items.length ? <p>پروژه‌ای در این فهرست وجود ندارد.</p>
+      : <ul>{result.items.map(row => <li key={row.projectId}>
+          <Link to={listPath+"/"+row.projectId+"?view=followup"}>{row.title}</Link> · {row.startupName}
+        </li>)}</ul>}
+    {(page > 1 || result?.hasNextPage) && <nav aria-label="صفحه‌بندی پیگیری">
+      <button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>صفحهٔ قبل</button>
+      <button type="button" disabled={!result?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>
+    </nav>}
+  </section>;
+}
+function Queue(){
+  const [input,setInput]=useState("");
+  const [q,setQ]=useState("");
+  const [page,setPage]=useState(1);
+  const [result,setResult]=useState<Page|null>(null);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setResult(null);setError(false);
+    read<Page>("/api/v1/creative-house/project-review-queue?"+new URLSearchParams({page:String(page),q}),controller.signal)
+      .then(x=>{if(!controller.signal.aborted)setResult(x);}).catch(()=>{if(!controller.signal.aborted)setError(true);});
+    return ()=>controller.abort();
+  },[page,q]);
+  return <section className="aineh-review-card">
+    <form onSubmit={e=>{e.preventDefault();setPage(1);setQ(input.trim());}}><label>جست‌وجوی پروژه یا استارتاپ<input maxLength={200} value={input} onChange={e=>setInput(e.target.value)}/></label><button type="submit">جست‌وجو</button><button type="button" onClick={()=>{setInput("");setQ("");setPage(1);}}>پاک کردن</button></form>
+    <h2>پرونده‌های منتظر بررسی: {result?fa.format(result.total):"ناموجود"}</h2>
+    {error?<p role="alert">دریافت اطلاعات انجام نشد. هیچ پرونده نمونه‌ای نمایش داده نمی‌شود.</p>:!result?<p role="status">در حال دریافت…</p>:result.items.length===0?<p>پرونده‌ای در این فهرست یافت نشد.</p>:<div className="overflow-x-auto"><table><thead><tr><th>پروژه</th><th>استارتاپ</th><th>هدف مالی ثبت‌شده</th><th>تاریخ ارسال</th><th>پرونده</th></tr></thead><tbody>{result.items.map(row=><tr key={row.projectId}><td>{row.title}</td><td>{row.startupName}</td><td>{amount(row)}</td><td>{row.submittedAtUtc?new Date(row.submittedAtUtc).toLocaleString("fa-IR"):"ناموجود"}</td><td><Link to={listPath+"/"+row.projectId}>مشاهده</Link></td></tr>)}</tbody></table></div>}
+    {result&&<nav aria-label="صفحه‌بندی">{page>1&&<button onClick={()=>setPage(x=>x-1)}>قبلی</button>}{page*result.pageSize<result.total&&<button onClick={()=>setPage(x=>x+1)}>بعدی</button>}</nav>}
+  </section>;
+}
+const assignmentBlockerLabels=new Map([
+  ["principal_authority_contract_pending","قرارداد احراز اختیار مدیر اصلی آینه تکمیل نشده است."],
+  ["assignment_transition_contract_pending","زمان و شرایط مجاز ثبت انتساب تعیین نشده است."],
+  ["historical_participation_assessment_pending","ارزیابی معتبر سوابق مشارکت مالی تکمیل نشده است."],
+  ["current_submitted_version_not_available","نسخه جاری ارسال‌شده و قفل‌شده در دسترس نیست."],
+  ["existing_immutable_association","رکورد انتساب غیرقابل‌تغییر موجود است."],
+  ["complete_submitted_plan_not_available","ساختار کامل طرح ارسال‌شده در دسترس نیست."],
+  ["submission_audit_missing","مدرک ثبت اثر انگشت هنگام ارسال نسخه در دسترس نیست."],
+  ["submission_audit_ambiguous","چند رکورد ارسال وجود دارد؛ بررسی مستقل لازم است."],
+  ["submission_audit_mismatch","محتوای نسخه با مدرک ثبت ارسال مطابقت ندارد."],
+  ["project_decision_contract_pending","قرارداد ثبت تصمیم نهایی پروژه تکمیل نشده است."],
+  ["current_version_association_not_established","انتساب سازمان به نسخه جاری احراز نشده است."],
+  ["recorded_recipient_not_active_candidate","سازمان ثبت‌شده در فهرست سازمان‌های فعال نیست."],
+  ["historical_decision_requires_review","تصمیم تاریخی پروژه نیازمند بررسی مستقل است."],
+  ["legacy_financial_evidence_present","شواهد مالی قدیمی نیازمند بررسی مستقل است."]
+]);
+function PlanFields({fields}:{fields:PlanField[]}){
+  return <dl className="aineh-plan-fields">{fields.map(field=><div key={field.label}><dt>{field.label}</dt><dd>{field.value??"ثبت نشده"}</dd></div>)}</dl>;
+}
+function PlanReview({plan}:{plan:SubmittedPlan}){
+  return <section className="aineh-plan" aria-label="طرح اجرایی و مالی نسخه ارسالی">
+    <h2>طرح اجرایی و مالی نسخه ارسالی</h2>
+    {!plan.structurallyComplete?<p role="alert">ساختار طرح برای بررسی کامل قابل استفاده نیست. {plan.validationMessage??"اطلاعات کافی موجود نیست."}</p>:<>
+      <p>ساختار طرح ثبت شده است؛ این وضعیت به معنی تأیید محتوا، بودجه یا شرایط پرداخت نیست.</p>
+      <p>اثر انگشت نسخه طرح: <bdi>{plan.planDigest??"ناموجود"}</bdi></p>
+      {plan.sections.map(section=><section className="aineh-plan-section" key={section.title}>
+        <h3>{section.title}</h3>
+        {section.fields.length>0&&<PlanFields fields={section.fields}/>}
+        {section.rows.map(row=><section className="aineh-plan-row" key={row.number}>
+          <h4>ردیف {fa.format(row.number)}</h4><PlanFields fields={row.fields}/>
+        </section>)}
+        {section.fields.length===0&&section.rows.length===0&&<p>اطلاعاتی ثبت نشده است.</p>}
+      </section>)}
+      <p>تمام زمان‌ها و مبالغ، اطلاعات پیشنهادی همان نسخه هستند؛ تاریخ رسمی شروع و شواهد دریافت یا پرداخت واقعی مستقل‌اند.</p>
+    </>}
+  </section>;
+}
+function DecisionForm({ id, review }: { id: string; review: Review }) {
+  const navigate = useNavigate();
+  const [decision, setDecision] = useState(review.actions?.canApprove ? "APPROVE" : "REJECT");
+  const [organization, setOrganization] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const plan = review.submittedPlan;
+  if (!review.actions || !plan?.planDigest) return null;
 
-export default function AyenehProjectEvaluations() {
-  return (
-    <div className="creative-house-dashboard bg-[#f5f8fb] relative w-full h-full" data-node-id="1759:2" data-name="ayeneh-project-evaluations">
-      <div className="absolute bg-[#f5f8fb] h-[900px] left-0 overflow-clip top-0 w-[1216px]" data-node-id="1759:3" data-name="Main Content">
-        <div className="absolute bg-[#f5f8fb] h-[62px] left-[28px] overflow-clip top-[22px] w-[1160px]" data-node-id="1759:4" data-name="project-evaluations-topbar">
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[30px] justify-center leading-[0] left-[1160px] text-[#17324d] text-[24px] text-right top-[15px] w-[460px]" data-node-id="1759:5">
-            <p className="leading-[normal]" dir="auto">
-              ارزیابی پروژه‌ها
-            </p>
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[24px] justify-center leading-[0] left-[1160px] text-[#60758a] text-[13px] text-right top-[44px] w-[550px]" data-node-id="1759:6">
-            <p className="leading-[normal]" dir="auto">
-              بررسی پروژه‌های ثبت‌شده استارتاپ‌های تأییدشده پیش از انتشار و اجرا
-            </p>
-          </div>
-          <div className="absolute bg-[#eaf6fe] h-[30px] left-0 overflow-clip rounded-[8px] top-[10px] w-[220px]" data-node-id="1759:7" data-name="status-chip">
-            <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[110px] text-[#2094e3] text-[12px] text-center top-[15px] w-[220px]" data-node-id="1759:8">
-              <p className="leading-[normal]" dir="auto">
-                پروژه‌ها بر اساس اطلاعات ثبت‌شده سامانه
-              </p>
-            </div>
-          </div>
-        </div>
-        <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[104px] left-[28px] overflow-clip rounded-[12px] top-[100px] w-[281px]" data-node-id="1759:9" data-name="project-stat-card-1">
-          <div className="absolute left-[17px] w-[40px] h-[40px] top-[17px]" data-node-id="1759:10" data-name="stat-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgStatIcon} />
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[24px] justify-center leading-[0] left-[262px] text-[#60758a] text-[13px] text-right top-[29px] w-[191px]" data-node-id="1759:11">
-            <p className="leading-[normal]" dir="auto">
-              پروژه‌های در صف ارزیابی
-            </p>
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[36px] justify-center leading-[0] left-[262px] text-[#c27a10] text-[28px] text-right top-[65px] w-[191px]" data-node-id="1759:12">
-            <p className="leading-[normal]" dir="auto">
-              ۵ پروژه
-            </p>
-          </div>
-        </div>
-        <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[104px] left-[321px] overflow-clip rounded-[12px] top-[100px] w-[281px]" data-node-id="1759:13" data-name="project-stat-card-2">
-          <div className="absolute left-[17px] w-[40px] h-[40px] top-[17px]" data-node-id="1759:14" data-name="stat-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgStatIcon1} />
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[24px] justify-center leading-[0] left-[262px] text-[#60758a] text-[13px] text-right top-[29px] w-[191px]" data-node-id="1759:15">
-            <p className="leading-[normal]" dir="auto">
-              مجموع بودجه هدف
-            </p>
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[36px] justify-center leading-[0] left-[262px] text-[#2094e3] text-[28px] text-right top-[65px] w-[191px]" data-node-id="1759:16">
-            <p className="leading-[normal]" dir="auto">
-              ۱٫۸۵ میلیارد
-            </p>
-          </div>
-        </div>
-        <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[104px] left-[614px] overflow-clip rounded-[12px] top-[100px] w-[281px]" data-node-id="1759:17" data-name="project-stat-card-3">
-          <div className="absolute left-[17px] w-[40px] h-[40px] top-[17px]" data-node-id="1759:18" data-name="stat-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgStatIcon2} />
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[24px] justify-center leading-[0] left-[262px] text-[#60758a] text-[13px] text-right top-[29px] w-[191px]" data-node-id="1759:19">
-            <p className="leading-[normal]" dir="auto">
-              استان‌های تحت پوشش
-            </p>
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[36px] justify-center leading-[0] left-[262px] text-[#be4040] text-[28px] text-right top-[65px] w-[191px]" data-node-id="1759:20">
-            <p className="leading-[normal]" dir="auto">
-              ۴ استان
-            </p>
-          </div>
-        </div>
-        <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[104px] left-[907px] overflow-clip rounded-[12px] top-[100px] w-[281px]" data-node-id="1759:21" data-name="project-stat-card-4">
-          <div className="absolute left-[17px] w-[40px] h-[40px] top-[17px]" data-node-id="1759:22" data-name="stat-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgStatIcon3} />
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[24px] justify-center leading-[0] left-[262px] text-[#60758a] text-[13px] text-right top-[29px] w-[191px]" data-node-id="1759:23">
-            <p className="leading-[normal]" dir="auto">
-              پروژه‌های دارای KPI
-            </p>
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[36px] justify-center leading-[0] left-[262px] text-[#159455] text-[28px] text-right top-[65px] w-[191px]" data-node-id="1759:24">
-            <p className="leading-[normal]" dir="auto">
-              ۵ پروژه
-            </p>
-          </div>
-        </div>
-        <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[650px] left-[28px] overflow-clip rounded-[14px] top-[220px] w-[1160px]" data-node-id="1759:25" data-name="project-evaluation-list">
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[30px] justify-center leading-[0] left-[1131px] text-[#17324d] text-[20px] text-right top-[34px] w-[372px]" data-node-id="1759:26">
-            <p className="leading-[normal]" dir="auto">
-              پروژه‌های در صف ارزیابی
-            </p>
-          </div>
-          <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[24px] justify-center leading-[0] left-[1131px] text-[#60758a] text-[12px] text-right top-[63px] w-[612px]" data-node-id="1759:27">
-            <p className="leading-[normal]" dir="auto">
-              بررسی مسئله، جامعه هدف، KPIها، بودجه و مراحل اجرا پیش از تأیید پروژه
-            </p>
-          </div>
-          <button className="absolute bg-[#f5f8fb] block border border-[#e4ebf1] border-solid cursor-pointer h-[38px] left-[17px] overflow-clip rounded-[10px] top-[19px] w-[290px]" data-node-id="1759:28" data-name="search-box">
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[38px] justify-center leading-[0] left-[273px] text-[#60758a] text-[12px] text-right top-[18px] w-[260px]" data-node-id="1759:29">
-              <p className="leading-[normal]" dir="auto">
-                جست‌وجوی نام پروژه یا استارتاپ
-              </p>
-            </div>
-          </button>
-          <div className="absolute bg-[#eaf6fe] h-[30px] left-[17px] overflow-clip rounded-[8px] top-[75px] w-[58px]" data-node-id="1759:30" data-name="status-chip">
-            <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[29px] text-[#2094e3] text-[12px] text-center top-[15px] w-[58px]" data-node-id="1759:31">
-              <p className="leading-[normal]" dir="auto">
-                همه
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-[#fff7e6] h-[30px] left-[83px] opacity-80 overflow-clip rounded-[8px] top-[75px] w-[82px]" data-node-id="1759:32" data-name="status-chip">
-            <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[41px] text-[#c27a10] text-[12px] text-center top-[15px] w-[82px]" data-node-id="1759:33">
-              <p className="leading-[normal]" dir="auto">
-                در انتظار
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-[#eaf6fe] h-[30px] left-[173px] opacity-80 overflow-clip rounded-[8px] top-[75px] w-[102px]" data-node-id="1759:34" data-name="status-chip">
-            <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[51px] text-[#2094e3] text-[12px] text-center top-[15px] w-[102px]" data-node-id="1759:35">
-              <p className="leading-[normal]" dir="auto">
-                در حال بررسی
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-[#fdeeee] h-[30px] left-[283px] opacity-80 overflow-clip rounded-[8px] top-[75px] w-[112px]" data-node-id="1759:36" data-name="status-chip">
-            <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[56px] text-[#be4040] text-[12px] text-center top-[15px] w-[112px]" data-node-id="1759:37">
-              <p className="leading-[normal]" dir="auto">
-                نیازمند تکمیل
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-[#eaf8f0] h-[30px] left-[403px] opacity-80 overflow-clip rounded-[8px] top-[75px] w-[90px]" data-node-id="1759:38" data-name="status-chip">
-            <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[45px] text-[#159455] text-[12px] text-center top-[15px] w-[90px]" data-node-id="1759:39">
-              <p className="leading-[normal]" dir="auto">
-                تأییدشده
-              </p>
-            </div>
-          </div>
-          <div className="[word-break:break-word] absolute bg-[#f5f8fb] font-sans font-bold h-[44px] leading-[0] left-[17px] overflow-clip rounded-[8px] text-[#60758a] text-[12px] text-right top-[123px] w-[1124px]" data-node-id="1759:40" data-name="table-header">
-            <div className="-translate-x-full -translate-y-1/2 absolute flex flex-col h-[44px] justify-center left-[138px] top-[22px] w-[120px]" data-node-id="1759:41">
-              <p className="leading-[normal]" dir="auto">
-                اقدام
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 absolute flex flex-col h-[44px] justify-center left-[288px] top-[22px] w-[150px]" data-node-id="1759:42">
-              <p className="leading-[normal]" dir="auto">
-                وضعیت
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 absolute flex flex-col h-[44px] justify-center left-[438px] top-[22px] w-[150px]" data-node-id="1759:43">
-              <p className="leading-[normal]" dir="auto">
-                بودجه هدف
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 absolute flex flex-col h-[44px] justify-center left-[638px] top-[22px] w-[200px]" data-node-id="1759:44">
-              <p className="leading-[normal]" dir="auto">
-                استان
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 absolute flex flex-col h-[44px] justify-center left-[828px] top-[22px] w-[190px]" data-node-id="1759:45">
-              <p className="leading-[normal]" dir="auto">
-                استارتاپ مجری
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 absolute flex flex-col h-[44px] justify-center left-[1106px] top-[22px] w-[278px]" data-node-id="1759:46">
-              <p className="leading-[normal]" dir="auto">
-                نام پروژه
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[70px] left-[17px] overflow-clip rounded-[10px] top-[175px] w-[1124px]" data-node-id="1759:47" data-name="project-row-1">
-            <a className="absolute bg-[#2094e3] block cursor-pointer h-[36px] left-[17px] overflow-clip rounded-[9px] top-[16px] w-[104px]" data-node-id="1759:48" data-name="action-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[36px] justify-center leading-[0] left-[52px] text-[12px] text-center text-white top-[18px] w-[104px]" data-node-id="1759:49">
-                <p className="leading-[normal]" dir="auto">
-                  شروع ارزیابی
-                </p>
-              </div>
-            </a>
-            <div className="absolute bg-[#fff7e6] h-[30px] left-[145px] overflow-clip rounded-[8px] top-[19px] w-[126px]" data-node-id="1759:50" data-name="status-chip">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[63px] text-[#c27a10] text-[12px] text-center top-[15px] w-[126px]" data-node-id="1759:51">
-                <p className="leading-[normal]" dir="auto">
-                  در انتظار بررسی
-                </p>
-              </div>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[427px] text-[#17324d] text-[13px] text-right top-[34px] w-[136px]" data-node-id="1759:52">
-              <p className="leading-[normal]" dir="auto">
-                ۴۰۰ میلیون
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[619px] text-[#17324d] text-[13px] text-right top-[34px] w-[174px]" data-node-id="1759:53">
-              <p className="leading-[normal]" dir="auto">
-                گلستان
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[809px] text-[#17324d] text-[13px] text-right top-[34px] w-[166px]" data-node-id="1759:54">
-              <p className="leading-[normal]" dir="auto">
-                راهکار سبز
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[26px] justify-center leading-[0] left-[1103px] text-[#17324d] text-[14px] text-right top-[22px] w-[270px]" data-node-id="1759:55">
-              <p className="leading-[normal]" dir="auto">
-                اشتغال زنان روستایی
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[22px] justify-center leading-[0] left-[1103px] text-[#60758a] text-[11px] text-right top-[46px] w-[270px]" data-node-id="1759:56">
-              <p className="leading-[normal]" dir="auto">
-                جامعه هدف: زنان سرپرست خانوار | مدت اجرا: ۱۲ ماه
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[70px] left-[17px] overflow-clip rounded-[10px] top-[257px] w-[1124px]" data-node-id="1759:57" data-name="project-row-2">
-            <a className="absolute bg-[#2094e3] block cursor-pointer h-[36px] left-[17px] overflow-clip rounded-[9px] top-[16px] w-[104px]" data-node-id="1759:58" data-name="action-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[36px] justify-center leading-[0] left-[52px] text-[12px] text-center text-white top-[18px] w-[104px]" data-node-id="1759:59">
-                <p className="leading-[normal]" dir="auto">
-                  شروع ارزیابی
-                </p>
-              </div>
-            </a>
-            <div className="absolute bg-[#fff7e6] h-[30px] left-[145px] overflow-clip rounded-[8px] top-[19px] w-[126px]" data-node-id="1759:60" data-name="status-chip">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[63px] text-[#c27a10] text-[12px] text-center top-[15px] w-[126px]" data-node-id="1759:61">
-                <p className="leading-[normal]" dir="auto">
-                  در انتظار بررسی
-                </p>
-              </div>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[427px] text-[#17324d] text-[13px] text-right top-[34px] w-[136px]" data-node-id="1759:62">
-              <p className="leading-[normal]" dir="auto">
-                ۳۵۰ میلیون
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[619px] text-[#17324d] text-[13px] text-right top-[34px] w-[174px]" data-node-id="1759:63">
-              <p className="leading-[normal]" dir="auto">
-                سیستان و بلوچستان
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[809px] text-[#17324d] text-[13px] text-right top-[34px] w-[166px]" data-node-id="1759:64">
-              <p className="leading-[normal]" dir="auto">
-                سلامت‌یار شرق
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[26px] justify-center leading-[0] left-[1103px] text-[#17324d] text-[14px] text-right top-[22px] w-[270px]" data-node-id="1759:65">
-              <p className="leading-[normal]" dir="auto">
-                سلامت خانواده
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[22px] justify-center leading-[0] left-[1103px] text-[#60758a] text-[11px] text-right top-[46px] w-[270px]" data-node-id="1759:66">
-              <p className="leading-[normal]" dir="auto">
-                ۲٬۵۰۰ بهره‌مند | ۴۲ روستا
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[70px] left-[17px] overflow-clip rounded-[10px] top-[339px] w-[1124px]" data-node-id="1759:67" data-name="project-row-3">
-            <a className="absolute bg-[#2094e3] block cursor-pointer h-[36px] left-[17px] overflow-clip rounded-[9px] top-[16px] w-[104px]" data-node-id="1759:68" data-name="action-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[36px] justify-center leading-[0] left-[52px] text-[12px] text-center text-white top-[18px] w-[104px]" data-node-id="1759:69">
-                <p className="leading-[normal]" dir="auto">
-                  شروع ارزیابی
-                </p>
-              </div>
-            </a>
-            <div className="absolute bg-[#fff7e6] h-[30px] left-[145px] overflow-clip rounded-[8px] top-[19px] w-[126px]" data-node-id="1759:70" data-name="status-chip">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[63px] text-[#c27a10] text-[12px] text-center top-[15px] w-[126px]" data-node-id="1759:71">
-                <p className="leading-[normal]" dir="auto">
-                  در انتظار بررسی
-                </p>
-              </div>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[427px] text-[#17324d] text-[13px] text-right top-[34px] w-[136px]" data-node-id="1759:72">
-              <p className="leading-[normal]" dir="auto">
-                ۴۰۰ میلیون
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[619px] text-[#17324d] text-[13px] text-right top-[34px] w-[174px]" data-node-id="1759:73">
-              <p className="leading-[normal]" dir="auto">
-                اصفهان
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[809px] text-[#17324d] text-[13px] text-right top-[34px] w-[166px]" data-node-id="1759:74">
-              <p className="leading-[normal]" dir="auto">
-                آینده‌ساز مهارت
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[26px] justify-center leading-[0] left-[1103px] text-[#17324d] text-[14px] text-right top-[22px] w-[270px]" data-node-id="1759:75">
-              <p className="leading-[normal]" dir="auto">
-                مهارت برای نوجوانان
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[22px] justify-center leading-[0] left-[1103px] text-[#60758a] text-[11px] text-right top-[46px] w-[270px]" data-node-id="1759:76">
-              <p className="leading-[normal]" dir="auto">
-                ۳۵۰ نوجوان | ۹۰ فرصت شغلی
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[70px] left-[17px] overflow-clip rounded-[10px] top-[421px] w-[1124px]" data-node-id="1759:77" data-name="project-row-4">
-            <a className="absolute bg-[#2094e3] block cursor-pointer h-[36px] left-[17px] overflow-clip rounded-[9px] top-[16px] w-[104px]" data-node-id="1759:78" data-name="action-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[36px] justify-center leading-[0] left-[52px] text-[12px] text-center text-white top-[18px] w-[104px]" data-node-id="1759:79">
-                <p className="leading-[normal]" dir="auto">
-                  شروع ارزیابی
-                </p>
-              </div>
-            </a>
-            <div className="absolute bg-[#fff7e6] h-[30px] left-[145px] overflow-clip rounded-[8px] top-[19px] w-[126px]" data-node-id="1759:80" data-name="status-chip">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[63px] text-[#c27a10] text-[12px] text-center top-[15px] w-[126px]" data-node-id="1759:81">
-                <p className="leading-[normal]" dir="auto">
-                  در انتظار بررسی
-                </p>
-              </div>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[427px] text-[#17324d] text-[13px] text-right top-[34px] w-[136px]" data-node-id="1759:82">
-              <p className="leading-[normal]" dir="auto">
-                ۳۵۰ میلیون
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[619px] text-[#17324d] text-[13px] text-right top-[34px] w-[174px]" data-node-id="1759:83">
-              <p className="leading-[normal]" dir="auto">
-                سیستان و بلوچستان
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[809px] text-[#17324d] text-[13px] text-right top-[34px] w-[166px]" data-node-id="1759:84">
-              <p className="leading-[normal]" dir="auto">
-                بازارچه روستا
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[26px] justify-center leading-[0] left-[1103px] text-[#17324d] text-[14px] text-right top-[22px] w-[270px]" data-node-id="1759:85">
-              <p className="leading-[normal]" dir="auto">
-                توسعه فروش صنایع‌دستی روستایی
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[22px] justify-center leading-[0] left-[1103px] text-[#60758a] text-[11px] text-right top-[46px] w-[270px]" data-node-id="1759:86">
-              <p className="leading-[normal]" dir="auto">
-                ۶۰ فرصت | ۲۵۰ بهره‌مند | ۱۸ روستا
-              </p>
-            </div>
-          </div>
-          <div className="absolute bg-white border border-[#e4ebf1] border-solid h-[70px] left-[17px] overflow-clip rounded-[10px] top-[503px] w-[1124px]" data-node-id="1759:87" data-name="project-row-5">
-            <a className="absolute bg-[#2094e3] block cursor-pointer h-[36px] left-[17px] overflow-clip rounded-[9px] top-[16px] w-[104px]" data-node-id="1759:88" data-name="action-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[36px] justify-center leading-[0] left-[52px] text-[12px] text-center text-white top-[18px] w-[104px]" data-node-id="1759:89">
-                <p className="leading-[normal]" dir="auto">
-                  شروع ارزیابی
-                </p>
-              </div>
-            </a>
-            <div className="absolute bg-[#fff7e6] h-[30px] left-[145px] overflow-clip rounded-[8px] top-[19px] w-[126px]" data-node-id="1759:90" data-name="status-chip">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[30px] justify-center leading-[0] left-[63px] text-[#c27a10] text-[12px] text-center top-[15px] w-[126px]" data-node-id="1759:91">
-                <p className="leading-[normal]" dir="auto">
-                  در انتظار بررسی
-                </p>
-              </div>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[427px] text-[#17324d] text-[13px] text-right top-[34px] w-[136px]" data-node-id="1759:92">
-              <p className="leading-[normal]" dir="auto">
-                ۳۵۰ میلیون
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[619px] text-[#17324d] text-[13px] text-right top-[34px] w-[174px]" data-node-id="1759:93">
-              <p className="leading-[normal]" dir="auto">
-                فارس
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-medium h-[42px] justify-center leading-[0] left-[809px] text-[#17324d] text-[13px] text-right top-[34px] w-[166px]" data-node-id="1759:94">
-              <p className="leading-[normal]" dir="auto">
-                خانه‌کار فارس
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-bold h-[26px] justify-center leading-[0] left-[1103px] text-[#17324d] text-[14px] text-right top-[22px] w-[270px]" data-node-id="1759:95">
-              <p className="leading-[normal]" dir="auto">
-                زنجیره تأمین مشاغل خانگی
-              </p>
-            </div>
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[22px] justify-center leading-[0] left-[1103px] text-[#60758a] text-[11px] text-right top-[46px] w-[270px]" data-node-id="1759:96">
-              <p className="leading-[normal]" dir="auto">
-                ۱۸۰ فرصت | ۶۲۰ خانوار | ۱۵ شهر
-              </p>
-            </div>
-          </div>
-          <div className="absolute h-[38px] left-[17px] overflow-clip top-[595px] w-[1124px]" data-node-id="1785:34" data-name="pagination-footer">
-            <div className="-translate-x-full -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal h-[24px] justify-center leading-[0] left-[1106px] text-[#60758a] text-[12px] text-right top-[19px] w-[160px]" data-node-id="1785:35">
-              <p className="leading-[normal]" dir="auto">
-                صفحه ۱ از ۳
-              </p>
-            </div>
-            <button className="absolute bg-white block border border-[#dde7f0] border-solid cursor-pointer left-[432px] overflow-clip rounded-[8px] w-[34px] h-[34px] top-[2px]" data-node-id="1816:2780" data-name="page-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal justify-center leading-[0] left-[16px] w-[34px] h-[34px] text-[#60758a] text-[13px] text-center top-[16px]" data-node-id="1816:2781">
-                <p className="leading-[normal]" dir="auto">
-                  ‹
-                </p>
-              </div>
-            </button>
-            <div className="absolute bg-[#2094e3] border border-[#2094e3] border-solid left-[474px] overflow-clip rounded-[8px] w-[34px] h-[34px] top-[2px]" data-node-id="1816:2768" data-name="page-active">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal justify-center leading-[0] left-[16px] w-[34px] h-[34px] text-[13px] text-center text-white top-[16px]" data-node-id="1816:2769">
-                <p className="leading-[normal]" dir="auto">
-                  ۱
-                </p>
-              </div>
-            </div>
-            <button className="absolute bg-white block border border-[#dde7f0] border-solid cursor-pointer left-[516px] overflow-clip rounded-[8px] w-[34px] h-[34px] top-[2px]" data-node-id="1816:2771" data-name="page-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal justify-center leading-[0] left-[16px] w-[34px] h-[34px] text-[#60758a] text-[13px] text-center top-[16px]" data-node-id="1816:2772">
-                <p className="leading-[normal]" dir="auto">
-                  ۲
-                </p>
-              </div>
-            </button>
-            <button className="absolute bg-white block border border-[#dde7f0] border-solid cursor-pointer left-[558px] overflow-clip rounded-[8px] w-[34px] h-[34px] top-[2px]" data-node-id="1816:2774" data-name="page-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal justify-center leading-[0] left-[16px] w-[34px] h-[34px] text-[#60758a] text-[13px] text-center top-[16px]" data-node-id="1816:2775">
-                <p className="leading-[normal]" dir="auto">
-                  ۳
-                </p>
-              </div>
-            </button>
-            <button className="absolute bg-white block border border-[#dde7f0] border-solid cursor-pointer left-[600px] overflow-clip rounded-[8px] w-[34px] h-[34px] top-[2px]" data-node-id="1816:2777" data-name="page-button">
-              <div className="-translate-x-1/2 -translate-y-1/2 [word-break:break-word] absolute flex flex-col font-sans font-normal justify-center leading-[0] left-[16px] w-[34px] h-[34px] text-[#60758a] text-[13px] text-center top-[16px]" data-node-id="1816:2778">
-                <p className="leading-[normal]" dir="auto">
-                  ›
-                </p>
-              </div>
-            </button>
-          </div>
-        </div>
-      </div>
-      <div className="absolute bg-[#17324d] content-stretch flex flex-col gap-[10px] h-[900px] items-end left-[1216px] pb-[18px] pt-[20px] px-[16px] top-0 w-[224px]" data-node-id="1759:97" data-name="colored-sidebar">
-        <div className="bg-white content-stretch flex h-[56px] items-center justify-end overflow-clip px-[10px] py-[8px] relative rounded-[12px] shrink-0 w-[192px]" data-node-id="1759:98" data-name="brand-logo">
-          <div className="h-[40px] relative shrink-0 w-[118px]" data-node-id="1759:99" data-name="ChatGPT Image ۲۹ مرداد ۱۴۰۵، ۱۵_۱۶_۳۵ 1">
-            <div className="absolute inset-0 overflow-hidden pointer-events-none">
-              <img alt="" className="absolute h-full left-[5.28%] max-w-none top-0 w-[100.73%]" src={imgChatGptImage1} />
-            </div>
-          </div>
-        </div>
-        <div className="content-stretch flex flex-col h-[64px] items-start justify-end overflow-clip px-[8px] py-[7px] relative shrink-0 w-[192px]" data-node-id="1759:100" data-name="panel-identity">
-          <p className="[word-break:break-word] font-sans font-bold h-[39px] leading-[normal] relative shrink-0 text-[13px] text-center text-white w-[176px]" dir="auto" data-node-id="1759:101">
-            خانه خلاق و نوآوری آینه
-          </p>
-        </div>
-        <Link to="/panel/creative-house" className="content-stretch cursor-pointer flex gap-[10px] h-[38px] items-center justify-end overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:102" data-name="dashboard-nav">
-          <p className="[word-break:break-word] font-sans font-medium leading-[normal] relative shrink-0 text-[12px] text-right text-white w-[142px]" dir="auto" data-node-id="1759:103">
-            داشبورد
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:104" data-name="dashboard-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgDashboardIcon} />
-          </div>
-        </Link>
-        <Link to="/panel/creative-house/startup-evaluations" className="content-stretch cursor-pointer flex gap-[10px] h-[38px] items-center justify-end overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:109" data-name="startup-evaluations-nav">
-          <p className="[word-break:break-word] font-sans font-normal leading-[normal] relative shrink-0 text-[12px] text-right text-white w-[142px]" dir="auto" data-node-id="1759:110">
-            ارزیابی استارتاپ‌ها
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:111" data-name="users-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgUsersIcon} />
-          </div>
-        </Link>
-        <div className="bg-[#2094e3] content-stretch flex gap-[10px] h-[38px] items-center justify-end overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:116" data-name="project-evaluations-nav">
-          <p className="[word-break:break-word] font-sans font-normal leading-[normal] relative shrink-0 text-[12px] text-right text-white w-[142px]" dir="auto" data-node-id="1759:117">
-            ارزیابی پروژه‌ها
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:118" data-name="project-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgProjectIcon} />
-          </div>
-        </div>
-        <Link to="/panel/creative-house/milestone-evaluations" className="content-stretch cursor-pointer flex gap-[10px] h-[38px] items-center justify-end overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:121" data-name="milestone-evaluations-nav">
-          <p className="[word-break:break-word] font-sans font-normal leading-[normal] relative shrink-0 text-[12px] text-right text-white w-[142px]" dir="auto" data-node-id="1759:122">
-            ارزیابی مراحل پروژه
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:123" data-name="milestone-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgMilestoneIcon} />
-          </div>
-        </Link>
-        <Link to="/panel/creative-house/reports" className="content-stretch cursor-pointer flex gap-[10px] h-[38px] items-center justify-end overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:126" data-name="reports-nav">
-          <p className="[word-break:break-word] font-sans font-normal leading-[normal] relative shrink-0 text-[12px] text-right text-white w-[142px]" dir="auto" data-node-id="1759:127">
-            گزارش‌ها
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:128" data-name="reports-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgReportsIcon} />
-          </div>
-        </Link>
-        <Link to="/panel/creative-house/evaluation-history" className="content-stretch cursor-pointer flex gap-[10px] h-[38px] items-center justify-end overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:133" data-name="evaluation-history-nav">
-          <p className="[word-break:break-word] font-sans font-normal leading-[normal] relative shrink-0 text-[12px] text-right text-white w-[142px]" dir="auto" data-node-id="1759:134">
-            سوابق ارزیابی
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:135" data-name="history-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgHistoryIcon} />
-          </div>
-        </Link>
-        <Link to="/panel/creative-house/settings" className="content-stretch cursor-pointer flex gap-[10px] h-[38px] items-center justify-end overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:139" data-name="settings-nav">
-          <p className="[word-break:break-word] font-sans font-normal leading-[normal] relative shrink-0 text-[12px] text-right text-white w-[142px]" dir="auto" data-node-id="1759:140">
-            تنظیمات
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:141" data-name="settings-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgSettingsIcon} />
-          </div>
-        </Link>
-        <div className="flex-[1_0_0] min-h-px relative w-[192px]" data-node-id="1759:144" data-name="sidebar-spacer" />
-        <button className="bg-white content-stretch cursor-pointer flex gap-[10px] h-[38px] items-center justify-end opacity-96 overflow-clip px-[12px] relative rounded-[9px] shrink-0 w-[192px]" data-node-id="1759:145" data-name="logout-nav">
-          <p className="[word-break:break-word] font-sans font-medium leading-[normal] relative shrink-0 text-[#17324d] text-[12px] text-right w-[142px]" dir="auto" data-node-id="1759:146">
-            خروج از سیستم
-          </p>
-          <div className="relative shrink-0 w-[18px] h-[18px]" data-node-id="1759:147" data-name="logout-icon">
-            <img alt="" className="absolute block inset-0 max-w-none w-full h-full" src={imgLogoutIcon} />
-          </div>
-        </button>
-      </div>
-    </div>
-  );
+  return <form onSubmit={async event => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error("access");
+      const approve = decision === "APPROVE";
+      const response = await fetch(base+"/api/v1/creative-house/project-organization-review/"+encodeURIComponent(id)+"/decision", {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer "+session.accessToken },
+        body: JSON.stringify({
+          versionId: plan.versionId, planDigest: plan.planDigest, decision, commandId: crypto.randomUUID(),
+          receivingOrganizationId: approve ? organization : null,
+          rejectionReason: approve ? null : reason.trim(),
+        }),
+      });
+      if (response.status === 403) throw new Error("access");
+      if (response.status === 503) throw new Error("decision_evidence_unavailable");
+      if (!response.ok) {
+        const error = await response.json() as { code?: string };
+        throw new Error(error.code ?? "failed");
+      }
+      navigate(listPath+"/"+id+"?view=followup", { replace: true });
+    } catch (error) {
+      const messages: Record<string, string> = {
+        access: "اختیار ثبت تصمیم تأیید نشد.",
+        decision_evidence_unavailable: "منبع شواهد مالی پروژه در دسترس نیست.",
+        historical_participation_not_verified: "وضعیت مشارکت‌های مالی پیشین پروژه تأیید نشده است.",
+        project_version_changed: "نسخهٔ ارسالی پروژه تغییر کرده است.",
+        receiving_organization_invalid: "سازمان دریافت‌کننده دیگر واجد شرایط نیست.",
+        project_not_submitted: "پروژه دیگر در صف بررسی اولیه نیست.",
+      };
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت تصمیم انجام نشد.");
+    } finally {
+      setBusy(false);
+    }
+  }}>
+    <h2>ثبت تصمیم آینه</h2>
+    <label>تصمیم<select value={decision} onChange={event => setDecision(event.target.value)}>
+      {review.actions.canApprove && <option value="APPROVE">تأیید طرح</option>}
+      {review.actions.canReject && <option value="REJECT">رد طرح</option>}
+    </select></label>
+    {decision === "APPROVE" ? <label>سازمان دریافت‌کننده
+      <select required value={organization} onChange={event => setOrganization(event.target.value)}>
+        <option value="">انتخاب سازمان</option>
+        {review.candidates.map(candidate => <option key={candidate.organizationId} value={candidate.organizationId}>{candidate.name}</option>)}
+      </select>
+    </label> : <label>دلیل رد<textarea required maxLength={4000} value={reason} onChange={event => setReason(event.target.value)} /></label>}
+    <button type="submit" disabled={busy}>{busy ? "در حال بررسی…" : "ثبت تصمیم"}</button>
+    {message && <p role="alert">{message}</p>}
+  </form>;
+}
+
+function Detail({id}:{id:string}){
+  const [row,setRow]=useState<Row|null>(null);
+  const [review,setReview]=useState<Review|null>(null);
+  const [error,setError]=useState(false);
+  useEffect(()=>{
+    const controller=new AbortController();
+    (async()=>{
+      const page=await read<Page>("/api/v1/creative-house/project-review-queue?projectId="+encodeURIComponent(id),controller.signal);
+      if(page.items.length!==1)throw new Error("not_in_queue");
+      const detail=await read<Review>("/api/v1/creative-house/project-organization-review/"+encodeURIComponent(id),controller.signal);
+      const queued=page.items[0];
+      if(queued.projectId!==id||detail.projectId!==id||detail.startupOrganizationId!==queued.startupId||detail.projectStatus!=="submitted"
+        ||detail.currentVersion?.versionId!==queued.versionId||detail.currentVersion.versionNumber!==queued.versionNumber
+        ||detail.currentVersion.isLocked!==true||detail.assignmentEnabled!==false||!Array.isArray(detail.assignmentBlockers)
+        ||!detail.submittedPlan||detail.submittedPlan.versionId!==queued.versionId||detail.submittedPlan.versionNumber!==queued.versionNumber
+        ||!Array.isArray(detail.submittedPlan.sections)
+        ||(detail.submittedPlan.structurallyComplete&&!/^[0-9a-f]{64}$/.test(detail.submittedPlan.planDigest??""))
+        ||!detail.decisionAdmission||detail.decisionAdmission.approvalEnabled!==false
+        ||detail.decisionAdmission.publicationEnabled!==false||!Array.isArray(detail.decisionAdmission.blockers))throw new Error("stale");
+      if(!controller.signal.aborted){setRow(page.items[0]);setReview(detail);}
+    })().catch(()=>{if(!controller.signal.aborted)setError(true);});
+    return ()=>controller.abort();
+  },[id]);
+  return <section className="aineh-review-card"><Link to={listPath}>بازگشت به فهرست</Link>
+    {error?<p role="alert">پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود.</p>:!row||!review?<p role="status">در حال دریافت پرونده…</p>:<>
+      <h2>{row.title}</h2><p>استارتاپ: {row.startupName}</p><p>نسخه ثبت‌شده: {fa.format(row.versionNumber)} / <bdi>{row.versionId}</bdi></p><p>هدف مالی: {amount(row)}</p><p className="whitespace-pre-wrap break-words">{row.description}</p>
+      {review.submittedPlan&&<PlanReview plan={review.submittedPlan}/>}
+      <h2>سازمان‌های ثبت‌شده قابل بررسی</h2>{review.candidates.length===0?<p>موردی ثبت نشده است.</p>:<ul>{review.candidates.map(x=><li key={x.organizationId}>{x.name}</li>)}</ul>}
+      <h2>انتساب ثبت‌شده سازمان</h2>{review.recordedAssociation?<dl><dt>سازمان</dt><dd>{review.candidates.find(x=>x.organizationId===review.recordedAssociation!.registeredOrganizationId)?.name??review.recordedAssociation.registeredOrganizationId}</dd><dt>نسخه مبنای انتساب</dt><dd>{fa.format(review.recordedAssociation.reviewedVersionNumber)}</dd><dt>شناسه انتساب</dt><dd><bdi>{review.recordedAssociation.associationId}</bdi></dd></dl>:<p>رکورد انتساب یافت نشد؛ وضعیت تاریخی نامعلوم است.</p>}
+      <h2>سوابق ثبت‌شده مالی (صرفاً شواهد)</h2><dl>{[["تعهد مشارکت",review.legacyEvidence.hasCommitments],["رکورد پرداخت",review.legacyEvidence.hasPaymentRecords],["نشانه تأیید",review.legacyEvidence.hasVerifiedStateOrTimestamp],["نشانه تسویه",review.legacyEvidence.hasReconciledStateOrTimestamp]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value?"وجود دارد":"در داده فعلی یافت نشد"}</dd></div>)}</dl>
+      {review.actions ? <DecisionForm id={id} review={review} /> : <>
+      <h2>موانع فعال‌سازی انتساب</h2><ul>{review.assignmentBlockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
+      <h2>آمادگی تصمیم نهایی و انتشار</h2><ul>{review.decisionAdmission.blockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
+      <p>برای ثبت تصمیم، اختیار آینه و شواهد مالی پروژه باید تأیید شوند.</p></>}
+    </>}
+  </section>;
 }

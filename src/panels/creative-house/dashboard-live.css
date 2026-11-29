@@ -1,0 +1,5 @@
+.aineh-dashboard-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.aineh-dashboard-value{font-size:23px;color:#17324d;font-weight:700}
+.aineh-dashboard-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.aineh-dashboard-header button{padding:8px 14px;border:1px solid #dbe4ed;border-radius:8px;background:white;color:#1267a5}
+.aineh-dashboard-header button:disabled{opacity:.5}

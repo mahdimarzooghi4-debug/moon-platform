@@ -118,6 +118,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/keycloak/sms-login/**/pom.xml
       - name: Compile provider against Keycloak 26.7.3
         run: |
           set -euo pipefail
@@ -133,6 +135,20 @@ jobs:
           jar="$PWD/backend/keycloak/sms-login/target/moon-sms-login-1.0.0.jar"
           chmod a+r "$jar"
           docker run --rm -v "$jar:/opt/keycloak/providers/moon-sms-login.jar:ro" quay.io/keycloak/keycloak:26.7.3 build --db=postgres
+      - name: Attest provider built for this checkout
+        run: |
+          cd backend/keycloak/sms-login/target
+          printf "%s\n" "$GITHUB_SHA" > provider-source-sha.txt
+          sha256sum moon-sms-login-1.0.0.jar provider-source-sha.txt > provider.sha256
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sms-provider-${{ github.sha }}
+          path: |
+            backend/keycloak/sms-login/target/moon-sms-login-1.0.0.jar
+            backend/keycloak/sms-login/target/provider-source-sha.txt
+            backend/keycloak/sms-login/target/provider.sha256
+          if-no-files-found: error
+          retention-days: 3
 
   frontend-oidc-entry:
     runs-on: ubuntu-latest
@@ -146,15 +162,27 @@ jobs:
       - run: node tests/moon-oidc-entry.test.mjs
 
   keycloak-browser-integration:
+    needs: keycloak-provider-build
     # Playwright 1.51 supports Ubuntu 24.04, not the newer ubuntu-latest image.
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sms-provider-${{ github.sha }}
+          path: backend/keycloak/sms-login/target
+      - name: Verify same-commit provider artifact
+        run: |
+          cd backend/keycloak/sms-login/target
+          test "$(cat provider-source-sha.txt)" = "$GITHUB_SHA"
+          sha256sum --strict -c provider.sha256
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/keycloak/sms-login/**/pom.xml
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -163,22 +191,35 @@ jobs:
           python -m pip install playwright==1.51.0
           python -m playwright install --with-deps chromium
       - name: Run real Keycloak browser and PostgreSQL integration with isolated SMS HTTPS
+        env:
+          MOON_CI_ATTESTED_PROVIDER: '1'
         run: bash backend/keycloak/sms-login/integration/run.sh
 
   sms-deployment-candidate:
+    needs: keycloak-provider-build
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: sms-provider-${{ github.sha }}
+          path: backend/keycloak/sms-login/target
+      - name: Verify same-commit provider artifact
+        run: |
+          cd backend/keycloak/sms-login/target
+          test "$(cat provider-source-sha.txt)" = "$GITHUB_SHA"
+          sha256sum --strict -c provider.sha256
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/keycloak/sms-login/**/pom.xml
       - name: Build optimized provider image (no production transfer)
         run: |
           set -euo pipefail
           root=backend/keycloak/sms-login
-          mvn -B -q -f "$root/pom.xml" -Dmaven.test.skip=true package
           docker build -t "moon-platform/keycloak:$GITHUB_SHA" "$root"
           docker run --rm "moon-platform/keycloak:$GITHUB_SHA" start --optimized --help >/dev/null
       - name: Validate candidate Compose using disposable credentials
@@ -210,7 +251,23 @@ jobs:
           compose=(docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml -f deploy/production/compose.sms-candidate.yaml)
           cleanup() { "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
           trap cleanup EXIT
-          "${compose[@]}" up -d moon-login-otp-db
+          # CI-only registry fallback for the same official PostgreSQL release.
+          # The reviewed production Compose image remains unchanged.
+          pg_image=public.ecr.aws/docker/library/postgres:18-alpine
+          pull_log="$(mktemp)"
+          if docker pull "$pg_image" >"$pull_log" 2>&1; then
+            cat "$pull_log"
+          else
+            cat "$pull_log"
+            if ! grep -Eqi 'toomanyrequests|429|rate exceeded|data limit exceeded' "$pull_log"; then
+              rm -f "$pull_log"
+              exit 1
+            fi
+            docker pull docker.io/library/postgres:18-alpine
+            docker tag docker.io/library/postgres:18-alpine "$pg_image"
+          fi
+          rm -f "$pull_log"
+          "${compose[@]}" up -d --pull never moon-login-otp-db
           ready=0
           for _ in $(seq 1 60); do
             # TCP is unavailable in the temporary init-only PostgreSQL process.

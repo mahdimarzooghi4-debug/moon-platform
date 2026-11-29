@@ -147,7 +147,7 @@ export default function AyenehSettings() {
               </div>
               <div className="-translate-x-full -translate-y-1/2 absolute flex flex-col font-sans font-normal h-[30px] justify-center left-[492px] text-[#60758a] text-[12px] top-[49px] w-[472px]" data-node-id="1805:230">
                 <p className="leading-[normal]" dir="auto">
-                  طبق لندینگ، حساب کاربران داخلی توسط مدیر سامانه ایجاد می‌شود.
+                  <Link to="/panel/creative-house/delegation">مدیریت اختیارات کاربران توسط مدیر اصلی آینه</Link>
                 </p>
               </div>
             </div>

@@ -118,6 +118,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         RoleClaimType = "roles"
     };
     options.RequireHttpsMetadata = builder.Configuration.GetValue("Authentication:RequireHttpsMetadata", true);
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<MoonDbContext>();
+            if (context.Principal is null || !await PrincipalSessionFence.AllowsAsync(db,
+                context.Principal, DateTimeOffset.UtcNow, context.HttpContext.RequestAborted))
+                context.Fail("Session authentication must be renewed.");
+        }
+    };
 });
 
 builder.Services.AddScoped<IAuditWriter, AuditWriter>();
@@ -127,6 +137,9 @@ builder.Services.AddScoped<IAdminAccessService, AdminAccessService>();
 builder.Services.AddScoped<IAdminManagementService, AdminManagementService>();
 builder.Services.AddScoped<IOrganizationAccessService, OrganizationAccessService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
+builder.Services.AddScoped<ApprovedProjectPublication>();
+if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
+    builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
 builder.Services.AddScoped<IEvaluationService, EvaluationService>();
 builder.Services.AddScoped<IFundingService, FundingService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
@@ -306,11 +319,27 @@ app.MapCompanyRegistrationEndpoints();
 app.MapCompanyApplicationReviewEndpoints();
 app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
+app.MapPanelDelegationEndpoints();
+app.MapMoonDelegationEndpoints();
+app.MapPrincipalAppointmentEndpoints();
+app.MapPrincipalAcceptanceEndpoints();
+app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
+app.MapOrganizationPanelEndpoints();
+app.MapOfficialAccountPanelEndpoints();
+app.MapSettlementPanelEndpoints();
 app.MapProjectEndpoints();
+app.MapProjectOrganizationReviewEndpoints();
+app.MapProjectLifecyclePanelEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
+app.MapOrganizationReceiptEndpoints();
+app.MapFinancialCorrectionPanelEndpoints();
+app.MapAdminProjectFinanceEndpoints();
+app.MapMoonOwnFinanceEndpoints();
+app.MapCompanyReceiptEndpoints();
+app.MapOrganizationProjectActivityEndpoints();
 app.MapPaymentEndpoints();
 app.MapLedgerEndpoints();
 app.MapExecutionEndpoints();

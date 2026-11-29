@@ -165,6 +165,24 @@ def accept(page, verifier, state, nonce, code, user):
     assert claims["iss"] == ROOT + "/identity/realms/moon"
     audience = claims["aud"] if isinstance(claims["aud"], list) else [claims["aud"]]
     assert "moon-api" in audience
+    assert claims.get("azp") == "moon-web"
+    # Keycloak 26.6+ uses opaque random strings rather than UUID session IDs.
+    # Compare signed sid to the actual token response without logging either.
+    session_id = claims.get("sid")
+    assert isinstance(session_id, str) and session_id and not any(c.isspace() for c in session_id)
+    assert session_id == tokens["session_state"]
+    proof = claims["moon_sms_proof"].split(":")
+    assert len(proof) == 4 and proof[0] == "v1"
+    assert 0 <= int(time.time()*1000) - int(proof[1]) < 120000
+    assert len(proof[2]) == 36
+    assert proof[3] == hashlib.sha256((user["id"]+"\n"+user["username"]).encode()).hexdigest()
+    assert "moon_sms_proof" not in payload(tokens["id_token"])
+    # Refresh may carry the original proof but must never manufacture a new OTP.
+    refreshed = req(AUTH + "/token", urllib.parse.urlencode(dict(
+        grant_type="refresh_token", client_id="moon-web",
+        refresh_token=tokens["refresh_token"])).encode())
+    assert payload(refreshed["access_token"])["moon_sms_proof"] == claims["moon_sms_proof"]
+    assert payload(refreshed["access_token"])["sid"] == session_id
 
 with sync_playwright() as p:
     browser = p.chromium.launch()

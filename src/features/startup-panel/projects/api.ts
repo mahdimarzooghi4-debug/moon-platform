@@ -1,6 +1,7 @@
 import { getCurrentIdentity } from "../../../auth/api";
 import { getValidSession } from "../../../auth/oidc";
 import { apiRequest } from "../../../lib/api/client";
+import { requireStartupContext } from "./read-model";
 
 export type ProjectProposalData = Record<string, unknown>;
 
@@ -39,22 +40,18 @@ export async function getStartupOrganizationId() {
   if (!session) throw new Error("missing_session");
 
   const identity = await getCurrentIdentity(session);
-  const membership = identity.memberships.find(
-    (item) => item.organizationType.toLowerCase() === "startup" && item.roleCode.toLowerCase() === "startup",
-  ) ?? identity.memberships.find((item) => item.organizationType.toLowerCase() === "startup");
-
-  if (!membership) throw new Error("startup_organization_membership_required");
-  return { organizationId: membership.organizationId, accessToken: session.accessToken };
+  const membership = requireStartupContext(identity);
+  return { organizationId: membership.organizationId, organizationName: membership.organizationName, accessToken: session.accessToken };
 }
 
 export function listStartupProjects(organizationId: string, accessToken: string) {
   return apiRequest<StartupProject[]>(`/api/v1/projects/organization/${encodeURIComponent(organizationId)}`, {
-    accessToken,
+    accessToken, cache: "no-store",
   });
 }
 
 export function getStartupProject(projectId: string, accessToken: string) {
-  return apiRequest<StartupProject>(`/api/v1/projects/${encodeURIComponent(projectId)}`, { accessToken });
+  return apiRequest<StartupProject>(`/api/v1/projects/${encodeURIComponent(projectId)}`, { accessToken, cache: "no-store" });
 }
 
 export function createStartupProject(organizationId: string, input: ProjectDraftInput, accessToken: string) {
@@ -73,16 +70,17 @@ export function saveStartupProjectVersion(projectId: string, input: ProjectDraft
   });
 }
 
-export function submitStartupProject(projectId: string, accessToken: string) {
+export function submitStartupProject(projectId: string, expectedVersionId: string, accessToken: string) {
   return apiRequest<StartupProject>(`/api/v1/projects/${encodeURIComponent(projectId)}/submit`, {
     method: "POST",
     accessToken,
+    body: { expectedVersionId },
   });
 }
 
 export function currentProjectVersion(project: StartupProject) {
   const current = project.versions.find((version) => version.versionNumber === project.currentVersionNumber);
-  return current ?? (project.versions.length ? project.versions[project.versions.length - 1] : null);
+  return current ?? null;
 }
 
 export function formatProjectStatus(status: StartupProject["status"]) {
@@ -90,8 +88,8 @@ export function formatProjectStatus(status: StartupProject["status"]) {
     draft: "پیش‌نویس",
     submitted: "در انتظار ارزیابی",
     approved: "تأییدشده",
-    rejected: "نیازمند اصلاح",
+    rejected: "رد شده",
     published: "منتشرشده",
   };
-  return labels[status] ?? "در حال بررسی";
+  return labels[status] ?? "وضعیت ناشناخته";
 }
