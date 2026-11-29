@@ -56,10 +56,7 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
 {
     private static readonly HashSet<string> AllowedOrganizationTypes = new(StringComparer.Ordinal)
     {
-        "company",
-        "startup",
         "creative_house",
-        "fund_manager",
         "supervisor",
         "platform"
     };
@@ -168,6 +165,14 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
         {
             return true;
         }
+
+        // Reinstatement of a company/startup account must follow the still-undefined
+        // authorized replacement/revocation contract. Do not use generic activation.
+        if (isActive && await (from membership in dbContext.Memberships.AsNoTracking()
+                              join org in dbContext.Organizations.AsNoTracking() on membership.OrganizationId equals org.Id
+                              where membership.UserId == userId && (org.Type == "company" || org.Type == "startup")
+                              select membership.Id).AnyAsync(cancellationToken))
+            return false;
 
         var before = user.IsActive;
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -278,6 +283,10 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return true;
         }
 
+        if (PanelMembershipAdmission.IsSingleUserType(organization.Type)
+            && (status == "active" || organization.Status == "pending_activation"))
+            return false;
+
         var before = organization.Status;
         await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         organization.Status = status;
@@ -322,11 +331,13 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
         roleCode = roleCode.Trim();
         if (string.Equals(roleCode, SystemRoles.Auditor, StringComparison.OrdinalIgnoreCase))
             return null;
-        var userExists = await dbContext.Users.AnyAsync(x => x.Id == userId, cancellationToken);
-        var organizationExists = await dbContext.Organizations.AnyAsync(x => x.Id == organizationId && x.Status == "active", cancellationToken);
+        var userExists = await dbContext.Users.AnyAsync(x => x.Id == userId && x.IsActive, cancellationToken);
+        var targetOrganization = await dbContext.Organizations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == organizationId && x.Status == "active", cancellationToken);
         var role = await dbContext.Roles.SingleOrDefaultAsync(x => x.Code == roleCode, cancellationToken);
 
-        if (!userExists || !organizationExists || role is null || role.Id == SystemRoles.AuditorId)
+        if (!userExists || targetOrganization is null || role is null
+            || !PanelMembershipAdmission.AllowsGenericGrant(targetOrganization.Type, role.Id, role.Code))
         {
             return null;
         }
@@ -391,9 +402,16 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return false;
         }
 
-        if (isActive && (membership.RoleId == SystemRoles.AuditorId ||
-            await dbContext.Roles.AnyAsync(x => x.Id == membership.RoleId && x.Code == SystemRoles.Auditor, cancellationToken)))
-            return false;
+        if (isActive)
+        {
+            var organization = await dbContext.Organizations.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == membership.OrganizationId && x.Status == "active", cancellationToken);
+            var role = await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == membership.RoleId, cancellationToken);
+            var userActive = await dbContext.Users.AsNoTracking().AnyAsync(x => x.Id == membership.UserId && x.IsActive, cancellationToken);
+            if (organization is null || role is null || !userActive
+                || !PanelMembershipAdmission.AllowsGenericGrant(organization.Type, role.Id, role.Code))
+                return false;
+        }
 
         if (membership.IsActive == isActive)
         {

@@ -1,10 +1,9 @@
 import { Link } from "react-router-dom";
-import { clearSession } from "../../../auth/oidc";
+import { logout } from "../../../auth/oidc";
 import "./startup-sidebar-figma.css";
 
 const ASSET_ROOT = "/assets/startup-panel";
 const SHARED_BRAND_LOGO = "/assets/creative-house/dashboard/logo.png";
-const DEV_PANEL_PREVIEW_KEY = "moon.auth.dev-panel-preview";
 
 type StartupSidebarProps = {
   active: "dashboard" | "projects" | "stages" | "reports" | "profile" | "financing" | "settings";
@@ -22,9 +21,7 @@ const sidebarItems = [
 
 export function StartupSidebar({ active }: StartupSidebarProps) {
   const handleLogout = () => {
-    clearSession();
-    sessionStorage.removeItem(DEV_PANEL_PREVIEW_KEY);
-    window.location.replace("/auth");
+    logout();
   };
 
   return (
