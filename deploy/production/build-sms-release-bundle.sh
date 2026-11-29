@@ -20,7 +20,9 @@ trap 'rm -f -- "$archive.partial" "$maven_log"' EXIT
 # Maven Central returned HTTP 429 in CI. Retry only this transient failure,
 # with a bounded attempt count; any other build failure remains fatal.
 for attempt in 1 2 3; do
-  if mvn -B -U -q -f backend/keycloak/sms-login/pom.xml -Dmaven.test.skip=true package >"$maven_log" 2>&1; then
+  refresh=()
+  if [ "$attempt" -gt 1 ]; then refresh=(-U); fi
+  if mvn -B "${refresh[@]}" -q -f backend/keycloak/sms-login/pom.xml -Dmaven.test.skip=true package >"$maven_log" 2>&1; then
     cat "$maven_log"
     break
   else
