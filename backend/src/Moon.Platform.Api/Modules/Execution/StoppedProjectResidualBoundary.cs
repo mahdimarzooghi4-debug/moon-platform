@@ -69,6 +69,10 @@ public static class ResidualInstructionBoundary
             || deadline == default || deadline.Offset!=TimeSpan.Zero || f.ObservedAtUtc==default || f.ObservedAtUtc.Offset!=TimeSpan.Zero)
             return "verified_notification_deadline_required";
         if (f.ExistingInstruction) return "instruction_already_recorded";
+        // DEC-0008 leaves the exact five-day boundary and late-response legal
+        // treatment open. Do not silently classify equality as either choice or expiry.
+        if (f.ObservedAtUtc==deadline)
+            return "deadline_boundary_policy_required";
         if (f.Kind==ResidualInstructionKinds.OrganizationDiscretion)
         {
             if (f.ObservedAtUtc<deadline || !f.LegalDispositionVerified)
@@ -77,7 +81,7 @@ public static class ResidualInstructionBoundary
                 && f.DestinationRemainingCapacityRial is null ? null : "unexpected_destination";
         }
         // At the exact deadline, do not guess boundary/late-response policy.
-        if (f.ObservedAtUtc>=deadline) return "decision_window_closed";
+        if (f.ObservedAtUtc>deadline) return "decision_window_closed";
         if (!f.ContributorIdentityVerified) return "contributor_identity_required";
         if (f.Kind is ResidualInstructionKinds.Return or ResidualInstructionKinds.DelegateAineh)
             return f.DestinationProjectId is null && f.DestinationOrganizationId is null
