@@ -51,7 +51,7 @@ export function StartupReportArtifactForm({projectId,versionId,planDigest,stage,
       const session=await getValidSession();if(!session)throw Error("access");
       const response=await fetch(base+`/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/reports`,{
         method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${session.accessToken}`,"Content-Type":"application/json"},
-        body:JSON.stringify({versionId,planDigest,stage,expectedRevision:revision,commandId:ids.current.commandId,...receipt})
+        body:JSON.stringify({versionId,planDigest,stage,expectedRevision:revision,commandId:ids.current.commandId,reportId:receipt.reportId,reportDigest:receipt.digest})
       });
       if(!response.ok)throw Error("submit");
       const result=await response.json() as {code?:string};
