@@ -39,7 +39,7 @@ public sealed class StoppedProjectResidualBoundaryTests
         Assert.Null(ResidualInstructionBoundary.Blocker(f));
         Assert.Equal("exact_payable_share_required",ResidualInstructionBoundary.Blocker(f with {ExactPayableRial=null}));
         Assert.Equal("verified_notification_deadline_required",ResidualInstructionBoundary.Blocker(f with {NotificationVerified=false}));
-        Assert.Equal("decision_window_closed",ResidualInstructionBoundary.Blocker(f with {ObservedAtUtc=deadline}));
+        Assert.Equal("deadline_boundary_policy_required",ResidualInstructionBoundary.Blocker(f with {ObservedAtUtc=deadline}));
         Assert.Equal("instruction_already_recorded",ResidualInstructionBoundary.Blocker(f with {ExistingInstruction=true}));
         Assert.Equal("contributor_identity_required",ResidualInstructionBoundary.Blocker(f with {ContributorIdentityVerified=false}));
         Assert.Null(ResidualInstructionBoundary.Blocker(f with {Kind="DELEGATE_AINEH"}));
@@ -52,6 +52,7 @@ public sealed class StoppedProjectResidualBoundaryTests
         Assert.Null(ResidualInstructionBoundary.DelegatedSelectionBlocker(transfer with {ExplicitAinehDelegation=true}));
         var discretion=f with {Kind="ORGANIZATION_DISCRETION",ObservedAtUtc=deadline.AddDays(1),ContributorIdentityVerified=false};
         Assert.Equal("organization_disposition_not_authorized",ResidualInstructionBoundary.Blocker(discretion));
+        Assert.Equal("deadline_boundary_policy_required",ResidualInstructionBoundary.Blocker(discretion with {LegalDispositionVerified=true,ObservedAtUtc=deadline}));
         Assert.Null(ResidualInstructionBoundary.Blocker(discretion with {LegalDispositionVerified=true}));
         Assert.Equal("organization_disposition_not_authorized",ResidualInstructionBoundary.Blocker(discretion with
             {LegalDispositionVerified=true,ObservedAtUtc=deadline.AddDays(-1)}));
