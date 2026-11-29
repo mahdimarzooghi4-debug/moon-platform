@@ -113,6 +113,7 @@ const CreativeHouseStartupEvaluationsPage = lazy(() => import("../panels/creativ
 const CreativeHouseProjectEvaluationsPage = lazy(() => import("../panels/creative-house/project-evaluations"));
 const CreativeHouseProjectEvaluationDetailPage = CreativeHouseProjectEvaluationsPage;
 const CreativeHouseSettingsPage = lazy(() => import("../panels/creative-house/settings"));
+const AinehDelegationPage = lazy(() => import("../panels/creative-house/delegation"));
 
 
 const OrganizationPanelPage = lazy(() => import("../panels/organization"));
@@ -295,6 +296,7 @@ export function AppRouter() {
         <Route path="/panel/creative-house/reports" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/evaluation-history" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/settings" element={lazyElement(CreativeHouseSettingsPage)} />
+        <Route path="/panel/creative-house/delegation" element={lazyElement(AinehDelegationPage)} />
         <Route path="/panel/creative-house/reports/detail" element={lazyElement(OperationalUnavailablePage)} />
 
         <Route path="/panel/fund-manager" element={lazyElement(OperationalUnavailablePage)} />

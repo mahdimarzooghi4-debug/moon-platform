@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
@@ -50,7 +51,20 @@ public sealed class ScopedCapabilityServiceTests : IAsyncLifetime
         Assert.Equal("delegation_required",await Check(subordinate,"project.stop"));
         Assert.Equal("principal_required",(await Set(subordinate,command)).Code);
         Assert.Equal("invalid_delegation_command",(await Set(principal,command with {Operation=PrincipalCapabilityBoundary.ManageSubordinateAccess})).Code);
-        Assert.Equal("applied",(await Set(principal,command)).Code);
+        await using(var reader=Db())
+        {
+            var list=await PanelDelegationEndpoints.ListAsync("aineh",null,1,Caller(principal),new DefaultHttpContext(),reader,default);
+            var members=Assert.IsType<PanelDelegationPage>(Assert.IsAssignableFrom<IValueHttpResult>(list).Value);
+            Assert.Contains(members.Items,x=>x.UserId==subordinate.Id);
+            Assert.DoesNotContain(members.Items,x=>x.UserId==principal.Id);
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PanelDelegationEndpoints.ListAsync("aineh",null,1,Caller(subordinate),new DefaultHttpContext(),reader,default));
+            var permission=await PanelDelegationEndpoints.ReadAsync("aineh",null,subordinate.Id,"project.stop",Caller(principal),new DefaultHttpContext(),reader,default);
+            Assert.False(Assert.IsType<PanelDelegationPermission>(Assert.IsAssignableFrom<IValueHttpResult>(permission).Value).RecordedGrant);
+            var changed=await PanelDelegationEndpoints.ChangeAsync("aineh",null,new(subordinate.Id,command.Operation,true,0,command.CommandId),Caller(principal),new DefaultHttpContext(),reader,default);
+            Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(changed).StatusCode);
+            var reread=await PanelDelegationEndpoints.ReadAsync("aineh",null,subordinate.Id,"project.stop",Caller(principal),new DefaultHttpContext(),reader,default);
+            Assert.True(Assert.IsType<PanelDelegationPermission>(Assert.IsAssignableFrom<IValueHttpResult>(reread).Value).RecordedGrant);
+        }
         Assert.Equal("allowed",await Check(subordinate,"project.stop"));
         Assert.Equal("delegation_required",await Check(subordinate,"project.start.authorize"));
         Assert.Equal("principal_required",await Check(subordinate,PrincipalCapabilityBoundary.ManageSubordinateAccess));

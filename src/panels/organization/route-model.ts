@@ -8,6 +8,7 @@ export const sections=[
  ["reports","گزارش‌ها"],
  ["stopped","پروژه‌های متوقف‌شده"],
  ["profile","هویت سازمان"],
+ ["access","اختیارات کاربران"],
 ] as const;
 export function organizationSection(value:string|undefined){
  const key=value??"";
