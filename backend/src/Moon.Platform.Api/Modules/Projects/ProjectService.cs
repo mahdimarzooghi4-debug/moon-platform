@@ -316,7 +316,7 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             await dbContext.Entry(currentVersion).ReloadAsync(cancellationToken);
             if (currentVersion.Id != expectedVersionId)
                 return ProjectOperationResult.Failure("project_version_changed", "The reviewed draft version has changed.");
-            var error = CompleteProjectPlan.Validate(currentVersion);
+            var error = CompleteProjectPlan.ValidateForSubmission(currentVersion);
             if (error is not null)
                 return ProjectOperationResult.Failure("project_plan_incomplete", error);
         }

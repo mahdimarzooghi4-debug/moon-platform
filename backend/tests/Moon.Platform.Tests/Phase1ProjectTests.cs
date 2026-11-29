@@ -210,6 +210,24 @@ public sealed class Phase1ProjectTests : IAsyncLifetime
         var saved=await service.AddVersionAsync(project.ProjectId,"Complete","Fixture",1000,"IRR",user.ExternalSubject,"save",null,proposalDataJson:json);
         var current=saved.Project!.Versions.Single(x=>x.VersionNumber==saved.Project.CurrentVersionNumber);
         Assert.Equal("project_version_changed",(await service.SubmitCompletePlanAsync(project.ProjectId,original.VersionId,user.ExternalSubject,"stale",null)).ErrorCode);
+        Assert.Equal("project_plan_incomplete",(await service.SubmitCompletePlanAsync(project.ProjectId,current.VersionId,user.ExternalSubject,"legacy",null)).ErrorCode);
+        Assert.False((await db.ProjectVersions.AsNoTracking().SingleAsync(x=>x.Id==current.VersionId)).IsLocked);
+        Assert.Equal(ProjectStatuses.Draft,(await db.Projects.AsNoTracking().SingleAsync()).Status);
+        Assert.False(await db.AuditEvents.AnyAsync(x=>x.Action=="project.submitted"));
+        var oldVersion=current.VersionId;
+        var missingEvidence=System.Text.Json.JsonSerializer.Serialize(new {planSchemaVersion=2,plan.steps});
+        var incomplete=await service.AddVersionAsync(project.ProjectId,"Incomplete v2","Fixture",1000,"IRR",user.ExternalSubject,"save-incomplete-v2",null,proposalDataJson:missingEvidence);
+        current=incomplete.Project!.Versions.Single(x=>x.VersionNumber==incomplete.Project.CurrentVersionNumber);
+        Assert.Equal("project_plan_incomplete",(await service.SubmitCompletePlanAsync(project.ProjectId,current.VersionId,user.ExternalSubject,"missing-evidence",null)).ErrorCode);
+        Assert.False((await db.ProjectVersions.AsNoTracking().SingleAsync(x=>x.Id==current.VersionId)).IsLocked);
+        Assert.False(await db.AuditEvents.AnyAsync(x=>x.Action=="project.submitted"));
+        plan.steps["2"][CompleteProjectPlan.StageEvidenceField]=["Required proof"];
+        var valid=await service.AddVersionAsync(project.ProjectId,"Complete v2","Fixture",1000,"IRR",user.ExternalSubject,"save-v2",null,
+            proposalDataJson:System.Text.Json.JsonSerializer.Serialize(new {planSchemaVersion=2,plan.steps}));
+        current=valid.Project!.Versions.Single(x=>x.VersionNumber==valid.Project.CurrentVersionNumber);
+        var preserved=await db.ProjectVersions.AsNoTracking().SingleAsync(x=>x.Id==oldVersion);
+        Assert.True(CompleteProjectPlan.BuildReview(preserved).StructurallyComplete);
+        Assert.False(CompleteProjectPlan.BuildReview(preserved).StageEvidenceRequirementsComplete);
         var submitted=await service.SubmitCompletePlanAsync(project.ProjectId,current.VersionId,user.ExternalSubject,"submit",null);
         Assert.True(submitted.Succeeded);
         Assert.Equal(ProjectStatuses.Submitted,submitted.Project!.Status);

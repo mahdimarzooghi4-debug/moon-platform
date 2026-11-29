@@ -70,6 +70,17 @@ public static class CompleteProjectPlan
         }
     }
 
+    // Current write admission is stricter than historical replay. Never
+    // reinterpret a v1 plan as containing approved stage evidence.
+    public static string? ValidateForSubmission(ProjectVersion version)
+    {
+        var error = Validate(version);
+        if (error is not null) return error;
+        using var doc = JsonDocument.Parse(version.ProposalDataJson!);
+        return doc.RootElement.GetProperty("planSchemaVersion").GetInt32() == 2
+            ? null : "طرح را در ساختار جدید تکمیل و شواهد و مستندات موردنیاز هر فاز را مشخص کنید.";
+    }
+
     // Allowlisted presentation of the submitted version only. Never expose the
     // arbitrary proposal JSON, private attachments or unknown properties.
     public static SubmittedPlanReview BuildReview(ProjectVersion version)

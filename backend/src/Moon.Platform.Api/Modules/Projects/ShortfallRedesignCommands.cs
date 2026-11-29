@@ -51,8 +51,11 @@ public sealed class ShortfallRedesignCommands(MoonDbContext db)
         var version=new ProjectVersion{ProjectId=cmd.ProjectId,VersionNumber=checked(max+1),Title=cmd.Title.Trim(),
             Description=cmd.Description,ProposalDataJson=cmd.ProposalJson,FundingTargetMinor=closure.ReceivedRial,
             FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow,CreatedBySubject=caller.FindFirstValue("sub")!};
+        if(CompleteProjectPlan.ValidateForSubmission(version) is not null)
+            return new("redesign_plan_incomplete_or_budget_mismatch");
         var plan=CompleteProjectPlan.BuildReview(version);
-        if(!plan.StructurallyComplete||plan.PlanDigest is null)return new("redesign_plan_incomplete_or_budget_mismatch");
+        if(!plan.StructurallyComplete||!plan.StageEvidenceRequirementsComplete||plan.PlanDigest is null)
+            return new("redesign_plan_incomplete_or_budget_mismatch");
         db.ProjectVersions.Add(version);
         await db.SaveChangesAsync(ct);
         await db.Entry(version).ReloadAsync(ct);

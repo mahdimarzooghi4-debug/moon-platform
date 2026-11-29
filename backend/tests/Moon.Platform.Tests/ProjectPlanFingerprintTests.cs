@@ -26,9 +26,12 @@ public sealed class ProjectPlanFingerprintTests
             ProposalDataJson=proposalJson??System.Text.Json.JsonSerializer.Serialize(new {planSchemaVersion=schema,steps})};
         var legacy=CompleteProjectPlan.BuildReview(V(1));
         Assert.True(legacy.StructurallyComplete);
+        Assert.NotNull(CompleteProjectPlan.ValidateForSubmission(V(1)));
+        Assert.Null(CompleteProjectPlan.Validate(V(1)));
         Assert.False(legacy.StageEvidenceRequirementsComplete);
         Assert.All(legacy.Stages!,x=>Assert.Null(x.RequiredEvidence));
         Assert.False(CompleteProjectPlan.BuildReview(V(2)).StructurallyComplete);
+        Assert.NotNull(CompleteProjectPlan.ValidateForSubmission(V(2)));
         steps["2"][CompleteProjectPlan.StageEvidenceField]=["A proof"];
         Assert.False(CompleteProjectPlan.BuildReview(V(2)).StructurallyComplete);
         steps["2"][CompleteProjectPlan.StageEvidenceField]=["A proof"," "];
@@ -37,6 +40,8 @@ public sealed class ProjectPlanFingerprintTests
         var review=CompleteProjectPlan.BuildReview(V(2));
         Assert.True(review.StructurallyComplete);
         Assert.True(review.StageEvidenceRequirementsComplete);
+        Assert.Null(CompleteProjectPlan.ValidateForSubmission(V(2)));
+        Assert.NotNull(CompleteProjectPlan.ValidateForSubmission(V(1)));
         Assert.Equal("A proof",review.Stages![0].RequiredEvidence);
         Assert.Equal("B proof",review.Stages![1].RequiredEvidence);
         Assert.Equal("B proof",review.Sections[1].Rows[1].Fields.Last().Value);
@@ -45,6 +50,7 @@ public sealed class ProjectPlanFingerprintTests
         Assert.NotEqual(review.PlanDigest,CompleteProjectPlan.BuildReview(V(2)).PlanDigest);
         var ambiguous=V(2,V(2).ProposalDataJson!.Replace("\"planSchemaVersion\":2","\"planSchemaVersion\":1,\"planSchemaVersion\":2"));
         Assert.False(CompleteProjectPlan.BuildReview(ambiguous).StructurallyComplete);
+        Assert.NotNull(CompleteProjectPlan.ValidateForSubmission(ambiguous));
     }
 
     [Fact]
