@@ -112,13 +112,22 @@ public static class ProjectLifecyclePanelEndpoints
             funding = closure.Code == "already_closed" ? closure.Closure?.Outcome ?? "requires_review" : "requires_review";
         }
 
+        // Aineh can approve a shortfall redesign without changing the initial project version pointer.
+        var redesign = await ShortfallRedesignCommands.ReadAsync(db, projectId, ct);
+        var approvedRedesign = redesign.Last?.Kind == ShortfallRedesignCommands.Approved ? redesign.Last : null;
+        var executionVersion = approvedRedesign is null ? version : await db.ProjectVersions.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProjectId == projectId && x.Id == approvedRedesign.VersionId, ct);
         var reports = new List<ProjectLifecycleReport>();
-        var plan = CompleteProjectPlan.BuildReview(version);
-        if (version.IsLocked && plan is { StructurallyComplete: true, PlanDigest: not null, Stages: not null })
+        if (redesign.Code != "ok" || executionVersion is null)
+            state = "requires_review";
+        var plan = executionVersion is null ? null : CompleteProjectPlan.BuildReview(executionVersion);
+        if (redesign.Code == "ok" && executionVersion is { IsLocked: true }
+            && plan is { StructurallyComplete: true, PlanDigest: not null, Stages: not null }
+            && (approvedRedesign is null || approvedRedesign.PlanDigest == plan.PlanDigest))
         {
             foreach (var stage in plan.Stages.Select(x => (int?)x.Number).Append(null))
             {
-                var identity = new ReportIdentity(projectId, version.Id, plan.PlanDigest, stage);
+                var identity = new ReportIdentity(projectId, executionVersion.Id, plan.PlanDigest, stage);
                 var scope = key + ":" + (stage?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "final");
                 var history = lifecycle.Where(x => x.Action == ReportAction && x.SubjectType == "approved_report" && x.SubjectId == scope);
                 var events = new List<ApprovedReportEvent>();
@@ -127,10 +136,10 @@ public static class ProjectLifecyclePanelEndpoints
                     foreach (var row in history)
                     {
                         var report = JsonSerializer.Deserialize<ApprovedReportEvent>(row.AfterJson ?? "null");
-                        if (report is null || report.ActorSubject != row.ActorSubject
+                        if (report?.Identity is null || report.ActorSubject != row.ActorSubject
                             || row.OrganizationId != project.OrganizationId.ToString("D"))
                             throw new InvalidOperationException("Invalid recorded report.");
-                        if (report.Identity.ApprovedVersionId == version.Id)
+                        if (report.Identity.ApprovedVersionId == executionVersion.Id)
                             events.Add(report);
                     }
                     var reportState = ApprovedReportingBoundary.Replay(identity, events.OrderBy(x => x.Revision));
@@ -147,7 +156,7 @@ public static class ProjectLifecyclePanelEndpoints
             join organization in db.Organizations.AsNoTracking() on assignment.RegisteredOrganizationId equals organization.Id
             where assignment.ProjectId == projectId
             select organization.Name).SingleOrDefaultAsync(ct);
-        return Results.Ok(new ProjectLifecycleView(projectId, version.Title, state, funding, receiver,
+        return Results.Ok(new ProjectLifecycleView(projectId, executionVersion?.Title ?? version.Title, state, funding, receiver,
             started.Length == 1 ? started[0].OccurredAtUtc : null, stopped.Length == 1 ? stopped[0].OccurredAtUtc : null,
             completed.Length == 1 ? completed[0].OccurredAtUtc : null, reports));
     }
