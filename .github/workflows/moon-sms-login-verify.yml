@@ -251,7 +251,23 @@ jobs:
           compose=(docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml -f deploy/production/compose.sms-candidate.yaml)
           cleanup() { "${compose[@]}" down --volumes --remove-orphans >/dev/null 2>&1 || true; }
           trap cleanup EXIT
-          "${compose[@]}" up -d moon-login-otp-db
+          # CI-only registry fallback for the same official PostgreSQL release.
+          # The reviewed production Compose image remains unchanged.
+          pg_image=public.ecr.aws/docker/library/postgres:18-alpine
+          pull_log="$(mktemp)"
+          if docker pull "$pg_image" >"$pull_log" 2>&1; then
+            cat "$pull_log"
+          else
+            cat "$pull_log"
+            if ! grep -Eqi 'toomanyrequests|429|rate exceeded|data limit exceeded' "$pull_log"; then
+              rm -f "$pull_log"
+              exit 1
+            fi
+            docker pull docker.io/library/postgres:18-alpine
+            docker tag docker.io/library/postgres:18-alpine "$pg_image"
+          fi
+          rm -f "$pull_log"
+          "${compose[@]}" up -d --pull never moon-login-otp-db
           ready=0
           for _ in $(seq 1 60); do
             # TCP is unavailable in the temporary init-only PostgreSQL process.
