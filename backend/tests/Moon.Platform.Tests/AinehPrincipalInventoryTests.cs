@@ -57,7 +57,10 @@ public sealed class AinehPrincipalInventoryTests : IAsyncLifetime
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(Principal(admin.ExternalSubject,SystemRoles.ProductOwner)));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(Principal(inactive.ExternalSubject,SystemRoles.SystemAdmin)));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(Principal("missing",SystemRoles.SystemAdmin)));
+        // A legacy realm role is not an accepted principal appointment.
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Invoke(originalToken));
         Assert.Equal(0,calls);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,admin);
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.NoContent>(await Invoke(originalToken));
         Assert.Equal(1,calls);
         // Same signed identity after persisted status changes in a separate context.
