@@ -19,4 +19,5 @@ test("direct legacy payment and receipt URLs never show success",()=>{
  for(const path of ["/panel/company/projects/x/participate","/panel/company/projects/x/participate/success","/panel/company/projects/x/participate/success/receipt","/panel/company/participations/a","/panel/company/reports/a","/panel/company/account/edit/tax-documents"])assert.equal(workspaceMode(path,"x"),"unavailable");
  assert.equal(workspaceMode("/panel/company/projects/x","x"),"project");
  assert.equal(workspaceMode("/panel/company/projects"),"catalog");
+ assert.equal(workspaceMode("/panel/company/participations"),"participations");
 });

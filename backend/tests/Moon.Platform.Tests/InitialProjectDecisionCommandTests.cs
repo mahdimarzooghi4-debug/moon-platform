@@ -1063,6 +1063,40 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     Guid.NewGuid(), 1, officerCaller, new DefaultHttpContext(), writer, default));
             }
             Assert.Empty(await db.FundingPayments.ToListAsync());
+            var company = new Organization { Name = "Company fixture", Type = "company" };
+            var unrelatedCompany = new Organization { Name = "Unrelated company fixture", Type = "company" };
+            var companyUser = new AppUser { ExternalSubject = "fixture-company-sponsor" };
+            var unrelatedUser = new AppUser { ExternalSubject = "fixture-other-company" };
+            db.Organizations.AddRange(company, unrelatedCompany);
+            db.Users.AddRange(companyUser, unrelatedUser);
+            db.Memberships.AddRange(
+                new Membership { UserId = companyUser.Id, OrganizationId = company.Id, RoleId = SystemRoles.CompanyId },
+                new Membership { UserId = unrelatedUser.Id, OrganizationId = unrelatedCompany.Id, RoleId = SystemRoles.CompanyId });
+            await db.SaveChangesAsync();
+            var companyReceipt = receiptCommand with { CommandId = Guid.NewGuid(), EvidenceId = Guid.NewGuid() };
+            var companyEvidence = receiptProof with { EvidenceId = companyReceipt.EvidenceId, ContributorRef = company.Id,
+                ContributorKind = "COMPANY", AmountRial = 150000, ReceivedAtUtc = DateTimeOffset.UtcNow,
+                TransactionFingerprint = new string('0', 63) + "1" };
+            var recordedCompanyReceipt = await Record(companyReceipt, companyEvidence);
+            Assert.Equal("recorded", recordedCompanyReceipt.Code);
+            var individualReceipt = companyReceipt with { CommandId = Guid.NewGuid(), EvidenceId = Guid.NewGuid() };
+            Assert.Equal("recorded", (await Record(individualReceipt, companyEvidence with { EvidenceId = individualReceipt.EvidenceId,
+                ContributorKind = "INDIVIDUAL", TransactionFingerprint = new string('0', 63) + "2" })).Code);
+
+            ClaimsPrincipal CompanyCaller(AppUser account) => new(new ClaimsIdentity(
+                [new Claim("sub", account.ExternalSubject), new Claim("roles", SystemRoles.Company)], "fixture"));
+            await using (var writer = Db())
+            {
+                var own = await CompanyReceiptEndpoints.ListAsync(1, CompanyCaller(companyUser), new DefaultHttpContext(), writer, default);
+                var companyPage = Assert.IsType<CompanyReceiptPage>(Assert.IsAssignableFrom<IValueHttpResult>(own).Value);
+                var visible = Assert.Single(companyPage.Items);
+                Assert.Equal(recordedCompanyReceipt.ReceiptId, visible.ReceiptId);
+                Assert.Equal("150000", visible.AmountRial);
+                var unrelated = await CompanyReceiptEndpoints.ListAsync(1, CompanyCaller(unrelatedUser), new DefaultHttpContext(), writer, default);
+                Assert.Empty(Assert.IsType<CompanyReceiptPage>(Assert.IsAssignableFrom<IValueHttpResult>(unrelated).Value).Items);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await CompanyReceiptEndpoints.ListAsync(1, officerCaller, new DefaultHttpContext(), writer, default));
+            }
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }
         else

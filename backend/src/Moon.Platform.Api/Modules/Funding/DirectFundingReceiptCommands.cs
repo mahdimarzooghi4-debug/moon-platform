@@ -111,6 +111,16 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
             receipt.Id.ToString(),cmd.CommandId.ToString("D"),OrganizationId:cmd.OrganizationId.ToString(),ProjectId:key,
             AfterJson:JsonSerializer.Serialize(new {receipt.Id,receipt.ProjectVersionId,receipt.AssociationId,
                 receipt.AccountVerificationEventId,receipt.AmountRial,receipt.ReceivedAtUtc})),ct);
+        // A company-panel binding uses the verified company organization ID, never a representative ID.
+        if (receipt.ContributorKind == "COMPANY" && await db.Organizations.AsNoTracking()
+            .AnyAsync(x => x.Id == receipt.ContributorRef && x.Type == "company", ct))
+        {
+            var companyId = receipt.ContributorRef;
+            var attribution = new CompanyReceiptAttribution(receipt.Id, companyId, receipt.ProjectId, receipt.AssociationId);
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor, CompanyReceiptEndpoints.AttributionAction,
+                "direct_receipt", receipt.Id.ToString("D"), cmd.CommandId.ToString("D"),
+                OrganizationId: companyId.ToString("D"), ProjectId: key, AfterJson: JsonSerializer.Serialize(attribution)), ct);
+        }
         await tx.CommitAsync(ct);
         return new("recorded",receipt.Id);
     }

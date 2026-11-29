@@ -1,0 +1,111 @@
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Identity;
+
+namespace Moon.Platform.Api.Modules.Funding;
+
+public sealed record CompanyReceiptAttribution(Guid ReceiptId, Guid CompanyId, Guid ProjectId, Guid AssociationId);
+public sealed record CompanyReceiptItem(Guid ReceiptId, Guid ProjectId, string ProjectTitle, string OrganizationName,
+    string AmountRial, DateTimeOffset ReceivedAtUtc, string CorrectionStatus);
+public sealed record CompanyReceiptPage(IReadOnlyList<CompanyReceiptItem> Items, bool HasNextPage);
+
+public static class CompanyReceiptEndpoints
+{
+    public const string AttributionAction = "funding.direct_receipt.company_attributed";
+    private const int PageSize = 25;
+
+    public static void MapCompanyReceiptEndpoints(this IEndpointRouteBuilder endpoints) =>
+        endpoints.MapGet("/api/v1/company-panel/receipts", ListAsync).RequireAuthorization();
+
+    public static async Task<IResult> ListAsync(int? page, ClaimsPrincipal caller, HttpContext context,
+        MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var number = page ?? 1;
+        if (number < 1 || number > int.MaxValue / PageSize) return Results.BadRequest(new { code = "invalid_page" });
+        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var companyId = await ResolveCompanyAsync(db, caller, ct);
+        if (companyId is null) return Results.Forbid();
+
+        var companyKey = companyId.Value.ToString("D");
+        var rows = await (
+            from attribution in db.AuditEvents.AsNoTracking()
+            join receipt in db.DirectFundingReceipts.AsNoTracking() on attribution.SubjectId equals receipt.Id.ToString()
+            join association in db.ProjectReceivingOrganizations.AsNoTracking() on receipt.ProjectId equals association.ProjectId
+            join organization in db.Organizations.AsNoTracking() on receipt.OrganizationId equals organization.Id
+            join version in db.ProjectVersions.AsNoTracking() on receipt.ProjectVersionId equals version.Id
+            where attribution.Action == AttributionAction && attribution.SubjectType == "direct_receipt"
+                && attribution.OrganizationId == companyKey && attribution.ProjectId == receipt.ProjectId.ToString()
+                && attribution.CorrelationId == receipt.CommandId.ToString() && attribution.ActorSubject == receipt.ActorSubject
+                && receipt.ContributorKind == "COMPANY" && receipt.ContributorRef == companyId
+                && association.AssociationId == receipt.AssociationId && association.RegisteredOrganizationId == receipt.OrganizationId
+                && version.ProjectId == receipt.ProjectId
+            orderby receipt.ReceivedAtUtc descending, receipt.Id descending
+            select new { receipt.Id, receipt.ProjectId, version.Title, OrganizationName = organization.Name, receipt.AmountRial,
+                receipt.ReceivedAtUtc, receipt.AssociationId, receipt.OrganizationId, attribution.AfterJson })
+            .Skip((number - 1) * PageSize).Take(PageSize + 1).ToListAsync(ct);
+
+        var selected = rows.Take(PageSize).ToArray();
+        var receiptKeys = selected.Select(x => DirectFinancialCorrection.Receipt + ":" + x.Id.ToString("D")).ToArray();
+        var corrections = await db.AuditEvents.AsNoTracking().Where(x => x.SubjectType == "direct_financial_correction"
+            && receiptKeys.Contains(x.SubjectId)
+            && (x.Action == DirectFinancialCorrection.RequestAction || x.Action == DirectFinancialCorrection.ApprovalAction))
+            .Select(x => new { x.SubjectId, x.OrganizationId, x.ProjectId, x.Action }).ToListAsync(ct);
+        var items = new List<CompanyReceiptItem>(selected.Length);
+        var receiptIds = new HashSet<Guid>();
+        foreach (var row in selected)
+        {
+            var expected = new CompanyReceiptAttribution(row.Id, companyId.Value, row.ProjectId, row.AssociationId);
+            if (!receiptIds.Add(row.Id) || row.AmountRial <= 0 || !MatchesAttribution(row.AfterJson, expected))
+                return Results.Conflict(new { code = "company_receipt_history_unverified" });
+
+            var correctionKey = DirectFinancialCorrection.Receipt + ":" + row.Id.ToString("D");
+            var statuses = corrections.Where(x => x.SubjectId == correctionKey
+                && x.OrganizationId == row.OrganizationId.ToString("D") && x.ProjectId == row.ProjectId.ToString("D"))
+                .Select(x => x.Action).ToArray();
+            var status = statuses.Contains(DirectFinancialCorrection.ApprovalAction) ? "approved"
+                : statuses.Contains(DirectFinancialCorrection.RequestAction) ? "pending" : "none";
+            items.Add(new(row.Id, row.ProjectId, row.Title, row.OrganizationName,
+                row.AmountRial.ToString(CultureInfo.InvariantCulture), row.ReceivedAtUtc, status));
+        }
+        return Results.Ok(new CompanyReceiptPage(items, rows.Count > PageSize));
+    }
+
+    private static bool MatchesAttribution(string? json, CompanyReceiptAttribution expected)
+    {
+        try { return JsonSerializer.Deserialize<CompanyReceiptAttribution>(json ?? "null") == expected; }
+        catch (JsonException) { return false; }
+    }
+
+    private static async Task<Guid?> ResolveCompanyAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
+    {
+        if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", SystemRoles.Company))
+            return null;
+        var subjects = caller.FindAll("sub").Select(x => x.Value).ToArray();
+        if (subjects.Length != 1 || string.IsNullOrWhiteSpace(subjects[0]) || subjects[0].Length > 200)
+            return null;
+
+        var subject = subjects[0];
+        var contexts = await (
+            from account in db.Users.AsNoTracking()
+            join member in db.Memberships.AsNoTracking() on account.Id equals member.UserId
+            join organization in db.Organizations.AsNoTracking() on member.OrganizationId equals organization.Id
+            join role in db.Roles.AsNoTracking() on member.RoleId equals role.Id
+            where account.ExternalSubject == subject && account.IsActive && member.IsActive
+                && organization.Type == "company" && organization.Status == "active"
+                && role.Id == SystemRoles.CompanyId && role.Code == SystemRoles.Company
+            select new { organization.Id, UserId = account.Id }).Distinct().Take(2).ToListAsync(ct);
+        if (contexts.Count != 1) return null;
+
+        var scope = contexts[0];
+        var activeUsers = await (
+            from member in db.Memberships.AsNoTracking()
+            join account in db.Users.AsNoTracking() on member.UserId equals account.Id
+            where member.OrganizationId == scope.Id && member.RoleId == SystemRoles.CompanyId && member.IsActive && account.IsActive
+            select account.Id).Distinct().Take(2).ToListAsync(ct);
+        return activeUsers.Count == 1 && activeUsers[0] == scope.UserId ? scope.Id : null;
+    }
+}

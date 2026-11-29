@@ -320,6 +320,7 @@ app.MapProjectLifecyclePanelEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
 app.MapOrganizationReceiptEndpoints();
+app.MapCompanyReceiptEndpoints();
 app.MapOrganizationProjectActivityEndpoints();
 app.MapPaymentEndpoints();
 app.MapLedgerEndpoints();

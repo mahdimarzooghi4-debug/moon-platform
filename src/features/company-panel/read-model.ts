@@ -18,5 +18,6 @@ export function workspaceMode(path:string,projectId?:string){
  if(path===root+"/projects")return "catalog";
  if(projectId&&path===root+"/projects/"+projectId)return "project";
  if(path===root+"/account")return "account";
+ if(path===root+"/participations")return "participations";
  return "unavailable";
 }
