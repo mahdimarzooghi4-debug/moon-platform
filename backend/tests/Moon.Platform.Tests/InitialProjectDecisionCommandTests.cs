@@ -295,6 +295,19 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 await using(var writer=Db())
                     stopped=await new ProjectStoppageCommands(writer,new StopFixture(stopProof)).ExecuteAsync(principalCaller,stopCmd);
                 Assert.Equal("applied",stopped.Code);
+                await using (var writer = Db())
+                {
+                    var organizationCaller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
+                        new Claim("roles",SystemRoles.Supervisor)],"fixture"));
+                    var outcome = await OrganizationProjectActivityEndpoints.ListProjectsAsync(association.RegisteredOrganizationId,
+                        1, organizationCaller, new DefaultHttpContext(), writer, default);
+                    var projects = Assert.IsType<OrganizationActivityPage<OrganizationProjectEntry>>(
+                        Assert.IsAssignableFrom<IValueHttpResult>(outcome).Value);
+                    Assert.Equal("stopped", Assert.Single(projects.Items).Status);
+                    Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                        await OrganizationProjectActivityEndpoints.ListProjectsAsync(Guid.NewGuid(), 1,
+                            organizationCaller, new DefaultHttpContext(), writer, default));
+                }
                 var residualCmd=new ResidualReconciliationCommand(project.Id,association.RegisteredOrganizationId,stopped.StopAuditId!.Value,Guid.NewGuid());
                 var residualCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
                     new Claim("roles",SystemRoles.Supervisor)],"fixture"));
@@ -878,6 +891,21 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.Equal("100001", originalReceipt.AmountRial);
                 Assert.Equal("approved", originalReceipt.CorrectionStatus);
                 Assert.All(page.Items, item => Assert.Equal(project.Id, item.ProjectId));
+                var payoutResponse = await OrganizationProjectActivityEndpoints.ListPayoutsAsync(association.RegisteredOrganizationId,
+                    1, officerCaller, new DefaultHttpContext(), writer, default);
+                var payoutHistory = Assert.IsType<OrganizationActivityPage<OrganizationPayoutEntry>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(payoutResponse).Value);
+                Assert.NotEmpty(payoutHistory.Items);
+                Assert.All(payoutHistory.Items, item => Assert.Equal(project.Id, item.ProjectId));
+                Assert.Contains(payoutHistory.Items, item => item.IsAdvance);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await OrganizationProjectActivityEndpoints.ListPayoutsAsync(association.RegisteredOrganizationId,
+                        1, moonCaller, new DefaultHttpContext(), writer, default));
+                var projectResponse = await OrganizationProjectActivityEndpoints.ListProjectsAsync(association.RegisteredOrganizationId,
+                    1, officerCaller, new DefaultHttpContext(), writer, default);
+                var projectHistory = Assert.IsType<OrganizationActivityPage<OrganizationProjectEntry>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(projectResponse).Value);
+                Assert.Equal("operationally_closed", Assert.Single(projectHistory.Items).Status);
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OrganizationReceiptEndpoints.ListAsync(
                     association.RegisteredOrganizationId, 1, moonCaller, new DefaultHttpContext(), writer, default));
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OrganizationReceiptEndpoints.ListAsync(
