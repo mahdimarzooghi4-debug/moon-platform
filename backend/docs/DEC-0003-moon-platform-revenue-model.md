@@ -43,8 +43,12 @@ Moon's share received from a startup is between 2% and 4%, inclusive. The Moon s
 
 The approved participation minimum is 10,000 toman with 5,000-toman increments (DEC-0009 on the finance development lane). The owner intends the externally determined Moon share to be exact without rounding. No fee rate precision, charging base or rounding formula has been supplied; do not infer one. Preserve project funds, organization-held receipts, fund capital and Moon revenue as distinct financial concepts. Record externally determined actual revenue with appropriate evidence under a separately approved recording contract.
 
+## Owner-approved timing of startup payment to Moon (2026-11-29)
+
+Once the project has been funded and the organization has actually paid project funds to the startup, the startup pays the agreed Moon share to Moon outside the software. Funding alone is not the payment trigger: actual payment to the startup is required. The startup, not the contributor or receiving organization, pays Moon separately. Moon records the actual revenue receipt in its Revenue section; no withholding from project funds, automatic transfer, automatic charge, or simulated revenue on funding/approval is authorized. The exact basis of the percentage and whether payment is due per installment or after all project payments remain unspecified; no automatic fee or receivable calculation.
+
 ## Undecided commercial and accounting rules
 
-The startup share range and its external pre-registration determination are now approved. The charging basis, cadence, exact accounting recognition, evidence fields, settlement timing, tax and correction treatment, fund income definition and distribution basis, and commercial terms with organizations remain unspecified. No automatic fee calculation, deduction, accrual, collection or financial posting is authorized.
+The startup share range, external pre-registration determination and payment following funding and actual startup receipt are now approved. The charging basis, installment treatment, exact accounting recognition, evidence fields, precise settlement deadlines, tax and correction treatment, fund income definition and distribution basis, and commercial terms with organizations remain unspecified. No automatic fee calculation, deduction, accrual, collection or financial posting is authorized.
 
 Keep the five-role model and Emdad pilot public-site freeze. Revenue recording belongs to the existing Moon administrator panel; it does not introduce another role or public page. Follow Business → Technical → Backlog → Sprint → Code → Code Review → Stage → QA → Release Approval before production. No runtime or data changes in this documentation commit.
