@@ -1,0 +1,89 @@
+import {useEffect,useRef,useState,type FormEvent} from "react";
+import {useLocation} from "react-router-dom";
+import {getValidSession} from "../../../auth/oidc";
+import {AdminSidebar} from "../components/AdminSidebar";
+import "../index.css";
+import "../users-flow.css";
+import "../../operational-unavailable/index.css";
+
+const categories={
+ revenues:[["MOON_REVENUE_EMDAD","دریافتی از کمیته امداد"],["MOON_REVENUE_STARTUP","دریافتی از استارتاپ"],["MOON_REVENUE_FROM_FUND","درآمد دریافتی ماه از صندوق"]],
+ fund:[["FUND_CAPITAL_FROM_MOON","تأمین سرمایه توسط ماه"],["FUND_INVESTMENT","سرمایه‌گذاری"],["FUND_PRINCIPAL_RETURN","بازگشت اصل سرمایه"],["FUND_INCOME","درآمد صندوق"]]
+} as const;
+type Domain=keyof typeof categories;
+type Submission={commandId:string;category:string;amount:string;currency:string;occurredOn:string;sourceRef:string;transactionRef:string;evidenceRef:string;description:string|null;projectId:string|null};
+type Entry={id:string;submission:Submission;recordedAtUtc:string;status:string};
+type Data={items:Entry[];hasNextPage:boolean;canRecord:boolean};
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+async function request(path:string,body?:Submission,signal?:AbortSignal){
+ const session=await getValidSession();if(!session)throw Error("access");
+ const response=await fetch(base+path,{method:body?"POST":"GET",cache:"no-store",signal,
+  headers:{Authorization:"Bearer "+session.accessToken,Accept:"application/json",...(body?{"Content-Type":"application/json"}:{})},
+  ...(body?{body:JSON.stringify(body)}:{})});
+ if(!response.ok){const data=await response.json().catch(()=>({}));throw Error(response.status===403?"access":data.code??"failed");}
+ return response.json();
+}
+const errorText=(e:unknown)=>({
+ access:"مجوز عملیات تأیید نشد.",invalid_own_finance_submission:"اطلاعات ثبت معتبر نیست.",
+ document_transaction_already_submitted:"این مرجع تراکنش قبلاً ثبت شده است.",command_conflict:"درخواست با سابقه قبلی مغایرت دارد.",
+ project_reference_unknown:"شناسه پروژه یافت نشد.",own_finance_history_invalid:"سوابق نیازمند بررسی هستند."
+} as Record<string,string>)[e instanceof Error?e.message:""]??"عملیات انجام نشد؛ دوباره بررسی کنید.";
+export default function MoonOwnFinancePage(){
+ const domain:Domain=useLocation().pathname==="/panel/admin/fund"?"fund":"revenues";
+ return <Register key={domain} domain={domain}/>;
+}
+function Register({domain}:{domain:Domain}){
+ const [page,setPage]=useState(1),[attempt,setAttempt]=useState(0),[data,setData]=useState<Data>(),[error,setError]=useState("");
+ const path="/api/v1/admin-panel/own-finance/"+domain;
+ useEffect(()=>{
+  const c=new AbortController();setData(undefined);setError("");
+  void request(path+"?page="+page,undefined,c.signal).then(d=>{if(!c.signal.aborted)setData(d as Data);})
+   .catch(e=>{if(!c.signal.aborted)setError(errorText(e));});return ()=>c.abort();
+ },[path,page,attempt]);
+ const labels=new Map<string,string>(categories[domain]);
+ return <div className="admin-panel-shell"><main dir="rtl" className="admin-users-main"><section className="moon-operation-card">
+ <h1>{domain==="fund"?"صندوق ماه":"درآمدهای ماه"}</h1>
+ <p>ثبت مستند سوابق مالی انجام‌شده خارج از سامانه. وضعیت ثبت به معنی تأیید بانکی، درآمد شناسایی‌شده، انتقال وجه یا مانده قابل برداشت نیست.</p>
+ {domain==="fund"?<p>سرمایه فقط از ماه؛ سرمایه‌گذاری داخل یا خارج ماه. مشارکت پروژه از مسیر عادی شرکت است.</p>:<p>سهم استارتاپ ۲ تا ۴ درصد، خارج از سامانه تعیین و پس از پرداخت واقعی سازمان به استارتاپ دریافت می‌شود؛ سامانه محاسبه یا مطالبه نمی‌کند.</p>}
+ {error?<p role="alert">{error}</p>:!data?<p role="status">در حال دریافت سوابق…</p>:<>
+ {data.canRecord&&<EntryForm domain={domain} path={path} onSaved={()=>{setPage(1);setAttempt(x=>x+1);}}/>}
+ <h2>سوابق ثبت‌شده برای بررسی</h2>
+ {data.items.length===0?<p>سابقه‌ای ثبت نشده است؛ به معنی صفر بودن منابع نیست.</p>:<div className="overflow-x-auto"><table aria-label="سوابق مالی"><thead><tr><th>نوع</th><th>مبلغ و ارز</th><th>تاریخ رویداد</th><th>طرف / مرجع</th><th>مستند</th><th>وضعیت</th></tr></thead><tbody>
+ {data.items.map(({id,submission:s,status})=><tr key={id}><td>{labels.get(s.category)??"نامعتبر"}</td><td><bdi>{s.amount} {s.currency}</bdi></td><td><bdi>{s.occurredOn}</bdi></td><td>{s.sourceRef}<br/><bdi>{s.transactionRef}</bdi>{s.projectId&&<><br/><bdi>{s.projectId}</bdi></>}</td><td>{s.evidenceRef}{s.description&&<><br/>{s.description}</>}</td><td>{status==="submitted_unverified"?"ثبت‌شده؛ تطبیق نشده":"نیازمند بررسی"}</td></tr>)}
+ </tbody></table></div>}
+ <nav aria-label="صفحه‌بندی"><button disabled={page===1} onClick={()=>setPage(x=>x-1)}>قبلی</button><span> صفحه {page} </span><button disabled={!data.hasNextPage} onClick={()=>setPage(x=>x+1)}>بعدی</button></nav>
+ </>}
+ <button onClick={()=>setAttempt(x=>x+1)}>به‌روزرسانی</button>
+ </section></main><AdminSidebar active={domain}/></div>;
+}
+function EntryForm({domain,path,onSaved}:{domain:Domain;path:string;onSaved:()=>void}){
+ const [category,setCategory]=useState<string>(categories[domain][0][0]),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const pending=useRef<Submission|null>(null),inFlight=useRef(false);
+ const ascii=(s:string)=>s.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632));
+ async function submit(e:FormEvent<HTMLFormElement>){
+  e.preventDefault();if(inFlight.current)return;
+  const form=e.currentTarget,f=new FormData(form),val=(key:string)=>String(f.get(key)??"").trim();
+  const values={category,amount:ascii(val("amount")),currency:val("currency").toUpperCase(),occurredOn:val("occurredOn"),
+   sourceRef:val("sourceRef"),transactionRef:val("transactionRef"),evidenceRef:val("evidenceRef"),
+   description:val("description")||null,projectId:val("projectId")||null};
+  const previous=pending.current;
+  const same=previous&&Object.entries(values).every(([k,v])=>previous[k as keyof Submission]===v);
+  const body:Submission={...values,commandId:same&&previous?previous.commandId:crypto.randomUUID()};
+  pending.current=body;inFlight.current=true;setBusy(true);setError("");
+  try{const result=await request(path,body) as Entry;if(result.status!=="submitted_unverified")throw Error("failed");
+   pending.current=null;form.reset();setCategory(categories[domain][0][0]);onSaved();
+  }catch(e){setError(errorText(e));}finally{inFlight.current=false;setBusy(false);}
+ }
+ return <form onSubmit={submit}><fieldset disabled={busy}><legend>ثبت سابقه مستند برای بررسی</legend>
+ <label>نوع ثبت <select value={category} onChange={e=>setCategory(e.target.value)}>{categories[domain].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
+ <label>مبلغ دقیق <input required name="amount" inputMode="decimal" dir="ltr" maxLength={64}/></label>
+ <label>کد ارز <input required name="currency" dir="ltr" defaultValue="IRR" pattern="[A-Za-z]{3}" maxLength={3}/></label>
+ <label>تاریخ واقعی رویداد (میلادی) <input required type="date" name="occurredOn"/></label>
+ <label>مرجع طرف / منبع <input required name="sourceRef" maxLength={200}/></label>
+ <label>شناسه تراکنش یا سند <input required name="transactionRef" maxLength={200}/></label>
+ <label>شناسه مستند مالی <input required name="evidenceRef" maxLength={200}/></label>
+ <label>شناسه پروژه {category==="MOON_REVENUE_STARTUP"?"(الزامی)":"(اختیاری)"} <input name="projectId" dir="ltr" required={category==="MOON_REVENUE_STARTUP"} pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}"/></label>
+ <label>توضیحات <textarea name="description" maxLength={2000}/></label>
+ <p>شماره حساب کامل، رمز یا اطلاعات محرمانه بانکی را وارد نکنید. ثبت مستند به معنی احراز اصالت آن نیست.</p>
+ <button type="submit">{busy?"در حال ثبت…":"ثبت برای بررسی"}</button></fieldset>{error&&<p role="alert">{error}</p>}</form>;
+}

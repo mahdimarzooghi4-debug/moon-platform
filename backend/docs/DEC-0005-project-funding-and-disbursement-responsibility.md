@@ -1,5 +1,7 @@
 # DEC-0005 — Project funding and disbursement responsibility
 
+> Subsequent owner-approved decisions: [DEC-0008](DEC-0008-five-panel-business-contract-closure.md) governs where it supersedes this historical decision, including previously unresolved questions. Consult it before implementing any lifecycle or authority rule.
+
 Status: Business decision explicitly approved and amended by the product owner on 2026-11-28.
 Related: [DEC-0002](DEC-0002-national-csr-pilot-and-five-role-model.md), [DEC-0003](DEC-0003-moon-platform-revenue-model.md), [DEC-0004](DEC-0004-approval-and-certificate-authority.md).
 Scope: Project participation funds and payment responsibilities in the five-role model. This is not production payment activation.

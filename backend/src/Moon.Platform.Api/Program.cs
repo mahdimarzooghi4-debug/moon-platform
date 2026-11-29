@@ -26,7 +26,10 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
-var builder = WebApplication.CreateBuilder(args);
+// Private one-shot operator process, never a public HTTP route.
+// Strip the exact mode argument before configuration parsing.
+var ownerCommandMode = args.Length == 1 && args[0] == "--moon-owner-command";
+var builder = WebApplication.CreateBuilder(ownerCommandMode ? [] : args);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
@@ -118,6 +121,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         RoleClaimType = "roles"
     };
     options.RequireHttpsMetadata = builder.Configuration.GetValue("Authentication:RequireHttpsMetadata", true);
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<MoonDbContext>();
+            if (context.Principal is null || !await PrincipalSessionFence.AllowsAsync(db,
+                context.Principal, DateTimeOffset.UtcNow, context.HttpContext.RequestAborted))
+                context.Fail("Session authentication must be renewed.");
+        }
+    };
 });
 
 builder.Services.AddScoped<IAuditWriter, AuditWriter>();
@@ -127,6 +140,9 @@ builder.Services.AddScoped<IAdminAccessService, AdminAccessService>();
 builder.Services.AddScoped<IAdminManagementService, AdminManagementService>();
 builder.Services.AddScoped<IOrganizationAccessService, OrganizationAccessService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
+builder.Services.AddScoped<ApprovedProjectPublication>();
+if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
+    builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
 builder.Services.AddScoped<IEvaluationService, EvaluationService>();
 builder.Services.AddScoped<IFundingService, FundingService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
@@ -242,6 +258,18 @@ builder.Services.AddOpenTelemetry()
 
 var app = builder.Build();
 
+if (ownerCommandMode)
+{
+    // No host start, worker start, automatic migration or production deployment.
+    await using var ownerScope = app.Services.CreateAsyncScope();
+    var result = await MoonOwnerPrivateCommand.RunAsync(
+        ownerScope.ServiceProvider.GetRequiredService<MoonDbContext>(),
+        ownerScope.ServiceProvider.GetRequiredService<KeycloakAccountClient>(),
+        builder.Configuration, Console.In, Console.Out, TimeProvider.System, CancellationToken.None);
+    Environment.ExitCode = result;
+    return;
+}
+
 if (builder.Configuration.GetValue<bool>("Database:MigrateOnly"))
 {
     await using var migrationScope = app.Services.CreateAsyncScope();
@@ -306,11 +334,28 @@ app.MapCompanyRegistrationEndpoints();
 app.MapCompanyApplicationReviewEndpoints();
 app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
+app.MapPanelDelegationEndpoints();
+app.MapMoonDelegationEndpoints();
+app.MapPrincipalAppointmentEndpoints();
+app.MapPrincipalAcceptanceEndpoints();
+app.MapMoonPrincipalAcceptanceEndpoints();
+app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
+app.MapOrganizationPanelEndpoints();
+app.MapOfficialAccountPanelEndpoints();
+app.MapSettlementPanelEndpoints();
 app.MapProjectEndpoints();
+app.MapProjectOrganizationReviewEndpoints();
+app.MapProjectLifecyclePanelEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
+app.MapOrganizationReceiptEndpoints();
+app.MapFinancialCorrectionPanelEndpoints();
+app.MapAdminProjectFinanceEndpoints();
+app.MapMoonOwnFinanceEndpoints();
+app.MapCompanyReceiptEndpoints();
+app.MapOrganizationProjectActivityEndpoints();
 app.MapPaymentEndpoints();
 app.MapLedgerEndpoints();
 app.MapExecutionEndpoints();

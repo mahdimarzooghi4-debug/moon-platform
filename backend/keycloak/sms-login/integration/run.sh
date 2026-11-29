@@ -19,19 +19,47 @@ chmod 644 "$fixture/trust.p12" "$fixture/sms.crt"
 cp "$root/integration/mock_sms.py" "$fixture/mock_sms.py"
 python "$root/integration/make_realm.py" "$root/../moon-realm-production.json" "$fixture/moon-realm.json"
 chmod 644 "$fixture/moon-realm.json"
-mvn -B -q -f "$root/pom.xml" -Dmaven.test.skip=true package
+if [[ "${MOON_CI_ATTESTED_PROVIDER:-0}" == 1 ]]; then
+  # Same-run artifact only; never accept an unchecked local file.
+  (cd "$root/target"; test -n "${GITHUB_SHA:-}"; test "$(cat provider-source-sha.txt)" = "$GITHUB_SHA"; sha256sum --strict -c provider.sha256)
+else
+# Retry only recognized Maven Central throttling; never suppress build failures.
+for attempt in 1 2 3; do
+  if mvn -B -U -q -f "$root/pom.xml" -Dmaven.test.skip=true package >"$fixture/maven-build.log" 2>&1; then
+    cat "$fixture/maven-build.log"
+    break
+  else
+    status=$?
+    cat "$fixture/maven-build.log"
+    if [ "$attempt" -eq 3 ] || ! grep -Eqi 'HTTP Status: 429|status code: 429|429 Too Many Requests' "$fixture/maven-build.log"; then
+      exit "$status"
+    fi
+    echo "Maven Central rate limited; retry $((attempt + 1))/3" >&2
+    sleep "$((attempt * 30))"
+  fi
+done
+fi
 jar="$root/target/moon-sms-login-1.0.0.jar"
 chmod a+r "$jar"
 docker build -t moon-platform/keycloak:ci-browser "$root"
 docker network create --subnet 172.30.88.0/24 moon-ci-otp >/dev/null
 docker run -d --name moon-ci-pg --network moon-ci-otp -e POSTGRES_USER=moonci \
   -e POSTGRES_PASSWORD=ci-only-db -e POSTGRES_DB=keycloak postgres:18 >/dev/null
+# The init-only PostgreSQL server does not accept TCP connections.
+postgres_ready=0
 for i in $(seq 1 60); do
-  if docker exec moon-ci-pg pg_isready -U moonci -d keycloak >/dev/null 2>&1; then break; fi
+  if docker exec -e PGPASSWORD=ci-only-db moon-ci-pg psql -h 127.0.0.1 -U moonci -d keycloak -v ON_ERROR_STOP=1 -Atc 'SELECT 1' >/dev/null 2>&1; then
+    postgres_ready=1
+    break
+  fi
   sleep 1
 done
-docker exec moon-ci-pg createdb -U moonci otp
-docker exec -i moon-ci-pg psql -U moonci -d otp -v ON_ERROR_STOP=1 < "$root/schema.sql"
+if [[ "$postgres_ready" != 1 ]]; then
+  echo 'PostgreSQL did not become ready on TCP' >&2
+  exit 1
+fi
+docker exec -e PGPASSWORD=ci-only-db moon-ci-pg createdb -h 127.0.0.1 -U moonci otp
+docker exec -i -e PGPASSWORD=ci-only-db moon-ci-pg psql -h 127.0.0.1 -U moonci -d otp -v ON_ERROR_STOP=1 < "$root/schema.sql"
 docker run -d --name moon-ci-sms --network moon-ci-otp --network-alias api.sms.ir \
   -p 127.0.0.1:18443:443 -v "$fixture:/fixture:ro" python:3.13-alpine \
   python /fixture/mock_sms.py >/dev/null
@@ -65,21 +93,33 @@ done
 if [ "$ready" != 1 ]; then docker logs --tail 100 moon-ci-keycloak; exit 1; fi
 # Pull the exact approved Caddy version; a registry 429 is transient, not
 # a reason to change versions or bypass the browser test.
+# Both registries serve the official Docker Library image at the same version.
+# Only recognized registry throttling permits switching source; all other errors fail.
 caddy_image=public.ecr.aws/docker/library/caddy:2.10.2-alpine
-for attempt in 1 2 3; do
-  if docker pull "$caddy_image" >"$fixture/caddy-pull.log" 2>&1; then
-    cat "$fixture/caddy-pull.log"
-    break
-  else
-    status=$?
-    cat "$fixture/caddy-pull.log"
-    if [ "$attempt" -eq 3 ] || ! grep -Eqi 'toomanyrequests|rate exceeded|429' "$fixture/caddy-pull.log"; then
-      exit "$status"
+fallback_image=docker.io/library/caddy:2.10.2-alpine
+pulled=0
+for candidate in "$caddy_image" "$fallback_image"; do
+  for attempt in 1 2 3; do
+    if docker pull "$candidate" >"$fixture/caddy-pull.log" 2>&1; then
+      cat "$fixture/caddy-pull.log"
+      caddy_image="$candidate"
+      pulled=1
+      break 2
+    else
+      status=$?
+      cat "$fixture/caddy-pull.log"
+      if ! grep -Eqi 'toomanyrequests|rate exceeded|429' "$fixture/caddy-pull.log"; then
+        exit "$status"
+      fi
+      echo "Caddy registry rate limited: $candidate (attempt $attempt)" >&2
+      # Try the other official source quickly instead of blocking on one registry.
+      if [[ "$candidate" == public.ecr.aws/* || "$attempt" == 3 ]]; then break; fi
+      sleep "$((attempt * 30))"
     fi
-    echo "Caddy registry rate limited; retry $((attempt + 1))/3" >&2
-    sleep "$((attempt * 30))"
-  fi
+  done
 done
+test "$pulled" = 1
+docker run --pull never --rm --entrypoint caddy "$caddy_image" version | grep -E '^v2\.10\.2([[:space:]]|$)'
 # Use the actual production Caddyfile with a disposable HTTP-only site address.
 # The private admin port is loopback-only in CI; no public admin route.
 docker run --pull never -d --name moon-ci-gateway --network moon-ci-otp --ip 172.30.88.10 \

@@ -1,0 +1,227 @@
+using Moon.Platform.Api.Modules.Funding;
+using System.Globalization;
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Identity;
+using Moon.Platform.Api.Modules.Projects;
+
+namespace Moon.Platform.Api.Modules.Execution;
+
+public sealed record OrganizationProjectEntry(Guid ProjectId, string Title, string Status, DateTimeOffset AssignedAtUtc);
+public sealed record OrganizationPayoutEntry(Guid AuditId, Guid ProjectId, string Title, string AmountRial,
+    DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence, string CorrectionStatus = "none", bool CanRequestCorrection = false);
+public sealed record OrganizationStoppedEntry(Guid ProjectId, string Title, DateTimeOffset StoppedAtUtc,
+    string ReconciliationStatus, int? ShareCount, int? RecordedReturns, int? RecordedTransfers);
+public sealed record OrganizationActivityPage<T>(IReadOnlyList<T> Items, bool HasNextPage);
+
+public static class OrganizationProjectActivityEndpoints
+{
+    private const string Started = "execution.start.authorized";
+    private const string Stopped = "execution.project.stopped";
+    private const string OperationallyClosed = "execution.operational_closed";
+    private const int PageSize = 30;
+
+    public static void MapOrganizationProjectActivityEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects", ListProjectsAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/payouts", ListPayoutsAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/stopped-projects", ListStoppedAsync).RequireAuthorization();
+    }
+
+    public static async Task<IResult> ListProjectsAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!TryPage(page, out var offset)) return Results.BadRequest(new { code = "invalid_page" });
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var auth = new ScopedCapabilityService(db);
+        var scope = PrincipalDesignationHistory.OrganizationScope(organizationId);
+        if (!(await auth.AuthorizeAsync(caller, scope, organizationId, "finance.receipt.verify", ct)).Allowed
+            && !(await auth.AuthorizeAsync(caller, scope, organizationId, "finance.payout.record", ct)).Allowed)
+            return Results.Forbid();
+
+        var projects = await (
+            from assignment in db.ProjectReceivingOrganizations.AsNoTracking()
+            join project in db.Projects.AsNoTracking() on assignment.ProjectId equals project.Id
+            join version in db.ProjectVersions.AsNoTracking()
+                on new { ProjectId = project.Id, Number = project.CurrentVersionNumber }
+                equals new { version.ProjectId, Number = version.VersionNumber }
+            where assignment.RegisteredOrganizationId == organizationId
+            orderby assignment.SelectedAtUtc descending, project.Id descending
+            select new { project.Id, project.Status, version.Title, assignment.SelectedAtUtc })
+            .Skip(offset).Take(PageSize + 1).ToListAsync(ct);
+
+        var selected = projects.Take(PageSize).ToArray();
+        var keys = selected.Select(x => x.Id.ToString("D")).ToArray();
+        var lifecycle = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId != null
+                && keys.Contains(x.ProjectId) && x.SubjectType == "project" && x.SubjectId == x.ProjectId
+                && (x.Action == Started || x.Action == Stopped || x.Action == OperationallyClosed))
+            .Select(x => new { x.ProjectId, x.Action }).ToListAsync(ct);
+        var byProject = lifecycle.ToLookup(x => x.ProjectId!, x => x.Action, StringComparer.Ordinal);
+
+        var items = selected.Select(project =>
+        {
+            var actions = byProject[project.Id.ToString("D")].ToHashSet(StringComparer.Ordinal);
+            var status = actions.Contains(Stopped) ? "stopped"
+                : actions.Contains(OperationallyClosed) ? "operationally_closed"
+                : actions.Contains(Started) ? "started" : project.Status;
+            return new OrganizationProjectEntry(project.Id, project.Title, status, project.SelectedAtUtc);
+        }).ToArray();
+        return Results.Ok(new OrganizationActivityPage<OrganizationProjectEntry>(items, projects.Count > PageSize));
+    }
+
+    public static async Task<IResult> ListPayoutsAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!TryPage(page, out var offset)) return Results.BadRequest(new { code = "invalid_page" });
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var auth = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.payout.record", ct);
+        if (!auth.Allowed) return Results.Forbid();
+
+        var canRequest = FinancialCorrectionPanelEndpoints.Admission(context) is not null && (await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.correction.request", ct)).Allowed;
+        var organizationKey = organizationId.ToString("D");
+        var rows = await (
+            from row in db.AuditEvents.AsNoTracking()
+            join assignment in db.ProjectReceivingOrganizations.AsNoTracking() on row.ProjectId equals assignment.ProjectId.ToString()
+            join project in db.Projects.AsNoTracking() on assignment.ProjectId equals project.Id
+            where assignment.RegisteredOrganizationId == organizationId && row.OrganizationId == organizationKey
+                && row.Action == DirectExecutionPayments.PaymentAction && row.SubjectType == "execution_bank_transaction"
+            orderby row.OccurredAtUtc descending, row.Id descending
+            select new { row.Id, row.AfterJson, row.SubjectId, assignment.ProjectId, assignment.AssociationId, project.OrganizationId })
+            .Skip(offset).Take(PageSize + 1).ToListAsync(ct);
+
+        var payments = new List<(Guid AuditId, RecordedExecutionPayment Payment)>();
+        foreach (var row in rows.Take(PageSize))
+        {
+            var payment = ParsePayment(row.AfterJson);
+            if (payment?.Identity is not { } identity || identity.OrganizationId != organizationId
+                || identity.AssociationId != row.AssociationId || identity.ProjectId != row.ProjectId
+                || payment.StartupOrganizationId != row.OrganizationId || payment.TransactionFingerprint != row.SubjectId
+                || !ApprovedReportingBoundary.ValidDigest(row.SubjectId) || payment.AmountRial <= 0)
+                return Results.Conflict(new { code = "payout_history_unverified" });
+            payments.Add((row.Id, payment));
+        }
+
+        var versionIds = payments.Select(x => x.Payment.Identity.VersionId).Distinct().ToArray();
+        var versions = await db.ProjectVersions.AsNoTracking().Where(x => versionIds.Contains(x.Id))
+            .Select(x => new { x.Id, x.ProjectId, x.Title }).ToDictionaryAsync(x => x.Id, ct);
+        var correctionKeys = payments.Select(x => DirectFinancialCorrection.Payout + ":" + x.AuditId.ToString("D")).ToArray();
+        var correctionRows = await db.AuditEvents.AsNoTracking().Where(x => x.OrganizationId == organizationKey
+            && x.SubjectType == "direct_financial_correction" && correctionKeys.Contains(x.SubjectId)
+            && (x.Action == DirectFinancialCorrection.RequestAction || x.Action == DirectFinancialCorrection.ApprovalAction))
+            .Select(x => new { x.SubjectId, x.ProjectId, x.Action }).ToListAsync(ct);
+        var items = new List<OrganizationPayoutEntry>(payments.Count);
+        foreach (var (auditId, payment) in payments)
+        {
+            if (!versions.TryGetValue(payment.Identity.VersionId, out var version) || version.ProjectId != payment.Identity.ProjectId)
+                return Results.Conflict(new { code = "payout_history_unverified" });
+            var corrections = correctionRows.Where(x => x.ProjectId == version.ProjectId.ToString("D")
+                && x.SubjectId == DirectFinancialCorrection.Payout + ":" + auditId.ToString("D")).Select(x => x.Action).ToArray();
+            var correctionStatus = corrections.Contains(DirectFinancialCorrection.ApprovalAction) ? "approved"
+                : corrections.Contains(DirectFinancialCorrection.RequestAction) ? "pending" : "none";
+            items.Add(new(auditId, version.ProjectId, version.Title, payment.AmountRial.ToString(CultureInfo.InvariantCulture),
+                payment.PaidAtUtc, payment.AdvanceAuditId.HasValue, payment.StageSequence, correctionStatus, canRequest && correctionStatus == "none"));
+        }
+        return Results.Ok(new OrganizationActivityPage<OrganizationPayoutEntry>(items, rows.Count > PageSize));
+    }
+
+    public static async Task<IResult> ListStoppedAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!TryPage(page, out var offset)) return Results.BadRequest(new { code = "invalid_page" });
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var auth = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.settlement.record", ct);
+        if (!auth.Allowed) return Results.Forbid();
+
+        var matches = await (
+            from assignment in db.ProjectReceivingOrganizations.AsNoTracking()
+            join project in db.Projects.AsNoTracking() on assignment.ProjectId equals project.Id
+            join version in db.ProjectVersions.AsNoTracking()
+                on new { ProjectId = project.Id, Number = project.CurrentVersionNumber }
+                equals new { version.ProjectId, Number = version.VersionNumber }
+            from stop in db.AuditEvents.AsNoTracking()
+                .Where(x => x.ProjectId == project.Id.ToString() && x.SubjectId == x.ProjectId
+                    && x.SubjectType == "project" && x.Action == Stopped)
+                .OrderByDescending(x => x.OccurredAtUtc).ThenByDescending(x => x.Id).Take(1)
+            where assignment.RegisteredOrganizationId == organizationId
+            orderby project.Id
+            select new { project.Id, version.Title, StopId = stop.Id, stop.OccurredAtUtc })
+            .Skip(offset).Take(PageSize + 1).ToListAsync(ct);
+
+        var items = new List<OrganizationStoppedEntry>();
+        foreach (var project in matches.Take(PageSize))
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM moon.projects WHERE \"Id\"={project.Id} FOR UPDATE", ct);
+            var residual = await DirectStoppedResidual.ReadCurrentAsync(db, project.Id, organizationId, project.StopId, ct);
+            var reconciled = residual.Record;
+            if (residual.Code != "already_reconciled" || reconciled is null || residual.AuditId is not Guid reconciliationId)
+            {
+                items.Add(new(project.Id, project.Title, project.OccurredAtUtc,
+                    residual.Code == "residual_not_recorded" ? "not_recorded" : "requires_review", null, null, null));
+                continue;
+            }
+
+            var projectKey = project.Id.ToString("D");
+            var organizationKey = organizationId.ToString("D");
+            var dispositions = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId == projectKey
+                && (x.Action == DirectResidualDisposition.ReturnAction || x.Action == DirectResidualDisposition.TransferAction))
+                .Select(x => new { x.Action, x.OrganizationId, x.AfterJson }).ToListAsync(ct);
+
+            var returns = 0;
+            var transfers = 0;
+            var contributors = new HashSet<string>(StringComparer.Ordinal);
+            var valid = true;
+            foreach (var row in dispositions)
+            {
+                RecordedResidualDisposition? outcome;
+                try { outcome = JsonSerializer.Deserialize<RecordedResidualDisposition>(row.AfterJson ?? "null"); }
+                catch (JsonException) { outcome = null; }
+
+                if (outcome?.Command is not { } command || outcome.Share is not { } share
+                    || !reconciled.Shares.Contains(share) || share.WholeRial is not > 0 || share.WholeRial != outcome.AmountRial
+                    || row.OrganizationId != organizationKey || command.OrganizationId != organizationId
+                    || command.SourceProjectId != project.Id || command.StopAuditId != project.StopId
+                    || command.ReconciliationAuditId != reconciliationId
+                    || command.DestinationProjectId.HasValue != (row.Action == DirectResidualDisposition.TransferAction)
+                    || outcome.DestinationReceiptId.HasValue != command.DestinationProjectId.HasValue
+                    || !contributors.Add(share.ContributorRef))
+                {
+                    valid = false;
+                    break;
+                }
+                if (row.Action == DirectResidualDisposition.ReturnAction) returns++;
+                else transfers++;
+            }
+            items.Add(valid
+                ? new(project.Id, project.Title, project.OccurredAtUtc, "reconciled", reconciled.Shares.Count, returns, transfers)
+                : new(project.Id, project.Title, project.OccurredAtUtc, "requires_review", null, null, null));
+        }
+        return Results.Ok(new OrganizationActivityPage<OrganizationStoppedEntry>(items, matches.Count > PageSize));
+    }
+
+    private static RecordedExecutionPayment? ParsePayment(string? json)
+    {
+        try { return JsonSerializer.Deserialize<RecordedExecutionPayment>(json ?? "null"); }
+        catch (JsonException) { return null; }
+    }
+
+    private static bool TryPage(int? page, out int offset)
+    {
+        var number = page ?? 1;
+        offset = 0;
+        if (number < 1 || number > int.MaxValue / PageSize) return false;
+        offset = (number - 1) * PageSize;
+        return true;
+    }
+}

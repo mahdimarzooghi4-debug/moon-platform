@@ -1,6 +1,8 @@
 import { lazy, Suspense, useLayoutEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import MobilePublicHeader from "../shared/MobilePublicHeader";
+const OperationalUnavailablePage = lazy(() => import("../features/operational-unavailable"));
+const MoonOwnFinancePage = lazy(() => import("../features/admin-panel/own-finance"));
 const CompanyRegistrationPage = lazy(() => import("../features/company-registration/LiveRegistration"));
 import StartupRegistrationPage from "../features/startup-registration";
 import AuthEntryPage from "../page";
@@ -45,7 +47,6 @@ const PrivacyPolicyPage = lazy(() => import("../privacy-policy"));
 const TermsPage = lazy(() => import("../terms"));
 const Article172GuidePage = lazy(() => import("../article-172-guide"));
 const CompanyCertificateUnavailablePage = lazy(() => import("../features/article-172/Unavailable").then(module => ({ default: module.CompanyCertificateUnavailable })));
-const EmdadCertificateUnavailablePage = lazy(() => import("../features/article-172/Unavailable").then(module => ({ default: module.EmdadCertificateUnavailable })));
 const SearchResultsPage = lazy(() => import("../search-results"));
 const SearchResultsInitialPage = lazy(() => import("../search-results/states/initial"));
 const SearchResultsLoadingPage = lazy(() => import("../search-results/states/loading"));
@@ -67,38 +68,30 @@ const ProjectDetailsPage = lazy(() => import("../features/projects/PublicProject
 
 const StartupPanelDashboardPage = lazy(() => import("../features/startup-panel"));
 const StartupPanelProjectsPage = lazy(() => import("../features/startup-panel/projects"));
+const StartupExecutionWorkspacePage = lazy(() => import("../features/startup-panel/execution-workspace"));
 const StartupProjectCreatePage = lazy(() => import("../features/startup-panel/project-create"));
 const StartupProjectSubmittedPage = lazy(() => import("../features/startup-panel/project-submitted"));
 const StartupProjectDetailPage = lazy(() => import("../features/startup-panel/project-detail"));
-const StartupProjectStagesPage = lazy(() => import("../features/startup-panel/project-stages"));
-const StartupProjectStageDetailPage = lazy(() => import("../features/startup-panel/project-stage-detail"));
-const StartupProjectStageReportPage = lazy(() => import("../features/startup-panel/project-stage-report"));
-const StartupProjectStageReportSubmittedPage = lazy(() => import("../features/startup-panel/project-stage-report-submitted"));
-const StartupProjectStageEvaluationPage = lazy(() => import("../features/startup-panel/project-stage-evaluation"));
-const StartupProjectStageFundReleasedPage = lazy(() => import("../features/startup-panel/project-stage-fund-released"));
-const StartupReportsPage = lazy(() => import("../features/startup-panel/reports"));
-const StartupReportDetailPage = lazy(() => import("../features/startup-panel/report-detail"));
 const StartupProfilePage = lazy(() => import("../features/startup-panel/profile"));
 const StartupProfileEditBasicPage = lazy(() => import("../features/startup-panel/profile-edit-basic"));
 const StartupProfileEditProductTeamPage = lazy(() => import("../features/startup-panel/profile-edit-product-team"));
 const StartupProfileEditImpactDocumentsPage = lazy(() => import("../features/startup-panel/profile-edit-impact-documents"));
-const StartupFinancingFeePage = lazy(() => import("../features/startup-panel/financing-fee"));
 const StartupSettingsPage = lazy(() => import("../features/startup-panel/settings"));
 
 const CompanyPanelDashboardPage = lazy(() => import("../features/company-panel"));
-const CompanyProjectsPage = lazy(() => import("../features/company-panel/projects"));
-const CompanyProjectDetailPage = lazy(() => import("../features/company-panel/project-detail"));
-const CompanyProjectParticipationPage = lazy(() => import("../features/company-panel/project-participation"));
-const CompanyPaymentSuccessPage = lazy(() => import("../features/company-panel/payment-success"));
-const CompanyPaymentReceiptPage = lazy(() => import("../features/company-panel/payment-receipt"));
-const CompanyParticipationsPage = lazy(() => import("../features/company-panel/participations"));
-const CompanyParticipationDetailPage = lazy(() => import("../features/company-panel/participation-detail"));
-const CompanyReportsPage = lazy(() => import("../features/company-panel/reports"));
-const CompanyReportDetailPage = lazy(() => import("../features/company-panel/report-detail"));
-const CompanyOrganizationAccountPage = lazy(() => import("../features/company-panel/account"));
-const CompanyEditOrganizationInfoPage = lazy(() => import("../features/company-panel/account-edit-organization"));
-const CompanyEditOrganizationRepresentativePage = lazy(() => import("../features/company-panel/account-edit-representative"));
-const CompanyEditTaxAndDocumentsPage = lazy(() => import("../features/company-panel/account-edit-tax-documents"));
+const CompanyProjectsPage = CompanyPanelDashboardPage;
+const CompanyProjectDetailPage = CompanyPanelDashboardPage;
+const CompanyProjectParticipationPage = CompanyPanelDashboardPage;
+const CompanyPaymentSuccessPage = CompanyPanelDashboardPage;
+const CompanyPaymentReceiptPage = CompanyPanelDashboardPage;
+const CompanyParticipationsPage = CompanyPanelDashboardPage;
+const CompanyParticipationDetailPage = CompanyPanelDashboardPage;
+const CompanyReportsPage = CompanyPanelDashboardPage;
+const CompanyReportDetailPage = CompanyPanelDashboardPage;
+const CompanyOrganizationAccountPage = CompanyPanelDashboardPage;
+const CompanyEditOrganizationInfoPage = CompanyPanelDashboardPage;
+const CompanyEditOrganizationRepresentativePage = CompanyPanelDashboardPage;
+const CompanyEditTaxAndDocumentsPage = CompanyPanelDashboardPage;
 
 const AdminPanelDashboardPage = lazy(() => import("../features/admin-panel"));
 const AdminUsersRolesPage = lazy(() => import("../features/admin-panel/users"));
@@ -109,54 +102,22 @@ const AdminOrganizationsPage = lazy(() => import("../features/admin-panel/organi
 const CompanyApplicationsPage = lazy(() => import("../features/admin-panel/company-applications"));
 const AdminOrganizationDetailPage = lazy(() => import("../features/admin-panel/organization-detail"));
 const AdminProjectsPage = lazy(() => import("../features/admin-panel/projects"));
-const AdminProjectDetailPage = lazy(() => import("../features/admin-panel/project-detail"));
-const AdminFundingPage = lazy(() => import("../features/admin-panel/funding"));
-const AdminFundingDetailPage = lazy(() => import("../features/admin-panel/funding-detail"));
-const AdminRevenuesPage = lazy(() => import("../features/admin-panel/revenues"));
-const AdminRevenueDetailPage = lazy(() => import("../features/admin-panel/revenue-detail"));
-const AdminReportsPage = lazy(() => import("../features/admin-panel/reports"));
-const AdminReportDetailPage = lazy(() => import("../features/admin-panel/report-detail"));
+const AdminProjectDetailPage = AdminProjectsPage;
 const AdminSupportPage = lazy(() => import("../features/admin-panel/support-requests"));
 const AdminContentManagementPage = lazy(() => import("../features/admin-panel/content"));
 const AdminSettingsPage = lazy(() => import("../features/admin-panel/settings"));
 const AdminAccessPolicyPage = lazy(() => import("../features/admin-panel/access-policy"));
+const PrincipalAppointmentsPage = lazy(() => import("../features/admin-panel/principal-appointments"));
 
 const CreativeHouseDashboardPage = lazy(() => import("../panels/creative-house"));
 const CreativeHouseStartupEvaluationsPage = lazy(() => import("../panels/creative-house/startup-evaluations/LiveStartupEvaluations"));
 const CreativeHouseProjectEvaluationsPage = lazy(() => import("../panels/creative-house/project-evaluations"));
-const CreativeHouseProjectEvaluationDetailPage = lazy(() => import("../panels/creative-house/project-evaluation-detail"));
-const CreativeHouseMilestoneEvaluationsPage = lazy(() => import("../panels/creative-house/milestone-evaluations"));
-const CreativeHouseMilestoneEvaluationDetailPage = lazy(() => import("../panels/creative-house/milestone-evaluation-detail"));
-const CreativeHouseReportsPage = lazy(() => import("../panels/creative-house/reports"));
-const CreativeHouseEvaluationHistoryPage = lazy(() => import("../panels/creative-house/evaluation-history"));
+const CreativeHouseProjectEvaluationDetailPage = CreativeHouseProjectEvaluationsPage;
 const CreativeHouseSettingsPage = lazy(() => import("../panels/creative-house/settings"));
-const CreativeHouseReportDetailPage = lazy(() => import("../panels/creative-house/report-detail"));
+const AinehDelegationPage = lazy(() => import("../panels/creative-house/delegation"));
 
-const FundManagerDashboardPage = lazy(() => import("../panels/fund-manager"));
-const FundManagerResourcesPage = lazy(() => import("../panels/fund-manager/resources"));
-const FundManagerResourceDetailPage = lazy(() => import("../panels/fund-manager/resource-detail"));
-const FundManagerInvestmentsPage = lazy(() => import("../panels/fund-manager/investments"));
-const FundManagerInvestmentDetailPage = lazy(() => import("../panels/fund-manager/investment-detail"));
-const FundManagerProfitReturnsPage = lazy(() => import("../panels/fund-manager/profit-returns"));
-const FundManagerProfitReturnDetailPage = lazy(() => import("../panels/fund-manager/profit-return-detail"));
-const FundManagerCycleReturnsPage = lazy(() => import("../panels/fund-manager/cycle-returns"));
-const FundManagerCycleReturnDetailPage = lazy(() => import("../panels/fund-manager/cycle-return-detail"));
-const FundManagerProfitSplitPage = lazy(() => import("../panels/fund-manager/profit-split"));
-const FundManagerProfitSplitDetailPage = lazy(() => import("../panels/fund-manager/profit-split-detail"));
-const FundManagerReportsPage = lazy(() => import("../panels/fund-manager/reports"));
 
-const EmdadDashboardPage = lazy(() => import("../panels/emdad"));
-const EmdadReleaseRequestsPage = lazy(() => import("../panels/emdad/release-requests"));
-const EmdadReleaseRequestDetailPage = lazy(() => import("../panels/emdad/release-requests/detail"));
-const EmdadReleaseSuccessPage = lazy(() => import("../panels/emdad/release-requests/success"));
-const EmdadPaymentHistoryPage = lazy(() => import("../panels/emdad/payment-history"));
-const EmdadPaymentDetailPage = lazy(() => import("../panels/emdad/payment-history/detail"));
-const EmdadFinancialReportsPage = lazy(() => import("../panels/emdad/financial-reports"));
-const EmdadFundSynergyPage = lazy(() => import("../panels/emdad/fund-synergy"));
-const EmdadFundSynergyAllocationPage = lazy(() => import("../panels/emdad/fund-synergy/allocation"));
-const EmdadFundSynergySuccessPage = lazy(() => import("../panels/emdad/fund-synergy/success"));
-const EmdadFundSynergyHistoryPage = lazy(() => import("../panels/emdad/fund-synergy-history"));
-const EmdadFundReturnsPage = lazy(() => import("../panels/emdad/fund-returns"));
+const OrganizationPanelPage = lazy(() => import("../panels/organization"));
 
 function lazyElement(Page: React.LazyExoticComponent<React.ComponentType>) {
   return (
@@ -184,7 +145,7 @@ function RoutedMobilePublicHeader() {
 
 export function AppRouter() {
   return (
-    <BrowserRouter>
+    <>
       <RoutedMobilePublicHeader />
       <Routes>
         <Route path="/" element={lazyElement(LandingPage)} />
@@ -273,14 +234,14 @@ export function AppRouter() {
         <Route path="/panel/startup/projects/new/step-3" element={lazyElement(StartupProjectCreatePage)} />
         <Route path="/panel/startup/projects/new/step-4" element={lazyElement(StartupProjectCreatePage)} />
         <Route path="/panel/startup/projects/submitted" element={lazyElement(StartupProjectSubmittedPage)} />
-        <Route path="/panel/startup/stages" element={lazyElement(StartupProjectStagesPage)} />
-        <Route path="/panel/startup/reports/:reportId" element={lazyElement(StartupReportDetailPage)} />
-        <Route path="/panel/startup/reports" element={lazyElement(StartupReportsPage)} />
+        <Route path="/panel/startup/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
+        <Route path="/panel/startup/reports/:reportId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/reports" element={lazyElement(StartupExecutionWorkspacePage)} />
         <Route path="/panel/startup/profile/edit/impact-documents" element={lazyElement(StartupProfileEditImpactDocumentsPage)} />
         <Route path="/panel/startup/profile/edit/product-team" element={lazyElement(StartupProfileEditProductTeamPage)} />
         <Route path="/panel/startup/profile/edit" element={lazyElement(StartupProfileEditBasicPage)} />
         <Route path="/panel/startup/profile" element={lazyElement(StartupProfilePage)} />
-        <Route path="/panel/startup/financing-fee" element={lazyElement(StartupFinancingFeePage)} />
+        <Route path="/panel/startup/financing-fee" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/startup/settings" element={lazyElement(StartupSettingsPage)} />
 
         <Route path="/panel/company" element={lazyElement(CompanyPanelDashboardPage)} />
@@ -307,19 +268,23 @@ export function AppRouter() {
         <Route path="/panel/admin/users/:userId" element={lazyElement(AdminUserDetailPage)} />
         <Route path="/panel/admin/users" element={lazyElement(AdminUsersRolesPage)} />
         <Route path="/panel/admin/organizations/:organizationId" element={lazyElement(AdminOrganizationDetailPage)} />
+        <Route path="/panel/admin/companies" element={lazyElement(AdminOrganizationsPage)} />
+        <Route path="/panel/admin/startups" element={lazyElement(AdminOrganizationsPage)} />
         <Route path="/panel/admin/organizations" element={lazyElement(AdminOrganizationsPage)} />
         <Route path="/panel/admin/company-applications" element={lazyElement(CompanyApplicationsPage)} />
         <Route path="/panel/admin/projects/:projectId" element={lazyElement(AdminProjectDetailPage)} />
         <Route path="/panel/admin/projects" element={lazyElement(AdminProjectsPage)} />
-        <Route path="/panel/admin/funding/:fundingId" element={lazyElement(AdminFundingDetailPage)} />
-        <Route path="/panel/admin/funding" element={lazyElement(AdminFundingPage)} />
-        <Route path="/panel/admin/revenues/:revenueId" element={lazyElement(AdminRevenueDetailPage)} />
-        <Route path="/panel/admin/revenues" element={lazyElement(AdminRevenuesPage)} />
-        <Route path="/panel/admin/reports/:reportId" element={lazyElement(AdminReportDetailPage)} />
-        <Route path="/panel/admin/reports" element={lazyElement(AdminReportsPage)} />
+        <Route path="/panel/admin/funding/:fundingId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/funding" element={lazyElement(AdminProjectsPage)} />
+        <Route path="/panel/admin/revenues/:revenueId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/revenues" element={lazyElement(MoonOwnFinancePage)} />
+        <Route path="/panel/admin/fund" element={lazyElement(MoonOwnFinancePage)} />
+        <Route path="/panel/admin/reports/:reportId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/reports" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/admin/support-requests" element={lazyElement(AdminSupportPage)} />
         <Route path="/panel/admin/content" element={lazyElement(AdminContentManagementPage)} />
         <Route path="/panel/admin/settings/access-policy" element={lazyElement(AdminAccessPolicyPage)} />
+        <Route path="/panel/admin/settings/principal-appointments" element={lazyElement(PrincipalAppointmentsPage)} />
         <Route path="/panel/admin/settings" element={lazyElement(AdminSettingsPage)} />
 
         <Route path="/panel/creative-house" element={lazyElement(CreativeHouseDashboardPage)} />
@@ -327,49 +292,56 @@ export function AppRouter() {
         <Route path="/panel/creative-house/startup-evaluations/detail" element={<Navigate to="/panel/creative-house/startup-evaluations" replace />} />
         <Route path="/panel/creative-house/project-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/project-evaluations/detail" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
-        <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(CreativeHouseMilestoneEvaluationsPage)} />
-        <Route path="/panel/creative-house/milestone-evaluations/detail" element={lazyElement(CreativeHouseMilestoneEvaluationDetailPage)} />
-        <Route path="/panel/creative-house/reports" element={lazyElement(CreativeHouseReportsPage)} />
-        <Route path="/panel/creative-house/evaluation-history" element={lazyElement(CreativeHouseEvaluationHistoryPage)} />
+        <Route path="/panel/creative-house/project-evaluations/:projectId" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
+        <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
+        <Route path="/panel/creative-house/milestone-evaluations/detail" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/creative-house/reports" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
+        <Route path="/panel/creative-house/evaluation-history" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/settings" element={lazyElement(CreativeHouseSettingsPage)} />
-        <Route path="/panel/creative-house/reports/detail" element={lazyElement(CreativeHouseReportDetailPage)} />
+        <Route path="/panel/creative-house/delegation" element={lazyElement(AinehDelegationPage)} />
+        <Route path="/panel/creative-house/reports/detail" element={lazyElement(OperationalUnavailablePage)} />
 
-        <Route path="/panel/fund-manager" element={lazyElement(FundManagerDashboardPage)} />
-        <Route path="/panel/fund-manager/resources" element={lazyElement(FundManagerResourcesPage)} />
-        <Route path="/panel/fund-manager/resources/detail" element={lazyElement(FundManagerResourceDetailPage)} />
-        <Route path="/panel/fund-manager/investments" element={lazyElement(FundManagerInvestmentsPage)} />
-        <Route path="/panel/fund-manager/investments/detail" element={lazyElement(FundManagerInvestmentDetailPage)} />
-        <Route path="/panel/fund-manager/profit-returns" element={lazyElement(FundManagerProfitReturnsPage)} />
-        <Route path="/panel/fund-manager/profit-returns/detail" element={lazyElement(FundManagerProfitReturnDetailPage)} />
-        <Route path="/panel/fund-manager/cycle-returns" element={lazyElement(FundManagerCycleReturnsPage)} />
-        <Route path="/panel/fund-manager/cycle-returns/detail" element={lazyElement(FundManagerCycleReturnDetailPage)} />
-        <Route path="/panel/fund-manager/profit-split" element={lazyElement(FundManagerProfitSplitPage)} />
-        <Route path="/panel/fund-manager/profit-split/detail" element={lazyElement(FundManagerProfitSplitDetailPage)} />
-        <Route path="/panel/fund-manager/reports" element={lazyElement(FundManagerReportsPage)} />
+        <Route path="/panel/fund-manager" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/*" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/resources" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/resources/detail" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/investments" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/investments/detail" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/profit-returns" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/profit-returns/detail" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/cycle-returns" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/cycle-returns/detail" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/profit-split" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/profit-split/detail" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/fund-manager/reports" element={lazyElement(OperationalUnavailablePage)} />
 
-        <Route path="/panel/emdad" element={lazyElement(EmdadDashboardPage)} />
-        <Route path="/panel/emdad/release-requests" element={lazyElement(EmdadReleaseRequestsPage)} />
-        <Route path="/panel/emdad/release-requests/detail" element={lazyElement(EmdadReleaseRequestDetailPage)} />
-        <Route path="/panel/emdad/release-requests/success" element={lazyElement(EmdadReleaseSuccessPage)} />
-        <Route path="/panel/emdad/article172-approvals" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/article172-approvals/detail" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/article172-approvals/success" element={lazyElement(EmdadCertificateUnavailablePage)} />
-        <Route path="/panel/emdad/payment-history" element={lazyElement(EmdadPaymentHistoryPage)} />
-        <Route path="/panel/emdad/payment-history/detail" element={lazyElement(EmdadPaymentDetailPage)} />
-        <Route path="/panel/emdad/financial-reports" element={lazyElement(EmdadFinancialReportsPage)} />
-        <Route path="/panel/emdad/fund-synergy" element={lazyElement(EmdadFundSynergyPage)} />
-        <Route path="/panel/emdad/fund-synergy/allocation" element={lazyElement(EmdadFundSynergyAllocationPage)} />
-        <Route path="/panel/emdad/fund-synergy/success" element={lazyElement(EmdadFundSynergySuccessPage)} />
-        <Route path="/panel/emdad/fund-synergy/history" element={lazyElement(EmdadFundSynergyHistoryPage)} />
-        <Route path="/panel/emdad/fund-returns" element={lazyElement(EmdadFundReturnsPage)} />
+        <Route path="/panel/organization" element={lazyElement(OrganizationPanelPage)} />
+        <Route path="/panel/organization/:section" element={lazyElement(OrganizationPanelPage)} />
+        <Route path="/panel/emdad/fund-payments" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/*" element={<Navigate to="/panel/organization/unavailable" replace />} />
+        <Route path="/panel/emdad" element={<Navigate to="/panel/organization" replace />} />
+        <Route path="/panel/emdad/release-requests" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests/detail" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests/success" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/article172-approvals" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/article172-approvals/detail" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/article172-approvals/success" element={<Navigate to="/panel/organization/certificates" replace />} />
+        <Route path="/panel/emdad/payment-history" element={<Navigate to="/panel/organization/transactions" replace />} />
+        <Route path="/panel/emdad/payment-history/detail" element={<Navigate to="/panel/organization/transactions" replace />} />
+        <Route path="/panel/emdad/financial-reports" element={<Navigate to="/panel/organization/reports" replace />} />
+        <Route path="/panel/emdad/fund-synergy" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/allocation" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/success" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-synergy/history" element={<Navigate to="/panel/organization/retired-fund" replace />} />
+        <Route path="/panel/emdad/fund-returns" element={<Navigate to="/panel/organization/retired-fund" replace />} />
 
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/fund-released" element={lazyElement(StartupProjectStageFundReleasedPage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/evaluation/approved" element={lazyElement(StartupProjectStageEvaluationPage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/submitted" element={lazyElement(StartupProjectStageReportSubmittedPage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report" element={lazyElement(StartupProjectStageReportPage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/in-progress" element={lazyElement(StartupProjectStageDetailPage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId" element={lazyElement(StartupProjectStageDetailPage)} />
-        <Route path="/panel/startup/projects/:projectId/stages" element={lazyElement(StartupProjectStagesPage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/fund-released" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/evaluation/approved" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/submitted" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/in-progress" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
         <Route path="/panel/startup/projects/:projectId" element={lazyElement(StartupProjectDetailPage)} />
 
         <Route path="/projects" element={lazyElement(ProjectsPage)} />
@@ -380,6 +352,6 @@ export function AppRouter() {
         <Route path="/projects/:projectId" element={lazyElement(ProjectDetailsPage)} />
         <Route path="*" element={lazyElement(NotFoundPage)} />
       </Routes>
-    </BrowserRouter>
+    </>
   );
 }
