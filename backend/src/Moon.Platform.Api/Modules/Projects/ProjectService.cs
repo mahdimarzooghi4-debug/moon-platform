@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Evaluations;
+using Moon.Platform.Api.Modules.Identity;
 
 namespace Moon.Platform.Api.Modules.Projects;
 
@@ -61,6 +62,10 @@ public interface IProjectService
         string correlationId,
         string? ipAddress,
         CancellationToken cancellationToken = default);
+
+    Task<ProjectOperationResult> SubmitCompletePlanAsync(
+        Guid projectId, Guid expectedVersionId, string actorSubject, string correlationId,
+        string? ipAddress, CancellationToken cancellationToken = default);
 
     Task<ProjectOperationResult> PublishAsync(
         Guid projectId,
@@ -204,7 +209,8 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             return validation;
         }
 
-        var project = await dbContext.Projects.SingleOrDefaultAsync(x => x.Id == projectId, cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var project = await LockProjectAsync(projectId, cancellationToken);
         if (project is null)
         {
             return ProjectOperationResult.Failure("project_not_found", "Project was not found.");
@@ -219,8 +225,6 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         {
             return ProjectOperationResult.Failure("project_version_locked", "Only draft projects can receive a new version.");
         }
-
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
 
         var currentVersion = await dbContext.ProjectVersions.SingleAsync(
             x => x.ProjectId == project.Id && x.VersionNumber == project.CurrentVersionNumber,
@@ -270,14 +274,24 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         return ProjectOperationResult.Success(await BuildViewAsync(project, cancellationToken));
     }
 
-    public async Task<ProjectOperationResult> SubmitAsync(
-        Guid projectId,
-        string actorSubject,
-        string correlationId,
-        string? ipAddress,
-        CancellationToken cancellationToken = default)
+    // Historical internal workflow retained for existing regression fixtures.
+    // The authenticated HTTP endpoint exclusively uses SubmitCompletePlanAsync.
+    public Task<ProjectOperationResult> SubmitAsync(
+        Guid projectId, string actorSubject, string correlationId, string? ipAddress,
+        CancellationToken cancellationToken = default) =>
+        SubmitCoreAsync(projectId, null, false, actorSubject, correlationId, ipAddress, cancellationToken);
+
+    public Task<ProjectOperationResult> SubmitCompletePlanAsync(
+        Guid projectId, Guid expectedVersionId, string actorSubject, string correlationId,
+        string? ipAddress, CancellationToken cancellationToken = default) =>
+        SubmitCoreAsync(projectId, expectedVersionId, true, actorSubject, correlationId, ipAddress, cancellationToken);
+
+    private async Task<ProjectOperationResult> SubmitCoreAsync(
+        Guid projectId, Guid? expectedVersionId, bool requireCompletePlan, string actorSubject,
+        string correlationId, string? ipAddress, CancellationToken cancellationToken)
     {
-        var project = await dbContext.Projects.SingleOrDefaultAsync(x => x.Id == projectId, cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var project = await LockProjectAsync(projectId, cancellationToken);
         if (project is null)
         {
             return ProjectOperationResult.Failure("project_not_found", "Project was not found.");
@@ -293,11 +307,19 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             return ProjectOperationResult.Failure("project_invalid_state", "Only draft projects can be submitted.");
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
-
         var currentVersion = await dbContext.ProjectVersions.SingleAsync(
             x => x.ProjectId == project.Id && x.VersionNumber == project.CurrentVersionNumber,
             cancellationToken);
+        if (requireCompletePlan)
+        {
+            // Read PostgreSQL's persisted jsonb representation, even if this context tracked the draft.
+            await dbContext.Entry(currentVersion).ReloadAsync(cancellationToken);
+            if (currentVersion.Id != expectedVersionId)
+                return ProjectOperationResult.Failure("project_version_changed", "The reviewed draft version has changed.");
+            var error = CompleteProjectPlan.Validate(currentVersion);
+            if (error is not null)
+                return ProjectOperationResult.Failure("project_plan_incomplete", error);
+        }
         if (!currentVersion.IsLocked)
         {
             currentVersion.IsLocked = true;
@@ -323,6 +345,8 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
                 project.SubmittedAtUtc,
                 project.CurrentVersionNumber,
                 currentVersion.IsLocked,
+                VersionId = currentVersion.Id,
+                PlanDigest = requireCompletePlan ? ProjectPlanFingerprint.Compute(currentVersion) : null,
                 currentVersion.FundingTargetMinor,
                 currentVersion.FundingTargetCurrency
             }),
@@ -469,6 +493,10 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         return result;
     }
 
+    private Task<Project?> LockProjectAsync(Guid projectId, CancellationToken cancellationToken) =>
+        dbContext.Projects.FromSqlInterpolated($"SELECT * FROM moon.projects WHERE \"Id\" = {projectId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+
     private async Task<bool> HasActiveOrganizationAccessAsync(
         string actorSubject,
         Guid organizationId,
@@ -478,11 +506,15 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             from membership in dbContext.Memberships.AsNoTracking()
             join user in dbContext.Users.AsNoTracking() on membership.UserId equals user.Id
             join organization in dbContext.Organizations.AsNoTracking() on membership.OrganizationId equals organization.Id
+            join role in dbContext.Roles.AsNoTracking() on membership.RoleId equals role.Id
             where user.ExternalSubject == actorSubject
                   && user.IsActive
                   && membership.OrganizationId == organizationId
                   && membership.IsActive
                   && organization.Status == "active"
+                  && organization.Type == "startup"
+                  && role.Id == SystemRoles.StartupId
+                  && role.Code == SystemRoles.Startup
             select membership.Id)
             .AnyAsync(cancellationToken);
     }
