@@ -118,6 +118,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/keycloak/sms-login/**/pom.xml
       - name: Compile provider against Keycloak 26.7.3
         run: |
           set -euo pipefail
@@ -155,6 +157,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/keycloak/sms-login/**/pom.xml
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'
@@ -174,6 +178,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/keycloak/sms-login/**/pom.xml
       - name: Build optimized provider image (no production transfer)
         run: |
           set -euo pipefail

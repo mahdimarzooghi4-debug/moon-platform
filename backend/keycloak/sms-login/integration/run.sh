@@ -19,7 +19,21 @@ chmod 644 "$fixture/trust.p12" "$fixture/sms.crt"
 cp "$root/integration/mock_sms.py" "$fixture/mock_sms.py"
 python "$root/integration/make_realm.py" "$root/../moon-realm-production.json" "$fixture/moon-realm.json"
 chmod 644 "$fixture/moon-realm.json"
-mvn -B -q -f "$root/pom.xml" -Dmaven.test.skip=true package
+# Retry only recognized Maven Central throttling; never suppress build failures.
+for attempt in 1 2 3; do
+  if mvn -B -U -q -f "$root/pom.xml" -Dmaven.test.skip=true package >"$fixture/maven-build.log" 2>&1; then
+    cat "$fixture/maven-build.log"
+    break
+  else
+    status=$?
+    cat "$fixture/maven-build.log"
+    if [ "$attempt" -eq 3 ] || ! grep -Eqi 'HTTP Status: 429|status code: 429|429 Too Many Requests' "$fixture/maven-build.log"; then
+      exit "$status"
+    fi
+    echo "Maven Central rate limited; retry $((attempt + 1))/3" >&2
+    sleep "$((attempt * 30))"
+  fi
+done
 jar="$root/target/moon-sms-login-1.0.0.jar"
 chmod a+r "$jar"
 docker build -t moon-platform/keycloak:ci-browser "$root"
