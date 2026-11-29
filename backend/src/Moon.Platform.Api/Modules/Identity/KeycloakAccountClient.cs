@@ -147,6 +147,14 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         {return false;}
     }
 
+    // Resolve the currently enabled company account, not a historical application number alone.
+    public async Task<string?> ReadCompanyNotificationMobileAsync(string subject,CancellationToken ct)
+    {
+        if(!await VerifyRoleAsync(subject,SystemRoles.Company,true,ct))return null;
+        var mobiles=await GetRegisteredMobilesAsync([subject],ct);
+        return mobiles.TryGetValue(subject,out var mobile)?mobile:null;
+    }
+
     public Task<string?> ReadEligibleMobileAsync(string subject,CancellationToken ct) =>
         ReadVerifiedMobileAsync(subject,null,SystemRoles.SystemAdmin,ct);
 

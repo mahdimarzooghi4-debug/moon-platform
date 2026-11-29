@@ -158,6 +158,8 @@ if (builder.Environment.IsDevelopment()
     builder.Services.AddScoped<ReportNotificationPreparation>();
     if (builder.Configuration.GetValue<bool>("Reports:NotificationPreparationEnabled"))
         builder.Services.AddHostedService<ReportNotificationPreparationWorker>();
+    if (builder.Configuration.GetValue<bool>("ExternalServices:Sms:ReportNotificationsEnabled"))
+        builder.Services.AddHostedService<ReportSmsDispatcher>();
 }
 if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
     builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
