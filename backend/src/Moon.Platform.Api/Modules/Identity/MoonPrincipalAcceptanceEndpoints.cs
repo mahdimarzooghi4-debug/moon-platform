@@ -19,22 +19,9 @@ public static class MoonPrincipalAcceptanceEndpoints
             HttpContext http,MoonDbContext db,IConfiguration configuration,KeycloakAccountClient keycloak,CancellationToken ct)=>
             AcceptAsync(organizationId,input,caller,http,db,configuration,keycloak,ct));
     }
-    private static MoonOwnerAppointmentBinding? Binding(IConfiguration configuration)
-    {
-        // Disabled by default; no fallback key. A separate owner-controlled
-        // secret provisioning and activation process must supply the same key.
-        if(!string.Equals(configuration["MoonOwnerPrincipal:AcceptanceEnabled"],"true",StringComparison.OrdinalIgnoreCase)
-            ||configuration["MoonOwnerPrincipal:BindingKeyBase64"] is not {Length:>=44 and <=88} encoded)return null;
-        byte[] key;
-        try{key=Convert.FromBase64String(encoded);}
-        catch(FormatException){return null;}
-        try
-        {
-            return key.Length>=32&&key.Length<=64&&Convert.ToBase64String(key)==encoded
-                ?new MoonOwnerAppointmentBinding(key):null;
-        }
-        finally{CryptographicOperations.ZeroMemory(key);}
-    }
+    private static MoonOwnerAppointmentBinding? Binding(IConfiguration configuration) =>
+        MoonOwnerPrivateCommand.ReadBinding(configuration, "MoonOwnerPrincipal:AcceptanceEnabled");
+
     private static async Task<AppUser?> OwnUser(ClaimsPrincipal caller,MoonDbContext db,CancellationToken ct)
     {
         if(caller.Identity?.IsAuthenticated!=true||!caller.HasClaim("roles",SystemRoles.SystemAdmin))return null;

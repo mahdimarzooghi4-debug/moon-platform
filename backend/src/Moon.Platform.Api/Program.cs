@@ -26,7 +26,10 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
-var builder = WebApplication.CreateBuilder(args);
+// Private one-shot operator process, never a public HTTP route.
+// Strip the exact mode argument before configuration parsing.
+var ownerCommandMode = args.Length == 1 && args[0] == "--moon-owner-command";
+var builder = WebApplication.CreateBuilder(ownerCommandMode ? [] : args);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
@@ -254,6 +257,18 @@ builder.Services.AddOpenTelemetry()
     });
 
 var app = builder.Build();
+
+if (ownerCommandMode)
+{
+    // No host start, worker start, automatic migration or production deployment.
+    await using var ownerScope = app.Services.CreateAsyncScope();
+    var result = await MoonOwnerPrivateCommand.RunAsync(
+        ownerScope.ServiceProvider.GetRequiredService<MoonDbContext>(),
+        ownerScope.ServiceProvider.GetRequiredService<KeycloakAccountClient>(),
+        builder.Configuration, Console.In, Console.Out, TimeProvider.System, CancellationToken.None);
+    Environment.ExitCode = result;
+    return;
+}
 
 if (builder.Configuration.GetValue<bool>("Database:MigrateOnly"))
 {
