@@ -7,6 +7,8 @@ type LifecycleReport = {
   canSubmit: boolean; canApprove: boolean; canReject: boolean;
 };
 
+type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
+
 type Lifecycle = {
   projectId: string;
   title: string;
@@ -19,6 +21,7 @@ type Lifecycle = {
   reports: LifecycleReport[];
   reportVersionId?: string;
   reportPlanDigest?: string;
+  executionActions?: ExecutionActions;
 };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -91,6 +94,8 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
       {data.stoppedAtUtc && <><dt>تاریخ توقف</dt><dd>{date.format(new Date(data.stoppedAtUtc))}</dd></>}
       {data.completedAtUtc && <><dt>تاریخ پایان اجرا</dt><dd>{date.format(new Date(data.completedAtUtc))}</dd></>}
     </dl>
+    {data.executionActions && <ProjectExecutionForm projectId={projectId} actions={data.executionActions}
+      onComplete={() => setAttempt(value => value + 1)} />}
     {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>
       {data.reports.map(report => <li key={report.stage ?? "final"}>
         {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
@@ -178,6 +183,80 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
     </>}
     <button type="submit" disabled={busy || (!report.canSubmit && (!report.reportId || !report.reportDigest))}>
       {busy ? "در حال بررسی…" : report.canSubmit ? "ارسال گزارش" : "ثبت نتیجهٔ بررسی"}
+    </button>
+    {message && <p role="alert">{message}</p>}
+  </form>;
+}
+
+function ProjectExecutionForm({ projectId, actions, onComplete }: {
+  projectId: string; actions: ExecutionActions; onComplete: () => void;
+}) {
+  const [operation, setOperation] = useState<"start" | "stop">(actions.canStart ? "start" : "stop");
+  const [officialStartDate, setOfficialStartDate] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || (operation === "stop" && !confirmed)) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error("access");
+      const path = `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/${operation}`;
+      const response = await fetch(base + path, {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify({
+          versionId: actions.versionId, planDigest: actions.planDigest, associationId: actions.associationId,
+          commandId: crypto.randomUUID(), ...(operation === "start" ? { officialStartDate } : { reason: reason.trim() }),
+        }),
+      });
+      if (response.status === 403) throw new Error("access");
+      if (response.status === 503) throw new Error("evidence");
+      if (!response.ok) {
+        const error = await response.json() as { code?: string };
+        throw new Error(error.code ?? "failed");
+      }
+      onComplete();
+    } catch (error) {
+      const messages: Record<string, string> = {
+        access: "اختیار ثبت این اقدام تأیید نشد.",
+        evidence: "منبع مستندات این اقدام در دسترس نیست.",
+        start_evidence_not_verified: "مستندات مجوز شروع تأیید نشد.",
+        stoppage_evidence_not_verified: "مستندات توقف تأیید نشد.",
+        project_already_closed: "پروندهٔ اجرایی پروژه بسته شده است.",
+        start_or_stop_already_recorded: "مجوز شروع یا تصمیم توقف قبلاً ثبت شده است.",
+      };
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت انجام نشد. وضعیت و مستندات پروژه را بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form onSubmit={submit}>
+    <h3>اقدام اجرایی آینه</h3>
+    {actions.canStart && actions.canStop && <label>اقدام
+      <select value={operation} onChange={event => {
+        setOperation(event.target.value === "stop" ? "stop" : "start");
+        setConfirmed(false);
+      }}>
+        <option value="start">صدور مجوز شروع</option>
+        <option value="stop">ثبت توقف قطعی</option>
+      </select>
+    </label>}
+    {operation === "start" ? <label>تاریخ رسمی شروع
+      <input type="date" required value={officialStartDate} onChange={event => setOfficialStartDate(event.target.value)} />
+    </label> : <>
+      <label>دلیل توقف<textarea required maxLength={4000} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <label><input type="checkbox" required checked={confirmed}
+        onChange={event => setConfirmed(event.target.checked)} /> تأیید می‌کنم توقف پروژه قطعی است.</label>
+    </>}
+    <button type="submit" disabled={busy || (operation === "stop" && !confirmed)}>
+      {busy ? "در حال بررسی…" : operation === "start" ? "ثبت مجوز شروع" : "ثبت توقف قطعی"}
     </button>
     {message && <p role="alert">{message}</p>}
   </form>;

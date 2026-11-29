@@ -291,10 +291,23 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 var stopCmd=new StopProjectCommand(project.Id,version.Id,digest,association.AssociationId,"Fixture stop",Guid.NewGuid());
                 var stopProof=new VerifiedStoppageProof(reviewer.ExternalSubject,version.Id,digest,association.AssociationId,
                     association.RegisteredOrganizationId,"fixture-only-stop",Guid.NewGuid(),new string('8',64));
-                StopProjectResult stopped;
-                await using(var writer=Db())
-                    stopped=await new ProjectStoppageCommands(writer,new StopFixture(stopProof)).ExecuteAsync(principalCaller,stopCmd);
-                Assert.Equal("applied",stopped.Code);
+                using var stopPanelServices = new ServiceCollection().AddSingleton<IProjectStoppageAdmission>(new StopFixture(stopProof))
+                    .BuildServiceProvider();
+                await using (var writer = Db())
+                {
+                    var context = new DefaultHttpContext { RequestServices = stopPanelServices };
+                    var before = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller, context, writer, default);
+                    Assert.True(Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(before).Value)
+                        .ExecutionActions?.CanStop == true);
+                    var stoppedFromPanel = await ProjectLifecyclePanelEndpoints.StopAsync(project.Id,
+                        new(stopCmd.ExpectedVersionId, stopCmd.ExpectedPlanDigest, stopCmd.ExpectedAssociationId, stopCmd.Reason, stopCmd.CommandId),
+                        principalCaller, context, writer, default);
+                    Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(stoppedFromPanel).StatusCode);
+                    var after = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller, context, writer, default);
+                    Assert.Null(Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(after).Value).ExecutionActions);
+                }
+                var stopAudit = await db.AuditEvents.AsNoTracking().SingleAsync(x => x.Action == "execution.project.stopped");
+                var stopped = new StopProjectResult("applied", stopAudit.Id);
                 await using (var writer = Db())
                 {
                     var organizationCaller = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
@@ -644,8 +657,26 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     .ExecuteAsync(principalCaller,startCmd);
             }
             Assert.Equal("funding_closure_unverified",(await Start(startProof with {FundingClosureAuditId=Guid.NewGuid()})).Code);
-            var started=await Start(startProof);
-            Assert.Equal("applied",started.Code);
+            using (var startPanelServices = new ServiceCollection().AddSingleton<IProjectStartAdmission>(new StartFixture(startProof))
+                .BuildServiceProvider())
+            using (var noStartEvidence = new ServiceCollection().BuildServiceProvider())
+            await using (var writer = Db())
+            {
+                var context = new DefaultHttpContext { RequestServices = startPanelServices };
+                var fromPanel = new StartProjectFromPanel(startCmd.ExpectedVersionId, startCmd.ExpectedPlanDigest,
+                    startCmd.ExpectedAssociationId, startCmd.OfficialStartDate, startCmd.CommandId);
+                var blocked = await ProjectLifecyclePanelEndpoints.StartAsync(project.Id, fromPanel, principalCaller,
+                    new DefaultHttpContext { RequestServices = noStartEvidence }, writer, default);
+                Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsAssignableFrom<IStatusCodeHttpResult>(blocked).StatusCode);
+                var before = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller, context, writer, default);
+                Assert.True(Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(before).Value)
+                    .ExecutionActions?.CanStart == true);
+                var startResponse = await ProjectLifecyclePanelEndpoints.StartAsync(project.Id, fromPanel, principalCaller,
+                    context, writer, default);
+                Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(startResponse).StatusCode);
+            }
+            var startAudit = await db.AuditEvents.AsNoTracking().SingleAsync(x => x.Action == "execution.start.authorized");
+            var started = new ProjectStartAuthorizationResult("applied", startAudit.Id);
             var paymentIdentity=new ExecutionPaymentIdentity(project.Id,startCmd.ExpectedVersionId,startCmd.ExpectedPlanDigest,
                 association.AssociationId,association.RegisteredOrganizationId,started.AuthorizationAuditId!.Value);
             var advance=new AuthorizeAdvanceCommand(paymentIdentity,Guid.NewGuid(),null,50000,Guid.NewGuid());

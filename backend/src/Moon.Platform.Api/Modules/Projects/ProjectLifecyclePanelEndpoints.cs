@@ -16,9 +16,12 @@ public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, 
     string ReportDigest, int ExpectedRevision, Guid CommandId);
 public sealed record ProjectReportReview(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason);
+public sealed record StartProjectFromPanel(Guid VersionId, string PlanDigest, Guid AssociationId, DateOnly OfficialStartDate, Guid CommandId);
+public sealed record StopProjectFromPanel(Guid VersionId, string PlanDigest, Guid AssociationId, string Reason, Guid CommandId);
+public sealed record ProjectExecutionActions(Guid VersionId, string PlanDigest, Guid AssociationId, bool CanStart, bool CanStop);
 public sealed record ProjectLifecycleView(Guid ProjectId, string Title, string Status, string FundingStatus, string? ReceivingOrganization,
     DateTimeOffset? StartedAtUtc, DateTimeOffset? StoppedAtUtc, DateTimeOffset? CompletedAtUtc,
-    IReadOnlyList<ProjectLifecycleReport> Reports, Guid? ReportVersionId = null, string? ReportPlanDigest = null);
+    IReadOnlyList<ProjectLifecycleReport> Reports, Guid? ReportVersionId = null, string? ReportPlanDigest = null, ProjectExecutionActions? ExecutionActions = null);
 public sealed record AinehFollowupItem(Guid ProjectId, string Title, string StartupName);
 public sealed record AinehFollowupPage(IReadOnlyList<AinehFollowupItem> Items, bool HasNextPage);
 
@@ -36,6 +39,10 @@ public static class ProjectLifecyclePanelEndpoints
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}", ReadAinehAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapGet("/api/v1/creative-house/project-followup", ListAinehAsync).RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/start", StartAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/stop", StopAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapPost("/api/v1/startup-panel/projects/{projectId:guid}/reports", SubmitReportAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/review", ReviewReportAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
@@ -48,7 +55,7 @@ public static class ProjectLifecyclePanelEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await new ScopedCapabilityService(db).AuthorizeStartupReportAsync(caller, projectId, ct))
             return Results.Forbid();
-        return await ReadAsync(db, projectId, true, caller, Admission(context) is not null, ct);
+        return await ReadAsync(db, projectId, true, caller, Admission<IRecordedReportAdmission>(context) is not null, false, false, ct);
     }
 
     public static async Task<IResult> ReadAinehAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context,
@@ -57,8 +64,45 @@ public static class ProjectLifecyclePanelEndpoints
         context.Response.Headers.CacheControl = "no-store";
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         if (!await CanReadAinehAsync(db, caller, ct)) return Results.Forbid();
-        return await ReadAsync(db, projectId, false, caller, Admission(context) is not null, ct);
+        return await ReadAsync(db, projectId, false, caller, Admission<IRecordedReportAdmission>(context) is not null,
+            Admission<IProjectStartAdmission>(context) is not null, Admission<IProjectStoppageAdmission>(context) is not null, ct);
     }
+
+    public static async Task<IResult> StartAsync(Guid projectId, StartProjectFromPanel input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!await CanReadAinehAsync(db, caller, ct)) return Results.Forbid();
+        var admission = Admission<IProjectStartAdmission>(context);
+        if (admission is null) return EvidenceUnavailable("start_evidence_unavailable");
+        var result = await new ProjectStartAuthorizationCommands(db, admission).ExecuteAsync(caller,
+            new(projectId, input.VersionId, input.PlanDigest, input.AssociationId, input.OfficialStartDate, input.CommandId), ct);
+        return ExecutionResult(result.Code, "invalid_start_command");
+    }
+
+    public static async Task<IResult> StopAsync(Guid projectId, StopProjectFromPanel input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!await CanReadAinehAsync(db, caller, ct)) return Results.Forbid();
+        var admission = Admission<IProjectStoppageAdmission>(context);
+        if (admission is null) return EvidenceUnavailable("stoppage_evidence_unavailable");
+        var result = await new ProjectStoppageCommands(db, admission).ExecuteAsync(caller,
+            new(projectId, input.VersionId, input.PlanDigest, input.AssociationId, input.Reason, input.CommandId), ct);
+        return ExecutionResult(result.Code, "invalid_stop_command");
+    }
+
+    private static IResult EvidenceUnavailable(string code) =>
+        Results.Json(new { code }, statusCode: StatusCodes.Status503ServiceUnavailable);
+
+    private static IResult ExecutionResult(string code, string invalidCode) => code switch
+    {
+        "applied" => Results.Ok(new { code }),
+        "aineh_authority_required" => Results.Forbid(),
+        "project_not_found" => Results.NotFound(new { code }),
+        _ when code == invalidCode => Results.BadRequest(new { code }),
+        _ => Results.Conflict(new { code }),
+    };
 
     public static Task<IResult> SubmitReportAsync(Guid projectId, ProjectReportSubmission input, ClaimsPrincipal caller,
         HttpContext context, MoonDbContext db, CancellationToken ct) =>
@@ -73,9 +117,9 @@ public static class ProjectLifecyclePanelEndpoints
             input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason),
             SystemRoles.ProductOwner, caller, context, db, ct);
 
-    private static IRecordedReportAdmission? Admission(HttpContext context)
+    private static T? Admission<T>(HttpContext context) where T : class
     {
-        var providers = context.RequestServices?.GetServices<IRecordedReportAdmission>().Take(2).ToArray();
+        var providers = context.RequestServices?.GetServices<T>().Take(2).ToArray();
         return providers is { Length: 1 } ? providers[0] : null;
     }
 
@@ -84,7 +128,7 @@ public static class ProjectLifecyclePanelEndpoints
     {
         context.Response.Headers.CacheControl = "no-store";
         if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", role)) return Results.Forbid();
-        var admission = Admission(context);
+        var admission = Admission<IRecordedReportAdmission>(context);
         if (admission is null)
             return Results.Json(new { code = "report_evidence_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
 
@@ -128,7 +172,7 @@ public static class ProjectLifecyclePanelEndpoints
         && await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct);
 
     private static async Task<IResult> ReadAsync(MoonDbContext db, Guid projectId, bool includeDraft,
-        ClaimsPrincipal caller, bool admissionAvailable, CancellationToken ct)
+        ClaimsPrincipal caller, bool admissionAvailable, bool startAdmissionAvailable, bool stopAdmissionAvailable, CancellationToken ct)
     {
         var project = await (
             from p in db.Projects.AsNoTracking()
@@ -219,11 +263,25 @@ public static class ProjectLifecyclePanelEndpoints
         var receiver = await (from assignment in db.ProjectReceivingOrganizations.AsNoTracking()
             join organization in db.Organizations.AsNoTracking() on assignment.RegisteredOrganizationId equals organization.Id
             where assignment.ProjectId == projectId
-            select organization.Name).SingleOrDefaultAsync(ct);
-        return Results.Ok(new ProjectLifecycleView(projectId, executionVersion?.Title ?? version.Title, state, funding, receiver,
+            select new { organization.Name, assignment.AssociationId }).SingleOrDefaultAsync(ct);
+        ProjectExecutionActions? executionActions = null;
+        if (!includeDraft && project.Status == ProjectStatuses.Published && !uncertain && !stopped.Any() && !completed.Any()
+            && redesign.Code == "ok" && executionVersion is { IsLocked: true } && executionVersion.LockedAtUtc is not null
+            && plan is { StructurallyComplete: true, PlanDigest: not null } && receiver is not null
+            && (approvedRedesign is null || approvedRedesign.PlanDigest == plan.PlanDigest))
+        {
+            var canStart = startAdmissionAvailable && started.Length == 0
+                && (funding == DirectFundingClosure.Full || (funding == DirectFundingClosure.Shortfall && approvedRedesign is not null))
+                && await scopeAuthority.AuthorizeAinehAsync(caller, "project.start.authorize", ct);
+            var canStop = stopAdmissionAvailable && await scopeAuthority.AuthorizeAinehAsync(caller, "project.stop", ct);
+            if (canStart || canStop)
+                executionActions = new(executionVersion.Id, plan.PlanDigest, receiver.AssociationId, canStart, canStop);
+        }
+
+        return Results.Ok(new ProjectLifecycleView(projectId, executionVersion?.Title ?? version.Title, state, funding, receiver?.Name,
             started.Length == 1 ? started[0].OccurredAtUtc : null, stopped.Length == 1 ? stopped[0].OccurredAtUtc : null,
             completed.Length == 1 ? completed[0].OccurredAtUtc : null, reports,
             reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? executionVersion?.Id : null,
-            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? plan?.PlanDigest : null));
+            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? plan?.PlanDigest : null, executionActions));
     }
 }
