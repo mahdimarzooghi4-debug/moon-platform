@@ -17,6 +17,12 @@ public sealed class PrincipalAppointmentEndpointsTests : IAsyncLifetime
     {
         public Task<bool> CanAppointAsync(string s,string role,CancellationToken ct)=>Task.FromResult(s==subject&&role==SystemRoles.ProductOwner);
     }
+    private sealed class Cleanup(bool succeeds):IPrincipalOnlineSessionTerminator
+    {
+        public List<string> Subjects{get;}=[];
+        public Task<bool> TerminatePriorOnlineSessionsAsync(string subject,DateTimeOffset cutoff,CancellationToken ct)
+        {Subjects.Add(subject);return Task.FromResult(succeeds);}
+    }
     private static ClaimsPrincipal Caller(AppUser u,string role=SystemRoles.SystemAdmin)=>new(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",role)],"fixture"));
     [Fact]
     public async Task AppointmentOnlyForAcceptedMoonPrincipalAndVacancyDoesNotGrantAuthority()
@@ -43,5 +49,24 @@ public sealed class PrincipalAppointmentEndpointsTests : IAsyncLifetime
         await using(var tx=await db.Database.BeginTransactionAsync())
             Assert.False((await new ScopedCapabilityService(db).AuthorizeAsync(Caller(target,SystemRoles.ProductOwner),"aineh",house.Id,"project.stop")).Allowed);
         Assert.Equal(1,await db.PrincipalDesignationEvents.CountAsync(x=>x.ScopeKey=="aineh"));
+        var next=new AppUser{ExternalSubject="fixture-next"};
+        db.Users.Add(next);db.Memberships.Add(new Membership{UserId=next.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
+        await db.SaveChangesAsync();
+        var replace=new PrincipalAppointmentInput(next.Id,1,Guid.NewGuid());
+        var cleanup=new Cleanup(false);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.ChangeAsync(house.Id,"REPLACE",replace,Caller(outsider),http,db,new Eligibility(next.ExternalSubject),cleanup,default));
+        Assert.Empty(cleanup.Subjects);
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.ChangeAsync(house.Id,"REPLACE",replace,Caller(moon),http,db,new Eligibility(next.ExternalSubject),cleanup,default)).StatusCode);
+        Assert.Equal(target.ExternalSubject,Assert.Single(cleanup.Subjects));
+        var after=Assert.IsType<PrincipalPositionView>(Assert.IsAssignableFrom<IValueHttpResult>(await PrincipalAppointmentEndpoints.ReadAsync(house.Id,1,Caller(moon),http,db,default)).Value);
+        Assert.Equal(3,after.Revision);Assert.Equal(next.Id,after.RecordedUserId);Assert.Equal(PrincipalDesignationHistory.Pending,after.State);
+        Assert.NotNull(after.PendingOnlineSessionCleanup);
+        var success=new Cleanup(true);
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.RetryCleanupAsync(house.Id,after.PendingOnlineSessionCleanup!.Value,Caller(moon),http,db,success,default)).StatusCode);
+        Assert.Equal(target.ExternalSubject,Assert.Single(success.Subjects));
+        var revoke=new PrincipalAppointmentInput(next.Id,3,Guid.NewGuid());
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.ChangeAsync(house.Id,"REVOKE",revoke,Caller(moon),http,db,no,success,default)).StatusCode);
+        var vacant=Assert.IsType<PrincipalPositionView>(Assert.IsAssignableFrom<IValueHttpResult>(await PrincipalAppointmentEndpoints.ReadAsync(house.Id,1,Caller(moon),http,db,default)).Value);
+        Assert.Equal(PrincipalDesignationHistory.Vacant,vacant.State);Assert.Equal(4,vacant.Revision);Assert.Null(vacant.PendingOnlineSessionCleanup);
     }
 }

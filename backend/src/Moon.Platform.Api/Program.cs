@@ -118,6 +118,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         RoleClaimType = "roles"
     };
     options.RequireHttpsMetadata = builder.Configuration.GetValue("Authentication:RequireHttpsMetadata", true);
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<MoonDbContext>();
+            if (context.Principal is null || !await PrincipalSessionFence.AllowsAsync(db,
+                context.Principal, DateTimeOffset.UtcNow, context.HttpContext.RequestAborted))
+                context.Fail("Session authentication must be renewed.");
+        }
+    };
 });
 
 builder.Services.AddScoped<IAuditWriter, AuditWriter>();

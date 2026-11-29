@@ -88,5 +88,31 @@ try:
     assert "ACTIVE" in invoke("activate", approved)
     assert "ACTIVE" in invoke("verify", evidence)
     print("Real Keycloak client-only activation and rollback rehearsal passed.")
+    mapper_script = script.with_name("sms-proof-mapper.py")
+    mapper_snapshot = fixture / "proof-mapper.json"
+    mapper_args = ["--base", base, "--token-file", str(token_file), "--snapshot", str(mapper_snapshot),
+                   "--release-sha", sha]
+    def mapper(action, extra, expect=True):
+        result = subprocess.run([sys.executable, str(mapper_script), action, *mapper_args, *extra],
+                                capture_output=True, text=True)
+        assert (result.returncode == 0) == expect, result.stdout + result.stderr
+        return result.stdout
+    mapper("prepare", [], False)
+    mapper("prepare", ["--approve-sha", sha])
+    prior = json.loads(mapper_snapshot.read_bytes())
+    assert prior["previousMapperId"] is None
+    mapper_digest = hashlib.sha256(mapper_snapshot.read_bytes()).hexdigest()
+    mapper_evidence = ["--snapshot-digest", mapper_digest]
+    mapper_approved = mapper_evidence + ["--approve-sha", sha]
+    assert "ABSENT" in mapper("verify", mapper_evidence)
+    mapper("activate", ["--approve-sha", sha, "--snapshot-digest", "0"*64], False)
+    assert "PRESENT" in mapper("activate", mapper_approved)
+    assert "PRESENT" in mapper("activate", mapper_approved)
+    assert "ABSENT" in mapper("rollback", mapper_approved)
+    assert "ABSENT" in mapper("rollback", mapper_approved)
+    assert "PRESENT" in mapper("activate", mapper_approved)
+    assert "PRESENT" in mapper("verify", mapper_evidence)
+    assert call("")["browserFlow"] == saved["defaultBrowserFlow"]
+    print("Real existing-realm OTP proof mapper activation and rollback rehearsal passed.")
 finally:
     token_file.unlink(missing_ok=True)

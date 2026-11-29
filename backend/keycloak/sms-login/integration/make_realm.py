@@ -9,6 +9,10 @@ realm = json.loads(source.read_text())
 realm.update(sslRequired="none", resetPasswordAllowed=False, rememberMe=False,
              bruteForceProtected=True)
 web = next(c for c in realm["clients"] if c["clientId"] == "moon-web")
+# Exercise an upgrade of an existing realm, not just a fresh import.
+# The operator rehearsal installs this one mapper before browser tests.
+web["protocolMappers"] = [m for m in web.get("protocolMappers", [])
+                          if m["name"] != "moon-sms-consumption-proof-v1"]
 web.update(redirectUris=["http://127.0.0.1:18081/callback"],
            webOrigins=["http://127.0.0.1:18081"],
            attributes={"pkce.code.challenge.method": "S256"})

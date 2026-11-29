@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
-public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier
+public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator
 {
     public async Task<string?> CreateDisabledAsync(
         string username, string firstName, string lastName, string email, string temporaryPassword,
@@ -181,6 +181,57 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         }
         catch(Exception e) when(!ct.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
         {return null;}
+    }
+
+    // Internal, exact-account cleanup after a persisted principal revocation.
+    // Never call from arbitrary user input or before the revocation commits.
+    public async Task<bool> TerminatePriorOnlineSessionsAsync(string subject,DateTimeOffset revokedAt,CancellationToken ct)
+    {
+        if(!Guid.TryParseExact(subject,"D",out _)||revokedAt==default||revokedAt>DateTimeOffset.UtcNow)return false;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var (usersUrl,token)=await AuthenticateAsync(timeout.Token);
+            async Task<HttpResponseMessage> Send(HttpMethod method,string url)
+            {
+                using var request=new HttpRequestMessage(method,url);
+                request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+                return await client.SendAsync(request,timeout.Token);
+            }
+            async Task<List<string>?> Prior()
+            {
+                using var response=await Send(HttpMethod.Get,usersUrl+"/"+subject+"/sessions");
+                if(!response.IsSuccessStatusCode)return null;
+                using var rows=await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token);
+                if(rows is null||rows.RootElement.ValueKind!=JsonValueKind.Array)return null;
+                var result=new List<string>();
+                var seen=new HashSet<string>(StringComparer.Ordinal);
+                foreach(var row in rows.RootElement.EnumerateArray())
+                {
+                    if(row.ValueKind!=JsonValueKind.Object||!row.TryGetProperty("userId",out var u)||u.ValueKind!=JsonValueKind.String||u.GetString()!=subject
+                        ||!row.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||!IsOpaqueSessionId(id.GetString())
+                        ||!seen.Add(id.GetString()!)||!row.TryGetProperty("start",out var start)||start.ValueKind!=JsonValueKind.Number
+                        ||!start.TryGetInt64(out var millis)||millis<=0||millis>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())return null;
+                    // Keycloak reports session start in epoch milliseconds.
+                    // Delete only sessions started no later than the revocation.
+                    if(millis<=revokedAt.ToUnixTimeMilliseconds())result.Add(id.GetString()!);
+                }
+                return result;
+            }
+            var prior=await Prior();
+            if(prior is null)return false;
+            var realmUrl=usersUrl[..^"/users".Length];
+            foreach(var sid in prior)
+            {
+                using var deleted=await Send(HttpMethod.Delete,realmUrl+"/sessions/"+Uri.EscapeDataString(sid)+"?isOffline=false");
+                if(deleted.StatusCode is not (System.Net.HttpStatusCode.NoContent or System.Net.HttpStatusCode.NotFound))return false;
+            }
+            // A 404 or a successful DELETE alone is not completion.
+            return await Prior() is {Count:0};
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {return false;}
     }
 
     // OIDC sid is opaque; Keycloak 26.6+ no longer uses UUIDs.

@@ -12,7 +12,7 @@ public sealed record PrincipalContextItem(Guid OrganizationId,string Name,string
 public sealed record PrincipalContextPage(IReadOnlyList<PrincipalContextItem> Items,bool HasNextPage);
 public sealed record PrincipalCandidate(Guid UserId,string? DisplayName);
 public sealed record PrincipalPositionView(Guid OrganizationId,string Panel,int Revision,string State,Guid? RecordedUserId,
-    IReadOnlyList<PrincipalCandidate> Candidates,bool HasNextPage);
+    IReadOnlyList<PrincipalCandidate> Candidates,bool HasNextPage,Guid? PendingOnlineSessionCleanup);
 public sealed record PrincipalAppointmentInput(Guid TargetUserId,int ExpectedRevision,Guid CommandId);
 
 public static class PrincipalAppointmentEndpoints
@@ -25,6 +25,9 @@ public static class PrincipalAppointmentEndpoints
         group.MapGet("/contexts",ListAsync);
         group.MapGet("/{organizationId:guid}",ReadAsync);
         group.MapPost("/{organizationId:guid}",(Guid organizationId,PrincipalAppointmentInput input,ClaimsPrincipal caller,HttpContext http,MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)=>AppointAsync(organizationId,input,caller,http,db,keycloak,ct));
+        group.MapPost("/{organizationId:guid}/revoke",(Guid organizationId,PrincipalAppointmentInput input,ClaimsPrincipal caller,HttpContext http,MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)=>ChangeAsync(organizationId,PrincipalDesignationOperations.Revoke,input,caller,http,db,keycloak,keycloak,ct));
+        group.MapPost("/{organizationId:guid}/replace",(Guid organizationId,PrincipalAppointmentInput input,ClaimsPrincipal caller,HttpContext http,MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)=>ChangeAsync(organizationId,PrincipalDesignationOperations.Replace,input,caller,http,db,keycloak,keycloak,ct));
+        group.MapPost("/{organizationId:guid}/session-cleanup/{revocationId:guid}",(Guid organizationId,Guid revocationId,ClaimsPrincipal caller,HttpContext http,MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)=>RetryCleanupAsync(organizationId,revocationId,caller,http,db,keycloak,ct));
     }
     private static async Task<bool> Manage(ClaimsPrincipal caller,MoonDbContext db,CancellationToken ct)=>
         (await new ScopedCapabilityService(db).AuthorizeAsync(caller,"moon",null,PrincipalCapabilityBoundary.ManageSubordinateAccess,ct)).Allowed;
@@ -70,10 +73,18 @@ public static class PrincipalAppointmentEndpoints
             orderby u.DisplayName,u.Id
             select new PrincipalCandidate(u.Id,u.DisplayName))
             .Skip(((page??1)-1)*PageSize).Take(PageSize+1).ToListAsync(ct);
-        return Results.Ok(new PrincipalPositionView(scope.Id,scope.Panel,state.Revision,state.State,state.RecordedUserId,rows.Take(PageSize).ToArray(),rows.Count>PageSize));
+        // Display the oldest outstanding cleanup in this exact scope. Never
+        // describe a database revocation as confirmed remote session removal.
+        Guid? pending=null;
+        foreach(var revoked in history.Where(x=>x.Kind==PrincipalDesignationKinds.Revoked))
+        {
+            var refId=revoked.Id.ToString("D");
+            if(!await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.Action=="identity.principal.online_sessions_verified"&&x.SubjectType=="principal_revocation"&&x.SubjectId==refId,ct))
+            {pending=revoked.Id;break;}
+        }
+        return Results.Ok(new PrincipalPositionView(scope.Id,scope.Panel,state.Revision,state.State,state.RecordedUserId,rows.Take(PageSize).ToArray(),rows.Count>PageSize,pending));
     }
-    // Deliberately limited to a vacant position. Replacement/revocation and
-    // acceptance need the separate real session/mobile evidence path.
+    // Explicit initial appointment; no activation without acceptance.
     public static async Task<IResult> AppointAsync(Guid organizationId,PrincipalAppointmentInput input,ClaimsPrincipal caller,HttpContext http,
         MoonDbContext db,IPrincipalAppointmentEligibility eligibility,CancellationToken ct)
     {
@@ -95,16 +106,61 @@ public static class PrincipalAppointmentEndpoints
             _=>Results.Conflict(new{result.Code})
         };
     }
+    public static async Task<IResult> ChangeAsync(Guid organizationId,string operation,PrincipalAppointmentInput input,ClaimsPrincipal caller,
+        HttpContext http,MoonDbContext db,IPrincipalAppointmentEligibility eligibility,IPrincipalOnlineSessionTerminator terminator,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="no-store";
+        if(operation is not (PrincipalDesignationOperations.Revoke or PrincipalDesignationOperations.Replace))return Results.BadRequest();
+        Scope? scope;
+        await using(var tx=await db.Database.BeginTransactionAsync(ct))
+        {
+            if(!await Manage(caller,db,ct))return Results.Forbid();
+            scope=await Resolve(organizationId,db,ct);
+            if(scope is null)return Results.NotFound();
+        }
+        var command=new PrincipalDesignationCommand(scope.Key,scope.Id,operation,input.TargetUserId,input.ExpectedRevision,input.CommandId);
+        var result=await new PrincipalDesignationCommands(db,new AppointmentVerifier(db,eligibility,scope)).ExecuteAsync(caller,command,ct);
+        if(!result.Succeeded)return result.Code switch
+        {
+            "authority_not_verified" or "moon_principal_required"=>Results.Forbid(),
+            "invalid_command" or "target_not_eligible" or "target_not_found"=>Results.BadRequest(new{result.Code}),
+            _=>Results.Conflict(new{result.Code})
+        };
+        var correlation=input.CommandId.ToString("D");
+        var revoked=await db.PrincipalDesignationEvents.AsNoTracking().SingleAsync(x=>x.ScopeKey==scope.Key&&x.CorrelationId==correlation&&x.Kind==PrincipalDesignationKinds.Revoked,ct);
+        // The local authority transition is already committed. Remote failure
+        // cannot undo it; return a distinct, recoverable cleanup status.
+        var cleanup=await new PrincipalOnlineSessionTermination(db,terminator).ReconcileAsync(revoked.Id,ct);
+        return Results.Ok(new{result.Code,result.RecordedState!.State,result.RecordedState.Revision,result.RecordedState.RecordedUserId,RevocationId=revoked.Id,OnlineSessionCleanup=cleanup});
+    }
+    public static async Task<IResult> RetryCleanupAsync(Guid organizationId,Guid revocationId,ClaimsPrincipal caller,HttpContext http,
+        MoonDbContext db,IPrincipalOnlineSessionTerminator terminator,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="no-store";
+        await using(var tx=await db.Database.BeginTransactionAsync(ct))
+        {
+            if(!await Manage(caller,db,ct))return Results.Forbid();
+            var scope=await Resolve(organizationId,db,ct);
+            if(scope is null||!await db.PrincipalDesignationEvents.AsNoTracking().AnyAsync(x=>x.Id==revocationId&&x.ScopeKey==scope.Key&&x.OrganizationId==scope.Id&&x.Kind==PrincipalDesignationKinds.Revoked,ct))
+                return Results.NotFound();
+        }
+        var status=await new PrincipalOnlineSessionTermination(db,terminator).ReconcileAsync(revocationId,ct);
+        return Results.Ok(new{OnlineSessionCleanup=status});
+    }
     private sealed class AppointmentVerifier(MoonDbContext db,IPrincipalAppointmentEligibility eligibility,Scope scope):IPrincipalCommandEvidenceVerifier
     {
         public async Task<VerifiedPrincipalCommandEvidence?> VerifyAsync(ClaimsPrincipal caller,PrincipalDesignationCommand cmd,CancellationToken ct)
         {
             var subjects=caller.FindAll("sub").Select(x=>x.Value).ToArray();
-            if(cmd.Operation!=PrincipalDesignationOperations.Appoint||cmd.ScopeKey!=scope.Key||cmd.OrganizationId!=scope.Id
+            if(cmd.Operation is not (PrincipalDesignationOperations.Appoint or PrincipalDesignationOperations.Replace or PrincipalDesignationOperations.Revoke)
+                ||cmd.ScopeKey!=scope.Key||cmd.OrganizationId!=scope.Id
                 ||caller.Identity?.IsAuthenticated!=true||!caller.HasClaim("roles",SystemRoles.SystemAdmin)
                 ||subjects.Length!=1||string.IsNullOrWhiteSpace(subjects[0]))return null;
-            var target=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==cmd.TargetUserId&&x.IsActive,ct);
-            if(target is null||!await eligibility.CanAppointAsync(target.ExternalSubject,scope.Role,ct))return null;
+            if(cmd.Operation!=PrincipalDesignationOperations.Revoke)
+            {
+                var target=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==cmd.TargetUserId&&x.IsActive,ct);
+                if(target is null||!await eligibility.CanAppointAsync(target.ExternalSubject,scope.Role,ct))return null;
+            }
             // Evidence is the exact server-authorized appointment command, not a
             // claimed OTP success. Acceptance remains a distinct future operation.
             return new(subjects[0],"moon-appointment:"+cmd.CommandId.ToString("D"),false,true,false);
