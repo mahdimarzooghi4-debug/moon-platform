@@ -35,7 +35,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         db.Memberships.Add(new Membership{UserId=reviewer.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
         db.Memberships.Add(new Membership{UserId=author.Id,OrganizationId=owner.Id,RoleId=SystemRoles.StartupId});
         var project=new Project{OrganizationId=owner.Id,CreatedBySubject=author.ExternalSubject,Status=ProjectStatuses.Published,
-            SubmittedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
+            SubmittedAtUtc=DateTimeOffset.UtcNow,ApprovedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
         db.Projects.Add(project);
         var json=JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
@@ -311,6 +311,41 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.publication_requested"));
         Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.operational_closed"));
         Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.published"));
+        var publisher=new ApprovedReportPublication(db,store);
+        Assert.Empty((await publisher.ReadPublicAsync(project.Id))!);
+        Assert.Null(await publisher.ReadPublicAsync(Guid.NewGuid()));
+        Assert.Equal("publication_request_missing",(await publisher.PublishAsync(Guid.NewGuid())).Code);
+        var requests=await db.AuditEvents.AsNoTracking().Where(a=>a.Action==ApprovedReportPublication.RequestedAction).ToListAsync();
+        var stageRequest=requests.Single(a=>a.SubjectId==project.Id.ToString()+":1");
+        var finalRequest=requests.Single(a=>a.SubjectId==project.Id.ToString()+":final");
+        var missingStore=new LocalReportArtifactStore(Path.Combine(root,"missing-public"));
+        Assert.Equal("publication_evidence_unavailable",(await new ApprovedReportPublication(db,missingStore).PublishAsync(stageRequest.Id)).Code);
+        Assert.Empty((await publisher.ReadPublicAsync(project.Id))!);
+        async Task<ReportPublicationResult> Publish(Guid request)
+        {
+            await using var writer=Db();
+            return await new ApprovedReportPublication(writer,store).PublishAsync(request);
+        }
+        var publications=await Task.WhenAll(Publish(stageRequest.Id),Publish(stageRequest.Id));
+        Assert.Single(publications,p=>p.Code=="published");
+        Assert.Single(publications,p=>p.Code=="already_published");
+        var stagePublic=Assert.Single((await publisher.ReadPublicAsync(project.Id))!);
+        Assert.Equal(1,stagePublic.Stage);
+        Assert.Equal(correction.ReportId,stagePublic.ReportId);
+        Assert.Equal("Reviewed public text",stagePublic.Text);
+        Assert.Equal("published",(await Publish(finalRequest.Id)).Code);
+        Assert.Equal("already_published",(await Publish(finalRequest.Id)).Code);
+        var publicReports=(await publisher.ReadPublicAsync(project.Id))!;
+        Assert.Equal(2,publicReports.Count);
+        Assert.Null(publicReports[1].Stage);
+        Assert.Equal(final.ReportId,publicReports[1].ReportId);
+        Assert.Equal("Reviewed final public text",publicReports[1].Text);
+        Assert.DoesNotContain("actual comprehensive final report",JsonSerializer.Serialize(publicReports));
+        Assert.DoesNotContain("fixture-reviewer",JsonSerializer.Serialize(publicReports));
+        Assert.DoesNotContain(finalManifestDigest,JsonSerializer.Serialize(publicReports));
+        Assert.Equal(10,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
+        Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action==ApprovedReportPublication.CompletedAction));
+        Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.operational_closed"));
         Assert.Empty(await db.FundingPayments.ToListAsync());
         Assert.Empty(await db.Set<ExecutionDisbursement>().ToListAsync());
         Assert.Empty(await db.Set<ExecutionImpactReport>().ToListAsync());

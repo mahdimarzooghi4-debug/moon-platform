@@ -152,6 +152,9 @@ if (builder.Environment.IsDevelopment()
     builder.Services.AddSingleton<IReportArtifactStore>(new LocalReportArtifactStore(reportRoot));
     builder.Services.AddSingleton(new ReportArtifactIntakeOptions(reportLimit));
     builder.Services.AddScoped<IRecordedReportAdmission, StoredReportDraftAdmission>();
+    builder.Services.AddScoped<ApprovedReportPublication>();
+    if (builder.Configuration.GetValue<bool>("Reports:AutomaticPublicationEnabled"))
+        builder.Services.AddHostedService<ApprovedReportPublicationWorker>();
 }
 if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
     builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
@@ -362,6 +365,7 @@ app.MapProjectOrganizationReviewEndpoints();
 app.MapProjectLifecyclePanelEndpoints();
 app.MapShortfallPlanEndpoints();
 app.MapReportArtifactIntakeEndpoints();
+app.MapApprovedReportPublicEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
 app.MapOrganizationReceiptEndpoints();
