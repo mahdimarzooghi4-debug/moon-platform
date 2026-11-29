@@ -11,7 +11,7 @@ const names: Record<string,string> = { NOT_SUBMITTED:"ثبت نشده", SUBMITTE
 const budgetLabel = "بودجه کل پروژه (تومان)";
 const stepBySection = ["1","2","3","3","3","4"];
 const integer = (value:string) => /^\d+$/.test(value);
-function exactToman(rial:string) { return integer(rial) && BigInt(rial)%10n===0n ? (BigInt(rial)/10n).toString() : null; }
+function exactToman(rial:string) { return integer(rial) && rial.endsWith("0") ? (rial.slice(0,-1) || "0") : null; }
 
 export function ShortfallPlan({projectId,panel,onComplete}:{projectId:string;panel:"startup"|"aineh";onComplete:()=>void}) {
   const path=panel==="startup" ? `/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/shortfall-plan`

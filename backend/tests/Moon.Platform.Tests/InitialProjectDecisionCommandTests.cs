@@ -687,7 +687,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 await using(var writer=Db())
                 {
                     var denied=await ShortfallPlanEndpoints.ReadStartupAsync(project.Id,principalCaller,new DefaultHttpContext(),writer,default);
-                    Assert.Equal(403,Assert.IsAssignableFrom<IStatusCodeHttpResult>(denied).StatusCode);
+                    Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(denied);
                     var initial=await ShortfallPlanEndpoints.ReadStartupAsync(project.Id,startupCaller,new DefaultHttpContext(),writer,default);
                     var view=Assert.IsType<ShortfallPanelView>(Assert.IsAssignableFrom<IValueHttpResult>(initial).Value);
                     Assert.True(view.CanSubmit);Assert.Equal("200010",view.BudgetRial);
