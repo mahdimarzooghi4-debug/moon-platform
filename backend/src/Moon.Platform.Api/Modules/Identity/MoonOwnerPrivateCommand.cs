@@ -41,9 +41,9 @@ public static class MoonOwnerPrivateCommand
             var names=new HashSet<string>(StringComparer.Ordinal);
             foreach(var property in json.RootElement.EnumerateObject())
                 if(!names.Add(property.Name))return null;
-            // All twelve fields must be explicitly present, including signed
+            // All eleven fields must be explicitly present, including signed
             // revision zero and an empty mobile for removal.
-            if(names.Count!=12)return null;
+            if(names.Count!=11)return null;
             return JsonSerializer.Deserialize<MoonSignedOwnerDecision>(raw,InputOptions);
         }
         catch(JsonException){return null;}
