@@ -18,6 +18,8 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+          cache: maven
+          cache-dependency-path: backend/keycloak/sms-login/**/pom.xml
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
