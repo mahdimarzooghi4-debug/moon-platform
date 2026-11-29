@@ -68,6 +68,7 @@ const ProjectDetailsPage = lazy(() => import("../features/projects/PublicProject
 
 const StartupPanelDashboardPage = lazy(() => import("../features/startup-panel"));
 const StartupPanelProjectsPage = lazy(() => import("../features/startup-panel/projects"));
+const StartupExecutionWorkspacePage = lazy(() => import("../features/startup-panel/execution-workspace"));
 const StartupProjectCreatePage = lazy(() => import("../features/startup-panel/project-create"));
 const StartupProjectSubmittedPage = lazy(() => import("../features/startup-panel/project-submitted"));
 const StartupProjectDetailPage = lazy(() => import("../features/startup-panel/project-detail"));
@@ -231,9 +232,9 @@ export function AppRouter() {
         <Route path="/panel/startup/projects/new/step-3" element={lazyElement(StartupProjectCreatePage)} />
         <Route path="/panel/startup/projects/new/step-4" element={lazyElement(StartupProjectCreatePage)} />
         <Route path="/panel/startup/projects/submitted" element={lazyElement(StartupProjectSubmittedPage)} />
-        <Route path="/panel/startup/stages" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
         <Route path="/panel/startup/reports/:reportId" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/reports" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/reports" element={lazyElement(StartupExecutionWorkspacePage)} />
         <Route path="/panel/startup/profile/edit/impact-documents" element={lazyElement(StartupProfileEditImpactDocumentsPage)} />
         <Route path="/panel/startup/profile/edit/product-team" element={lazyElement(StartupProfileEditProductTeamPage)} />
         <Route path="/panel/startup/profile/edit" element={lazyElement(StartupProfileEditBasicPage)} />
@@ -272,7 +273,7 @@ export function AppRouter() {
         <Route path="/panel/admin/projects/:projectId" element={lazyElement(AdminProjectDetailPage)} />
         <Route path="/panel/admin/projects" element={lazyElement(AdminProjectsPage)} />
         <Route path="/panel/admin/funding/:fundingId" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/admin/funding" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/funding" element={lazyElement(AdminProjectsPage)} />
         <Route path="/panel/admin/revenues/:revenueId" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/admin/revenues" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/fund" element={lazyElement(MoonOwnFinancePage)} />
@@ -289,10 +290,10 @@ export function AppRouter() {
         <Route path="/panel/creative-house/project-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/project-evaluations/detail" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
         <Route path="/panel/creative-house/project-evaluations/:projectId" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
-        <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/milestone-evaluations/detail" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/creative-house/reports" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/creative-house/evaluation-history" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/creative-house/reports" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
+        <Route path="/panel/creative-house/evaluation-history" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/settings" element={lazyElement(CreativeHouseSettingsPage)} />
         <Route path="/panel/creative-house/reports/detail" element={lazyElement(OperationalUnavailablePage)} />
 
@@ -336,7 +337,7 @@ export function AppRouter() {
         <Route path="/panel/startup/projects/:projectId/stages/:stageId/report" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/startup/projects/:projectId/stages/:stageId/in-progress" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/startup/projects/:projectId/stages/:stageId" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/projects/:projectId/stages" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
         <Route path="/panel/startup/projects/:projectId" element={lazyElement(StartupProjectDetailPage)} />
 
         <Route path="/projects" element={lazyElement(ProjectsPage)} />

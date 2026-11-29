@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
+import {Link,useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
 import {getValidSession,logout} from "../../../auth/oidc";
 import "../index.css";
@@ -30,10 +30,12 @@ const navigation=[["","داشبورد"],["/startup-evaluations","ارزیابی 
 export default function AyenehProjectEvaluations(){
   const {projectId}=useParams();
   const [search] = useSearchParams();
-  const followup = search.get("view") === "followup";
+  const pathname=useLocation().pathname;
+  const section=pathname===root+"/milestone-evaluations"?"milestone-evaluations":pathname===root+"/reports"?"reports":pathname===root+"/evaluation-history"?"evaluation-history":"project-evaluations";
+  const followup = section!=="project-evaluations"||search.get("view") === "followup";
   return <div className="creative-house-dashboard aineh-live-review" dir="rtl">
     <main data-name="Main Content" className="aineh-review-main">
-      <header><h1>ارزیابی پروژه‌ها</h1><p>پرونده‌های واقعی ارسال‌شده و نسخه قفل‌شده پروژه</p></header>
+      <header><h1>{navigation.find(([path])=>path==="/"+section)?.[1]??"ارزیابی پروژه‌ها"}</h1><p>{followup?"پیگیری وضعیت واقعی و گزارش‌های هر پروژه":"پرونده‌های واقعی ارسال‌شده و نسخه قفل‌شده پروژه"}</p></header>
       {projectId
         ? followup
           ? <section className="aineh-review-card"><Link to={listPath+"?view=followup"}>بازگشت به پیگیری پروژه‌ها</Link>
@@ -47,7 +49,7 @@ export default function AyenehProjectEvaluations(){
     <aside data-name="colored-sidebar" className="aineh-review-sidebar">
       <Link to={root} data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/project-evaluations/logo.png" alt="سامانه ماه"/></Link>
       <div data-name="panel-identity"><p>خانه خلاق و نوآوری آینه</p></div>
-      <nav>{navigation.map(([path,label])=><Link key={path} to={root+path} aria-current={path==="/project-evaluations"?"page":undefined}>{label}</Link>)}</nav>
+      <nav>{navigation.map(([path,label])=><Link key={path} to={root+path} aria-current={path==="/"+section?"page":undefined}>{label}</Link>)}</nav>
       <button type="button" onClick={logout}>خروج از سیستم</button>
     </aside>
   </div>;

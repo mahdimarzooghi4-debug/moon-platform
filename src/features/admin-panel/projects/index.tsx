@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Link,useParams} from "react-router-dom";
+import {Link,useLocation,useParams} from "react-router-dom";
 import {getValidSession} from "../../../auth/oidc";
 import {AdminSidebar} from "../components/AdminSidebar";
 import {AdminProjectFinance} from "../../../components/AdminProjectFinance";
@@ -21,14 +21,14 @@ async function read<T>(suffix:string,signal:AbortSignal){
  if(!res.ok)throw Error("project_oversight_unavailable");return await res.json() as T;
 }
 export default function AdminProjects(){
- const {projectId}=useParams();return <Workspace key={projectId??"list"} id={projectId}/>;
+ const {projectId}=useParams();const financial=useLocation().pathname==="/panel/admin/funding";return <Workspace key={(financial?"funding:":"project:")+(projectId??"list")} id={projectId} financial={financial}/>;
 }
-function Workspace({id}:{id?:string}){
+function Workspace({id,financial}:{id?:string;financial:boolean}){
  const [data,setData]=useState<Page|null>(null);const [row,setRow]=useState<Row|null>(null);const [error,setError]=useState(false);const [input,setInput]=useState("");const [q,setQ]=useState("");const [page,setPage]=useState(1);const [financeRevision,setFinanceRevision]=useState(0);
  useEffect(()=>{const c=new AbortController();setData(null);setRow(null);setError(false);
  (async()=>{if(id){const x=await read<Row>("/"+encodeURIComponent(id),c.signal);if(x.projectId!==id)throw Error("scope");if(!c.signal.aborted)setRow(x);}else{const x=await read<Page>("?"+new URLSearchParams({page:String(page),q}),c.signal);if(!c.signal.aborted)setData(x);}})().catch(()=>{if(!c.signal.aborted)setError(true);});return()=>c.abort();},[id,page,q]);
- return <div className="admin-panel-shell"><main className="admin-users-main" dir="rtl"><header className="admin-users-header"><div className="admin-users-heading"><h1>{id?"پرونده پروژه":"پایش پروژه‌ها"}</h1><p>پایش پروژه‌های ثبت‌شده؛ بررسی مالی مستقل از تصمیم و تأیید آینه</p></div>{id&&<Link to={root}>بازگشت</Link>}</header>
+ return <div className="admin-panel-shell"><main className="admin-users-main" dir="rtl"><header className="admin-users-header"><div className="admin-users-heading"><h1>{id?"پرونده پروژه":financial?"پایش تأمین مالی":"پایش پروژه‌ها"}</h1><p>پایش پروژه‌های ثبت‌شده؛ بررسی مالی مستقل از تصمیم و تأیید آینه</p></div>{id&&<Link to={root}>بازگشت</Link>}</header>
  {!id&&<form className="admin-form-card" onSubmit={e=>{e.preventDefault();setPage(1);setQ(input.trim());}}><label>عنوان یا استارتاپ<input className="admin-users-control" value={input} onChange={e=>setInput(e.target.value)} maxLength={200}/></label><button type="submit" className="admin-users-button">جست‌وجو</button></form>}
  {error?<p role="alert">اطلاعات معتبر دریافت نشد.</p>:id?row?<><section className="admin-form-card"><h2>{row.title??"نسخه جاری ناموجود"}</h2><p>استارتاپ: {row.startupName}</p><p>وضعیت ثبت‌شده: {labels.get(row.status)??row.status}</p><p>نسخه: {fa.format(row.currentVersionNumber)}؛ {row.isLocked===null?"ناموجود":row.isLocked?"قفل‌شده":"قفل‌نشده"}</p><p>هدف مالی ثبت‌شده: {target(row)}</p><p>وضعیت بالا از نسخه جاری پروژه خوانده می‌شود و به معنی تأیید عملکرد یا تسویه نیست.</p></section><section className="admin-form-card"><h2>سوابق مالی پروژه</h2><AdminProjectFinance projectId={row.projectId} key={financeRevision}/></section><section className="admin-form-card"><h2>درخواست‌های اصلاح مالی</h2><FinancialCorrections projectId={row.projectId} onChanged={()=>setFinanceRevision(x=>x+1)}/></section><section className="admin-form-card"><h2>وضعیت تسویه مالی</h2><SettlementStatus projectId={row.projectId} key={financeRevision}/></section></>:<p role="status">در حال دریافت…</p>:data?<section className="admin-form-card"><h2>{fa.format(data.total)} پروژه ثبت‌شده</h2>{data.items.length===0?<p>پروژه‌ای یافت نشد.</p>:data.items.map(x=><article key={x.projectId} style={{padding:"12px 0",borderBottom:"1px solid #e4ebf1"}}><Link to={root+"/"+x.projectId}>{x.title??"نسخه جاری ناموجود"}</Link><p>{x.startupName} — {labels.get(x.status)??x.status}</p><p>{target(x)}</p></article>)}<nav>{page>1&&<button type="button" onClick={()=>setPage(x=>x-1)}>قبلی</button>}{page*data.pageSize<data.total&&<button type="button" onClick={()=>setPage(x=>x+1)}>بعدی</button>}</nav></section>:<p role="status">در حال دریافت…</p>}
- </main><AdminSidebar active="projects"/></div>;
+ </main><AdminSidebar active={financial?"funding":"projects"}/></div>;
 }
