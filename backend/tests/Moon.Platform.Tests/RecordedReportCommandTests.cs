@@ -125,7 +125,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             new(identity,submit.ReportId,ReportArtifactKind.StageEvidenceManifest,manifestDigest)))!;
         Assert.Equal("Evidence for KPI",manifest.RequiredEvidence);
         Assert.Equal(attachmentDigest,Assert.Single(manifest.AttachmentDigests));
-        Assert.False(actualAdmission.Supports(ApprovedReportingBoundary.Approved));
+        Assert.True(actualAdmission.SupportsApproval(1));
+        Assert.False(actualAdmission.SupportsApproval(null));
         var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence",StageEvidence=null};
         Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
@@ -180,6 +181,9 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Prepare(input with {Text="different"},reviewerCaller)).StatusCode);
             Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.public_draft_prepared"));
             Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.publication_requested"));
+            var negativeApproval=rejection with {Kind="APPROVED",RejectionReason=null,CommandId=Guid.NewGuid(),
+                StageApproval=new(findings.CommandId,input.CommandId,receipt.PublicDigest,true,true)};
+            Assert.Equal("report_evidence_not_verified",(await RunActual(negativeApproval,reviewer,SystemRoles.ProductOwner)).Code);
         }
         Assert.Equal("report_evidence_not_verified",(await RunActual(rejection with {Kind="APPROVED",RejectionReason=null},reviewer,SystemRoles.ProductOwner)).Code);
         Assert.Equal("applied",(await RunActual(rejection,reviewer,SystemRoles.ProductOwner)).Code);
@@ -193,13 +197,45 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             new FinalReportFacts([1],[1],true,true,true,true,true,true,true,true,true,true,false));
         Assert.Equal("all_approved_stages_must_be_complete",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);
         Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.operational_closed"));
-        var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=new string('c',64),ExpectedRevision=2,CommandId=Guid.NewGuid(),StageEvidence=null};
-        Assert.Equal("applied",(await Run(correction,author,SystemRoles.Startup,authorProof)).Code);
-        var approval=correction with {Kind="APPROVED",ExpectedRevision=3,CommandId=Guid.NewGuid()};
+        var correctedBytes=System.Text.Encoding.UTF8.GetBytes("corrected test report and evidence");
+        var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(correctedBytes)),
+            ExpectedRevision=2,CommandId=Guid.NewGuid(),StageEvidence=new("Corrected observed result",true,[])};
+        var authorCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",author.ExternalSubject),new Claim("roles",SystemRoles.Startup)],"fixture"));
+        Assert.Equal("stored_draft",(await new StartupReportArtifactIntake(db,store).StoreAsync(authorCaller,identity,correction.ReportId,correctedBytes)).Code);
+        Assert.Equal("applied",(await RunActual(correction,author,SystemRoles.Startup)).Code);
+        var approval=correction with {Kind="APPROVED",ExpectedRevision=3,CommandId=Guid.NewGuid(),StageEvidence=null};
         Assert.Equal("complete_performance_not_established",(await Run(approval,reviewer,SystemRoles.ProductOwner,
             reviewProof with {StagePerformance=performance with {AllObligationsFulfilled=false}})).Code);
-        var results=await Task.WhenAll(Run(approval,reviewer,SystemRoles.ProductOwner,reviewProof),
-            Run(approval with {CommandId=Guid.NewGuid()},reviewer,SystemRoles.ProductOwner,reviewProof));
+        {
+            var correctedRow=await db.AuditEvents.AsNoTracking().Where(a=>a.Action=="execution.report.recorded"
+                && a.SubjectId==project.Id.ToString()+":1").ToListAsync();
+            var correctedEvent=correctedRow.Select(a=>JsonSerializer.Deserialize<ApprovedReportEvent>(a.AfterJson!)!).Single(e=>e.Revision==3);
+            var correctedManifest=correctedEvent.EvidenceRef[StageEvidenceManifest.ReferencePrefix.Length..];
+            var services=new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IReportArtifactStore>(services,store);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IRecordedReportAdmission>(services,actualAdmission);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services,new ReportArtifactIntakeOptions(1024));
+            await using var provider=Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+            var context=new Microsoft.AspNetCore.Http.DefaultHttpContext {RequestServices=provider};
+            var reviewerCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),
+                new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+            var finding=new RecordStageFindings(version.Id,digest,1,correction.ReportDigest,3,correctedManifest,Guid.NewGuid(),
+                true,true,true,"Evidence examined","Deliverable verified","KPI verified");
+            await using(var writer=Db())
+                Assert.IsType<StageFindingsReceipt>(((Microsoft.AspNetCore.Http.IValueHttpResult)await ProjectLifecyclePanelEndpoints.RecordStageFindingsAsync(
+                    project.Id,correction.ReportId,finding,reviewerCaller,context,writer,default)).Value);
+            var draft=new PrepareReportPublicDraft(version.Id,digest,1,correction.ReportDigest,3,Guid.NewGuid(),"Reviewed public text");
+            PreparedReportPublicDraft publicReceipt;
+            await using(var writer=Db())
+                publicReceipt=Assert.IsType<PreparedReportPublicDraft>(((Microsoft.AspNetCore.Http.IValueHttpResult)await ProjectLifecyclePanelEndpoints.PreparePublicDraftAsync(
+                    project.Id,correction.ReportId,draft,reviewerCaller,context,writer,default)).Value);
+            var selection=new StageApprovalSelection(finding.CommandId,draft.CommandId,publicReceipt.PublicDigest,true,true);
+            Assert.Equal("report_evidence_not_verified",(await RunActual(approval with {StageApproval=selection with {PrivacyReviewed=false}},reviewer,SystemRoles.ProductOwner)).Code);
+            Assert.Equal("report_evidence_not_verified",(await RunActual(approval with {StageApproval=selection with {PublicDigest=new string('f',64)}},reviewer,SystemRoles.ProductOwner)).Code);
+            approval=approval with {StageApproval=selection};
+        }
+        var results=await Task.WhenAll(RunActual(approval,reviewer,SystemRoles.ProductOwner),
+            RunActual(approval with {CommandId=Guid.NewGuid()},reviewer,SystemRoles.ProductOwner));
         Assert.Single(results,x=>x.Code=="applied");
         Assert.Single(results,x=>x.Code=="report_revision_changed");
         Assert.Equal("applied",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);

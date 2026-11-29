@@ -9,7 +9,9 @@ using Moon.Platform.Api.Modules.Projects;
 namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record RecordReportCommand(ReportIdentity Identity, string Kind, Guid ReportId,
-    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null, StageEvidenceSubmission? StageEvidence = null);
+    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null, StageEvidenceSubmission? StageEvidence = null, StageApprovalSelection? StageApproval = null);
+public sealed record StageApprovalSelection(Guid FindingId, Guid PublicDraftCommandId, string PublicDigest,
+    bool PrivacyReviewed, bool HumanApproval);
 public sealed record VerifiedReportProof(string ActorSubject, string EvidenceRef,
     string? ApprovedPublicDigest, StagePerformanceFacts? StagePerformance, FinalReportFacts? FinalReport);
 public sealed record RecordedReportResult(string Code, RecordedReportState? State = null);
@@ -22,6 +24,7 @@ public sealed record RecordedReportResult(string Code, RecordedReportState? Stat
 public interface IRecordedReportAdmission
 {
     bool Supports(string kind) => true;
+    bool SupportsApproval(int? stage) => Supports(ApprovedReportingBoundary.Approved);
     Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller, RecordReportCommand command,
         MoonDbContext db, CancellationToken ct);
 }
@@ -40,6 +43,8 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             || !ApprovedReportingBoundary.ValidDigest(command.ReportDigest)
             || command.Kind is not (ApprovedReportingBoundary.Submitted or ApprovedReportingBoundary.Approved or ApprovedReportingBoundary.Rejected))
             return new("invalid_report_command");
+        if (command.StageApproval is not null && (command.Kind != ApprovedReportingBoundary.Approved || identity.StageSequence is null))
+            return new("invalid_report_command");
         if (command.StageEvidence is not null && (command.Kind != ApprovedReportingBoundary.Submitted || identity.StageSequence is null))
             return new("invalid_report_command");
         if (command.Kind == ApprovedReportingBoundary.Rejected
@@ -57,11 +62,8 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
                 ? "project.final_report.approve"
                 : command.Kind==ApprovedReportingBoundary.Approved ? "stage.performance.approve" : "stage.report.review",ct);
         if(!authorized) return new("report_authority_required");
-        if (!admission.Supports(command.Kind)) return new("report_evidence_not_verified");
-        var proof = await admission.VerifyAsync(caller,command,db,ct);
-        if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.EvidenceRef)
-            || proof.EvidenceRef.Length > 200)
-            return new("report_evidence_not_verified");
+        if (!admission.Supports(command.Kind) || (command.Kind == ApprovedReportingBoundary.Approved
+            && !admission.SupportsApproval(identity.StageSequence))) return new("report_evidence_not_verified");
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM moon.projects WHERE \"Id\" = {identity.ProjectId} FOR UPDATE",ct);
         var project = await db.Projects.AsNoTracking().SingleOrDefaultAsync(p=>p.Id==identity.ProjectId,ct);
@@ -125,6 +127,11 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             return new("command_already_recorded");
         if (state.Revision!=command.ExpectedRevision)
             return new("report_revision_changed");
+
+        var proof = await admission.VerifyAsync(caller,command,db,ct);
+        if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.EvidenceRef)
+            || proof.EvidenceRef.Length > 200)
+            return new("report_evidence_not_verified");
 
         if (command.Kind == ApprovedReportingBoundary.Approved)
         {

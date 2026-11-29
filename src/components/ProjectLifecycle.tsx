@@ -138,28 +138,32 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
 function ProjectReportForm({ projectId, report, versionId, planDigest, onComplete }: {
   projectId: string; report: LifecycleReport; versionId: string; planDigest: string; onComplete: () => void;
 }) {
-  const [decision, setDecision] = useState(report.canApprove ? "approve" : "reject");
+  const [decision, setDecision] = useState(report.canReject ? "reject" : "approve");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   const [publicText,setPublicText]=useState("");
   const [publicDigest,setPublicDigest]=useState("");
+  const [publicDraftCommandId,setPublicDraftCommandId]=useState("");
+  const [privacyReviewed,setPrivacyReviewed]=useState(false);
+  const [humanApproval,setHumanApproval]=useState(false);
   async function preparePublicDraft() {
     if(busy||!report.canPreparePublicDraft||!report.reportId||!report.reportDigest||!publicText.trim())return;
-    setBusy(true);setMessage("");setPublicDigest("");
+    setBusy(true);setMessage("");setPublicDigest("");setPublicDraftCommandId("");setPrivacyReviewed(false);setHumanApproval(false);
     try{
       const session=await getValidSession();if(!session)throw Error("access");
+      const commandId=crypto.randomUUID();
       const response=await fetch(base+`/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(report.reportId)}/public-draft`,{
         method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.accessToken}`},
-        body:JSON.stringify({versionId,planDigest,stage:report.stage,reportDigest:report.reportDigest,expectedRevision:report.revision,commandId:crypto.randomUUID(),text:publicText})
+        body:JSON.stringify({versionId,planDigest,stage:report.stage,reportDigest:report.reportDigest,expectedRevision:report.revision,commandId,text:publicText})
       });
       if(!response.ok)throw Error("draft");
       const result=await response.json();
       if(result.identity?.projectId!==projectId||result.identity?.approvedVersionId!==versionId||result.identity?.planDigest!==planDigest
         ||result.identity?.stageSequence!==report.stage||result.reportId!==report.reportId||result.reportDigest!==report.reportDigest
         ||result.revision!==report.revision||typeof result.publicDigest!=="string"||!/^[0-9a-f]{64}$/.test(result.publicDigest))throw Error("receipt");
-      setPublicDigest(result.publicDigest);
+      setPublicDigest(result.publicDigest);setPublicDraftCommandId(commandId);
     }catch{setMessage("ثبت پیش‌نویس عمومی تأیید نشد.");}
     finally{setBusy(false);}
   }
@@ -167,11 +171,13 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
   const [evidence,setEvidence]=useState<EvidenceManifest>();
   const [findings,setFindings]=useState({evidenceComplete:"",obligationsFulfilled:"",kpisAchieved:"",evidenceFinding:"",obligationFinding:"",kpiFinding:""});
   const [findingReceipt,setFindingReceipt]=useState("");
+  const approvalReady=!!findingReceipt&&!!publicDigest&&!!publicDraftCommandId&&privacyReviewed&&humanApproval
+    &&findings.evidenceComplete==="yes"&&findings.obligationsFulfilled==="yes"&&findings.kpisAchieved==="yes";
   const findingReady=!!evidence&&!!report.evidenceManifestDigest&&!!findings.evidenceComplete&&!!findings.obligationsFulfilled&&!!findings.kpisAchieved
     &&!!findings.evidenceFinding.trim()&&!!findings.obligationFinding.trim()&&!!findings.kpiFinding.trim();
   async function recordFindings(){
     if(busy||!findingReady||!report.canRecordStageFindings||!report.reportId||!report.reportDigest||!report.evidenceManifestDigest||report.stage===null)return;
-    setBusy(true);setMessage("");setFindingReceipt("");
+    setBusy(true);setMessage("");setFindingReceipt("");setHumanApproval(false);
     try{
       const session=await getValidSession();if(!session)throw Error("access");
       const commandId=crypto.randomUUID();
@@ -221,7 +227,7 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy) return;
+    if (busy || (decision==="approve" && !approvalReady)) return;
     setBusy(true);
     setMessage("");
     const path = `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/review`;
@@ -232,6 +238,7 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
         versionId, planDigest, stage: report.stage, expectedRevision: report.revision, commandId: crypto.randomUUID(),
         reportId: report.reportId, reportDigest: report.reportDigest, approve: decision === "approve",
         rejectionReason: decision === "reject" ? reason.trim() : null,
+        stageApproval: decision==="approve"?{findingId:findingReceipt,publicDraftCommandId,publicDigest,privacyReviewed,humanApproval}:null,
       };
       const response = await fetch(base + path, {
         method: "POST", cache: "no-store",
@@ -277,17 +284,17 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
           ["obligationsFulfilled","obligationFinding","تحقق کامل تعهدات"],
           ["kpisAchieved","kpiFinding","تحقق شاخص‌های مصوب"]
         ] as const).map(([statusKey,noteKey,label])=><div key={statusKey}>
-          <label>{label}<select disabled={busy} value={findings[statusKey]} onChange={e=>{setFindingReceipt("");setFindings(old=>({...old,[statusKey]:e.target.value}));}}>
+          <label>{label}<select disabled={busy} value={findings[statusKey]} onChange={e=>{setFindingReceipt("");setHumanApproval(false);setFindings(old=>({...old,[statusKey]:e.target.value}));}}>
             <option value="">انتخاب نتیجه</option><option value="yes">احراز شد</option><option value="no">احراز نشد</option>
           </select></label>
-          <label>شرح بررسی {label}<textarea disabled={busy} maxLength={8000} value={findings[noteKey]} onChange={e=>{setFindingReceipt("");setFindings(old=>({...old,[noteKey]:e.target.value}));}}/></label>
+          <label>شرح بررسی {label}<textarea disabled={busy} maxLength={8000} value={findings[noteKey]} onChange={e=>{setFindingReceipt("");setHumanApproval(false);setFindings(old=>({...old,[noteKey]:e.target.value}));}}/></label>
         </div>)}
         <button type="button" disabled={busy||!findingReady||!!findingReceipt} onClick={()=>void recordFindings()}>ثبت یافته‌های کارشناسی</button>
         {findingReceipt&&<p role="status">یافته‌ها ثبت شدند؛ گزارش هنوز تأیید نشده است. <bdi>{findingReceipt}</bdi></p>}
       </fieldset>}
       {report.canPreparePublicDraft && <fieldset><legend>پیش‌نویس نسخه عمومی</legend>
         <p>متن پیشنهادی را بدون اطلاعات خصوصی تهیه کنید. ذخیره آن به معنی تأیید حریم خصوصی یا انتشار نیست.</p>
-        <label>متن پیشنهادی<textarea value={publicText} disabled={busy} onChange={e=>{setPublicText(e.target.value);setPublicDigest("");}}/></label>
+        <label>متن پیشنهادی<textarea value={publicText} disabled={busy} onChange={e=>{setPublicText(e.target.value);setPublicDigest("");setPublicDraftCommandId("");setPrivacyReviewed(false);setHumanApproval(false);}}/></label>
         <button type="button" disabled={busy||!publicText.trim()} onClick={()=>void preparePublicDraft()}>ثبت پیش‌نویس عمومی</button>
         {publicDigest && <p role="status">پیش‌نویس ثبت شد؛ منتشر نشده است. <bdi>{publicDigest}</bdi></p>}
       </fieldset>}
@@ -299,7 +306,12 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
       </label>
       {decision === "reject" && <label>دلیل رد<textarea required maxLength={4000} value={reason}
         onChange={event => setReason(event.target.value)} /></label>}
-    <button type="submit" disabled={busy || !report.reportId || !report.reportDigest}>
+    {decision==="approve" && report.canApprove && <fieldset><legend>تأیید نهایی انسانی</legend>
+      <p>فقط یافته‌های کامل و متن عمومی ثبت‌شده همین نسخه قابل تأیید هستند.</p>
+      <label><input type="checkbox" disabled={busy||!publicDigest} checked={privacyReviewed} onChange={e=>setPrivacyReviewed(e.target.checked)}/> متن عمومی ثبت‌شده را بررسی کردم؛ اطلاعات خصوصی و غیرمجاز برای انتشار ندارد.</label>
+      <label><input type="checkbox" disabled={busy||!findingReceipt} checked={humanApproval} onChange={e=>setHumanApproval(e.target.checked)}/> تحقق کامل تعهدات و شاخص‌ها و کفایت شواهد را تأیید می‌کنم.</label>
+    </fieldset>}
+    <button type="submit" disabled={busy || !report.reportId || !report.reportDigest || (decision==="approve"&&!approvalReady)}>
       {busy ? "در حال بررسی…" : "ثبت نتیجهٔ بررسی"}
     </button></>}
     {!report.canApprove && <p>تأیید عملکرد تا تکمیل شواهد معتبر غیرفعال است.</p>}

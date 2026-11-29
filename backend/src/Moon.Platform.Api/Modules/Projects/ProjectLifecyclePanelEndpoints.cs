@@ -18,7 +18,7 @@ public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revis
 public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId, StageEvidenceSubmission? StageEvidence = null);
 public sealed record ProjectReportReview(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
-    string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason);
+    string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason, StageApprovalSelection? StageApproval = null);
 public sealed record PrepareReportPublicDraft(Guid VersionId, string PlanDigest, int? Stage, string ReportDigest,
     int ExpectedRevision, Guid CommandId, string Text);
 public sealed record PreparedReportPublicDraft(ReportIdentity Identity, Guid ReportId, string ReportDigest,
@@ -136,7 +136,7 @@ public static class ProjectLifecyclePanelEndpoints
         HttpContext context, MoonDbContext db, CancellationToken ct) =>
         ExecuteReportAsync(new(new(projectId, input.VersionId, input.PlanDigest, input.Stage),
             input.Approve ? ApprovedReportingBoundary.Approved : ApprovedReportingBoundary.Rejected,
-            input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason),
+            input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason, StageApproval: input.StageApproval),
             SystemRoles.ProductOwner, caller, context, db, ct);
 
     public static async Task<IResult> DownloadReportAsync(Guid projectId, Guid reportId, Guid approvedVersionId,
@@ -377,7 +377,8 @@ public static class ProjectLifecyclePanelEndpoints
         context.Response.Headers.CacheControl = "no-store";
         if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", role)) return Results.Forbid();
         var admission = Admission<IRecordedReportAdmission>(context);
-        if (admission is null || !admission.Supports(command.Kind))
+        if (admission is null || !admission.Supports(command.Kind)
+            || (command.Kind == ApprovedReportingBoundary.Approved && !admission.SupportsApproval(command.Identity.StageSequence)))
             return Results.Json(new { code = "report_evidence_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
 
         var result = await new RecordedReportCommands(db, admission).ExecuteAsync(caller, command, ct);
@@ -501,7 +502,7 @@ public static class ProjectLifecyclePanelEndpoints
                         && project.PublishedAtUtc is not null && started.Length == 1
                         && RecordedReportCommands.MatchesStart(started[0], identity)
                         && (reportState.State == ApprovedReportingBoundary.Empty || reportState.State == ApprovedReportingBoundary.Rejected);
-                    var canApprove = state == "started" && pendingReview && admission?.Supports(ApprovedReportingBoundary.Approved) == true && (stage is null ? reviewFinal : approveStage);
+                    var canApprove = state == "started" && pendingReview && admission?.SupportsApproval(stage) == true && (stage is null ? reviewFinal : approveStage);
                     var canReject = state == "started" && pendingReview && admission?.Supports(ApprovedReportingBoundary.Rejected) == true && (stage is null ? reviewFinal : rejectStage);
                     var canDownload = state == "started" && pendingReview && !includeDraft && artifactIntakeAvailable
                         && (stage is null ? reviewFinal : approveStage || rejectStage);
@@ -510,6 +511,9 @@ public static class ProjectLifecyclePanelEndpoints
                     var manifestDigest = submitted is not null && submitted.EvidenceRef.StartsWith(StageEvidenceManifest.ReferencePrefix, StringComparison.Ordinal)
                         ? submitted.EvidenceRef[StageEvidenceManifest.ReferencePrefix.Length..] : null;
                     var terms = stage is int stageNumber ? plan.Stages.Single(x=>x.Number==stageNumber) : null;
+                    if (admission is StoredReportDraftAdmission)
+                        canApprove = canApprove && canPrepare && terms?.RequiredEvidence is not null
+                            && ApprovedReportingBoundary.ValidDigest(manifestDigest);
                     reports.Add(new(stage, reportState.State, reportState.Revision,
                         canApprove || canReject || canDownload ? reportState.ReportId : null,
                         canApprove || canReject || canDownload ? reportState.ReportDigest : null, canSubmit, canApprove, canReject, canUpload, canDownload,
