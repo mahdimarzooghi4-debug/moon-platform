@@ -54,9 +54,10 @@ public sealed class MoonOwnerAppointmentBinding
     }
 }
 
-// Bounded internal initial-appointment and acceptance path. Uses the existing
+// Bounded internal owner lifecycle and acceptance path. Uses the existing
 // principal history and transaction/global lock. No new role, table or endpoint.
-// Owner removal/replacement and operator authentication are separate integrations.
+// Owner operator transport and production trust provisioning remain separate.
+public sealed record MoonOwnerPrincipalChangeResult(PrincipalCommandResult Result,Guid? RevocationId,string? OnlineSessionCleanup);
 public sealed class MoonOwnerPrincipalCommands(MoonDbContext db,MoonOwnerAppointmentBinding binding,
     IMoonOwnerAppointmentAuthority owner,IMoonPrincipalTargetAccount accounts,IPrincipalSessionVerifier sessions)
 {
@@ -66,6 +67,22 @@ public sealed class MoonOwnerPrincipalCommands(MoonDbContext db,MoonOwnerAppoint
     public Task<PrincipalCommandResult> AcceptAsync(ClaimsPrincipal caller,Guid targetId,int revision,Guid commandId,CancellationToken ct=default)=>
         new PrincipalDesignationCommands(db,new MobileVerifier(db,binding,sessions))
             .ExecuteAsync(caller,new("moon",null,PrincipalDesignationOperations.Accept,targetId,revision,commandId),ct);
+
+    public async Task<MoonOwnerPrincipalChangeResult> ChangeAsync(ClaimsPrincipal caller,string operation,
+        Guid targetId,int revision,Guid commandId,IPrincipalOnlineSessionTerminator terminator,CancellationToken ct=default)
+    {
+        if(operation is not (PrincipalDesignationOperations.Revoke or PrincipalDesignationOperations.Replace))
+            return new(new("invalid_command"),null,null);
+        var result=await new PrincipalDesignationCommands(db,new OwnerVerifier(db,binding,owner,accounts))
+            .ExecuteAsync(caller,new("moon",null,operation,targetId,revision,commandId),ct);
+        if(!result.Succeeded)return new(result,null,null);
+        // Local revocation is committed independently of the remote session cleanup.
+        var correlation=commandId.ToString("D");
+        var revoked=await db.PrincipalDesignationEvents.AsNoTracking().SingleAsync(x=>
+            x.ScopeKey=="moon"&&x.CorrelationId==correlation&&x.Kind==PrincipalDesignationKinds.Revoked,ct);
+        var cleanup=await new PrincipalOnlineSessionTermination(db,terminator).ReconcileAsync(revoked.Id,ct);
+        return new(result,revoked.Id,cleanup);
+    }
 
     private static string? Claim(ClaimsPrincipal caller,string name)
     {
@@ -83,15 +100,25 @@ public sealed class MoonOwnerPrincipalCommands(MoonDbContext db,MoonOwnerAppoint
         public async Task<VerifiedPrincipalCommandEvidence?> VerifyAsync(ClaimsPrincipal caller,PrincipalDesignationCommand cmd,CancellationToken ct)
         {
             if(db.Database.CurrentTransaction is null||cmd.ScopeKey!="moon"||cmd.OrganizationId is not null
-                ||cmd.Operation!=PrincipalDesignationOperations.Appoint)return null;
+                ||cmd.Operation is not (PrincipalDesignationOperations.Appoint or PrincipalDesignationOperations.Replace or PrincipalDesignationOperations.Revoke))return null;
             var proof=await owner.VerifyAsync(caller,cmd,ct);
             if(proof is null||proof.DecisionId==Guid.Empty||string.IsNullOrWhiteSpace(proof.OwnerSubject)
-                ||proof.OwnerSubject.Length>200||KeycloakAccountClient.NormalizeMobile(proof.DesignatedMobile) is null)return null;
+                ||proof.OwnerSubject.Length>200)return null;
+            // Every signed owner decision is single-use across all owner transitions.
+            var appointmentPrefix="moon-owner-appointment:v1:"+proof.DecisionId.ToString("D")+":";
+            var revokePrefix="moon-owner-revocation:v1:"+proof.DecisionId.ToString("D")+":";
+            if(await db.PrincipalDesignationEvents.AsNoTracking().AnyAsync(x=>x.ScopeKey=="moon"
+                &&(x.EvidenceRef.StartsWith(appointmentPrefix)||x.EvidenceRef.StartsWith(revokePrefix)),ct))return null;
+            if(cmd.Operation==PrincipalDesignationOperations.Revoke)
+            {
+                if(proof.DesignatedMobile!="")return null;
+                // The exact target and revision are verified by the owner adapter
+                // and the existing transaction service, including inactive targets.
+                return new(proof.OwnerSubject,revokePrefix+cmd.CommandId.ToString("D"),true,false,false);
+            }
+            if(KeycloakAccountClient.NormalizeMobile(proof.DesignatedMobile) is null)return null;
             var target=await ActiveTarget(db,cmd.TargetUserId,ct);
             if(target is null||await accounts.ReadEligibleMobileAsync(target.ExternalSubject,ct)!=proof.DesignatedMobile)return null;
-            // Owner decision must not be reused, including with a different command.
-            var prefix="moon-owner-appointment:v1:"+proof.DecisionId.ToString("D")+":";
-            if(await db.PrincipalDesignationEvents.AsNoTracking().AnyAsync(x=>x.ScopeKey=="moon"&&x.EvidenceRef.StartsWith(prefix),ct))return null;
             var evidence=binding.Create(proof.DecisionId,target.Id,target.ExternalSubject,cmd.CommandId,proof.DesignatedMobile);
             return evidence is null?null:new(proof.OwnerSubject,evidence,true,false,false);
         }

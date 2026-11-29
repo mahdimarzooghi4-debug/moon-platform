@@ -69,4 +69,41 @@ public sealed class MoonOwnerPrincipalCommandsTests:IAsyncLifetime
         Assert.True(accepted.Succeeded);Assert.Equal(PrincipalDesignationHistory.Accepted,accepted.RecordedState!.State);
         Assert.Equal(2,await db.PrincipalDesignationEvents.CountAsync());
     }
+
+    private sealed class Termination(bool succeeded):IPrincipalOnlineSessionTerminator
+    {
+        public Task<bool> TerminatePriorOnlineSessionsAsync(string subject,DateTimeOffset revokedAt,CancellationToken ct)=>Task.FromResult(succeeded);
+    }
+    [Fact]
+    public async Task OwnerReplacementAndRemovalCommitBeforeIndependentCleanup()
+    {
+        await using var db=Db();
+        var first=new AppUser{ExternalSubject="fixture-first-owner-target"};
+        var second=new AppUser{ExternalSubject="fixture-next-owner-target"};
+        db.Users.AddRange(first,second);await db.SaveChangesAsync();
+        const string mobile="09120000100";
+        var binding=new MoonOwnerAppointmentBinding(RandomNumberGenerator.GetBytes(32));
+        var caller=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("roles",SystemRoles.SystemAdmin)},"fixture"));
+        var firstProof=new VerifiedMoonOwnerAppointment(Guid.NewGuid(),"fixture-owner",mobile);
+        var nextProof=new VerifiedMoonOwnerAppointment(Guid.NewGuid(),"fixture-owner",mobile);
+        var revokeProof=new VerifiedMoonOwnerAppointment(Guid.NewGuid(),"fixture-owner","");
+        MoonOwnerPrincipalCommands Service(VerifiedMoonOwnerAppointment? proof)=>
+            new(db,binding,new Owner(proof),new Account(mobile),new Session(mobile));
+        Assert.True((await Service(firstProof).AppointAsync(caller,first.Id,0,Guid.NewGuid())).Succeeded);
+        Assert.False((await Service(null).ChangeAsync(caller,PrincipalDesignationOperations.Replace,second.Id,1,Guid.NewGuid(),new Termination(true))).Result.Succeeded);
+        Assert.False((await Service(firstProof).ChangeAsync(caller,PrincipalDesignationOperations.Replace,second.Id,1,Guid.NewGuid(),new Termination(true))).Result.Succeeded);
+        var changed=await Service(nextProof).ChangeAsync(caller,PrincipalDesignationOperations.Replace,second.Id,1,Guid.NewGuid(),new Termination(false));
+        Assert.True(changed.Result.Succeeded);
+        Assert.Equal(PrincipalDesignationHistory.Pending,changed.Result.RecordedState!.State);
+        Assert.Equal(second.Id,changed.Result.RecordedState.RecordedUserId);
+        Assert.Equal("online_sessions_unverified",changed.OnlineSessionCleanup);
+        Assert.Equal("verified_online_sessions",await new PrincipalOnlineSessionTermination(db,new Termination(true)).ReconcileAsync(changed.RevocationId!.Value));
+        Assert.Equal("already_verified",await new PrincipalOnlineSessionTermination(db,new Termination(true)).ReconcileAsync(changed.RevocationId.Value));
+        var removed=await Service(revokeProof).ChangeAsync(caller,PrincipalDesignationOperations.Revoke,second.Id,3,Guid.NewGuid(),new Termination(true));
+        Assert.True(removed.Result.Succeeded);
+        Assert.Equal(PrincipalDesignationHistory.Vacant,removed.Result.RecordedState!.State);
+        Assert.Equal("verified_online_sessions",removed.OnlineSessionCleanup);
+        Assert.False((await Service(revokeProof).ChangeAsync(caller,PrincipalDesignationOperations.Revoke,second.Id,4,Guid.NewGuid(),new Termination(true))).Result.Succeeded);
+        Assert.Equal(4,await db.PrincipalDesignationEvents.CountAsync());
+    }
 }
