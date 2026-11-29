@@ -142,6 +142,16 @@ builder.Services.AddScoped<IOrganizationAccessService, OrganizationAccessService
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ApprovedProjectPublication>();
 builder.Services.AddScoped<IProjectStartAdmission, RecordedFundingStartAdmission>();
+// Explicit disposable development configuration only. Never activate local
+// report storage in Production or expose its directory as static content.
+if (builder.Environment.IsDevelopment()
+    && builder.Configuration["Reports:PrivateArtifactRoot"] is { Length: > 0 } reportRoot
+    && builder.Configuration.GetValue<int?>("Reports:MaxArtifactBytes") is int reportLimit
+    && reportLimit > 0)
+{
+    builder.Services.AddSingleton<IReportArtifactStore>(new LocalReportArtifactStore(reportRoot));
+    builder.Services.AddSingleton(new ReportArtifactIntakeOptions(reportLimit));
+}
 if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
     builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
 builder.Services.AddScoped<IEvaluationService, EvaluationService>();
@@ -350,6 +360,7 @@ app.MapProjectEndpoints();
 app.MapProjectOrganizationReviewEndpoints();
 app.MapProjectLifecyclePanelEndpoints();
 app.MapShortfallPlanEndpoints();
+app.MapReportArtifactIntakeEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
 app.MapOrganizationReceiptEndpoints();

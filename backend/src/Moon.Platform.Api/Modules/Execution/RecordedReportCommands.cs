@@ -205,7 +205,7 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
         { return "stage_completion_history_invalid"; }
     }
 
-    private static bool MatchesStart(AuditEvent record,ReportIdentity identity)
+    internal static bool MatchesStart(AuditEvent record,ReportIdentity identity)
     {
         try
         {

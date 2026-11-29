@@ -54,6 +54,27 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             project.Id.ToString(),"fixture-start",OrganizationId:owner.Id.ToString(),ProjectId:project.Id.ToString(),
             AfterJson:JsonSerializer.Serialize(new {VersionId=version.Id,PlanDigest=digest})));
         var submit=new RecordReportCommand(identity,"SUBMITTED",Guid.NewGuid(),new string('a',64),0,Guid.NewGuid());
+        // Real private draft intake: no recorded report or publication is created.
+        var root=Path.Combine(Path.GetTempPath(),"moon-intake-"+Guid.NewGuid().ToString("N"));
+        try
+        {
+            var store=new LocalReportArtifactStore(root);
+            var intake=new StartupReportArtifactIntake(db,store);
+            ClaimsPrincipal Caller(AppUser u)=>new(new ClaimsIdentity(
+                [new Claim("sub",u.ExternalSubject),new Claim("roles",SystemRoles.Startup)],"fixture"));
+            var bytes=System.Text.Encoding.UTF8.GetBytes("actual test report draft");
+            Assert.Equal("report_authority_required",(await intake.StoreAsync(Caller(reviewer),identity,submit.ReportId,bytes)).Code);
+            Assert.Equal("approved_plan_changed",(await intake.StoreAsync(Caller(author),identity with {PlanDigest=new string('f',64)},submit.ReportId,bytes)).Code);
+            Assert.Equal("approved_plan_changed",(await intake.StoreAsync(Caller(author),identity with {StageSequence=2},submit.ReportId,bytes)).Code);
+            Assert.False(Directory.Exists(root));
+            var stored=await intake.StoreAsync(Caller(author),identity,submit.ReportId,bytes);
+            Assert.Equal("stored_draft",stored.Code);
+            Assert.NotNull(stored.Artifact);
+            Assert.Equal(bytes,await store.ReadVerifiedAsync(stored.Artifact!));
+            Assert.Equal(stored,(await intake.StoreAsync(Caller(author),identity,submit.ReportId,bytes)));
+            Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.recorded"||a.Action=="execution.report.publication_requested"));
+        }
+        finally { if(Directory.Exists(root))Directory.Delete(root,true); }
         var authorProof=new VerifiedReportProof(author.ExternalSubject,"fixture-only-report",null,null,null);
         var performance=new StagePerformanceFacts(true,true,true,true,true,false,true);
         var reviewProof=new VerifiedReportProof(reviewer.ExternalSubject,"fixture-only-review",new string('b',64),performance,null);
