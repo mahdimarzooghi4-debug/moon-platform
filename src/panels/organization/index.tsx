@@ -3,6 +3,7 @@ import {Link,useParams} from "react-router-dom";
 import {getValidSession,logout} from "../../auth/oidc";
 import {sections,organizationSection,sectionTitle} from "./route-model";
 import "./index.css";
+import { OrganizationReceipts } from "../../components/OrganizationReceipts";
 import { SettlementStatus } from "../../components/SettlementStatus";
 
 type Context={organizationId:string;name:string};
@@ -10,7 +11,6 @@ const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
 const root="/panel/organization";
 const notes:Record<string,string>={
  projects:"انتساب پروژه توسط آینه و قفل مالی باید از منبع معتبر تأیید شود. پروژه مالکیت استارتاپ را به سازمان نسبت نمی‌دهیم.",
- receipts:"دریافت وجه مستقیم در حساب رسمی سازمان انجام می‌شود. ثبت شواهد دریافت، تأیید و تطبیق بانکی در این نما هنوز فعال نیست.",
  payouts:"تأیید حسن انجام کار آینه با پرداخت واقعی مستقل است. هیچ دستور پرداخت یا آزادسازی خودکار در این نما فعال نیست.",
  transactions:"سوابق قدیمی مرورگر، شماره‌های نمایشی و داده‌های نمونه سند پرداخت نیستند. هیچ رسید یا تراکنش تأییدشده‌ای از این منابع تولید نمی‌شود.",
  certificates:"صدور رسمی فقط توسط سازمان دارای اختیار قانونی، با شماره و سند رسمی معتبر ممکن است. این صفحه شماره، امضا یا گواهی صادر نمی‌کند.",
@@ -45,7 +45,7 @@ export default function OrganizationPanel(){
    {error?<div role="alert">{error}<button type="button" onClick={()=>setRevision(x=>x+1)}>تلاش مجدد</button></div>:contexts===null?<p role="status">در حال بررسی دسترسی سازمانی…</p>:contexts.length===0?<p>سازمان مجاز یافت نشد.</p>:<>
     <label>سازمان فعال<select value={selected} onChange={e=>setSelected(e.target.value)}><option value="">انتخاب سازمان</option>{contexts.map(x=><option key={x.organizationId} value={x.organizationId}>{x.name}</option>)}</select></label>
     {current?<><section className="moon-organization-card"><h2>{current.name}</h2><p>شناسه سازمان: <bdi>{current.organizationId}</bdi></p><p>عضویت فعال تأیید شده است؛ این تأیید مجوز مالی یا صدور گواهی نیست.</p></section>
-    {mode===""?<section className="moon-organization-grid" aria-label="حوزه‌های عملیاتی">{sections.filter(([id])=>id&&id!=="profile").map(([id,label])=><article key={id} className="moon-organization-card"><h2>{label}</h2>{id!=="reports"&&<p>ناموجود</p>}<Link to={root+"/"+id}>مشاهده وضعیت</Link></article>)}</section>:mode==="reports"?<section className="moon-organization-card"><h2>وضعیت تسویهٔ پروژه‌ها</h2><SettlementStatus organizationId={current.organizationId}/></section>:mode==="profile"?<section className="moon-organization-card"><p>اطلاعات حساب رسمی بانکی، نماینده و اختیار قانونی هنوز در این نما تأیید نشده‌اند. امکان تغییر یا ثبت امضا فعال نیست.</p></section>:<section className="moon-organization-card"><h2>{sectionTitle(mode)}</h2><p role="status">{notes[mode]}</p><p>اطلاعات معتبر: ناموجود</p><Link to={root}>بازگشت به داشبورد</Link></section>}
+    {mode===""?<section className="moon-organization-grid" aria-label="حوزه‌های عملیاتی">{sections.filter(([id])=>id&&id!=="profile").map(([id,label])=><article key={id} className="moon-organization-card"><h2>{label}</h2>{id!=="reports"&&id!=="receipts"&&<p>ناموجود</p>}<Link to={root+"/"+id}>مشاهده وضعیت</Link></article>)}</section>:mode==="receipts"?<section className="moon-organization-card"><h2>رسیدهای مستقیم سازمان</h2><OrganizationReceipts key={current.organizationId} organizationId={current.organizationId}/></section>:mode==="reports"?<section className="moon-organization-card"><h2>وضعیت تسویهٔ پروژه‌ها</h2><SettlementStatus organizationId={current.organizationId}/></section>:mode==="profile"?<section className="moon-organization-card"><p>اطلاعات حساب رسمی بانکی، نماینده و اختیار قانونی هنوز در این نما تأیید نشده‌اند. امکان تغییر یا ثبت امضا فعال نیست.</p></section>:<section className="moon-organization-card"><h2>{sectionTitle(mode)}</h2><p role="status">{notes[mode]}</p><p>اطلاعات معتبر: ناموجود</p><Link to={root}>بازگشت به داشبورد</Link></section>}
     <p>ناموجود به معنای صفر، مجوز عملیاتی یا تأیید نیست.</p></>:<p>برای مشاهده وضعیت، سازمان موردنظر را انتخاب کنید.</p>}
    </>}
   </main>

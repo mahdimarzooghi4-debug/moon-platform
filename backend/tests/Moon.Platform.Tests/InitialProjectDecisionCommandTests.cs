@@ -868,6 +868,21 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             }
             Assert.Equal(2,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.RequestAction));
             Assert.Equal(2,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.ApprovalAction));
+            await using (var writer = Db())
+            {
+                var response = await OrganizationReceiptEndpoints.ListAsync(association.RegisteredOrganizationId, 1,
+                    officerCaller, new DefaultHttpContext(), writer, default);
+                var page = Assert.IsType<OrganizationReceiptPage>(Assert.IsAssignableFrom<IValueHttpResult>(response).Value);
+                Assert.False(page.HasNextPage);
+                var originalReceipt = Assert.Single(page.Items, item => item.ReceiptId == receipt.Id);
+                Assert.Equal("100001", originalReceipt.AmountRial);
+                Assert.Equal("approved", originalReceipt.CorrectionStatus);
+                Assert.All(page.Items, item => Assert.Equal(project.Id, item.ProjectId));
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OrganizationReceiptEndpoints.ListAsync(
+                    association.RegisteredOrganizationId, 1, moonCaller, new DefaultHttpContext(), writer, default));
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OrganizationReceiptEndpoints.ListAsync(
+                    Guid.NewGuid(), 1, officerCaller, new DefaultHttpContext(), writer, default));
+            }
             Assert.Empty(await db.FundingPayments.ToListAsync());
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }

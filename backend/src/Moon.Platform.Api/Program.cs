@@ -318,6 +318,7 @@ app.MapProjectEndpoints();
 app.MapProjectOrganizationReviewEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
+app.MapOrganizationReceiptEndpoints();
 app.MapPaymentEndpoints();
 app.MapLedgerEndpoints();
 app.MapExecutionEndpoints();
