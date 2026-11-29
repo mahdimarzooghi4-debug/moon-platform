@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {Link,useParams,useSearchParams} from "react-router-dom";
+import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
 import {getValidSession,logout} from "../../../auth/oidc";
 import "../index.css";
@@ -14,7 +14,7 @@ type Page={items:Row[];total:number;page:number;pageSize:number};
 type PlanField={label:string;value:string|null};
 type PlanRow={number:number;fields:PlanField[]};
 type SubmittedPlan={versionId:string;versionNumber:number;structurallyComplete:boolean;validationMessage:string|null;planDigest:string|null;sections:{title:string;fields:PlanField[];rows:PlanRow[]}[]};
-type Review={projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null;decisionAdmission:{approvalEnabled:boolean;publicationEnabled:boolean;associationMatchesVersion:boolean;blockers:string[]}};
+type Review={actions?:{canApprove:boolean;canReject:boolean}|null;projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null;decisionAdmission:{approvalEnabled:boolean;publicationEnabled:boolean;associationMatchesVersion:boolean;blockers:string[]}};
 async function read<T>(path:string,signal:AbortSignal):Promise<T>{
   const session=await getValidSession();
   if(!session)throw new Error("missing_session");
@@ -137,6 +137,71 @@ function PlanReview({plan}:{plan:SubmittedPlan}){
     </>}
   </section>;
 }
+function DecisionForm({ id, review }: { id: string; review: Review }) {
+  const navigate = useNavigate();
+  const [decision, setDecision] = useState(review.actions?.canApprove ? "APPROVE" : "REJECT");
+  const [organization, setOrganization] = useState("");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const plan = review.submittedPlan;
+  if (!review.actions || !plan?.planDigest) return null;
+
+  return <form onSubmit={async event => {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error("access");
+      const approve = decision === "APPROVE";
+      const response = await fetch(base+"/api/v1/creative-house/project-organization-review/"+encodeURIComponent(id)+"/decision", {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer "+session.accessToken },
+        body: JSON.stringify({
+          versionId: plan.versionId, planDigest: plan.planDigest, decision, commandId: crypto.randomUUID(),
+          receivingOrganizationId: approve ? organization : null,
+          rejectionReason: approve ? null : reason.trim(),
+        }),
+      });
+      if (response.status === 403) throw new Error("access");
+      if (response.status === 503) throw new Error("decision_evidence_unavailable");
+      if (!response.ok) {
+        const error = await response.json() as { code?: string };
+        throw new Error(error.code ?? "failed");
+      }
+      navigate(listPath+"/"+id+"?view=followup", { replace: true });
+    } catch (error) {
+      const messages: Record<string, string> = {
+        access: "اختیار ثبت تصمیم تأیید نشد.",
+        decision_evidence_unavailable: "منبع شواهد مالی پروژه در دسترس نیست.",
+        historical_participation_not_verified: "وضعیت مشارکت‌های مالی پیشین پروژه تأیید نشده است.",
+        project_version_changed: "نسخهٔ ارسالی پروژه تغییر کرده است.",
+        receiving_organization_invalid: "سازمان دریافت‌کننده دیگر واجد شرایط نیست.",
+        project_not_submitted: "پروژه دیگر در صف بررسی اولیه نیست.",
+      };
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت تصمیم انجام نشد.");
+    } finally {
+      setBusy(false);
+    }
+  }}>
+    <h2>ثبت تصمیم آینه</h2>
+    <label>تصمیم<select value={decision} onChange={event => setDecision(event.target.value)}>
+      {review.actions.canApprove && <option value="APPROVE">تأیید طرح</option>}
+      {review.actions.canReject && <option value="REJECT">رد طرح</option>}
+    </select></label>
+    {decision === "APPROVE" ? <label>سازمان دریافت‌کننده
+      <select required value={organization} onChange={event => setOrganization(event.target.value)}>
+        <option value="">انتخاب سازمان</option>
+        {review.candidates.map(candidate => <option key={candidate.organizationId} value={candidate.organizationId}>{candidate.name}</option>)}
+      </select>
+    </label> : <label>دلیل رد<textarea required maxLength={4000} value={reason} onChange={event => setReason(event.target.value)} /></label>}
+    <button type="submit" disabled={busy}>{busy ? "در حال بررسی…" : "ثبت تصمیم"}</button>
+    {message && <p role="alert">{message}</p>}
+  </form>;
+}
+
 function Detail({id}:{id:string}){
   const [row,setRow]=useState<Row|null>(null);
   const [review,setReview]=useState<Review|null>(null);
@@ -167,9 +232,10 @@ function Detail({id}:{id:string}){
       <h2>سازمان‌های ثبت‌شده قابل بررسی</h2>{review.candidates.length===0?<p>موردی ثبت نشده است.</p>:<ul>{review.candidates.map(x=><li key={x.organizationId}>{x.name}</li>)}</ul>}
       <h2>انتساب ثبت‌شده سازمان</h2>{review.recordedAssociation?<dl><dt>سازمان</dt><dd>{review.candidates.find(x=>x.organizationId===review.recordedAssociation!.registeredOrganizationId)?.name??review.recordedAssociation.registeredOrganizationId}</dd><dt>نسخه مبنای انتساب</dt><dd>{fa.format(review.recordedAssociation.reviewedVersionNumber)}</dd><dt>شناسه انتساب</dt><dd><bdi>{review.recordedAssociation.associationId}</bdi></dd></dl>:<p>رکورد انتساب یافت نشد؛ وضعیت تاریخی نامعلوم است.</p>}
       <h2>سوابق ثبت‌شده مالی (صرفاً شواهد)</h2><dl>{[["تعهد مشارکت",review.legacyEvidence.hasCommitments],["رکورد پرداخت",review.legacyEvidence.hasPaymentRecords],["نشانه تأیید",review.legacyEvidence.hasVerifiedStateOrTimestamp],["نشانه تسویه",review.legacyEvidence.hasReconciledStateOrTimestamp]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value?"وجود دارد":"در داده فعلی یافت نشد"}</dd></div>)}</dl>
+      {review.actions ? <DecisionForm id={id} review={review} /> : <>
       <h2>موانع فعال‌سازی انتساب</h2><ul>{review.assignmentBlockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
       <h2>آمادگی تصمیم نهایی و انتشار</h2><ul>{review.decisionAdmission.blockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
-      <p>انتساب سازمان، تأیید و انتشار در این صفحه هنوز فعال نیست. نبود رکورد مالی به معنی مجاز بودن انتساب نیست.</p>
+      <p>برای ثبت تصمیم، اختیار آینه و شواهد مالی پروژه باید تأیید شوند.</p></>}
     </>}
   </section>;
 }

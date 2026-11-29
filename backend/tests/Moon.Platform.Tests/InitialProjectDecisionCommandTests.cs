@@ -203,7 +203,36 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         Assert.Empty(await db.ProjectReceivingOrganizations.ToListAsync());
         Assert.Equal(ProjectStatuses.Submitted,(await db.Projects.AsNoTracking().SingleAsync()).Status);
         var second = command with {CommandId=Guid.NewGuid(),ReceivingOrganizationId=decision=="APPROVE"?otherRecipient.Id:null};
-        var outcomes=await Task.WhenAll(Run(command,actor:delegateUser),Run(second,actor:delegateUser));
+        using var decisionServices = new ServiceCollection().AddSingleton<IInitialProjectDecisionAdmission>(
+            new FixtureAdmission(true, "fixture-only-bank-history")).BuildServiceProvider();
+        using var noDecisionEvidence = new ServiceCollection().BuildServiceProvider();
+        var panelActor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",delegateUser.ExternalSubject),
+            new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+        await using (var writer = Db())
+        {
+            var context = new DefaultHttpContext { RequestServices = decisionServices };
+            var preview = await ProjectOrganizationReviewEndpoints.ReadAsync(project.Id, panelActor, context, writer, default);
+            var review = Assert.IsType<ProjectOrganizationReviewView>(Assert.IsAssignableFrom<IValueHttpResult>(preview).Value);
+            Assert.Equal(decision == "APPROVE", review.Actions?.CanApprove);
+            Assert.Equal(decision == "REJECT", review.Actions?.CanReject);
+            var unavailable = await ProjectOrganizationReviewEndpoints.RecordDecisionAsync(project.Id,
+                new(command.ExpectedVersionId, command.ExpectedPlanDigest, command.Decision, command.ReceivingOrganizationId,
+                    command.RejectionReason, command.CommandId), panelActor,
+                new DefaultHttpContext { RequestServices = noDecisionEvidence }, writer, default);
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsAssignableFrom<IStatusCodeHttpResult>(unavailable).StatusCode);
+        }
+
+        async Task<InitialProjectDecisionResult> RunFromPanel(InitialProjectDecisionCommand input)
+        {
+            await using var writer = Db();
+            var response = await ProjectOrganizationReviewEndpoints.RecordDecisionAsync(project.Id,
+                new(input.ExpectedVersionId, input.ExpectedPlanDigest, input.Decision, input.ReceivingOrganizationId,
+                    input.RejectionReason, input.CommandId), panelActor,
+                new DefaultHttpContext { RequestServices = decisionServices }, writer, default);
+            return Assert.IsType<InitialProjectDecisionResult>(Assert.IsAssignableFrom<IValueHttpResult>(response).Value);
+        }
+
+        var outcomes=await Task.WhenAll(RunFromPanel(command),Run(second,actor:delegateUser));
         Assert.Single(outcomes,x=>x.Succeeded);
         Assert.Single(outcomes,x=>x.Code=="project_not_submitted");
         var stored=await db.Projects.AsNoTracking().SingleAsync();

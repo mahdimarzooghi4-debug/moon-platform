@@ -1,5 +1,6 @@
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Modules.Funding;
@@ -15,7 +16,11 @@ public sealed record ProjectOrganizationReviewView(Guid ProjectId, Guid StartupO
     IReadOnlyList<ProjectOrganizationCandidate> Candidates, LegacyParticipationEvidence LegacyEvidence,
     bool AssignmentEnabled, RecordedReceivingOrganization? RecordedAssociation = null,
     OrganizationReviewVersion? CurrentVersion = null, IReadOnlyList<string>? AssignmentBlockers = null,
-    SubmittedPlanReview? SubmittedPlan = null, ProjectDecisionAdmission? DecisionAdmission = null);
+    SubmittedPlanReview? SubmittedPlan = null, ProjectDecisionAdmission? DecisionAdmission = null,
+    AinehDecisionActions? Actions = null);
+public sealed record AinehDecisionActions(bool CanApprove, bool CanReject);
+public sealed record AinehProjectDecisionInput(Guid VersionId, string PlanDigest, string Decision,
+    Guid? ReceivingOrganizationId, string? RejectionReason, Guid CommandId);
 
 public sealed record ProjectDecisionAdmission(bool ApprovalEnabled, bool PublicationEnabled,
     bool AssociationMatchesVersion, IReadOnlyList<string> Blockers);
@@ -25,6 +30,8 @@ public static class ProjectOrganizationReviewEndpoints
     public static void MapProjectOrganizationReviewEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/v1/creative-house/project-organization-review/{projectId:guid}", ReadAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapPost("/api/v1/creative-house/project-organization-review/{projectId:guid}/decision", RecordDecisionAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapGet("/api/v1/creative-house/dashboard", AinehDashboardEndpoints.ReadAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
@@ -43,6 +50,39 @@ public static class ProjectOrganizationReviewEndpoints
                 && house.Type == "creative_house" && house.Status == "active"
                 && role.Id == SystemRoles.ProductOwnerId && role.Code == SystemRoles.ProductOwner
             select membership.Id).AnyAsync(ct);
+    }
+
+    public static async Task<IResult> RecordDecisionAsync(Guid projectId, AinehProjectDecisionInput input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var subject = caller.FindFirstValue("sub");
+        if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", SystemRoles.ProductOwner)
+            || string.IsNullOrWhiteSpace(subject) || !await HasAinehMembershipAsync(db, subject, ct))
+            return Results.Forbid();
+        if (input.RejectionReason?.Length > 4000)
+            return Results.BadRequest(new { code = "rejection_reason_too_long" });
+
+        var admission = Admission(context);
+        if (admission is null)
+            return Results.Json(new { code = "decision_evidence_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+        var result = await new InitialProjectDecisionCommands(db, admission).ExecuteAsync(caller, new(
+            projectId, input.VersionId, input.PlanDigest, input.Decision, input.ReceivingOrganizationId,
+            input.RejectionReason?.Trim(), input.CommandId), ct);
+        return result.Code switch
+        {
+            "applied" => Results.Ok(result),
+            "aineh_authority_required" => Results.Forbid(),
+            "project_not_found" => Results.NotFound(result),
+            "invalid_decision_command" or "receiving_organization_required" or "rejection_reason_required" => Results.BadRequest(result),
+            _ => Results.Conflict(result),
+        };
+    }
+
+    private static IInitialProjectDecisionAdmission? Admission(HttpContext context)
+    {
+        var providers = context.RequestServices?.GetServices<IInitialProjectDecisionAdmission>().Take(2).ToArray();
+        return providers is { Length: 1 } ? providers[0] : null;
     }
 
     public static async Task<IResult> ReadAsync(Guid projectId, ClaimsPrincipal principal, HttpContext http,
@@ -131,13 +171,26 @@ public static class ProjectOrganizationReviewEndpoints
         if (!associationMatches) decisionBlockers.Add("current_version_association_not_established");
         if (associationMatches && !candidates.Any(x => x.OrganizationId == association!.RegisteredOrganizationId))
             decisionBlockers.Add("recorded_recipient_not_active_candidate");
-        if (await db.ProjectDecisions.AsNoTracking().AnyAsync(x => x.ProjectId == projectId, ct))
+        var hasHistoricalDecision = await db.ProjectDecisions.AsNoTracking().AnyAsync(x => x.ProjectId == projectId, ct);
+        if (hasHistoricalDecision)
             decisionBlockers.Add("historical_decision_requires_review");
         var decisionAdmission = new ProjectDecisionAdmission(false, false, associationMatches, decisionBlockers);
+
+        AinehDecisionActions? actions = null;
+        if (Admission(http) is not null && submittedPlan is { StructurallyComplete: true, PlanDigest: not null }
+            && !blockers.Any(x => x.StartsWith("submission_audit_", StringComparison.Ordinal))
+            && association is null && !hasHistoricalDecision && !evidence.HasCommitments && !evidence.HasPaymentRecords
+            && !await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x => x.ProjectId == projectId, ct))
+        {
+            var authority = new ScopedCapabilityService(db);
+            var canApprove = candidates.Count > 0 && await authority.AuthorizeAinehAsync(principal, "project.approve_assign", ct);
+            var canReject = await authority.AuthorizeAinehAsync(principal, "project.reject", ct);
+            if (canApprove || canReject) actions = new(canApprove, canReject);
+        }
         await tx.CommitAsync(ct);
         // This is observed historical evidence, not a lock decision, assignment
         // permission, official account verification, or proof of absence of money.
         return Results.Ok(new ProjectOrganizationReviewView(project.Id, project.OrganizationId, project.Status,
-            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association, CurrentVersion: version, AssignmentBlockers: blockers, SubmittedPlan: submittedPlan, DecisionAdmission: decisionAdmission));
+            candidates, evidence, AssignmentEnabled: false, RecordedAssociation: association, CurrentVersion: version, AssignmentBlockers: blockers, SubmittedPlan: submittedPlan, DecisionAdmission: decisionAdmission, Actions: actions));
     }
 }
