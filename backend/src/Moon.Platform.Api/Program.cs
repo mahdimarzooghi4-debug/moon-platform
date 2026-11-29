@@ -322,6 +322,7 @@ app.MapFundingEndpoints();
 app.MapOrganizationReceiptEndpoints();
 app.MapFinancialCorrectionPanelEndpoints();
 app.MapAdminProjectFinanceEndpoints();
+app.MapMoonOwnFinanceEndpoints();
 app.MapCompanyReceiptEndpoints();
 app.MapOrganizationProjectActivityEndpoints();
 app.MapPaymentEndpoints();

@@ -11,7 +11,10 @@ test("legacy financial and stage success routes cannot mount old demo pages",()=
  const routes=router.split("\n").filter(l=>l.includes('<Route path='));
  const retired=routes.filter(l=>/path="\/panel\/(fund-manager(?:[/" ])|admin\/(?:funding|revenues|reports|fund)(?:[/" ])|creative-house\/(?:milestone-evaluations|reports|evaluation-history)(?:[/" ])|startup\/(?:stages|reports|financing-fee)(?:[/" ])|startup\/projects\/:projectId\/stages)/.test(l));
  assert.ok(retired.length>=30);
- for(const line of retired)assert.match(line,/lazyElement\(OperationalUnavailablePage\)/,line);
+ for(const line of retired){
+  if(line.includes('path="/panel/admin/revenues"')||line.includes('path="/panel/admin/fund"'))assert.match(line,/lazyElement\(MoonOwnFinancePage\)/,line);
+  else assert.match(line,/lazyElement\(OperationalUnavailablePage\)/,line);
+ }
  assert.doesNotMatch(read("src/App.tsx"),/FundManager|FUND_MANAGER/);
  assert.doesNotMatch(read("src/main.tsx"),/import "\.\/app\/(?:creative-house-release-flow|fund-release-request-flow|fund-project-payment-flow)"|import "\.\/panels\/fund-manager\//);
 });

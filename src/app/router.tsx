@@ -2,6 +2,7 @@ import { lazy, Suspense, useLayoutEffect } from "react";
 import { Navigate, Route, Routes, useLocation } from "react-router-dom";
 import MobilePublicHeader from "../shared/MobilePublicHeader";
 const OperationalUnavailablePage = lazy(() => import("../features/operational-unavailable"));
+const MoonOwnFinancePage = lazy(() => import("../features/admin-panel/own-finance"));
 const CompanyRegistrationPage = lazy(() => import("../features/company-registration/LiveRegistration"));
 import StartupRegistrationPage from "../features/startup-registration";
 import AuthEntryPage from "../page";
@@ -273,8 +274,8 @@ export function AppRouter() {
         <Route path="/panel/admin/funding/:fundingId" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/admin/funding" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/admin/revenues/:revenueId" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/admin/revenues" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/admin/fund" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/revenues" element={lazyElement(MoonOwnFinancePage)} />
+        <Route path="/panel/admin/fund" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/reports/:reportId" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/admin/reports" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/admin/support-requests" element={lazyElement(AdminSupportPage)} />
