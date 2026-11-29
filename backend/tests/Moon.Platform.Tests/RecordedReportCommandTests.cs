@@ -72,6 +72,16 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         Assert.Equal("applied",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
+        // Even a trusted fixture claiming every stage is complete cannot
+        // close the project when the actual stage is rejected.
+        var final=submit with {Identity=identity with {StageSequence=null},ReportId=Guid.NewGuid(),
+            ReportDigest=new string('d',64),CommandId=Guid.NewGuid()};
+        Assert.Equal("applied",(await Run(final,author,SystemRoles.Startup,authorProof)).Code);
+        var finalApproval=final with {Kind="APPROVED",ExpectedRevision=1,CommandId=Guid.NewGuid()};
+        var finalProof=new VerifiedReportProof(reviewer.ExternalSubject,"fixture-only-final",new string('e',64),null,
+            new FinalReportFacts([1],[1],true,true,true,true,true,true,true,true,true,true,false));
+        Assert.Equal("all_approved_stages_must_be_complete",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);
+        Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.operational_closed"));
         var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=new string('c',64),ExpectedRevision=2,CommandId=Guid.NewGuid()};
         Assert.Equal("applied",(await Run(correction,author,SystemRoles.Startup,authorProof)).Code);
         var approval=correction with {Kind="APPROVED",ExpectedRevision=3,CommandId=Guid.NewGuid()};
@@ -81,8 +91,11 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Run(approval with {CommandId=Guid.NewGuid()},reviewer,SystemRoles.ProductOwner,reviewProof));
         Assert.Single(results,x=>x.Code=="applied");
         Assert.Single(results,x=>x.Code=="report_revision_changed");
-        Assert.Equal(4,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
-        Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.publication_requested"));
+        Assert.Equal("applied",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);
+        Assert.Equal(6,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
+        Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.publication_requested"));
+        Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.operational_closed"));
+        Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.published"));
         Assert.Empty(await db.FundingPayments.ToListAsync());
         Assert.Empty(await db.Set<ExecutionDisbursement>().ToListAsync());
         Assert.Empty(await db.Set<ExecutionImpactReport>().ToListAsync());

@@ -133,6 +133,8 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
                 blocker = proof.FinalReport is null
                     || !sequences.ToHashSet().SetEquals(proof.FinalReport.ApprovedStageSequences)
                     ? "final_evidence_required" : OperationalCloseoutBoundary.Blocker(proof.FinalReport);
+                if (blocker is null)
+                    blocker = await RecordedStageCompletionBlockerAsync(db, identity, project.OrganizationId, sequences, ct);
             }
             if (blocker is not null) return new(blocker);
         }
@@ -159,6 +161,48 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
         }
         await tx.CommitAsync(ct);
         return new("applied",state);
+    }
+
+    // Independent database check: external evidence cannot substitute for
+    // an actual recorded Aineh performance approval on each exact stage.
+    // Called under the authority and project locks held by ExecuteAsync.
+    private static async Task<string?> RecordedStageCompletionBlockerAsync(MoonDbContext db,
+        ReportIdentity identity, Guid startupOrganizationId, IReadOnlyList<int> sequences, CancellationToken ct)
+    {
+        var key = identity.ProjectId.ToString();
+        var prefix = key + ":";
+        var rows = await db.AuditEvents.AsNoTracking().Where(a => a.SubjectType == "approved_report"
+            && a.Action == "execution.report.recorded" && (a.ProjectId == key || a.SubjectId.StartsWith(prefix)))
+            .ToListAsync(ct);
+        var histories = sequences.ToDictionary(n => n, _ => new List<ApprovedReportEvent>());
+        try
+        {
+            foreach (var row in rows)
+            {
+                var e = JsonSerializer.Deserialize<ApprovedReportEvent>(row.AfterJson ?? "");
+                if (e is null || e.Identity.ProjectId != identity.ProjectId
+                    || e.Identity.ApprovedVersionId != identity.ApprovedVersionId || e.Identity.PlanDigest != identity.PlanDigest
+                    || row.ActorSubject != e.ActorSubject || row.ProjectId != key
+                    || row.OrganizationId != startupOrganizationId.ToString())
+                    return "stage_completion_history_invalid";
+                var expectedScope = prefix + (e.Identity.StageSequence?.ToString(System.Globalization.CultureInfo.InvariantCulture) ?? "final");
+                if (row.SubjectId != expectedScope) return "stage_completion_history_invalid";
+                if (e.Identity.StageSequence is null) continue;
+                if (!histories.TryGetValue(e.Identity.StageSequence.Value, out var history))
+                    return "stage_completion_history_invalid";
+                history.Add(e);
+            }
+            foreach (var (sequence, history) in histories)
+            {
+                var state = ApprovedReportingBoundary.Replay(identity with { StageSequence = sequence },
+                    history.OrderBy(e => e.Revision));
+                if (state.State is not (ApprovedReportingBoundary.Approved or ApprovedReportingBoundary.Published))
+                    return "all_approved_stages_must_be_complete";
+            }
+            return null;
+        }
+        catch (Exception e) when (e is JsonException or InvalidOperationException or OverflowException)
+        { return "stage_completion_history_invalid"; }
     }
 
     private static bool MatchesStart(AuditEvent record,ReportIdentity identity)
