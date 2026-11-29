@@ -3,6 +3,8 @@ using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
@@ -257,9 +259,34 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         }
         if(decision=="APPROVE" && !ambiguousPublication)
         {
-            var publication=await Task.WhenAll(Publish(),Publish());
-            Assert.Single(publication,x=>x.Code=="published");
-            Assert.Single(publication,x=>x.Code=="already_published");
+            using var publicationServices = new ServiceCollection().AddDbContext<MoonDbContext>(options => options.UseNpgsql(_testConnection))
+                .AddScoped<ApprovedProjectPublication>().BuildServiceProvider();
+            var worker = new ApprovedProjectPublicationWorker(publicationServices.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<ApprovedProjectPublicationWorker>.Instance);
+            using var activation = new ServiceCollection().AddSingleton<IConfiguration>(new ConfigurationBuilder()
+                .AddInMemoryCollection(new Dictionary<string, string?> { ["Projects:AutomaticPublicationEnabled"] = "true" })
+                .Build()).BuildServiceProvider();
+            await using (var reader = Db())
+            {
+                var inactive = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller,
+                    new DefaultHttpContext(), reader, default);
+                Assert.Equal("awaiting_activation", Assert.IsType<ProjectLifecycleView>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(inactive).Value).PublicationStatus);
+                var queued = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller,
+                    new DefaultHttpContext { RequestServices = activation }, reader, default);
+                Assert.Equal("queued", Assert.IsType<ProjectLifecycleView>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(queued).Value).PublicationStatus);
+            }
+            await Task.WhenAll(worker.DispatchPendingAsync(default), worker.DispatchPendingAsync(default));
+            Assert.Equal("already_published", (await Publish()).Code);
+            await using (var reader = Db())
+            {
+                var publishedViewResponse = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller,
+                    new DefaultHttpContext(), reader, default);
+                var lifecycle = Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(publishedViewResponse).Value);
+                Assert.Equal("published", lifecycle.PublicationStatus);
+                Assert.NotNull(lifecycle.PublishedAtUtc);
+            }
             Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action==ApprovedProjectPublication.CompletedAction));
             var card=Assert.Single(await PublicProjectCatalog.ListAsync(db,project.Id));
             Assert.NotNull(card.TargetMinor);

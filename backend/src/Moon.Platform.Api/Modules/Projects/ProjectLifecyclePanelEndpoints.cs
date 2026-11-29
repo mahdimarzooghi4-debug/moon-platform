@@ -21,7 +21,8 @@ public sealed record StopProjectFromPanel(Guid VersionId, string PlanDigest, Gui
 public sealed record ProjectExecutionActions(Guid VersionId, string PlanDigest, Guid AssociationId, bool CanStart, bool CanStop);
 public sealed record ProjectLifecycleView(Guid ProjectId, string Title, string Status, string FundingStatus, string? ReceivingOrganization,
     DateTimeOffset? StartedAtUtc, DateTimeOffset? StoppedAtUtc, DateTimeOffset? CompletedAtUtc,
-    IReadOnlyList<ProjectLifecycleReport> Reports, Guid? ReportVersionId = null, string? ReportPlanDigest = null, ProjectExecutionActions? ExecutionActions = null);
+    IReadOnlyList<ProjectLifecycleReport> Reports, Guid? ReportVersionId = null, string? ReportPlanDigest = null, ProjectExecutionActions? ExecutionActions = null,
+    string PublicationStatus = "not_queued", DateTimeOffset? PublishedAtUtc = null);
 public sealed record AinehFollowupItem(Guid ProjectId, string Title, string StartupName);
 public sealed record AinehFollowupPage(IReadOnlyList<AinehFollowupItem> Items, bool HasNextPage);
 
@@ -55,7 +56,7 @@ public static class ProjectLifecyclePanelEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await new ScopedCapabilityService(db).AuthorizeStartupReportAsync(caller, projectId, ct))
             return Results.Forbid();
-        return await ReadAsync(db, projectId, true, caller, Admission<IRecordedReportAdmission>(context) is not null, false, false, ct);
+        return await ReadAsync(db, projectId, true, caller, Admission<IRecordedReportAdmission>(context) is not null, false, false, PublicationEnabled(context), ct);
     }
 
     public static async Task<IResult> ReadAinehAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context,
@@ -65,7 +66,8 @@ public static class ProjectLifecyclePanelEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         if (!await CanReadAinehAsync(db, caller, ct)) return Results.Forbid();
         return await ReadAsync(db, projectId, false, caller, Admission<IRecordedReportAdmission>(context) is not null,
-            Admission<IProjectStartAdmission>(context) is not null, Admission<IProjectStoppageAdmission>(context) is not null, ct);
+            Admission<IProjectStartAdmission>(context) is not null, Admission<IProjectStoppageAdmission>(context) is not null,
+            PublicationEnabled(context), ct);
     }
 
     public static async Task<IResult> StartAsync(Guid projectId, StartProjectFromPanel input, ClaimsPrincipal caller,
@@ -116,6 +118,9 @@ public static class ProjectLifecyclePanelEndpoints
             input.Approve ? ApprovedReportingBoundary.Approved : ApprovedReportingBoundary.Rejected,
             input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason),
             SystemRoles.ProductOwner, caller, context, db, ct);
+
+    private static bool PublicationEnabled(HttpContext context) =>
+        context.RequestServices?.GetService<IConfiguration>()?.GetValue<bool>("Projects:AutomaticPublicationEnabled") == true;
 
     private static T? Admission<T>(HttpContext context) where T : class
     {
@@ -172,7 +177,7 @@ public static class ProjectLifecyclePanelEndpoints
         && await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct);
 
     private static async Task<IResult> ReadAsync(MoonDbContext db, Guid projectId, bool includeDraft,
-        ClaimsPrincipal caller, bool admissionAvailable, bool startAdmissionAvailable, bool stopAdmissionAvailable, CancellationToken ct)
+        ClaimsPrincipal caller, bool admissionAvailable, bool startAdmissionAvailable, bool stopAdmissionAvailable, bool publicationEnabled, CancellationToken ct)
     {
         var project = await (
             from p in db.Projects.AsNoTracking()
@@ -188,7 +193,8 @@ public static class ProjectLifecyclePanelEndpoints
         var key = projectId.ToString("D");
         var lifecycle = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId == key
             && (x.Action == StartAction || x.Action == StopAction || x.Action == CloseAction
-                || x.Action == ReportAction || x.Action == DirectFundingClosure.Action)).ToListAsync(ct);
+                || x.Action == ReportAction || x.Action == DirectFundingClosure.Action
+                || x.Action == ApprovedProjectPublication.RequestedAction || x.Action == ApprovedProjectPublication.CompletedAction)).ToListAsync(ct);
         var projectEvents = lifecycle.Where(x => x.SubjectType == "project" && x.SubjectId == key
             && x.OrganizationId == project.OrganizationId.ToString("D")).ToArray();
         var started = projectEvents.Where(x => x.Action == StartAction).ToArray();
@@ -278,10 +284,27 @@ public static class ProjectLifecyclePanelEndpoints
                 executionActions = new(executionVersion.Id, plan.PlanDigest, receiver.AssociationId, canStart, canStop);
         }
 
+        var requests = projectEvents.Where(x => x.Action == ApprovedProjectPublication.RequestedAction).ToArray();
+        var publications = projectEvents.Where(x => x.Action == ApprovedProjectPublication.CompletedAction).ToArray();
+        var publication = project.Status switch
+        {
+            ProjectStatuses.Published when project.PublishedBySubject == ApprovedProjectPublication.SystemActor
+                && project.PublishedAtUtc.HasValue && publications.Length == 1 && requests.Length == 1
+                && publications[0].ActorSubject == ApprovedProjectPublication.SystemActor
+                && publications[0].CorrelationId == requests[0].CorrelationId => "published",
+            ProjectStatuses.Published when publications.Length == 0 && requests.Length == 0
+                && project.PublishedAtUtc.HasValue && project.PublishedBySubject != ApprovedProjectPublication.SystemActor => "published",
+            ProjectStatuses.Approved when requests.Length == 1 && publications.Length == 0
+                => publicationEnabled ? "queued" : "awaiting_activation",
+            _ when project.Status is ProjectStatuses.Approved or ProjectStatuses.Published || requests.Length > 0 || publications.Length > 0
+                => "requires_review",
+            _ => "not_queued",
+        };
+
         return Results.Ok(new ProjectLifecycleView(projectId, executionVersion?.Title ?? version.Title, state, funding, receiver?.Name,
             started.Length == 1 ? started[0].OccurredAtUtc : null, stopped.Length == 1 ? stopped[0].OccurredAtUtc : null,
             completed.Length == 1 ? completed[0].OccurredAtUtc : null, reports,
             reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? executionVersion?.Id : null,
-            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? plan?.PlanDigest : null, executionActions));
+            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? plan?.PlanDigest : null, executionActions, publication, publication == "published" ? project.PublishedAtUtc : null));
     }
 }

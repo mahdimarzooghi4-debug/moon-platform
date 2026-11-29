@@ -22,6 +22,8 @@ type Lifecycle = {
   reportVersionId?: string;
   reportPlanDigest?: string;
   executionActions?: ExecutionActions;
+  publicationStatus: string;
+  publishedAtUtc?: string;
 };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -36,6 +38,12 @@ const stages: Record<string, string> = {
   started: "در حال اجرا",
   stopped: "متوقف‌شده",
   operationally_closed: "پایان اجرا",
+};
+const publication: Record<string, string> = {
+  not_queued: "درخواست انتشار ثبت نشده",
+  queued: "در صف انتشار",
+  awaiting_activation: "درخواست ثبت شده؛ انتشار خودکار غیرفعال است",
+  published: "منتشرشده",
 };
 const funding: Record<string, string> = {
   not_closed: "پایان تأمین مالی ثبت نشده",
@@ -88,6 +96,8 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
     {panel === "aineh" && <h2>{data.title}</h2>}
     <dl>
       <dt>وضعیت پروژه</dt><dd>{stages[data.status] ?? "نیازمند بررسی"}</dd>
+      <dt>انتشار</dt><dd>{publication[data.publicationStatus] ?? "نیازمند بررسی"}
+        {data.publishedAtUtc && ` · ${date.format(new Date(data.publishedAtUtc))}`}</dd>
       <dt>سازمان دریافت‌کننده</dt><dd>{data.receivingOrganization ?? "ثبت نشده"}</dd>
       <dt>تأمین مالی</dt><dd>{funding[data.fundingStatus] ?? "نیازمند بررسی"}</dd>
       <dt>مجوز شروع</dt><dd>{data.startedAtUtc ? date.format(new Date(data.startedAtUtc)) : "ثبت نشده"}</dd>
