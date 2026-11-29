@@ -9,7 +9,7 @@ using Moon.Platform.Api.Modules.Projects;
 namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record RecordReportCommand(ReportIdentity Identity, string Kind, Guid ReportId,
-    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null, StageEvidenceSubmission? StageEvidence = null, StageApprovalSelection? StageApproval = null);
+    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null, StageEvidenceSubmission? StageEvidence = null, StageApprovalSelection? StageApproval = null, FinalReportEvidenceSubmission? FinalReportEvidence = null);
 public sealed record StageApprovalSelection(Guid FindingId, Guid PublicDraftCommandId, string PublicDigest,
     bool PrivacyReviewed, bool HumanApproval);
 public sealed record VerifiedReportProof(string ActorSubject, string EvidenceRef,
@@ -44,6 +44,8 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             || command.Kind is not (ApprovedReportingBoundary.Submitted or ApprovedReportingBoundary.Approved or ApprovedReportingBoundary.Rejected))
             return new("invalid_report_command");
         if (command.StageApproval is not null && (command.Kind != ApprovedReportingBoundary.Approved || identity.StageSequence is null))
+            return new("invalid_report_command");
+        if (command.FinalReportEvidence is not null && (command.Kind != ApprovedReportingBoundary.Submitted || identity.StageSequence is not null || command.StageEvidence is not null))
             return new("invalid_report_command");
         if (command.StageEvidence is not null && (command.Kind != ApprovedReportingBoundary.Submitted || identity.StageSequence is null))
             return new("invalid_report_command");

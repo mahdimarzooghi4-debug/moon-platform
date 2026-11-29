@@ -17,7 +17,7 @@ public sealed class StartupReportArtifactIntake(MoonDbContext db, IReportArtifac
     public async Task<ReportArtifactIntakeResult> StoreAsync(ClaimsPrincipal caller, ReportIdentity identity,
         Guid reportId, ReadOnlyMemory<byte> content, CancellationToken ct = default, ReportArtifactKind kind = ReportArtifactKind.PrivateReport)
     {
-        if (!ApprovedReportingBoundary.ValidIdentity(identity) || reportId == Guid.Empty || content.IsEmpty || kind is not (ReportArtifactKind.PrivateReport or ReportArtifactKind.StageEvidence))
+        if (!ApprovedReportingBoundary.ValidIdentity(identity) || reportId == Guid.Empty || content.IsEmpty || kind is not (ReportArtifactKind.PrivateReport or ReportArtifactKind.StageEvidence or ReportArtifactKind.FinalReportEvidence))
             return new("invalid_report_artifact");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await new ScopedCapabilityService(db).AuthorizeStartupReportAsync(caller, identity.ProjectId, ct))
@@ -40,6 +40,12 @@ public sealed class StartupReportArtifactIntake(MoonDbContext db, IReportArtifac
             return new("approved_plan_changed");
         if (kind == ReportArtifactKind.StageEvidence && (identity.StageSequence is null || !plan.StageEvidenceRequirementsComplete))
             return new("stage_evidence_requirements_unavailable");
+        if (kind == ReportArtifactKind.FinalReportEvidence)
+        {
+            if (identity.StageSequence is not null) return new("invalid_report_artifact");
+            if (await FinalReportEvidenceManifest.GetApprovedStagesAsync(identity, plan, db, store, ct) is null)
+                return new("all_approved_stages_must_be_complete");
+        }
         var projectKey = project.Id.ToString();
         if (await db.AuditEvents.AsNoTracking().AnyAsync(a => a.SubjectType == "project" && a.SubjectId == projectKey
             && (a.Action == "execution.project.stopped" || a.Action == "execution.operational_closed"), ct))
@@ -68,10 +74,11 @@ public static class ReportArtifactIntakeEndpoints
 
     public static async Task<IResult> UploadAsync(Guid projectId, Guid reportId, Guid approvedVersionId,
         string planDigest, int? stageSequence, ClaimsPrincipal caller, HttpContext context, MoonDbContext db,
-        CancellationToken ct, bool evidence = false)
+        CancellationToken ct, bool evidence = false, bool finalEvidence = false)
     {
         context.Response.Headers.CacheControl = "no-store";
         var identity = new ReportIdentity(projectId, approvedVersionId, planDigest, stageSequence);
+        if (evidence && finalEvidence) return Results.BadRequest(new { code = "invalid_report_artifact" });
         if (!ApprovedReportingBoundary.ValidIdentity(identity) || reportId == Guid.Empty)
             return Results.BadRequest(new { code = "invalid_report_artifact" });
 
@@ -103,7 +110,7 @@ public static class ReportArtifactIntakeEndpoints
         try
         {
             var result = await new StartupReportArtifactIntake(db, stores[0]).StoreAsync(
-                caller, identity, reportId, body.ToArray(), ct, evidence ? ReportArtifactKind.StageEvidence : ReportArtifactKind.PrivateReport);
+                caller, identity, reportId, body.ToArray(), ct, finalEvidence ? ReportArtifactKind.FinalReportEvidence : evidence ? ReportArtifactKind.StageEvidence : ReportArtifactKind.PrivateReport);
             return result.Code switch
             {
                 "stored_draft" => Results.Ok(result),

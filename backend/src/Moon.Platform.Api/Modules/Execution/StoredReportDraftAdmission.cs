@@ -27,6 +27,24 @@ public sealed class StoredReportDraftAdmission(IReportArtifactStore store) : IRe
                 ReportArtifactKind.PrivateReport, command.ReportDigest), ct);
             if (command.Kind == ApprovedReportingBoundary.Approved)
                 return await VerifyStageApprovalAsync(command, db, subject, ct);
+            if (command.Kind == ApprovedReportingBoundary.Submitted && command.Identity.StageSequence is null)
+            {
+                if (command.FinalReportEvidence is null) return null;
+                var version = await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v =>
+                    v.ProjectId == command.Identity.ProjectId && v.Id == command.Identity.ApprovedVersionId, ct);
+                if (version is null || !version.IsLocked || version.LockedAtUtc is null) return null;
+                var plan = CompleteProjectPlan.BuildReview(version);
+                if (!plan.StructurallyComplete || plan.PlanDigest != command.Identity.PlanDigest) return null;
+                var manifest = await FinalReportEvidenceManifest.CreateAsync(command, plan, db, store, subject, ct);
+                if (manifest is null) return null;
+                foreach (var digest in manifest.AttachmentDigests)
+                    await store.ReadVerifiedAsync(new(command.Identity, command.ReportId, ReportArtifactKind.FinalReportEvidence, digest), ct);
+                var bytes = JsonSerializer.SerializeToUtf8Bytes(manifest);
+                var hash = Convert.ToHexStringLower(SHA256.HashData(bytes));
+                await store.PutAsync(new(command.Identity, command.ReportId, ReportArtifactKind.FinalReportEvidenceManifest, hash), bytes, ct);
+                return new(subject, FinalReportEvidenceManifest.ReferencePrefix + hash, null, null, null);
+            }
+            if (command.FinalReportEvidence is not null) return null;
             if (command.Kind == ApprovedReportingBoundary.Submitted && command.Identity.StageSequence is int sequence)
             {
                 var version = await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v =>
