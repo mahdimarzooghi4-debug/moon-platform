@@ -1,0 +1,90 @@
+using System.Security.Claims;
+using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
+using Moon.Platform.Api.Common.Auditing;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Execution;
+using Moon.Platform.Api.Modules.Identity;
+using Moon.Platform.Api.Modules.Projects;
+using Xunit;
+
+namespace Moon.Platform.Tests;
+
+public sealed class RecordedReportCommandTests : IAsyncLifetime
+{
+    private readonly string _testConnection = TestPostgresDatabase.CreateConnectionString();
+    private MoonDbContext Db()=>new(new DbContextOptionsBuilder<MoonDbContext>()
+        .UseNpgsql(_testConnection).Options);
+    public async Task InitializeAsync(){await using var db=Db();await db.Database.MigrateAsync();}
+    public async Task DisposeAsync(){await using var db=Db();await TestPostgresDatabase.DeleteAsync(db);}
+    private sealed class FixtureAdmission(VerifiedReportProof? proof):IRecordedReportAdmission
+    {
+        public Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller,RecordReportCommand command,MoonDbContext db,CancellationToken ct)=>Task.FromResult(proof);
+    }
+
+    [Fact]
+    public async Task ReportReviewRecordsExactVersionAndPublicationIntentWithoutPaymentOrSms()
+    {
+        await using var db=Db();
+        var owner=new Organization{Name="Startup fixture",Type="startup"};
+        var house=new Organization{Name="Aineh fixture",Type="creative_house"};
+        var author=new AppUser{ExternalSubject="fixture-startup"};
+        var reviewer=new AppUser{ExternalSubject="fixture-reviewer"};
+        db.Organizations.AddRange(owner,house);db.Users.AddRange(author,reviewer);
+        db.Memberships.Add(new Membership{UserId=reviewer.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
+        db.Memberships.Add(new Membership{UserId=author.Id,OrganizationId=owner.Id,RoleId=SystemRoles.StartupId});
+        var project=new Project{OrganizationId=owner.Id,CreatedBySubject=author.ExternalSubject,Status=ProjectStatuses.Published,
+            PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
+        db.Projects.Add(project);
+        var json=JsonSerializer.Serialize(new {planSchemaVersion=1,steps=new Dictionary<string,Dictionary<string,string[]>>
+        {
+            ["1"]=new(){["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
+            ["2"]=new(){["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["1"],
+                ["تاریخ پایان"]=["30"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
+                ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["100"],
+                ["پرداخت فاز (تومان)"]=["100"],["زمان و شرایط پرداخت فاز"]=["Terms"]},
+            ["3"]=new(){["بودجه کل پروژه (تومان)"]=["100"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+        }});
+        var version=new ProjectVersion{ProjectId=project.Id,VersionNumber=1,Title="Fixture",CreatedBySubject=author.ExternalSubject,
+            ProposalDataJson=json,FundingTargetMinor=1000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
+        db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
+        var digest=ProjectPlanFingerprint.Compute(version);
+        var identity=new ReportIdentity(project.Id,version.Id,digest,1);
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(reviewer.ExternalSubject,"execution.start.authorized","project",
+            project.Id.ToString(),"fixture-start",OrganizationId:owner.Id.ToString(),ProjectId:project.Id.ToString(),
+            AfterJson:JsonSerializer.Serialize(new {VersionId=version.Id,PlanDigest=digest})));
+        var submit=new RecordReportCommand(identity,"SUBMITTED",Guid.NewGuid(),new string('a',64),0,Guid.NewGuid());
+        var authorProof=new VerifiedReportProof(author.ExternalSubject,"fixture-only-report",null,null,null);
+        var performance=new StagePerformanceFacts(true,true,true,true,true,false,true);
+        var reviewProof=new VerifiedReportProof(reviewer.ExternalSubject,"fixture-only-review",new string('b',64),performance,null);
+        async Task<RecordedReportResult> Run(RecordReportCommand c,AppUser u,string role,VerifiedReportProof? proof)
+        {
+            await using var writer=Db();
+            var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",role)],"fixture"));
+            return await new RecordedReportCommands(writer,new FixtureAdmission(proof)).ExecuteAsync(caller,c);
+        }
+        Assert.Equal("report_authority_required",(await Run(submit,author,"fixture-startup-role",authorProof)).Code);
+        Assert.Equal("report_authority_required",(await Run(submit,reviewer,SystemRoles.Startup,
+            authorProof with {ActorSubject=reviewer.ExternalSubject})).Code);
+        Assert.Equal("report_evidence_not_verified",(await Run(submit,author,SystemRoles.Startup,null)).Code);
+        Assert.Equal("applied",(await Run(submit,author,SystemRoles.Startup,authorProof)).Code);
+        var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence"};
+        Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
+        Assert.Equal("applied",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
+        var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=new string('c',64),ExpectedRevision=2,CommandId=Guid.NewGuid()};
+        Assert.Equal("applied",(await Run(correction,author,SystemRoles.Startup,authorProof)).Code);
+        var approval=correction with {Kind="APPROVED",ExpectedRevision=3,CommandId=Guid.NewGuid()};
+        Assert.Equal("complete_performance_not_established",(await Run(approval,reviewer,SystemRoles.ProductOwner,
+            reviewProof with {StagePerformance=performance with {AllObligationsFulfilled=false}})).Code);
+        var results=await Task.WhenAll(Run(approval,reviewer,SystemRoles.ProductOwner,reviewProof),
+            Run(approval with {CommandId=Guid.NewGuid()},reviewer,SystemRoles.ProductOwner,reviewProof));
+        Assert.Single(results,x=>x.Code=="applied");
+        Assert.Single(results,x=>x.Code=="report_revision_changed");
+        Assert.Equal(4,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
+        Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.publication_requested"));
+        Assert.Empty(await db.FundingPayments.ToListAsync());
+        Assert.Empty(await db.Set<ExecutionDisbursement>().ToListAsync());
+        Assert.Empty(await db.Set<ExecutionImpactReport>().ToListAsync());
+    }
+}

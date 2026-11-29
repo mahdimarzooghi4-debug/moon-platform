@@ -1,0 +1,273 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { getValidSession } from "../auth/oidc";
+
+type LifecycleReport = {
+  stage: number | null; status: string; revision: number;
+  reportId?: string; reportDigest?: string;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean;
+};
+
+type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
+
+type Lifecycle = {
+  projectId: string;
+  title: string;
+  status: string;
+  fundingStatus: string;
+  receivingOrganization: string | null;
+  startedAtUtc: string | null;
+  stoppedAtUtc: string | null;
+  completedAtUtc: string | null;
+  reports: LifecycleReport[];
+  reportVersionId?: string;
+  reportPlanDigest?: string;
+  executionActions?: ExecutionActions;
+  publicationStatus: string;
+  publishedAtUtc?: string;
+};
+
+const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const number = new Intl.NumberFormat("fa-IR");
+const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
+const stages: Record<string, string> = {
+  draft: "پیش‌نویس",
+  submitted: "در انتظار بررسی آینه",
+  approved: "تأییدشده",
+  rejected: "ردشده",
+  published: "منتشرشده",
+  started: "در حال اجرا",
+  stopped: "متوقف‌شده",
+  operationally_closed: "پایان اجرا",
+};
+const publication: Record<string, string> = {
+  not_queued: "درخواست انتشار ثبت نشده",
+  queued: "در صف انتشار",
+  awaiting_activation: "درخواست ثبت شده؛ انتشار خودکار غیرفعال است",
+  published: "منتشرشده",
+};
+const funding: Record<string, string> = {
+  not_closed: "پایان تأمین مالی ثبت نشده",
+  FULL: "تأمین مالی کامل ثبت شده",
+  SHORTFALL_REDESIGN_REQUIRED: "کسری منابع در پایان تأمین مالی ثبت شده",
+  ZERO_NO_VIABLE_START: "پایان تأمین مالی بدون دریافت ثبت شده",
+};
+const reports: Record<string, string> = {
+  EMPTY: "ثبت نشده",
+  SUBMITTED: "در انتظار بررسی",
+  APPROVED: "تأییدشده",
+  REJECTED: "ردشده",
+  PUBLISHED: "منتشرشده",
+};
+
+export function ProjectLifecycle({ projectId, panel }: { projectId: string; panel: "startup" | "aineh" }) {
+  const path = panel === "startup" ? `/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/lifecycle`
+    : `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}`;
+  const [attempt, setAttempt] = useState(0);
+  const [state, setState] = useState<{ path: string; data?: Lifecycle; error?: string }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    setState(undefined);
+    async function load() {
+      const session = await getValidSession();
+      if (!session) throw new Error("access");
+      const response = await fetch(base + path, {
+        cache: "no-store", signal: controller.signal,
+        headers: { Accept: "application/json", Authorization: `Bearer ${session.accessToken}` },
+      });
+      if (!response.ok) throw new Error(response.status === 403 ? "access" : "unavailable");
+      const data = await response.json() as Lifecycle;
+      if (data.projectId !== projectId) throw new Error("unavailable");
+      if (!controller.signal.aborted) setState({ path, data });
+    }
+    void load().catch((error: unknown) => {
+      if (!controller.signal.aborted) setState({ path, error: error instanceof Error && error.message === "access"
+        ? "دسترسی به وضعیت اجرایی این پروژه تأیید نشد." : "دریافت وضعیت اجرایی انجام نشد." });
+    });
+    return () => controller.abort();
+  }, [path, projectId, attempt]);
+
+  const current = state?.path === path ? state : undefined;
+  if (!current) return <p role="status">در حال دریافت وضعیت اجرایی…</p>;
+  if (current.error) return <div role="alert"><p>{current.error}</p>
+    <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>;
+  const data = current.data;
+  if (!data) return null;
+  return <>
+    {panel === "aineh" && <h2>{data.title}</h2>}
+    <dl>
+      <dt>وضعیت پروژه</dt><dd>{stages[data.status] ?? "نیازمند بررسی"}</dd>
+      <dt>انتشار</dt><dd>{publication[data.publicationStatus] ?? "نیازمند بررسی"}
+        {data.publishedAtUtc && ` · ${date.format(new Date(data.publishedAtUtc))}`}</dd>
+      <dt>سازمان دریافت‌کننده</dt><dd>{data.receivingOrganization ?? "ثبت نشده"}</dd>
+      <dt>تأمین مالی</dt><dd>{funding[data.fundingStatus] ?? "نیازمند بررسی"}</dd>
+      <dt>مجوز شروع</dt><dd>{data.startedAtUtc ? date.format(new Date(data.startedAtUtc)) : "ثبت نشده"}</dd>
+      {data.stoppedAtUtc && <><dt>تاریخ توقف</dt><dd>{date.format(new Date(data.stoppedAtUtc))}</dd></>}
+      {data.completedAtUtc && <><dt>تاریخ پایان اجرا</dt><dd>{date.format(new Date(data.completedAtUtc))}</dd></>}
+    </dl>
+    {data.executionActions && <ProjectExecutionForm projectId={projectId} actions={data.executionActions}
+      onComplete={() => setAttempt(value => value + 1)} />}
+    {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>
+      {data.reports.map(report => <li key={report.stage ?? "final"}>
+        {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
+        {data.reportVersionId && data.reportPlanDigest && (report.canSubmit || report.canApprove || report.canReject) &&
+          <ProjectReportForm projectId={projectId} report={report} versionId={data.reportVersionId}
+            planDigest={data.reportPlanDigest} onComplete={() => setAttempt(value => value + 1)} />}
+      </li>)}
+    </ul></>}
+  </>;
+}
+
+function ProjectReportForm({ projectId, report, versionId, planDigest, onComplete }: {
+  projectId: string; report: LifecycleReport; versionId: string; planDigest: string; onComplete: () => void;
+}) {
+  const [reportId, setReportId] = useState("");
+  const [digest, setDigest] = useState("");
+  const [decision, setDecision] = useState(report.canApprove ? "approve" : "reject");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    const path = report.canSubmit
+      ? `/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/reports`
+      : `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/review`;
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error("access");
+      const payload = {
+        versionId, planDigest, stage: report.stage, expectedRevision: report.revision, commandId: crypto.randomUUID(),
+        ...(report.canSubmit ? { reportId: reportId.trim(), reportDigest: digest.trim().toLowerCase() }
+          : { reportId: report.reportId, reportDigest: report.reportDigest, approve: decision === "approve",
+              rejectionReason: decision === "reject" ? reason.trim() : null }),
+      };
+      const response = await fetch(base + path, {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify(payload),
+      });
+      if (response.status === 403) throw new Error("access");
+      if (response.status === 503) throw new Error("report_evidence_unavailable");
+      if (!response.ok) {
+        const error = await response.json() as { code?: string };
+        throw new Error(error.code ?? "failed");
+      }
+      onComplete();
+    } catch (error) {
+      const messages: Record<string, string> = {
+        access: "اختیار ثبت این اقدام تأیید نشد.",
+        report_evidence_unavailable: "منبع مستندات گزارش در دسترس نیست.",
+        report_evidence_not_verified: "مستندات گزارش تأیید نشد.",
+        approved_plan_changed: "نسخهٔ تأییدشدهٔ طرح تغییر کرده است.",
+        report_lifecycle_closed: "این پروژه در وضعیت پذیرش گزارش نیست.",
+      };
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت انجام نشد. وضعیت گزارش را دوباره بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form onSubmit={submit}>
+    {report.canSubmit ? <>
+      <label>شناسهٔ گزارش از سامانهٔ مستندات
+        <input dir="ltr" required value={reportId} onChange={event => setReportId(event.target.value)}
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" />
+      </label>
+      <label>اثر انگشت SHA-256 گزارش
+        <input dir="ltr" required value={digest} onChange={event => setDigest(event.target.value)}
+          pattern="[0-9a-fA-F]{64}" maxLength={64} />
+      </label>
+    </> : <>
+      <p>شناسهٔ گزارش <bdi>{report.reportId}</bdi></p>
+      <label>نتیجهٔ بررسی
+        <select value={decision} onChange={event => setDecision(event.target.value)}>
+          {report.canApprove && <option value="approve">تأیید</option>}
+          {report.canReject && <option value="reject">رد</option>}
+        </select>
+      </label>
+      {decision === "reject" && <label>دلیل رد<textarea required maxLength={4000} value={reason}
+        onChange={event => setReason(event.target.value)} /></label>}
+    </>}
+    <button type="submit" disabled={busy || (!report.canSubmit && (!report.reportId || !report.reportDigest))}>
+      {busy ? "در حال بررسی…" : report.canSubmit ? "ارسال گزارش" : "ثبت نتیجهٔ بررسی"}
+    </button>
+    {message && <p role="alert">{message}</p>}
+  </form>;
+}
+
+function ProjectExecutionForm({ projectId, actions, onComplete }: {
+  projectId: string; actions: ExecutionActions; onComplete: () => void;
+}) {
+  const [operation, setOperation] = useState<"start" | "stop">(actions.canStart ? "start" : "stop");
+  const [officialStartDate, setOfficialStartDate] = useState("");
+  const [reason, setReason] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || (operation === "stop" && !confirmed)) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error("access");
+      const path = `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/${operation}`;
+      const response = await fetch(base + path, {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify({
+          versionId: actions.versionId, planDigest: actions.planDigest, associationId: actions.associationId,
+          commandId: crypto.randomUUID(), ...(operation === "start" ? { officialStartDate } : { reason: reason.trim() }),
+        }),
+      });
+      if (response.status === 403) throw new Error("access");
+      if (response.status === 503) throw new Error("evidence");
+      if (!response.ok) {
+        const error = await response.json() as { code?: string };
+        throw new Error(error.code ?? "failed");
+      }
+      onComplete();
+    } catch (error) {
+      const messages: Record<string, string> = {
+        access: "اختیار ثبت این اقدام تأیید نشد.",
+        evidence: "منبع مستندات این اقدام در دسترس نیست.",
+        start_evidence_not_verified: "مستندات مجوز شروع تأیید نشد.",
+        stoppage_evidence_not_verified: "مستندات توقف تأیید نشد.",
+        project_already_closed: "پروندهٔ اجرایی پروژه بسته شده است.",
+        start_or_stop_already_recorded: "مجوز شروع یا تصمیم توقف قبلاً ثبت شده است.",
+      };
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت انجام نشد. وضعیت و مستندات پروژه را بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form onSubmit={submit}>
+    <h3>اقدام اجرایی آینه</h3>
+    {actions.canStart && actions.canStop && <label>اقدام
+      <select value={operation} onChange={event => {
+        setOperation(event.target.value === "stop" ? "stop" : "start");
+        setConfirmed(false);
+      }}>
+        <option value="start">صدور مجوز شروع</option>
+        <option value="stop">ثبت توقف قطعی</option>
+      </select>
+    </label>}
+    {operation === "start" ? <label>تاریخ رسمی شروع
+      <input type="date" required value={officialStartDate} onChange={event => setOfficialStartDate(event.target.value)} />
+    </label> : <>
+      <label>دلیل توقف<textarea required maxLength={4000} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <label><input type="checkbox" required checked={confirmed}
+        onChange={event => setConfirmed(event.target.checked)} /> تأیید می‌کنم توقف پروژه قطعی است.</label>
+    </>}
+    <button type="submit" disabled={busy || (operation === "stop" && !confirmed)}>
+      {busy ? "در حال بررسی…" : operation === "start" ? "ثبت مجوز شروع" : "ثبت توقف قطعی"}
+    </button>
+    {message && <p role="alert">{message}</p>}
+  </form>;
+}

@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
-public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration)
+public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator, IMoonPrincipalTargetAccount
 {
     public async Task<string?> CreateDisabledAsync(
         string username, string firstName, string lastName, string email, string temporaryPassword,
@@ -105,6 +105,148 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
 
         return mobiles;
     }
+
+    // Read-only live realm check; neither local membership nor an old token proves
+    // current target eligibility. Missing provisioning access fails closed.
+    public Task<bool> IsActiveMoonAdminAsync(string subject,CancellationToken ct) =>
+        VerifyRoleAsync(subject,SystemRoles.SystemAdmin,false,ct);
+
+    public Task<bool> CanAppointAsync(string subject,string role,CancellationToken ct) =>
+        role is SystemRoles.ProductOwner or SystemRoles.Supervisor
+            ? VerifyRoleAsync(subject,role,true,ct) : Task.FromResult(false);
+
+    private async Task<bool> VerifyRoleAsync(string subject,string requiredRole,bool requireMobile,CancellationToken ct)
+    {
+        if(!Guid.TryParseExact(subject,"D",out _))return false;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var (usersUrl,token)=await AuthenticateAsync(timeout.Token);
+            async Task<JsonDocument?> Read(string url)
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Get,url);
+                request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+                using var response=await client.SendAsync(request,timeout.Token);
+                return response.IsSuccessStatusCode?await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token):null;
+            }
+            var userUrl=usersUrl+"/"+subject;
+            using var user=await Read(userUrl);
+            if(user is null||user.RootElement.ValueKind!=JsonValueKind.Object
+                ||!user.RootElement.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||id.GetString()!=subject
+                ||!user.RootElement.TryGetProperty("enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.True)return false;
+            if(requireMobile&&(!user.RootElement.TryGetProperty("username",out var username)
+                ||username.ValueKind!=JsonValueKind.String||NormalizeMobile(username.GetString()) is null))return false;
+            using var roles=await Read(userUrl+"/role-mappings/realm/composite");
+            return roles is not null&&roles.RootElement.ValueKind==JsonValueKind.Array
+                &&roles.RootElement.EnumerateArray().Any(role=>role.ValueKind==JsonValueKind.Object
+                    &&role.TryGetProperty("name",out var name)&&name.ValueKind==JsonValueKind.String&&name.GetString()==requiredRole
+                    &&role.TryGetProperty("clientRole",out var clientRole)&&clientRole.ValueKind==JsonValueKind.False);
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {return false;}
+    }
+
+    public Task<string?> ReadEligibleMobileAsync(string subject,CancellationToken ct) =>
+        ReadVerifiedMobileAsync(subject,null,SystemRoles.SystemAdmin,ct);
+
+    public Task<string?> ReadCurrentMobileAsync(string subject,string sessionId,string role,CancellationToken ct) =>
+        IsOpaqueSessionId(sessionId) ? ReadVerifiedMobileAsync(subject,sessionId,role,ct) : Task.FromResult<string?>(null);
+
+    private async Task<string?> ReadVerifiedMobileAsync(string subject,string? sessionId,string role,CancellationToken ct)
+    {
+        if(!Guid.TryParseExact(subject,"D",out _)
+            ||role is not (SystemRoles.ProductOwner or SystemRoles.Supervisor or SystemRoles.SystemAdmin)
+            ||(sessionId is null&&role!=SystemRoles.SystemAdmin))return null;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var (usersUrl,token)=await AuthenticateAsync(timeout.Token);
+            async Task<JsonDocument?> Read(string suffix)
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Get,usersUrl+"/"+subject+suffix);
+                request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+                using var response=await client.SendAsync(request,timeout.Token);
+                return response.IsSuccessStatusCode?await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token):null;
+            }
+            static string? StringProperty(JsonElement e,string key)=>
+                e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString():null;
+            using var account=await Read("");
+            if(account is null||StringProperty(account.RootElement,"id")!=subject
+                ||!account.RootElement.TryGetProperty("enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.True
+                ||NormalizeMobile(StringProperty(account.RootElement,"username")) is not string mobile)return null;
+            using var roles=await Read("/role-mappings/realm/composite");
+            if(roles is null||roles.RootElement.ValueKind!=JsonValueKind.Array||!roles.RootElement.EnumerateArray().Any(r=>
+                StringProperty(r,"name")==role&&r.TryGetProperty("clientRole",out var cr)&&cr.ValueKind==JsonValueKind.False))return null;
+            if(sessionId is null)return mobile; // owner appointment checks live account, not a login session
+            using var sessions=await Read("/sessions");
+            if(sessions is null||sessions.RootElement.ValueKind!=JsonValueKind.Array||!sessions.RootElement.EnumerateArray().Any(s=>
+                StringProperty(s,"id")==sessionId&&StringProperty(s,"userId")==subject
+                &&s.TryGetProperty("clients",out var clients)&&clients.ValueKind==JsonValueKind.Object
+                &&clients.EnumerateObject().Any(c=>c.Value.ValueKind==JsonValueKind.String&&c.Value.GetString()=="moon-web")))return null;
+            return mobile;
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {return null;}
+    }
+
+    // Internal, exact-account cleanup after a persisted principal revocation.
+    // Never call from arbitrary user input or before the revocation commits.
+    public async Task<bool> TerminatePriorOnlineSessionsAsync(string subject,DateTimeOffset revokedAt,CancellationToken ct)
+    {
+        if(!Guid.TryParseExact(subject,"D",out _)||revokedAt==default||revokedAt>DateTimeOffset.UtcNow)return false;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var (usersUrl,token)=await AuthenticateAsync(timeout.Token);
+            async Task<HttpResponseMessage> Send(HttpMethod method,string url)
+            {
+                using var request=new HttpRequestMessage(method,url);
+                request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+                return await client.SendAsync(request,timeout.Token);
+            }
+            async Task<List<string>?> Prior()
+            {
+                using var response=await Send(HttpMethod.Get,usersUrl+"/"+subject+"/sessions");
+                if(!response.IsSuccessStatusCode)return null;
+                using var rows=await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token);
+                if(rows is null||rows.RootElement.ValueKind!=JsonValueKind.Array)return null;
+                var result=new List<string>();
+                var seen=new HashSet<string>(StringComparer.Ordinal);
+                foreach(var row in rows.RootElement.EnumerateArray())
+                {
+                    if(row.ValueKind!=JsonValueKind.Object||!row.TryGetProperty("userId",out var u)||u.ValueKind!=JsonValueKind.String||u.GetString()!=subject
+                        ||!row.TryGetProperty("id",out var id)||id.ValueKind!=JsonValueKind.String||!IsOpaqueSessionId(id.GetString())
+                        ||!seen.Add(id.GetString()!)||!row.TryGetProperty("start",out var start)||start.ValueKind!=JsonValueKind.Number
+                        ||!start.TryGetInt64(out var millis)||millis<=0||millis>DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())return null;
+                    // Keycloak reports session start in epoch milliseconds.
+                    // Delete only sessions started no later than the revocation.
+                    if(millis<=revokedAt.ToUnixTimeMilliseconds())result.Add(id.GetString()!);
+                }
+                return result;
+            }
+            var prior=await Prior();
+            if(prior is null)return false;
+            var realmUrl=usersUrl[..^"/users".Length];
+            foreach(var sid in prior)
+            {
+                using var deleted=await Send(HttpMethod.Delete,realmUrl+"/sessions/"+Uri.EscapeDataString(sid)+"?isOffline=false");
+                if(deleted.StatusCode is not (System.Net.HttpStatusCode.NoContent or System.Net.HttpStatusCode.NotFound))return false;
+            }
+            // A 404 or a successful DELETE alone is not completion.
+            return await Prior() is {Count:0};
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {return false;}
+    }
+
+    // OIDC sid is opaque; Keycloak 26.6+ no longer uses UUIDs.
+    // Bound input for resource safety, reject controls/whitespace, compare exact
+    // ordinal values from the authoritative session inventory. Never parse as GUID.
+    internal static bool IsOpaqueSessionId(string? value) =>
+        value is {Length:>0 and <=512} && !value.Any(c=>char.IsControl(c)||char.IsWhiteSpace(c));
 
     internal static string? NormalizeMobile(string? value) =>
         value is not null && System.Text.RegularExpressions.Regex.IsMatch(value, @"\A09[0-9]{9}\z")

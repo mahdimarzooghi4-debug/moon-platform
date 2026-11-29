@@ -18,6 +18,22 @@ jobs:
         with:
           distribution: temurin
           java-version: '21'
+      # A dedicated cache must be populated by an actual successful release
+      # build, not an unrelated browser or transport job with a partial cache.
+      - name: Identify runner Maven version
+        id: maven
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(mvn -B -Dstyle.color=never --version | sed -n 's/.*Apache Maven \([0-9][0-9.]*\).*/\1/p')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: moon-sms-release-maven-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.maven.outputs.version }}-${{ hashFiles('backend/keycloak/sms-login/**/pom.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('backend/keycloak/sms-login/**/pom.xml') }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'

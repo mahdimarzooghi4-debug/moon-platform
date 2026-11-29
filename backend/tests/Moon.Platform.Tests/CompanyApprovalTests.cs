@@ -14,20 +14,18 @@ namespace Moon.Platform.Tests;
 
 public sealed class CompanyApprovalTests : IAsyncLifetime
 {
-    private readonly string connection = Environment.GetEnvironmentVariable("TEST_POSTGRES")
-        ?? "Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-local-only";
+    private readonly string connection = TestPostgresDatabase.CreateConnectionString();
     private MoonDbContext Db() => new(new DbContextOptionsBuilder<MoonDbContext>()
         .UseNpgsql(connection).AddInterceptors(new LedgerIntegrityInterceptor()).Options);
     public async Task InitializeAsync()
     {
         await using var db = Db();
-        await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
     }
     public async Task DisposeAsync()
     {
         await using var db = Db();
-        await db.Database.EnsureDeletedAsync();
+        await TestPostgresDatabase.DeleteAsync(db);
     }
 
     internal static CompanyApplication Application() => new()
@@ -102,6 +100,95 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.Equal(2, handler.Enables);
     }
 
+    [Fact]
+    public async Task CompanyReviewListSearchUsesAuthoritativeRepresentativeAndMobileBeforePagination()
+    {
+        await using var db = Db();
+        var app = Application();
+        db.CompanyApplications.Add(app);
+        await db.SaveChangesAsync();
+        var admin = new CurrentIdentity(Guid.NewGuid(), "list-admin", null, true, [SystemRoles.SystemAdmin], []);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            ["CompanyRegistration:ReviewEnabled"] = "true"
+        }).Build();
+        async Task<IResult> List(string? q, int page = 1, CurrentIdentity? actor = null)
+        {
+            var context = new DefaultHttpContext();
+            var result = await CompanyApplicationReviewEndpoints.ListAsync(page, q, new ClaimsPrincipal(), context,
+                new FixedIdentity(actor ?? admin), config, db, new AuditWriter(db), CancellationToken.None);
+            if (result is IStatusCodeHttpResult { StatusCode: 200 })
+                Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+            return result;
+        }
+        foreach (var term in new[] { "fixture COMPANY", "Fixture Person", "Person", "۰۹۰۰۰۰۰۰۰۰۰", "٠٩٠٠٠٠٠٠٠٠٠" })
+        {
+            var result = await List(term);
+            var row = Assert.Single(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)result).Value));
+            Assert.Equal(app.Id, row.Id);
+            Assert.Equal(app.RepresentativeFirstName, row.RepresentativeFirstName);
+            Assert.Equal(app.RepresentativeLastName, row.RepresentativeLastName);
+            Assert.Equal(app.Mobile, row.Mobile);
+            Assert.Equal(app.TrackingCode, row.TrackingCode);
+        }
+        Assert.Empty(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)await List("%")).Value));
+        Assert.Empty(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)await List("missing")).Value));
+        Assert.Empty(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)await List("Fixture", 2)).Value));
+        Assert.Equal(400, ((IStatusCodeHttpResult)await List(new string('x', 201))).StatusCode);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await List(null, actor: admin with { IdentityRoles = [SystemRoles.Company] }));
+        var audits = await db.AuditEvents.Where(x => x.Action == "company_application.list_read").ToListAsync();
+        Assert.Equal(8, audits.Count);
+    }
+
+    [Fact]
+    public async Task StartupActivationUncertainEnableRemainsDisabledAndRetriesExactlyOnce()
+    {
+        var application = new StartupApplication { TrackingCode="startup-fixture", Name="Fixture startup", ContactName="Fixture Person",
+            Mobile="09000000000", Email="startup@example.invalid", Description="Fixture" };
+        await using(var seed=Db()){seed.StartupApplications.Add(application);await seed.SaveChangesAsync();}
+        var subject=Guid.NewGuid().ToString("D");
+        var house=Guid.NewGuid();
+        var actor=new CurrentIdentity(Guid.NewGuid(),"aineh-fixture",null,true,[SystemRoles.ProductOwner],
+            [new CurrentMembership(Guid.NewGuid(),house,"Aineh","creative_house",SystemRoles.ProductOwner,"Owner")]);
+        var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            ["KeycloakProvisioning:Authority"]="https://fixture.invalid/realms/moon",
+            ["KeycloakProvisioning:ClientSecret"]="fixture"
+        }).Build();
+        var handler=new ProvisioningHandler(subject,true);
+        using var http=new HttpClient(handler);
+        var keycloak=new KeycloakAccountClient(http,config);
+        async Task<IResult> Approve(CurrentIdentity who,string? password)
+        {
+            await using var db=Db();
+            return await StartupRegistrationEndpoints.ApproveAsync(application.Id,new(password),new ClaimsPrincipal(),new DefaultHttpContext(),
+                new FixedIdentity(who),db,new AuditWriter(db),keycloak,CancellationToken.None);
+        }
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await Approve(actor with { IdentityRoles=[SystemRoles.SystemAdmin] },"fixture-password-123"));
+        await Assert.ThrowsAsync<HttpRequestException>(()=>Approve(actor,"fixture-password-123"));
+        await using(var pending=Db())
+        {
+            var row=await pending.StartupApplications.SingleAsync();
+            Assert.Equal("pending_activation",row.Status);
+            Assert.Equal((await pending.Organizations.SingleAsync()).Id,row.ActivatedOrganizationId);
+            Assert.Equal("pending_activation",(await pending.Organizations.SingleAsync()).Status);
+            Assert.False((await pending.Users.SingleAsync()).IsActive);
+            Assert.False((await pending.Memberships.SingleAsync()).IsActive);
+            Assert.Empty(await pending.OutboxMessages.ToListAsync());
+        }
+        Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,null)).StatusCode);
+        Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,null)).StatusCode);
+        await using var verify=Db();
+        Assert.Equal("approved",(await verify.StartupApplications.SingleAsync()).Status);
+        Assert.True((await verify.Users.SingleAsync()).IsActive);
+        Assert.True((await verify.Memberships.SingleAsync()).IsActive);
+        Assert.Equal("active",(await verify.Organizations.SingleAsync()).Status);
+        Assert.Single(await verify.OutboxMessages.ToListAsync());
+        Assert.Equal(1,handler.Creates);Assert.Equal(2,handler.Enables);
+    }
+
     private sealed class FixedIdentity(CurrentIdentity identity) : IIdentitySyncService
     {
         public Task<CurrentIdentity?> GetCurrentAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
@@ -110,7 +197,7 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             CancellationToken cancellationToken = default) => Task.FromResult(identity);
     }
 
-    private sealed class ProvisioningHandler(string subject) : HttpMessageHandler
+    private sealed class ProvisioningHandler(string subject, bool startup = false) : HttpMessageHandler
     {
         public int Creates { get; private set; }
         public int Enables { get; private set; }
@@ -124,7 +211,7 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
                 var body = await request.Content!.ReadAsStringAsync(ct);
                 using var json = System.Text.Json.JsonDocument.Parse(body);
                 Assert.False(json.RootElement.GetProperty("enabled").GetBoolean());
-                Assert.False(json.RootElement.TryGetProperty("credentials", out _));
+                Assert.Equal(startup, json.RootElement.TryGetProperty("credentials", out _));
                 var response = new HttpResponseMessage(HttpStatusCode.Created);
                 response.Headers.Location = new Uri("https://fixture.invalid/admin/realms/moon/users/" + subject);
                 return response;
