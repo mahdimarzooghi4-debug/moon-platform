@@ -417,8 +417,8 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 return await new RecordedReportCommands(writer,new ReportFixture(evidence)).ExecuteAsync(who,input);
             }
             Assert.Equal("applied",(await Report(authorCaller,report,new VerifiedReportProof("fixture-startup","fixture-report",null,null,null))).Code);
-            var review=report with {Kind=ApprovedReportingBoundary.Approved,ExpectedRevision=1,CommandId=Guid.NewGuid()};
-            Assert.Equal("applied",(await Report(principalCaller,review,new VerifiedReportProof(reviewer.ExternalSubject,
+            var reportReview=report with {Kind=ApprovedReportingBoundary.Approved,ExpectedRevision=1,CommandId=Guid.NewGuid()};
+            Assert.Equal("applied",(await Report(principalCaller,reportReview,new VerifiedReportProof(reviewer.ExternalSubject,
                 "fixture-performance",new string('2',64),new StagePerformanceFacts(true,true,true,true,true,false,true),null))).Code);
             stageProof=stageProof with {PaidAtUtc=DateTimeOffset.UtcNow};
             Assert.Equal("stage_payment_capacity_exceeded",(await Pay(officerCaller,stagePay,stageProof with {AmountRial=stageProof.AmountRial+1})).Code);
