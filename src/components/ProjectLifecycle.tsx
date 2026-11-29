@@ -4,7 +4,7 @@ import { ShortfallPlan } from "./ShortfallPlan";
 import { StartupReportArtifactForm } from "./StartupReportArtifactForm";
 
 type StageTerms = { deliverable:string; indicator:string; targetAndUnit:string; measurementMethod:string; requiredEvidence?:string | null };
-type EvidenceManifest = { identity:{projectId:string;approvedVersionId:string;planDigest:string;stageSequence:number}; reportId:string; reportDigest:string; revision:number; observedResult:string; attachmentDigests:string[]; reportContainsEvidence:boolean };
+type EvidenceManifest = { identity:{projectId:string;approvedVersionId:string;planDigest:string;stageSequence:number|null}; reportId:string; reportDigest:string; revision:number; observedResult?:string; outcomesSummary?:string; kpiSummary?:string; socialEffectsSummary?:string; planComparisonSummary?:string; operationalSummary?:string; financialSummary?:string; evidenceSummary?:string; attachmentDigests:string[]; reportContainsEvidence:boolean };
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
@@ -272,7 +272,15 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
       <p>فایل بررسی امنیتی نشده است؛ فقط در محیط آزمایشی ایمن باز شود.</p></>}
       {report.canDownloadArtifact && report.evidenceManifestDigest && <section>
         <button type="button" disabled={busy} onClick={()=>void download(undefined,true)}>دریافت فهرست شواهد ثبت‌شده</button>
-        {evidence && <><p>نتیجه اعلام‌شده استارتاپ: {evidence.observedResult}</p>
+        {evidence && <>{report.stage===null?<dl>
+          <dt>نتایج و دستاوردها</dt><dd>{evidence.outcomesSummary}</dd>
+          <dt>شاخص‌های عملکرد</dt><dd>{evidence.kpiSummary}</dd>
+          <dt>اثرات اجتماعی</dt><dd>{evidence.socialEffectsSummary}</dd>
+          <dt>مقایسه با طرح مصوب</dt><dd>{evidence.planComparisonSummary}</dd>
+          <dt>عملیات اجرایی</dt><dd>{evidence.operationalSummary}</dd>
+          <dt>گزارش مالی</dt><dd>{evidence.financialSummary}</dd>
+          <dt>شرح شواهد</dt><dd>{evidence.evidenceSummary}</dd>
+        </dl>:<p>نتیجه اعلام‌شده استارتاپ: {evidence.observedResult}</p>}
           {evidence.reportContainsEvidence&&<p>استارتاپ اعلام کرده است فایل گزارش نیز حاوی شواهد است.</p>}
           {evidence.attachmentDigests.map(d=><button key={d} type="button" disabled={busy} onClick={()=>void download(d)}>دریافت شاهد <bdi>{d.slice(0,12)}</bdi></button>)}
           <p>این فهرست، شواهد ارسالی استارتاپ است؛ تأیید عملکرد محسوب نمی‌شود.</p></>}

@@ -14,6 +14,7 @@ export function StartupReportArtifactForm({projectId,versionId,planDigest,stage,
   const [containsEvidence,setContainsEvidence]=useState(false);
   const [attachment,setAttachment]=useState<File>();
   const [attachmentDigests,setAttachmentDigests]=useState<string[]>([]);
+  const [finalSummaries,setFinalSummaries]=useState({outcomesSummary:"",kpiSummary:"",socialEffectsSummary:"",planComparisonSummary:"",operationalSummary:"",financialSummary:"",evidenceSummary:""});
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   const ids=useRef<{reportId:string;commandId:string}|null>(null);
@@ -49,24 +50,27 @@ export function StartupReportArtifactForm({projectId,versionId,planDigest,stage,
     }finally{inFlight.current=false;setBusy(false);}
   }
   async function uploadEvidence(){
-    if(!receipt||!attachment||!requiredEvidence||inFlight.current||attachmentDigests.length>=32)return;
+    if(!receipt||!attachment||(stage!==null&&!requiredEvidence)||inFlight.current||attachmentDigests.length>=32)return;
     inFlight.current=true;setBusy(true);setMessage("");
     try{
       const session=await getValidSession();if(!session)throw Error("access");
-      const params=new URLSearchParams({approvedVersionId:versionId,planDigest,evidence:"true"});
+      const params=new URLSearchParams({approvedVersionId:versionId,planDigest,...(stage===null?{finalEvidence:"true"}:{evidence:"true"})});
       if(stage!==null)params.set("stageSequence",String(stage));
       const response=await fetch(base+`/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/report-artifacts/${receipt.reportId}?${params}`,{
         method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${session.accessToken}`,"Content-Type":"application/octet-stream"},body:attachment});
       if(!response.ok)throw Error("upload");
       const data=await response.json() as Receipt;const a=data.artifact;
-      if(data.code!=="stored_draft"||a?.reportId!==receipt.reportId||a.kind!==2||a.identity?.projectId!==projectId
+      if(data.code!=="stored_draft"||a?.reportId!==receipt.reportId||a.kind!==(stage===null?4:2)||a.identity?.projectId!==projectId
         ||a.identity.approvedVersionId!==versionId||a.identity.planDigest!==planDigest||a.identity.stageSequence!==stage
         ||typeof a.digest!=="string"||!/^[0-9a-f]{64}$/.test(a.digest))throw Error("receipt");
       const digest=a.digest;setAttachmentDigests(old=>old.includes(digest)?old:[...old,digest]);setAttachment(undefined);
     }catch{setMessage("ثبت شاهد تأیید نشد.");}
     finally{inFlight.current=false;setBusy(false);}
   }
-  const evidenceReady=!requiredEvidence||!!observedResult.trim()&&(containsEvidence||attachmentDigests.length>0);
+  const finalSummaryReady=Object.values(finalSummaries).every(value=>!!value.trim());
+  const evidenceReady=stage===null
+    ? finalSummaryReady&&(containsEvidence||attachmentDigests.length>0)
+    : !requiredEvidence||!!observedResult.trim()&&(containsEvidence||attachmentDigests.length>0);
   async function submit(){
     if(!receipt||!canSubmit||!ids.current||inFlight.current||!evidenceReady)return;
     inFlight.current=true;setBusy(true);setMessage("");
@@ -74,7 +78,9 @@ export function StartupReportArtifactForm({projectId,versionId,planDigest,stage,
       const session=await getValidSession();if(!session)throw Error("access");
       const response=await fetch(base+`/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/reports`,{
         method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${session.accessToken}`,"Content-Type":"application/json"},
-        body:JSON.stringify({versionId,planDigest,stage,expectedRevision:revision,commandId:ids.current.commandId,reportId:receipt.reportId,reportDigest:receipt.digest,...(requiredEvidence?{stageEvidence:{observedResult:observedResult.trim(),reportContainsEvidence:containsEvidence,attachmentDigests}}:{})})
+        body:JSON.stringify({versionId,planDigest,stage,expectedRevision:revision,commandId:ids.current.commandId,reportId:receipt.reportId,reportDigest:receipt.digest,
+          ...(stage===null?{finalReportEvidence:{...finalSummaries,reportContainsEvidence:containsEvidence,attachmentDigests}}
+            :requiredEvidence?{stageEvidence:{observedResult:observedResult.trim(),reportContainsEvidence:containsEvidence,attachmentDigests}}:{})})
       });
       if(!response.ok)throw Error("submit");
       const result=await response.json() as {code?:string};
@@ -87,7 +93,7 @@ export function StartupReportArtifactForm({projectId,versionId,planDigest,stage,
     <form onSubmit={upload}>
       <label>فایل گزارش و مستندات
         <input type="file" required disabled={busy||!!receipt} onChange={e=>{
-          setFile(e.target.files?.[0]);ids.current=null;setReceipt(undefined);setMessage("");
+          setFile(e.target.files?.[0]);ids.current=null;setReceipt(undefined);setMessage("");setAttachmentDigests([]);setAttachment(undefined);setContainsEvidence(false);
         }}/>
       </label>
       <button type="submit" disabled={!file||busy||!!receipt}>ثبت خصوصی فایل گزارش</button>
@@ -95,7 +101,23 @@ export function StartupReportArtifactForm({projectId,versionId,planDigest,stage,
     {receipt&&<><p role="status">فایل به صورت خصوصی ذخیره شد؛ هنوز گزارش رسمی ارسال نشده است.</p>
       <p>شناسهٔ گزارش: <bdi>{receipt.reportId}</bdi></p>
       <p>اثر انگشت فایل: <bdi>{receipt.digest}</bdi></p>
-      {requiredEvidence&&<fieldset><legend>شواهد مرحله</legend>
+      {stage===null?<fieldset><legend>گزارش جامع نهایی</legend>
+        <p>این بخش‌ها اظهارات و جمع‌بندی استارتاپ هستند؛ تأیید عملکرد فقط پس از بررسی آینه انجام می‌شود.</p>
+        {([
+          ["outcomesSummary","نتایج و دستاوردهای پروژه"],
+          ["kpiSummary","جمع‌بندی شاخص‌های عملکرد"],
+          ["socialEffectsSummary","اثرات اجتماعی"],
+          ["planComparisonSummary","مقایسه عملکرد با طرح مصوب"],
+          ["operationalSummary","گزارش عملیات اجرایی"],
+          ["financialSummary","گزارش مالی و منابع"],
+          ["evidenceSummary","شرح شواهد و مستندات"]
+        ] as const).map(([key,label])=><label key={key}>{label}<textarea required maxLength={8000} disabled={busy}
+          value={finalSummaries[key]} onChange={e=>setFinalSummaries(old=>({...old,[key]:e.target.value}))}/></label>)}
+        <label><input type="checkbox" checked={containsEvidence} disabled={busy} onChange={e=>setContainsEvidence(e.target.checked)}/> فایل گزارش نهایی شامل شواهد است.</label>
+        <label>فایل شاهد تکمیلی<input type="file" disabled={busy} onChange={e=>setAttachment(e.target.files?.[0])}/></label>
+        <button type="button" disabled={busy||!attachment||attachmentDigests.length>=32} onClick={()=>void uploadEvidence()}>ثبت فایل شاهد نهایی</button>
+        {attachmentDigests.map(d=><p key={d}><bdi>{d}</bdi> <button type="button" disabled={busy} onClick={()=>setAttachmentDigests(old=>old.filter(x=>x!==d))}>حذف از فهرست ارسال</button></p>)}
+      </fieldset>:requiredEvidence&&<fieldset><legend>شواهد مرحله</legend>
         <p>{requiredEvidence}</p><label>نتیجه واقعی اعلام‌شده<textarea disabled={busy} maxLength={8000} value={observedResult} onChange={e=>setObservedResult(e.target.value)}/></label>
         <label><input type="checkbox" checked={containsEvidence} disabled={busy} onChange={e=>setContainsEvidence(e.target.checked)}/> فایل گزارش شامل شواهد است.</label>
         <label>فایل شاهد تکمیلی<input type="file" disabled={busy} onChange={e=>setAttachment(e.target.files?.[0])}/></label>

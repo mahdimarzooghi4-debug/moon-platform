@@ -80,6 +80,9 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             var evidenceStored=await intake.StoreAsync(Caller(author),identity,submit.ReportId,attachment,kind:ReportArtifactKind.StageEvidence);
             Assert.Equal("stored_draft",evidenceStored.Code);
             Assert.Equal(attachmentDigest,evidenceStored.Artifact!.Digest);
+            var earlyFinalEvidence=await intake.StoreAsync(Caller(author),identity with {StageSequence=null},submit.ReportId,
+                attachment,kind:ReportArtifactKind.FinalReportEvidence);
+            Assert.Equal("all_approved_stages_must_be_complete",earlyFinalEvidence.Code);
             // A real storage adapter enables staging independently of report admission.
             var services=new Microsoft.Extensions.DependencyInjection.ServiceCollection();
             Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IReportArtifactStore>(services,store);
@@ -238,6 +241,24 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             RunActual(approval with {CommandId=Guid.NewGuid()},reviewer,SystemRoles.ProductOwner));
         Assert.Single(results,x=>x.Code=="applied");
         Assert.Single(results,x=>x.Code=="report_revision_changed");
+        var finalIdentity=identity with {StageSequence=null};
+        var finalAttachment=System.Text.Encoding.UTF8.GetBytes("final report supporting evidence");
+        var finalAttachmentDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(finalAttachment));
+        var finalAttachmentStored=await new StartupReportArtifactIntake(db,store).StoreAsync(authorCaller,finalIdentity,final.ReportId,
+            finalAttachment,kind:ReportArtifactKind.FinalReportEvidence);
+        Assert.Equal("stored_draft",finalAttachmentStored.Code);
+        var finalEvidenceInput=new FinalReportEvidenceSubmission("Reviewed outcomes","Reviewed KPIs","Reviewed social effects",
+            "Compared with approved plan","Operational summary","Financial summary","Evidence summary",false,[finalAttachmentDigest]);
+        var finalCommand=final with {FinalReportEvidence=finalEvidenceInput};
+        var finalManifest=await FinalReportEvidenceManifest.CreateAsync(finalCommand,CompleteProjectPlan.BuildReview(version),
+            db,store,author.ExternalSubject,default);
+        Assert.NotNull(finalManifest);
+        Assert.Equal(new[]{1},finalManifest!.ApprovedStages.Select(x=>x.StageSequence));
+        Assert.Equal(finalAttachmentDigest,Assert.Single(finalManifest.AttachmentDigests));
+        var finalManifestBytes=JsonSerializer.SerializeToUtf8Bytes(finalManifest);
+        var finalManifestDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(finalManifestBytes));
+        await store.PutAsync(new(finalIdentity,final.ReportId,ReportArtifactKind.FinalReportEvidenceManifest,finalManifestDigest),finalManifestBytes);
+        Assert.Equal(finalManifestBytes,await store.ReadVerifiedAsync(new(finalIdentity,final.ReportId,ReportArtifactKind.FinalReportEvidenceManifest,finalManifestDigest)));
         Assert.Equal("applied",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);
         Assert.Equal(6,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
         Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.publication_requested"));
