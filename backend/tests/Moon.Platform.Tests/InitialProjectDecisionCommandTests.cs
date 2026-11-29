@@ -2,6 +2,7 @@ using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.AspNetCore.Http;
+using Microsoft.Extensions.DependencyInjection;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
@@ -779,7 +780,20 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             }
             Assert.Equal("organization_settlement_authority_required", (await RecordCorrectedSettlement(moonCaller, true)).Code);
             Assert.Equal("financial_obligations_unresolved", (await RecordCorrectedSettlement(officerCaller, false)).Code);
-            var correctedSettlement = await RecordCorrectedSettlement(officerCaller, true);
+            var submission = new SubmitCorrectedSettlement(correctedReport.ReportId, correctedReport.ReportDigest,
+                correctedReport.CommandId);
+            using var emptyServices = new ServiceCollection().BuildServiceProvider();
+            using var verifiedServices = new ServiceCollection().AddSingleton<IDirectSettlementAdmission>(
+                new SettlementFixture(true, true)).BuildServiceProvider();
+            await using var panelWriter = Db();
+            var withoutEvidence = await SettlementPanelEndpoints.SubmitAsync(association.RegisteredOrganizationId,
+                project.Id, submission, officerCaller, new DefaultHttpContext { RequestServices = emptyServices }, panelWriter, default);
+            Assert.Equal(StatusCodes.Status503ServiceUnavailable,
+                Assert.IsAssignableFrom<IStatusCodeHttpResult>(withoutEvidence).StatusCode);
+            var submitted = await SettlementPanelEndpoints.SubmitAsync(association.RegisteredOrganizationId,
+                project.Id, submission, officerCaller, new DefaultHttpContext { RequestServices = verifiedServices }, panelWriter, default);
+            var correctedSettlement = Assert.IsType<DirectSettlementResult>(
+                Assert.IsAssignableFrom<IValueHttpResult>(submitted).Value);
             Assert.Equal("reported", correctedSettlement.Code);
             Assert.Equal("settlement_report_already_recorded", (await RecordCorrectedSettlement(officerCaller, true)).Code);
             var correctedVerification = new VerifySettlementReportCommand(paymentIdentity, correctedSettlement.AuditId!.Value, Guid.NewGuid());
@@ -791,7 +805,16 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             }
             Assert.Equal("moon_settlement_authority_required", (await VerifyCorrectedSettlement(officerCaller, true)).Code);
             Assert.Equal("moon_settlement_verification_required", (await VerifyCorrectedSettlement(moonCaller, false)).Code);
-            Assert.Equal("verified", (await VerifyCorrectedSettlement(moonCaller, true)).Code);
+            var ready = await SettlementPanelEndpoints.MoonAsync(project.Id, moonCaller,
+                new DefaultHttpContext { RequestServices = verifiedServices }, panelWriter, default);
+            var approval = Assert.IsType<SettlementPanelStatus>(Assert.IsAssignableFrom<IValueHttpResult>(ready).Value);
+            Assert.True(approval.CanVerify);
+            Assert.Equal(correctedVerification.ReportAuditId, approval.ReportAuditId);
+            var confirmed = await SettlementPanelEndpoints.ConfirmAsync(project.Id,
+                new ConfirmCorrectedSettlement(correctedVerification.ReportAuditId, correctedVerification.CommandId),
+                moonCaller, new DefaultHttpContext { RequestServices = verifiedServices }, panelWriter, default);
+            Assert.Equal("verified", Assert.IsType<DirectSettlementResult>(
+                Assert.IsAssignableFrom<IValueHttpResult>(confirmed).Value).Code);
             await using (var writer = Db())
             {
                 await using var tx = await writer.Database.BeginTransactionAsync();

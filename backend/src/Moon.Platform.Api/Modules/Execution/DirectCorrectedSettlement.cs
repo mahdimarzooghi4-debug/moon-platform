@@ -121,6 +121,15 @@ public sealed class DirectCorrectedSettlement(MoonDbContext db,IDirectSettlement
         }
     }
 
+    internal static async Task<bool> CanRecordAsync(MoonDbContext db, ExecutionPaymentIdentity identity, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null) return false;
+        var snapshot = await SnapshotAsync(db, identity, ct);
+        if (snapshot is null) return false;
+        var reports = await Reports(db, identity.ProjectId, ct);
+        return reports.All(row => ParseReport(row, identity) is { } report && report.Snapshot != snapshot);
+    }
+
     // A corrected settlement replaces an independently verified ordinary settlement.
     // The existing settlement contract requires fully reconciled obligations and no residual.
     private static async Task<DirectSettlementSnapshot?> SnapshotAsync(MoonDbContext db, ExecutionPaymentIdentity identity, CancellationToken ct)
