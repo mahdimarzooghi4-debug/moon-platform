@@ -29,6 +29,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<ProjectReceivingOrganization> ProjectReceivingOrganizations => Set<ProjectReceivingOrganization>();
     public DbSet<ProjectEvaluation> ProjectEvaluations => Set<ProjectEvaluation>();
     public DbSet<ProjectDecision> ProjectDecisions => Set<ProjectDecision>();
+    public DbSet<DirectFundingReceipt> DirectFundingReceipts => Set<DirectFundingReceipt>();
     public DbSet<OfficialAccountEvent> OfficialAccountEvents => Set<OfficialAccountEvent>();
     public DbSet<FundingCommitment> FundingCommitments => Set<FundingCommitment>();
     public DbSet<FundingPayment> FundingPayments => Set<FundingPayment>();
@@ -45,6 +46,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<DirectFundingReceipt>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Direct receipt history is append-only.");
         if (ChangeTracker.Entries<DelegatedCapabilityEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Delegation history is append-only.");
         if (ChangeTracker.Entries<OfficialAccountEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
@@ -64,6 +67,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<DirectFundingReceipt>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Direct receipt history is append-only.");
         if (ChangeTracker.Entries<DelegatedCapabilityEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Delegation history is append-only.");
         if (ChangeTracker.Entries<OfficialAccountEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
@@ -243,6 +248,24 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasIndex(x => x.EvaluationId).IsUnique();
             entity.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ProjectEvaluation>().WithMany().HasForeignKey(x => x.EvaluationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<DirectFundingReceipt>(entity =>
+        {
+            entity.ToTable("direct_funding_receipts");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.ContributorKind).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.TransactionFingerprint).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.EvidenceRef).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.ReconciliationEvidenceRef).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.ActorSubject).HasMaxLength(200).IsRequired();
+            entity.HasIndex(x => x.CommandId).IsUnique();
+            entity.HasIndex(x => x.TransactionFingerprint).IsUnique();
+            entity.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<ProjectVersion>().WithMany().HasForeignKey(x => x.ProjectVersionId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<OfficialAccountEvent>().WithMany().HasForeignKey(x => x.AccountVerificationEventId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<OfficialAccountEvent>(entity =>

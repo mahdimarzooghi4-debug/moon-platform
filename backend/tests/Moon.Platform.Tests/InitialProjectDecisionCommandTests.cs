@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
+using Moon.Platform.Api.Modules.Funding;
 using Moon.Platform.Api.Modules.Projects;
 using Xunit;
 
@@ -30,6 +31,12 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             => Task.FromResult(authorized);
         public Task<string?> ConfirmNoHistoricalParticipationAsync(Guid projectId, MoonDbContext db, CancellationToken ct)
             => Task.FromResult(evidence);
+    }
+
+    private sealed class ReceiptFixture(VerifiedDirectReceipt? proof):IDirectReceiptAdmission
+    {
+        public Task<VerifiedDirectReceipt?> VerifyAsync(ClaimsPrincipal caller,RecordDirectReceiptCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult(proof);
     }
 
     [Theory]
@@ -140,6 +147,52 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.NotNull(card.TargetMinor);
             Assert.Null(card.RaisedMinor);
             Assert.Null(card.FundingPercent);
+            // Exact actual bank receipts are not subject to initiation rounding
+            // or capacity; excess must remain observable for later refund.
+            var association=await db.ProjectReceivingOrganizations.AsNoTracking().SingleAsync();
+            var officer=new AppUser{ExternalSubject="fixture-bank-reviewer"};
+            db.Users.Add(officer);
+            db.Memberships.Add(new Membership{UserId=officer.Id,OrganizationId=association.RegisteredOrganizationId,
+                RoleId=SystemRoles.SupervisorId});
+            await db.SaveChangesAsync();
+            await PrincipalAcceptanceFixture.AcceptAsync(db,
+                PrincipalDesignationHistory.OrganizationScope(association.RegisteredOrganizationId),
+                association.RegisteredOrganizationId,officer);
+            var bankAccount=Guid.NewGuid();
+            var registration=new OfficialAccountEvent{OrganizationId=association.RegisteredOrganizationId,Revision=1,
+                Kind=OfficialAccountHistory.Registered,AccountRef=bankAccount,ActorSubject=officer.ExternalSubject,
+                EvidenceRef="fixture-registration",CorrelationId=Guid.NewGuid().ToString(),OccurredAtUtc=DateTimeOffset.UtcNow};
+            db.OfficialAccountEvents.Add(registration);await db.SaveChangesAsync();
+            var verified=new OfficialAccountEvent{OrganizationId=association.RegisteredOrganizationId,Revision=2,
+                PreviousEventId=registration.Id,Kind=OfficialAccountHistory.Verified,AccountRef=bankAccount,
+                ActorSubject="fixture-moon",EvidenceRef="fixture-verification",CorrelationId=Guid.NewGuid().ToString(),
+                OccurredAtUtc=DateTimeOffset.UtcNow};
+            db.OfficialAccountEvents.Add(verified);await db.SaveChangesAsync();
+            var receiptCommand=new RecordDirectReceiptCommand(project.Id,association.RegisteredOrganizationId,version.Id,
+                association.AssociationId,Guid.NewGuid(),Guid.NewGuid());
+            var receiptProof=new VerifiedDirectReceipt(receiptCommand.EvidenceId,project.Id,association.RegisteredOrganizationId,
+                version.Id,association.AssociationId,bankAccount,verified.Id,Guid.NewGuid(),"INDIVIDUAL",100_001,
+                DateTimeOffset.UtcNow,new string('a',64),"fixture-bank-evidence","fixture-reconciliation",officer.ExternalSubject);
+            async Task<RecordDirectReceiptResult> Record(RecordDirectReceiptCommand input,VerifiedDirectReceipt? proof,string role=SystemRoles.Supervisor)
+            {
+                await using var writer=Db();
+                var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),new Claim("roles",role)],"fixture"));
+                return await new DirectFundingReceiptCommands(writer,new ReceiptFixture(proof)).RecordAsync(caller,input);
+            }
+            Assert.Equal("receipt_authority_required",(await Record(receiptCommand,receiptProof,SystemRoles.SystemAdmin)).Code);
+            Assert.Equal("receipt_evidence_unverified",(await Record(receiptCommand,null)).Code);
+            Assert.Equal("receipt_account_unverified",(await Record(receiptCommand,receiptProof with {AccountRef=Guid.NewGuid()})).Code);
+            var receipts=await Task.WhenAll(Record(receiptCommand,receiptProof),
+                Record(receiptCommand with {CommandId=Guid.NewGuid()},receiptProof));
+            Assert.Single(receipts,x=>x.Code=="recorded");
+            Assert.Single(receipts,x=>x.Code=="bank_transaction_already_recorded");
+            var receipt=await db.DirectFundingReceipts.AsNoTracking().SingleAsync();
+            Assert.Equal(100_001L,receipt.AmountRial);
+            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action=="funding.direct_receipt.reconciled"));
+            Assert.Empty(await db.FundingPayments.ToListAsync());
+            Assert.Empty(await db.LedgerJournals.ToListAsync());
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_funding_receipts"));
+            Assert.Null(Assert.Single(await PublicProjectCatalog.ListAsync(db,project.Id)).RaisedMinor);
         }
         else
         {
