@@ -28,6 +28,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<ProjectReceivingOrganization> ProjectReceivingOrganizations => Set<ProjectReceivingOrganization>();
     public DbSet<ProjectEvaluation> ProjectEvaluations => Set<ProjectEvaluation>();
     public DbSet<ProjectDecision> ProjectDecisions => Set<ProjectDecision>();
+    public DbSet<OfficialAccountEvent> OfficialAccountEvents => Set<OfficialAccountEvent>();
     public DbSet<FundingCommitment> FundingCommitments => Set<FundingCommitment>();
     public DbSet<FundingPayment> FundingPayments => Set<FundingPayment>();
     public DbSet<PaymentWebhookReceipt> PaymentWebhookReceipts => Set<PaymentWebhookReceipt>();
@@ -43,6 +44,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override int SaveChanges(bool acceptAllChangesOnSuccess)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<OfficialAccountEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Official account history is append-only.");
         if (ChangeTracker.Entries<PrincipalDesignationEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Principal designation history is append-only.");
         GuardLockedProjectVersions();
@@ -58,6 +61,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public override Task<int> SaveChangesAsync(bool acceptAllChangesOnSuccess, CancellationToken cancellationToken = default)
     {
         GuardAuditAppendOnly();
+        if (ChangeTracker.Entries<OfficialAccountEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
+            throw new InvalidOperationException("Official account history is append-only.");
         if (ChangeTracker.Entries<PrincipalDesignationEvent>().Any(e => e.State is EntityState.Modified or EntityState.Deleted))
             throw new InvalidOperationException("Principal designation history is append-only.");
         GuardLockedProjectVersions();
@@ -214,6 +219,21 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasIndex(x => x.EvaluationId).IsUnique();
             entity.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<ProjectEvaluation>().WithMany().HasForeignKey(x => x.EvaluationId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<OfficialAccountEvent>(entity =>
+        {
+            entity.ToTable("official_account_events");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Kind).HasMaxLength(20).IsRequired();
+            entity.Property(x => x.ActorSubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.EvidenceRef).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.CorrelationId).HasMaxLength(128).IsRequired();
+            entity.HasIndex(x => new { x.OrganizationId, x.Revision }).IsUnique();
+            entity.HasIndex(x => x.CorrelationId).IsUnique();
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<OfficialAccountEvent>().WithMany().HasForeignKey(x => x.PreviousEventId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<FundingCommitment>(entity =>
