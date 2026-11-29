@@ -6,6 +6,49 @@ namespace Moon.Platform.Tests;
 public sealed class ProjectPlanFingerprintTests
 {
     [Fact]
+    public void StageEvidenceIsVersionedAlignedAndBoundToExactPlan()
+    {
+        var id=Guid.NewGuid();
+        var project=Guid.NewGuid();
+        var steps=new Dictionary<string,Dictionary<string,string[]>>
+        {
+            ["1"]=new(){["عنوان پروژه"]=["Project"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
+            ["2"]=new(){["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["A","B"],["تاریخ شروع"]=["1","2"],
+                ["تاریخ پایان"]=["1","3"],["خروجی قابل تحویل فاز"]=["A output","B output"],
+                ["شاخص فاز"]=["A KPI","B KPI"],["هدف و واحد شاخص فاز"]=["1 unit","2 units"],
+                ["روش سنجش فاز"]=["A method","B method"],["بودجه فاز (تومان)"]=["40","60"],
+                ["پرداخت فاز (تومان)"]=["40","60"],["زمان و شرایط پرداخت فاز"]=["A terms","B terms"]},
+            ["3"]=new(){["بودجه کل پروژه (تومان)"]=["100"],["شرایط پیش‌پرداخت پروژه"]=["None"]},
+            ["4"]=new(){["نوع مستندات"]=["General evidence"]}
+        };
+        ProjectVersion V(int schema)=>new(){Id=id,ProjectId=project,VersionNumber=1,Title="Project",
+            FundingTargetMinor=1000,FundingTargetCurrency="IRR",
+            ProposalDataJson=System.Text.Json.JsonSerializer.Serialize(new {planSchemaVersion=schema,steps})};
+        var legacy=CompleteProjectPlan.BuildReview(V(1));
+        Assert.True(legacy.StructurallyComplete);
+        Assert.False(legacy.StageEvidenceRequirementsComplete);
+        Assert.All(legacy.Stages!,x=>Assert.Null(x.RequiredEvidence));
+        Assert.False(CompleteProjectPlan.BuildReview(V(2)).StructurallyComplete);
+        steps["2"][CompleteProjectPlan.StageEvidenceField]=["A proof"];
+        Assert.False(CompleteProjectPlan.BuildReview(V(2)).StructurallyComplete);
+        steps["2"][CompleteProjectPlan.StageEvidenceField]=["A proof"," "];
+        Assert.False(CompleteProjectPlan.BuildReview(V(2)).StructurallyComplete);
+        steps["2"][CompleteProjectPlan.StageEvidenceField]=["A proof","B proof"];
+        var review=CompleteProjectPlan.BuildReview(V(2));
+        Assert.True(review.StructurallyComplete);
+        Assert.True(review.StageEvidenceRequirementsComplete);
+        Assert.Equal("A proof",review.Stages![0].RequiredEvidence);
+        Assert.Equal("B proof",review.Stages![1].RequiredEvidence);
+        Assert.Equal("B proof",review.Sections[1].Rows[1].Fields.Last().Value);
+        Assert.False(CompleteProjectPlan.BuildReview(V(1)).StageEvidenceRequirementsComplete);
+        steps["2"][CompleteProjectPlan.StageEvidenceField]=["B proof","A proof"];
+        Assert.NotEqual(review.PlanDigest,CompleteProjectPlan.BuildReview(V(2)).PlanDigest);
+        var ambiguous=V(2);
+        ambiguous.ProposalDataJson=ambiguous.ProposalDataJson!.Replace("\"planSchemaVersion\":2","\"planSchemaVersion\":1,\"planSchemaVersion\":2");
+        Assert.False(CompleteProjectPlan.BuildReview(ambiguous).StructurallyComplete);
+    }
+
+    [Fact]
     public void FingerprintBindsExactContentIdentityAndArrayOrder()
     {
         var project=Guid.NewGuid();var id=Guid.NewGuid();

@@ -205,6 +205,7 @@ function StepTwo() {
         <Field label="شاخص فاز" placeholder="شاخص قابل سنجش فاز" />
         <Field label="هدف و واحد شاخص فاز" placeholder="هدف و واحد اندازه‌گیری" />
         <Field label="روش سنجش فاز" placeholder="روش سنجش تعهد" />
+        <Field label="شواهد و مستندات موردنیاز فاز" placeholder="مستندات مشخص برای اثبات خروجی و شاخص همین فاز" />
         <Field label="بودجه فاز (تومان)" placeholder="بودجه پیشنهادی" />
         <Field label="پرداخت فاز (تومان)" placeholder="مبلغ پرداخت طبق طرح" />
         <Field label="زمان و شرایط پرداخت فاز" placeholder="زمان و شروط پرداخت پیشنهادی" />
@@ -449,7 +450,7 @@ export default function StartupProjectCreate() {
       description,
       fundingTargetMinor: validBudget ? rial : null,
       fundingTargetCurrency: validBudget ? "IRR" : null,
-      proposalData: { planSchemaVersion: 1, steps: allSteps },
+      proposalData: { planSchemaVersion: 2, steps: allSteps },
     };
   };
 

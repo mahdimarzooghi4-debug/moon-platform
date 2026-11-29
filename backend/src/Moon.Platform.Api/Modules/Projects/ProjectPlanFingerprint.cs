@@ -6,7 +6,7 @@ namespace Moon.Platform.Api.Modules.Projects;
 
 public sealed record ProposedStageTerms(int Number, string Title, string ProposedStart, string ProposedEnd,
     string Deliverable, string Indicator, string TargetAndUnit, string MeasurementMethod,
-    string BudgetRial, string ProposedPaymentRial, string ProposedPaymentTerms);
+    string BudgetRial, string ProposedPaymentRial, string ProposedPaymentTerms, string? RequiredEvidence = null);
 
 // v1 fingerprint covers the exact version and all persisted proposal properties.
 // Property names are sorted ordinally, arrays retain order. This is an evidence

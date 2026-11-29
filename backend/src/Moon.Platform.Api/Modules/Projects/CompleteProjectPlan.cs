@@ -10,10 +10,11 @@ public sealed record ReviewPlanRow(int Number, IReadOnlyList<ReviewPlanField> Fi
 public sealed record ReviewPlanSection(string Title, IReadOnlyList<ReviewPlanField> Fields, IReadOnlyList<ReviewPlanRow> Rows);
 public sealed record SubmittedPlanReview(Guid VersionId, int VersionNumber, bool StructurallyComplete,
     string? ValidationMessage, IReadOnlyList<ReviewPlanSection> Sections, string? PlanDigest = null,
-    IReadOnlyList<ProposedStageTerms>? Stages = null);
+    IReadOnlyList<ProposedStageTerms>? Stages = null, bool StageEvidenceRequirementsComplete = false);
 
 public static class CompleteProjectPlan
 {
+    public const string StageEvidenceField = "شواهد و مستندات موردنیاز فاز";
     private static readonly string[] PhaseFields =
     [
         "عنوان فاز", "تاریخ شروع", "تاریخ پایان", "خروجی قابل تحویل فاز",
@@ -30,9 +31,12 @@ public static class CompleteProjectPlan
             using var doc = JsonDocument.Parse(version.ProposalDataJson);
             var root = doc.RootElement;
             if (!Property(root, "planSchemaVersion", out var schema) || schema.ValueKind != JsonValueKind.Number
-                || !schema.TryGetInt32(out var number) || number != 1
+                || !schema.TryGetInt32(out var number) || number is not (1 or 2)
                 || !Property(root, "steps", out var steps))
                 return "نسخه ساختار طرح کامل نیست؛ پیش‌نویس را در فرم جدید تکمیل کنید.";
+            // Version 2 is strict about ambiguous duplicate JSON keys.
+            if (number == 2 && HasDuplicateProperties(root))
+                return "ساختار طرح دارای کلیدهای تکراری است.";
             if (!Property(steps, "1", out var basic) || !Property(steps, "2", out var execution)
                 || !Property(steps, "3", out var finance))
                 return "اطلاعات پایه، برنامه اجرا و بودجه را تکمیل کنید.";
@@ -50,6 +54,9 @@ public static class CompleteProjectPlan
                 if (field is "بودجه فاز (تومان)" or "پرداخت فاز (تومان)")
                     if (values.Any(x => !TryRial(x, out _))) return $"مبلغ نامعتبر: {field}.";
             }
+            if (number == 2 && (!Strings(execution, StageEvidenceField, out var requirements)
+                || requirements.Length != phaseCount))
+                return "شواهد و مستندات موردنیاز هر فاز را جداگانه مشخص کنید.";
             if (!Single(finance, "بودجه کل پروژه (تومان)", out var total) || !TryRial(total, out var rial)
                 || rial <= 0 || version.FundingTargetMinor != rial || version.FundingTargetCurrency != "IRR")
                 return "بودجه کل پروژه و هدف مالی ثبت‌شده باید یکسان و معتبر باشند.";
@@ -77,7 +84,13 @@ public static class CompleteProjectPlan
         var finance = steps.GetProperty("3");
         Property(steps, "4", out var reporting);
 
-        var stageRows = Rows(execution, PhaseFields);
+        var schemaVersion = doc.RootElement.GetProperty("planSchemaVersion").GetInt32();
+        // Version 1 never establishes stage-specific evidence, even if an
+        // unrecognized extra property happens to use this label.
+        var stageRows = Rows(execution, PhaseFields).Select(row => new ReviewPlanRow(row.Number,
+            row.Fields.Append(new ReviewPlanField(StageEvidenceField,
+                schemaVersion == 2 && Strings(execution, StageEvidenceField, out var requirements)
+                    ? requirements[row.Number - 1] : null)).ToArray())).ToArray();
         var stages = stageRows.Select(row =>
         {
             // Validate() already requires all phase cells and exact valid amounts.
@@ -86,7 +99,7 @@ public static class CompleteProjectPlan
                 throw new InvalidOperationException("Validated phase amount could not be reproduced.");
             return new ProposedStageTerms(row.Number, Value(0), Value(1), Value(2), Value(3),
                 Value(4), Value(5), Value(6), budget.ToString(CultureInfo.InvariantCulture),
-                payment.ToString(CultureInfo.InvariantCulture), Value(9));
+                payment.ToString(CultureInfo.InvariantCulture), Value(9), row.Fields[10].Value);
         }).ToArray();
         return new(version.Id, version.VersionNumber, true, null,
         [
@@ -96,7 +109,21 @@ public static class CompleteProjectPlan
             new("شاخص‌های تکمیلی پروژه", [], Rows(finance, ["عنوان شاخص", "مقدار هدف", "واحد سنجش", "روش سنجش"])),
             new("ردیف‌های هزینه ثبت‌شده", [], Rows(finance, ["شرح هزینه", "مرحله مرتبط", "مبلغ (تومان)"])),
             new("ریسک و برنامه گزارش‌دهی", Fields(reporting, ["ریسک‌های اصلی و راهکار کاهش", "زمان ارسال گزارش", "نوع مستندات"]), [])
-        ], ProjectPlanFingerprint.Compute(version), stages);
+        ], ProjectPlanFingerprint.Compute(version), stages, schemaVersion == 2);
+    }
+
+    private static bool HasDuplicateProperties(JsonElement element)
+    {
+        if (element.ValueKind == JsonValueKind.Object)
+        {
+            var names = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var property in element.EnumerateObject())
+                if (!names.Add(property.Name) || HasDuplicateProperties(property.Value)) return true;
+        }
+        else if (element.ValueKind == JsonValueKind.Array)
+            foreach (var item in element.EnumerateArray())
+                if (HasDuplicateProperties(item)) return true;
+        return false;
     }
 
     private static ReviewPlanField[] Fields(JsonElement source, string[] labels) =>

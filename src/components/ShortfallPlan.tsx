@@ -66,7 +66,7 @@ export function ShortfallPlan({projectId,panel,onComplete}:{projectId:string;pan
           section.rows.forEach(row=>row.fields.forEach(f=>{(step[f.label]??=[]).push(f.value??"");}));
         });
         steps["3"][budgetLabel]=[exactToman(view.budgetRial)!];
-        payload={...common,title,description,proposalData:{planSchemaVersion:1,steps}};
+        payload={...common,title,description,proposalData:{planSchemaVersion:2,steps}};
       }else if(view.canReview){
         payload={...common,versionId:view.plan.versionId,planDigest:view.plan.planDigest,approve:decision==="approve",reason:decision==="reject"?reason.trim():null};
       }else return;
