@@ -83,6 +83,14 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     complete,true,true,true,true,true,true,true,true,moonVerified)));
     }
 
+    private sealed class CorrectionFixture(bool verified=true):IDirectCorrectionAdmission
+    {
+        public Task<VerifiedCorrectionEvidence?> VerifyAsync(ClaimsPrincipal caller,CorrectionBaseline baseline,long correctedAmountRial,
+            Guid evidenceId,Guid commandId,MoonDbContext db,CancellationToken ct)=>
+            Task.FromResult<VerifiedCorrectionEvidence?>(verified?new(baseline,correctedAmountRial,evidenceId,commandId,
+                caller.FindFirstValue("sub")!,"fixture-bank-correction"):null);
+    }
+
     private sealed class FixedClock(DateTimeOffset now):TimeProvider
     {
         public override DateTimeOffset GetUtcNow()=>now;
@@ -485,6 +493,40 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.Equal("closure_history_stale",(await DirectFundingClosure.ReadCurrentAsync(writer,project.Id)).Code);
                 Assert.Equal("settlement_history_stale",(await DirectFinancialSettlement.ReadCurrentAsync(writer,paymentIdentity)).Code);
             }
+            var target=new CorrectionTarget(project.Id,association.RegisteredOrganizationId,DirectFinancialCorrection.Receipt,receipt.Id);
+            var requestCorrection=new RequestFinancialCorrection(target,receipt.AmountRial,100000,"Bank statement correction",Guid.NewGuid(),Guid.NewGuid());
+            async Task<FinancialCorrectionResult> RequestCorrection(ClaimsPrincipal who,RequestFinancialCorrection input,bool evidence=true)
+            {
+                await using var writer=Db();
+                return await new DirectFinancialCorrection(writer,new CorrectionFixture(evidence)).RequestAsync(who,input);
+            }
+            Assert.Equal("organization_correction_authority_required",(await RequestCorrection(moonCaller,requestCorrection)).Code);
+            Assert.Equal("correction_baseline_changed",(await RequestCorrection(officerCaller,requestCorrection with {ExpectedAmountRial=99})).Code);
+            Assert.Equal("correction_evidence_unverified",(await RequestCorrection(officerCaller,requestCorrection,false)).Code);
+            var correction=await RequestCorrection(officerCaller,requestCorrection);
+            Assert.Equal("requested",correction.Code);
+            Assert.Equal("correction_already_recorded",(await RequestCorrection(officerCaller,requestCorrection)).Code);
+            var approveCorrection=new ApproveFinancialCorrection(target,correction.AuditId!.Value,Guid.NewGuid());
+            async Task<FinancialCorrectionResult> ApproveCorrection(ClaimsPrincipal who,ApproveFinancialCorrection input,bool evidence=true)
+            {
+                await using var writer=Db();
+                return await new DirectFinancialCorrection(writer,new CorrectionFixture(evidence)).ApproveAsync(who,input);
+            }
+            Assert.Equal("moon_correction_authority_required",(await ApproveCorrection(officerCaller,approveCorrection)).Code);
+            Assert.Equal("correction_request_changed",(await ApproveCorrection(moonCaller,approveCorrection with {RequestAuditId=Guid.NewGuid()})).Code);
+            Assert.Equal("correction_evidence_unverified",(await ApproveCorrection(moonCaller,approveCorrection,false)).Code);
+            Assert.Equal("approved",(await ApproveCorrection(moonCaller,approveCorrection)).Code);
+            Assert.Equal("correction_already_approved",(await ApproveCorrection(moonCaller,approveCorrection)).Code);
+            Assert.Equal(100001L,(await db.DirectFundingReceipts.AsNoTracking().SingleAsync(x=>x.Id==receipt.Id)).AmountRial);
+            Assert.True(await DirectFinancialCorrection.HasUnresolvedProjectionAsync(db,project.Id));
+            Assert.Equal("financial_correction_unresolved",(await Reserve(final,reservationProof with {CommandId=final.CommandId})).Code);
+            await using(var writer=Db())
+            {
+                await using var tx=await writer.Database.BeginTransactionAsync();
+                Assert.Equal("financial_history_unverified",(await DirectFundingClosure.ReadCurrentAsync(writer,project.Id)).Code);
+            }
+            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.RequestAction));
+            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.ApprovalAction));
             Assert.Empty(await db.FundingPayments.ToListAsync());
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }

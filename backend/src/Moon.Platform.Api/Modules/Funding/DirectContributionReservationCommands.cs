@@ -50,6 +50,7 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
             || v.FundingTargetCurrency!="IRR" || v.FundingTargetMinor is null or <=0
             || a is null || a.AssociationId!=cmd.ExpectedAssociationId || a.ReviewedVersionNumber!=v.VersionNumber)
             return new("reservation_baseline_changed");
+        if(await DirectFinancialCorrection.HasUnresolvedProjectionAsync(db,p.Id,ct))return new("financial_correction_unresolved");
         var key=p.Id.ToString();
         var digest=CompleteProjectPlan.BuildReview(v).PlanDigest;
         var publications=await db.AuditEvents.AsNoTracking().Where(x=>x.SubjectType=="project" && x.SubjectId==key
