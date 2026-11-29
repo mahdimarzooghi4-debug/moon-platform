@@ -60,6 +60,43 @@ public sealed class ScopedCapabilityService(MoonDbContext db)
         return new("allowed",grant.Revision);
     }
 
+    public async Task<bool> AuthorizeAinehAsync(ClaimsPrincipal caller,string operation,CancellationToken ct=default)
+    {
+        if(db.Database.CurrentTransaction is null) return false;
+        await LockScope("aineh",ct);
+        var houses=await db.Organizations.AsNoTracking().Where(x=>x.Type=="creative_house")
+            .Select(x=>x.Id).Take(2).ToListAsync(ct);
+        return houses.Count==1 && (await AuthorizeAsync(caller,"aineh",houses[0],operation,ct)).Allowed;
+    }
+
+    // Startup has no delegated users. Check the actual project owner and the sole
+    // active startup account in the same transaction, before accepting report evidence.
+    public async Task<bool> AuthorizeStartupReportAsync(ClaimsPrincipal caller,Guid projectId,CancellationToken ct=default)
+    {
+        if(db.Database.CurrentTransaction is null || caller.Identity?.IsAuthenticated!=true
+            || !caller.HasClaim("roles",SystemRoles.Startup)) return false;
+        var subjects=caller.FindAll("sub").Select(x=>x.Value).ToArray();
+        if(subjects.Length!=1 || string.IsNullOrWhiteSpace(subjects[0]) || subjects[0].Length>200) return false;
+        await LockScope("moon",ct);
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE",ct);
+        var project=await db.Projects.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==projectId,ct);
+        if(project is null) return false;
+        var org=project.OrganizationId;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.organizations WHERE \"Id\"={org} FOR UPDATE",ct);
+        if(!await db.Organizations.AsNoTracking().AnyAsync(x=>x.Id==org && x.Type=="startup" && x.Status=="active",ct))
+            return false;
+        var user=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.ExternalSubject==subjects[0],ct);
+        if(user is null || !await ActiveUser(user.Id,subjects[0],ct)) return false;
+        await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.memberships WHERE \"OrganizationId\"={org} FOR UPDATE",ct);
+        var members=await (from member in db.Memberships.AsNoTracking()
+            join account in db.Users.AsNoTracking() on member.UserId equals account.Id
+            join role in db.Roles.AsNoTracking() on member.RoleId equals role.Id
+            where member.OrganizationId==org && member.IsActive && account.IsActive
+                && role.Id==SystemRoles.StartupId && role.Code==SystemRoles.Startup
+            select account.Id).Distinct().Take(2).ToListAsync(ct);
+        return members.Count==1 && members[0]==user.Id;
+    }
+
     public async Task<ScopedCapabilityResult> SetAsync(ClaimsPrincipal caller,SetDelegatedCapabilityCommand cmd,
         CancellationToken ct=default)
     {

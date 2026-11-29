@@ -51,6 +51,10 @@ public sealed class OfficialAccountFoundationTests : IAsyncLifetime
         var a=Guid.NewGuid(); var b=Guid.NewGuid();
         OfficialAccountCommand Cmd(string kind,Guid account,int rev) => new(org.Id,account,kind,rev,Guid.NewGuid());
         var register=Cmd("REGISTERED",a,0);
+        Assert.Equal("account_authority_required",(await Run(register,user,SystemRoles.Supervisor)).Code);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,PrincipalDesignationHistory.OrganizationScope(org.Id),org.Id,user);
+        Assert.Equal("account_authority_required",(await Run(Cmd("VERIFIED",a,1),admin,SystemRoles.SystemAdmin)).Code);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,admin);
         Assert.Equal("account_evidence_not_verified",(await Run(register,user,SystemRoles.Supervisor,false)).Code);
         Assert.Equal("account_authority_required",(await Run(register with {OrganizationId=other.Id},user,SystemRoles.Supervisor)).Code);
         Assert.Equal("registered_organization_required",(await Run(register with {OrganizationId=company.Id},user,SystemRoles.Supervisor)).Code);

@@ -47,7 +47,9 @@ public sealed class InitialProjectDecisionCommands(MoonDbContext db, IInitialPro
             return new("rejection_reason_required");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (!await admission.AuthorizeAsync(caller, command, db, ct)
+        var operation=command.Decision=="APPROVE"?"project.approve_assign":"project.reject";
+        if (!await new ScopedCapabilityService(db).AuthorizeAinehAsync(caller,operation,ct)
+            || !await admission.AuthorizeAsync(caller, command, db, ct)
             || !await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct)
             || await db.Organizations.AsNoTracking().CountAsync(o => o.Type == "creative_house", ct) != 1)
             return new("aineh_authority_required");

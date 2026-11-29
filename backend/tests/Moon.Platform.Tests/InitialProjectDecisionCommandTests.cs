@@ -44,7 +44,9 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         var otherRecipient = new Organization { Name="Other fixture", Type="emdad" };
         var reviewer = new AppUser { ExternalSubject="fixture-reviewer" };
         db.Organizations.AddRange(owner,house,recipient,otherRecipient);
-        db.Users.Add(reviewer);
+        var delegateUser=new AppUser {ExternalSubject="fixture-delegate"};
+        db.Users.AddRange(reviewer,delegateUser);
+        db.Memberships.Add(new Membership {UserId=delegateUser.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
         db.Memberships.Add(new Membership {UserId=reviewer.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
         var project = new Project { OrganizationId=owner.Id,CreatedBySubject="fixture-startup",
             Status=ProjectStatuses.Submitted,SubmittedAtUtc=DateTimeOffset.UtcNow };
@@ -72,12 +74,28 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         var command = new InitialProjectDecisionCommand(project.Id,version.Id,digest,decision,
             decision=="APPROVE"?recipient.Id:null,decision=="REJECT"?"fixture reason":null,Guid.NewGuid());
         async Task<InitialProjectDecisionResult> Run(InitialProjectDecisionCommand input, bool authorized=true,
-            string? evidence="fixture-only-bank-history", string role=SystemRoles.ProductOwner)
+            string? evidence="fixture-only-bank-history", string role=SystemRoles.ProductOwner, AppUser? actor=null)
         {
             await using var writer=Db();
-            var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),new Claim("roles",role)],"fixture"));
+            var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",(actor??reviewer).ExternalSubject),new Claim("roles",role)],"fixture"));
             return await new InitialProjectDecisionCommands(writer,new FixtureAdmission(authorized,evidence)).ExecuteAsync(caller,input);
         }
+        Assert.Equal("aineh_authority_required",(await Run(command)).Code);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
+        Assert.Equal("aineh_authority_required",(await Run(command,actor:delegateUser)).Code);
+        var principalCaller=new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub",reviewer.ExternalSubject),new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+        await using(var writer=Db())
+        {
+            var grant=await new ScopedCapabilityService(writer).SetAsync(principalCaller,new(
+                "aineh",house.Id,delegateUser.Id,decision=="APPROVE"?"project.approve_assign":"project.reject",
+                true,0,Guid.NewGuid()));
+            Assert.Equal("applied",grant.Code);
+        }
+        var opposite=decision=="APPROVE"
+            ? command with {Decision="REJECT",ReceivingOrganizationId=null,RejectionReason="fixture",CommandId=Guid.NewGuid()}
+            : command with {Decision="APPROVE",ReceivingOrganizationId=recipient.Id,RejectionReason=null,CommandId=Guid.NewGuid()};
+        Assert.Equal("aineh_authority_required",(await Run(opposite,actor:delegateUser)).Code);
         Assert.Equal("aineh_authority_required",(await Run(command,false)).Code);
         Assert.Equal("aineh_authority_required",(await Run(command,role:SystemRoles.SystemAdmin)).Code);
         Assert.Equal("project_version_changed",(await Run(command with {ExpectedVersionId=Guid.NewGuid()})).Code);
@@ -88,7 +106,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         Assert.Empty(await db.ProjectReceivingOrganizations.ToListAsync());
         Assert.Equal(ProjectStatuses.Submitted,(await db.Projects.AsNoTracking().SingleAsync()).Status);
         var second = command with {CommandId=Guid.NewGuid(),ReceivingOrganizationId=decision=="APPROVE"?otherRecipient.Id:null};
-        var outcomes=await Task.WhenAll(Run(command),Run(second));
+        var outcomes=await Task.WhenAll(Run(command,actor:delegateUser),Run(second,actor:delegateUser));
         Assert.Single(outcomes,x=>x.Succeeded);
         Assert.Single(outcomes,x=>x.Code=="project_not_submitted");
         var stored=await db.Projects.AsNoTracking().SingleAsync();
@@ -98,5 +116,6 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         Assert.Equal(decision=="APPROVE"?1:0,await db.ProjectReceivingOrganizations.CountAsync());
         Assert.Equal(decision=="APPROVE"?1:0,await db.AuditEvents.CountAsync(x=>x.Action=="project.publication_requested"));
         Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action=="project.initial_approval"||x.Action=="project.initial_rejection"));
+        Assert.Equal(delegateUser.ExternalSubject,(await db.AuditEvents.AsNoTracking().SingleAsync(x=>x.Action=="project.initial_approval"||x.Action=="project.initial_rejection")).ActorSubject);
     }
 }

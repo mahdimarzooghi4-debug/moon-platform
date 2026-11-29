@@ -37,6 +37,15 @@ public sealed class OfficialAccountCommands(MoonDbContext db, IOfficialAccountAd
         if (!caller.HasClaim("roles", role)) return new("account_authority_required");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await db.Organizations.AsNoTracking().AnyAsync(o => o.Id==command.OrganizationId && o.Status=="active"
+            && (o.Type=="supervisor" || o.Type=="emdad"),ct))
+            return new("registered_organization_required");
+        var authority=new ScopedCapabilityService(db);
+        var authorized=command.Kind==OfficialAccountHistory.Registered
+            ? await authority.AuthorizeAsync(caller,PrincipalDesignationHistory.OrganizationScope(command.OrganizationId),
+                command.OrganizationId,"organization.account.register",ct)
+            : await authority.AuthorizeAsync(caller,"moon",null,"organization.account.verify",ct);
+        if(!authorized.Allowed) return new("account_authority_required");
         var proof = await admission.VerifyAsync(caller, command, db, ct);
         if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.EvidenceRef)
             || proof.EvidenceRef.Length > 200)

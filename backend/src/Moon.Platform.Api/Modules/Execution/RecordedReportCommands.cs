@@ -47,6 +47,13 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             return new("report_authority_required");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var authority=new ScopedCapabilityService(db);
+        var authorized=command.Kind==ApprovedReportingBoundary.Submitted
+            ? await authority.AuthorizeStartupReportAsync(caller,identity.ProjectId,ct)
+            : await authority.AuthorizeAinehAsync(caller,identity.StageSequence is null
+                ? "project.final_report.approve"
+                : command.Kind==ApprovedReportingBoundary.Approved ? "stage.performance.approve" : "stage.report.review",ct);
+        if(!authorized) return new("report_authority_required");
         var proof = await admission.VerifyAsync(caller,command,db,ct);
         if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.EvidenceRef)
             || proof.EvidenceRef.Length > 200)

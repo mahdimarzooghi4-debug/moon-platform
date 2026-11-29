@@ -76,6 +76,8 @@ public sealed class ProjectStartAuthorizationCommandTests : IAsyncLifetime
             var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),new Claim("roles",role)],"fixture"));
             return await new ProjectStartAuthorizationCommands(writer,new FixtureAdmission(evidence)).ExecuteAsync(caller,input);
         }
+        Assert.Equal("aineh_authority_required",(await Run(command,proof)).Code);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         Assert.Equal("aineh_authority_required",(await Run(command,proof,SystemRoles.SystemAdmin)).Code);
         Assert.Equal("start_evidence_not_verified",(await Run(command,null)).Code);
         Assert.Equal("project_version_changed",(await Run(command with {ExpectedVersionId=Guid.NewGuid()},proof)).Code);

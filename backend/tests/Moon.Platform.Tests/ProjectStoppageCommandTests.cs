@@ -71,6 +71,8 @@ public sealed class ProjectStoppageCommandTests : IAsyncLifetime
             var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),new Claim("roles",role)],"fixture"));
             return await new ProjectStoppageCommands(writer,new FixtureAdmission(p)).ExecuteAsync(caller,c);
         }
+        Assert.Equal("aineh_authority_required",(await Run(command,proof)).Code);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         Assert.Equal("aineh_authority_required",(await Run(command,proof,SystemRoles.SystemAdmin)).Code);
         Assert.Equal("stoppage_evidence_not_verified",(await Run(command,null)).Code);
         Assert.Equal("approved_plan_changed",(await Run(command with {ExpectedVersionId=Guid.NewGuid()},proof)).Code);
@@ -103,7 +105,7 @@ public sealed class ProjectStoppageCommandTests : IAsyncLifetime
             var reportProof=new VerifiedReportProof(reviewer.ExternalSubject,"fixture-report",null,null,null);
             var report=await new RecordedReportCommands(writer,new FixtureReportAdmission(reportProof))
                 .ExecuteAsync(caller,new(new ReportIdentity(project.Id,version.Id,digest,1),
-                    "SUBMITTED",Guid.NewGuid(),new string('b',64),0,Guid.NewGuid()));
+                    "APPROVED",Guid.NewGuid(),new string('b',64),0,Guid.NewGuid()));
             Assert.Equal("report_lifecycle_closed",report.Code);
         }
         Assert.Equal(2,await db.AuditEvents.CountAsync());

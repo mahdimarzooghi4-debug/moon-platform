@@ -38,6 +38,8 @@ public sealed class ProjectStoppageCommands(MoonDbContext db,IProjectStoppageAdm
             || !ValidDigest(command.ExpectedPlanDigest))
             return new("invalid_stop_command");
         await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(!await new ScopedCapabilityService(db).AuthorizeAinehAsync(caller,"project.stop",ct))
+            return new("aineh_authority_required");
         var proof=await admission.VerifyAsync(caller,command,db,ct);
         if(proof is null || proof.ActorSubject!=subject || string.IsNullOrWhiteSpace(proof.EvidenceRef)
             || proof.EvidenceRef.Length>200 || proof.ApprovedStopReportRef==Guid.Empty

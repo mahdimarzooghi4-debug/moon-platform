@@ -32,6 +32,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var reviewer=new AppUser{ExternalSubject="fixture-reviewer"};
         db.Organizations.AddRange(owner,house);db.Users.AddRange(author,reviewer);
         db.Memberships.Add(new Membership{UserId=reviewer.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
+        db.Memberships.Add(new Membership{UserId=author.Id,OrganizationId=owner.Id,RoleId=SystemRoles.StartupId});
         var project=new Project{OrganizationId=owner.Id,CreatedBySubject=author.ExternalSubject,Status=ProjectStatuses.Published,
             PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
         db.Projects.Add(project);
@@ -62,12 +63,17 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",role)],"fixture"));
             return await new RecordedReportCommands(writer,new FixtureAdmission(proof)).ExecuteAsync(caller,c);
         }
-        Assert.Equal("report_evidence_not_verified",(await Run(submit,author,"fixture-startup-role",null)).Code);
-        Assert.Equal("applied",(await Run(submit,author,"fixture-startup-role",authorProof)).Code);
+        Assert.Equal("report_authority_required",(await Run(submit,author,"fixture-startup-role",authorProof)).Code);
+        Assert.Equal("report_authority_required",(await Run(submit,reviewer,SystemRoles.Startup,
+            authorProof with {ActorSubject=reviewer.ExternalSubject})).Code);
+        Assert.Equal("report_evidence_not_verified",(await Run(submit,author,SystemRoles.Startup,null)).Code);
+        Assert.Equal("applied",(await Run(submit,author,SystemRoles.Startup,authorProof)).Code);
         var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence"};
+        Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         Assert.Equal("applied",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=new string('c',64),ExpectedRevision=2,CommandId=Guid.NewGuid()};
-        Assert.Equal("applied",(await Run(correction,author,"fixture-startup-role",authorProof)).Code);
+        Assert.Equal("applied",(await Run(correction,author,SystemRoles.Startup,authorProof)).Code);
         var approval=correction with {Kind="APPROVED",ExpectedRevision=3,CommandId=Guid.NewGuid()};
         Assert.Equal("complete_performance_not_established",(await Run(approval,reviewer,SystemRoles.ProductOwner,
             reviewProof with {StagePerformance=performance with {AllObligationsFulfilled=false}})).Code);

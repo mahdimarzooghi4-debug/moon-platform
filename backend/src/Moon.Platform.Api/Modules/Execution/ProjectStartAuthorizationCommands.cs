@@ -41,6 +41,8 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
             return new("invalid_start_command");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if(!await new ScopedCapabilityService(db).AuthorizeAinehAsync(caller,"project.start.authorize",ct))
+            return new("aineh_authority_required");
         var proof = await admission.VerifyAsync(caller, command, db, ct);
         if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.FundingEvidenceRef)
             || proof.FundingEvidenceRef.Length > 200)
