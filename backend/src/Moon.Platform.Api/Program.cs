@@ -141,6 +141,7 @@ builder.Services.AddScoped<IAdminManagementService, AdminManagementService>();
 builder.Services.AddScoped<IOrganizationAccessService, OrganizationAccessService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ApprovedProjectPublication>();
+builder.Services.AddScoped<IProjectStartAdmission, RecordedFundingStartAdmission>();
 if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
     builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
 builder.Services.AddScoped<IEvaluationService, EvaluationService>();

@@ -715,7 +715,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             }
             Assert.Equal("approved_relative_stages_changed",(await Start(startProof with {ApprovedRelativeStages=[new(1,1,31)]})).Code);
             Assert.Equal("funding_closure_unverified",(await Start(startProof with {FundingClosureAuditId=Guid.NewGuid()})).Code);
-            using (var startPanelServices = new ServiceCollection().AddSingleton<IProjectStartAdmission>(new StartFixture(startProof))
+            using (var startPanelServices = new ServiceCollection().AddSingleton<IProjectStartAdmission, RecordedFundingStartAdmission>()
                 .BuildServiceProvider())
             using (var noStartEvidence = new ServiceCollection().BuildServiceProvider())
             await using (var writer = Db())
