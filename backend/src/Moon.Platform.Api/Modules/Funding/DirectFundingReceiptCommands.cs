@@ -115,7 +115,7 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
 
     private static bool Evidence(string? s)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=200;
     private static bool Digest(string? s)=>s is {Length:64}&&s.All(c=>c is >= '0' and <= '9' or >= 'a' and <= 'f');
-    private static bool MatchesPublication(AuditEvent a,Project p,ProjectVersion v,ProjectReceivingOrganization association,string digest)
+    internal static bool MatchesPublication(AuditEvent a,Project p,ProjectVersion v,ProjectReceivingOrganization association,string digest)
     {
         if(a.ActorSubject!=ApprovedProjectPublication.SystemActor || a.ProjectId!=p.Id.ToString()
             || a.OrganizationId!=p.OrganizationId.ToString() || a.CorrelationId!=association.CorrelationId) return false;

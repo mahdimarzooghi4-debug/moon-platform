@@ -1084,6 +1084,43 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("progress_reports", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.DirectContributionReservation", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uuid");
+                    b.Property<Guid>("ProjectId").HasColumnType("uuid");
+                    b.Property<Guid>("ProjectVersionId").HasColumnType("uuid");
+                    b.Property<Guid>("AssociationId").HasColumnType("uuid");
+                    b.Property<Guid>("OrganizationId").HasColumnType("uuid");
+                    b.Property<Guid>("AccountRef").HasColumnType("uuid");
+                    b.Property<Guid>("AccountVerificationEventId").HasColumnType("uuid");
+                    b.Property<Guid>("ContributorRef").HasColumnType("uuid");
+                    b.Property<string>("ContributorKind").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<long>("AmountRial").HasColumnType("bigint");
+                    b.Property<DateTimeOffset>("FundingClosesAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTimeOffset>("ReservedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<string>("EvidenceRef").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.HasKey("Id");
+                    b.HasIndex("ProjectId");
+                    b.HasIndex("ProjectVersionId");
+                    b.HasIndex("OrganizationId");
+                    b.HasIndex("AccountVerificationEventId");
+                    b.ToTable("direct_contribution_reservations", "moon");
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.DirectReservationResolution", b =>
+                {
+                    b.Property<Guid>("ReservationId").HasColumnType("uuid");
+                    b.Property<Guid>("CommandId").HasColumnType("uuid");
+                    b.Property<Guid?>("ReceiptId").HasColumnType("uuid");
+                    b.Property<string>("EvidenceRef").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("ActorSubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<DateTimeOffset>("ResolvedAtUtc").HasColumnType("timestamp with time zone");
+                    b.HasKey("ReservationId");
+                    b.HasIndex("CommandId").IsUnique();
+                    b.HasIndex("ReceiptId").IsUnique();
+                    b.ToTable("direct_reservation_resolutions", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.DirectFundingReceipt", b =>
                 {
                     b.Property<Guid>("Id").HasColumnType("uuid");
@@ -1943,6 +1980,26 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("StageId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.DirectContributionReservation", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Projects.Project", null)
+                        .WithMany().HasForeignKey("ProjectId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("Moon.Platform.Api.Modules.Projects.ProjectVersion", null)
+                        .WithMany().HasForeignKey("ProjectVersionId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.Organization", null)
+                        .WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("Moon.Platform.Api.Modules.Funding.OfficialAccountEvent", null)
+                        .WithMany().HasForeignKey("AccountVerificationEventId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.DirectReservationResolution", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Funding.DirectContributionReservation", null)
+                        .WithMany().HasForeignKey("ReservationId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("Moon.Platform.Api.Modules.Funding.DirectFundingReceipt", null)
+                        .WithMany().HasForeignKey("ReceiptId").OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.DirectFundingReceipt", b =>

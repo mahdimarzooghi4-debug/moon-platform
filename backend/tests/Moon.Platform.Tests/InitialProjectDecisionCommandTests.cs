@@ -39,6 +39,15 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             MoonDbContext db,CancellationToken ct)=>Task.FromResult(proof);
     }
 
+    private sealed class ReservationFixture(VerifiedContributionAdmission? admission,VerifiedReservationResolution? resolution)
+        : IContributionReservationAdmission
+    {
+        public Task<VerifiedContributionAdmission?> VerifyAsync(ClaimsPrincipal caller,ReserveContributionCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult(admission);
+        public Task<VerifiedReservationResolution?> ResolveAsync(ClaimsPrincipal caller,ResolveContributionReservationCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult(resolution);
+    }
+
     [Theory]
     [InlineData("APPROVE",false)]
     [InlineData("APPROVE",true)]
@@ -64,12 +73,12 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             ["1"]=new() {["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
             ["2"]=new() {["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["A"],
                 ["تاریخ پایان"]=["B"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
-                ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["100"],
-                ["پرداخت فاز (تومان)"]=["100"],["زمان و شرایط پرداخت فاز"]=["Terms"]},
-            ["3"]=new() {["بودجه کل پروژه (تومان)"]=["100"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+                ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["30000"],
+                ["پرداخت فاز (تومان)"]=["30000"],["زمان و شرایط پرداخت فاز"]=["Terms"]},
+            ["3"]=new() {["بودجه کل پروژه (تومان)"]=["30000"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
         }});
         var version = new ProjectVersion {ProjectId=project.Id,VersionNumber=1,Title="Fixture",
-            CreatedBySubject="fixture-startup",ProposalDataJson=json,FundingTargetMinor=1000,FundingTargetCurrency="IRR",
+            CreatedBySubject="fixture-startup",ProposalDataJson=json,FundingTargetMinor=300000,FundingTargetCurrency="IRR",
             IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
         db.ProjectVersions.Add(version);
         await db.SaveChangesAsync();
@@ -193,6 +202,58 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Empty(await db.LedgerJournals.ToListAsync());
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_funding_receipts"));
             Assert.Null(Assert.Single(await PublicProjectCatalog.ListAsync(db,project.Id)).RaisedMinor);
+            var published=(await db.Projects.AsNoTracking().SingleAsync()).PublishedAtUtc!.Value;
+            var reserve=new ReserveContributionCommand(Guid.NewGuid(),project.Id,version.Id,association.AssociationId,verified.Id,100000);
+            var reservationProof=new VerifiedContributionAdmission(reserve.CommandId,project.Id,version.Id,association.AssociationId,
+                verified.Id,receipt.ContributorRef,"INDIVIDUAL",reserve.AmountRial,published,published.AddDays(20),true,true,"fixture-window");
+            async Task<DirectReservationResult> Reserve(ReserveContributionCommand input,VerifiedContributionAdmission? evidence)
+            {
+                await using var writer=Db();
+                return await new DirectContributionReservationCommands(writer,new ReservationFixture(evidence,null))
+                    .ReserveAsync(new ClaimsPrincipal(),input);
+            }
+            Assert.Equal("contribution_evidence_unverified",(await Reserve(reserve,null)).Code);
+            Assert.Equal("contribution_increment_invalid",(await Reserve(reserve with {AmountRial=100001},
+                reservationProof with {AmountRial=100001})).Code);
+            var competing=reserve with {CommandId=Guid.NewGuid()};
+            var attempts=await Task.WhenAll(Reserve(reserve,reservationProof),Reserve(competing,
+                reservationProof with {CommandId=competing.CommandId}));
+            Assert.Single(attempts,x=>x.Code=="reserved");
+            Assert.Single(attempts,x=>x.Code=="funding_capacity_exceeded");
+            var pending=await db.DirectContributionReservations.AsNoTracking().SingleAsync();
+            var resolve=new ResolveContributionReservationCommand(Guid.NewGuid(),pending.Id,association.RegisteredOrganizationId,null);
+            var resolution=new VerifiedReservationResolution(resolve.CommandId,pending.Id,null,officer.ExternalSubject,
+                "fixture-bank-final",false);
+            async Task<DirectReservationResult> Resolve(ResolveContributionReservationCommand input,VerifiedReservationResolution? evidence)
+            {
+                await using var writer=Db();
+                var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
+                    new Claim("roles",SystemRoles.Supervisor)],"fixture"));
+                return await new DirectContributionReservationCommands(writer,new ReservationFixture(null,evidence))
+                    .ResolveAsync(caller,input);
+            }
+            Assert.Equal("payment_outcome_unresolved",(await Resolve(resolve,resolution)).Code);
+            Assert.Equal("resolved",(await Resolve(resolve,resolution with {NoPaymentConclusivelyEstablished=true})).Code);
+            Assert.Equal("reservation_already_resolved",(await Resolve(resolve,resolution with {NoPaymentConclusivelyEstablished=true})).Code);
+            var nextReserve=reserve with {CommandId=Guid.NewGuid()};
+            Assert.Equal("funding_window_changed",(await Reserve(nextReserve,reservationProof with
+                {CommandId=nextReserve.CommandId,FundingClosesAtUtc=published.AddDays(21)})).Code);
+            Assert.Equal("reserved",(await Reserve(nextReserve,reservationProof with {CommandId=nextReserve.CommandId})).Code);
+            var pending2=await db.DirectContributionReservations.AsNoTracking().SingleAsync(x=>x.Id==nextReserve.CommandId);
+            var matchCommand=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
+            var matchProof=receiptProof with {EvidenceId=matchCommand.EvidenceId,AmountRial=pending2.AmountRial,
+                ReceivedAtUtc=DateTimeOffset.UtcNow,TransactionFingerprint=new string('b',64)};
+            var matched=await Record(matchCommand,matchProof);
+            Assert.Equal("recorded",matched.Code);
+            var link=new ResolveContributionReservationCommand(Guid.NewGuid(),pending2.Id,association.RegisteredOrganizationId,matched.ReceiptId);
+            var linkProof=new VerifiedReservationResolution(link.CommandId,pending2.Id,matched.ReceiptId,
+                officer.ExternalSubject,"fixture-match",false);
+            Assert.Equal("resolved",(await Resolve(link,linkProof)).Code);
+            Assert.Equal(2,await db.DirectReservationResolutions.CountAsync());
+            var final=reserve with {CommandId=Guid.NewGuid()};
+            Assert.Equal("funding_capacity_exceeded",(await Reserve(final,reservationProof with {CommandId=final.CommandId})).Code);
+            Assert.Empty(await db.FundingPayments.ToListAsync());
+            await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }
         else
         {
