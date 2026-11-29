@@ -13,20 +13,19 @@ namespace Moon.Platform.Tests;
 
 public sealed class AdminDashboardTests : IAsyncLifetime
 {
+    private readonly string _testConnection = TestPostgresDatabase.CreateConnectionString();
     private MoonDbContext Db() => new(new DbContextOptionsBuilder<MoonDbContext>()
-        .UseNpgsql(Environment.GetEnvironmentVariable("TEST_POSTGRES") ??
-            "Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-local-only")
+        .UseNpgsql(_testConnection)
         .AddInterceptors(new LedgerIntegrityInterceptor()).Options);
     public async Task InitializeAsync()
     {
         await using var db = Db();
-        await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
     }
     public async Task DisposeAsync()
     {
         await using var db = Db();
-        await db.Database.EnsureDeletedAsync();
+        await TestPostgresDatabase.DeleteAsync(db);
     }
 
     [Fact]

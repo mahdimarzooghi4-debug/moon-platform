@@ -12,11 +12,11 @@ namespace Moon.Platform.Tests;
 
 public sealed class RecordedReportCommandTests : IAsyncLifetime
 {
+    private readonly string _testConnection = TestPostgresDatabase.CreateConnectionString();
     private MoonDbContext Db()=>new(new DbContextOptionsBuilder<MoonDbContext>()
-        .UseNpgsql(Environment.GetEnvironmentVariable("TEST_POSTGRES") ??
-            "Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-local-only").Options);
-    public async Task InitializeAsync(){await using var db=Db();await db.Database.EnsureDeletedAsync();await db.Database.MigrateAsync();}
-    public async Task DisposeAsync(){await using var db=Db();await db.Database.EnsureDeletedAsync();}
+        .UseNpgsql(_testConnection).Options);
+    public async Task InitializeAsync(){await using var db=Db();await db.Database.MigrateAsync();}
+    public async Task DisposeAsync(){await using var db=Db();await TestPostgresDatabase.DeleteAsync(db);}
     private sealed class FixtureAdmission(VerifiedReportProof? proof):IRecordedReportAdmission
     {
         public Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller,RecordReportCommand command,MoonDbContext db,CancellationToken ct)=>Task.FromResult(proof);

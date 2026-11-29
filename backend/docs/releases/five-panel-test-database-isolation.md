@@ -1,0 +1,5 @@
+# PostgreSQL test isolation correction
+
+Security review found that legacy and new integration fixtures used EnsureDeletedAsync against the configured TEST_POSTGRES database (or a fixed local fallback). This could drop a non-disposable database. Replace that pattern across 31 fixtures with an explicit local test-server connection, a unique per-instance moon_test_ database, no pre-test deletion, and guarded teardown limited to names allocated by this test process. Connection pooling disabled for the disposable databases. TEST_POSTGRES is required; use a dedicated local test PostgreSQL server/account with database creation permission, never production credentials or a forwarded production database. Existing CI supplies loopback TEST_POSTGRES. Two negative/unit tests cover isolation, remote host rejection and refusal to delete an unallocated database without connecting. No production code, authentication, business rules or workflow changed. Registration SMS dispatcher tests change only their database fixture.
+
+This is a safety-only correction while prior full Release Verify was finishing; new exact-head CI must be checked. No Stage, merge or deploy.
