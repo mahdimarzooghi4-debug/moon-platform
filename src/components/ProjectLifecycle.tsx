@@ -8,7 +8,7 @@ type EvidenceManifest = { identity:{projectId:string;approvedVersionId:string;pl
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
-  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean; stageTerms?:StageTerms; evidenceManifestDigest?:string;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean; stageTerms?:StageTerms; evidenceManifestDigest?:string; canRecordStageFindings?:boolean;
 };
 
 type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
@@ -165,6 +165,32 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
   }
 
   const [evidence,setEvidence]=useState<EvidenceManifest>();
+  const [findings,setFindings]=useState({evidenceComplete:"",obligationsFulfilled:"",kpisAchieved:"",evidenceFinding:"",obligationFinding:"",kpiFinding:""});
+  const [findingReceipt,setFindingReceipt]=useState("");
+  const findingReady=!!evidence&&!!report.evidenceManifestDigest&&!!findings.evidenceComplete&&!!findings.obligationsFulfilled&&!!findings.kpisAchieved
+    &&!!findings.evidenceFinding.trim()&&!!findings.obligationFinding.trim()&&!!findings.kpiFinding.trim();
+  async function recordFindings(){
+    if(busy||!findingReady||!report.canRecordStageFindings||!report.reportId||!report.reportDigest||!report.evidenceManifestDigest||report.stage===null)return;
+    setBusy(true);setMessage("");setFindingReceipt("");
+    try{
+      const session=await getValidSession();if(!session)throw Error("access");
+      const commandId=crypto.randomUUID();
+      const response=await fetch(base+`/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(report.reportId)}/stage-findings`,{
+        method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.accessToken}`},
+        body:JSON.stringify({versionId,planDigest,stage:report.stage,reportDigest:report.reportDigest,expectedRevision:report.revision,
+          manifestDigest:report.evidenceManifestDigest,commandId,
+          evidenceComplete:findings.evidenceComplete==="yes",obligationsFulfilled:findings.obligationsFulfilled==="yes",kpisAchieved:findings.kpisAchieved==="yes",
+          evidenceFinding:findings.evidenceFinding,obligationFinding:findings.obligationFinding,kpiFinding:findings.kpiFinding})
+      });
+      if(!response.ok)throw Error("findings");
+      const result=await response.json();
+      if(result.identity?.projectId!==projectId||result.identity?.approvedVersionId!==versionId||result.identity?.planDigest!==planDigest
+        ||result.identity?.stageSequence!==report.stage||result.reportId!==report.reportId||result.reportDigest!==report.reportDigest
+        ||result.revision!==report.revision||result.manifestDigest!==report.evidenceManifestDigest||result.findingId!==commandId)throw Error("receipt");
+      setFindingReceipt(commandId);
+    }catch{setMessage("ثبت یافته‌های کارشناسی تأیید نشد.");}
+    finally{setBusy(false);}
+  }
   async function download(evidenceDigest?:string, manifest=false) {
     if (busy || !report.canDownloadArtifact || !report.reportId || !report.reportDigest) return;
     setBusy(true); setMessage("");
@@ -242,8 +268,23 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
         {evidence && <><p>نتیجه اعلام‌شده استارتاپ: {evidence.observedResult}</p>
           {evidence.reportContainsEvidence&&<p>استارتاپ اعلام کرده است فایل گزارش نیز حاوی شواهد است.</p>}
           {evidence.attachmentDigests.map(d=><button key={d} type="button" disabled={busy} onClick={()=>void download(d)}>دریافت شاهد <bdi>{d.slice(0,12)}</bdi></button>)}
-          <p>شواهد هنوز ارزیابی یا تأیید نشده‌اند.</p></>}
+          <p>این فهرست، شواهد ارسالی استارتاپ است؛ تأیید عملکرد محسوب نمی‌شود.</p></>}
       </section>}
+      {report.canRecordStageFindings && evidence && <fieldset><legend>یافته‌های کارشناسی آینه</legend>
+        <p>پس از بررسی فایل‌ها، وضعیت هر مورد و دلیل مستند آن را ثبت کنید. ثبت یافته، تأیید نهایی عملکرد نیست.</p>
+        {([
+          ["evidenceComplete","evidenceFinding","کفایت شواهد"],
+          ["obligationsFulfilled","obligationFinding","تحقق کامل تعهدات"],
+          ["kpisAchieved","kpiFinding","تحقق شاخص‌های مصوب"]
+        ] as const).map(([statusKey,noteKey,label])=><div key={statusKey}>
+          <label>{label}<select disabled={busy} value={findings[statusKey]} onChange={e=>{setFindingReceipt("");setFindings(old=>({...old,[statusKey]:e.target.value}));}}>
+            <option value="">انتخاب نتیجه</option><option value="yes">احراز شد</option><option value="no">احراز نشد</option>
+          </select></label>
+          <label>شرح بررسی {label}<textarea disabled={busy} maxLength={8000} value={findings[noteKey]} onChange={e=>{setFindingReceipt("");setFindings(old=>({...old,[noteKey]:e.target.value}));}}/></label>
+        </div>)}
+        <button type="button" disabled={busy||!findingReady||!!findingReceipt} onClick={()=>void recordFindings()}>ثبت یافته‌های کارشناسی</button>
+        {findingReceipt&&<p role="status">یافته‌ها ثبت شدند؛ گزارش هنوز تأیید نشده است. <bdi>{findingReceipt}</bdi></p>}
+      </fieldset>}
       {report.canPreparePublicDraft && <fieldset><legend>پیش‌نویس نسخه عمومی</legend>
         <p>متن پیشنهادی را بدون اطلاعات خصوصی تهیه کنید. ذخیره آن به معنی تأیید حریم خصوصی یا انتشار نیست.</p>
         <label>متن پیشنهادی<textarea value={publicText} disabled={busy} onChange={e=>{setPublicText(e.target.value);setPublicDigest("");}}/></label>

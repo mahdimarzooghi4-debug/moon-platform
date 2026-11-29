@@ -138,6 +138,28 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             var context=new Microsoft.AspNetCore.Http.DefaultHttpContext {RequestServices=provider};
             var reviewerCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),
                 new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+            var findings=new RecordStageFindings(version.Id,digest,1,submit.ReportDigest,1,manifestDigest,Guid.NewGuid(),
+                true,true,false,"Evidence examined","Deliverable examined","KPI target not established");
+            async Task<Microsoft.AspNetCore.Http.IResult> Findings(RecordStageFindings input,ClaimsPrincipal actor)
+            {
+                await using var writer=Db();
+                return await ProjectLifecyclePanelEndpoints.RecordStageFindingsAsync(project.Id,submit.ReportId,input,actor,context,writer,default);
+            }
+            var startupCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",author.ExternalSubject),
+                new Claim("roles",SystemRoles.Startup)],"fixture"));
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Findings(findings,startupCaller));
+            Assert.Equal(400,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Findings(findings with {KpisAchieved=null},reviewerCaller)).StatusCode);
+            Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Findings(findings with {ExpectedRevision=2},reviewerCaller)).StatusCode);
+            Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Findings(findings with {ManifestDigest=new string('f',64)},reviewerCaller)).StatusCode);
+            var findingReceipt=Assert.IsType<StageFindingsReceipt>(((Microsoft.AspNetCore.Http.IValueHttpResult)await Findings(findings,reviewerCaller)).Value);
+            Assert.Equal(submittedEvent.EventId,findingReceipt.SubmissionEventId);
+            Assert.Equal(manifestDigest,findingReceipt.ManifestDigest);
+            Assert.False(findingReceipt.KpisAchieved);
+            Assert.Equal(findingReceipt,((Microsoft.AspNetCore.Http.IValueHttpResult)await Findings(findings,reviewerCaller)).Value);
+            Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Findings(findings with {KpisAchieved=true},reviewerCaller)).StatusCode);
+            Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action==ProjectLifecyclePanelEndpoints.StageFindingsAction));
+            Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
+            Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.publication_requested"));
             var input=new PrepareReportPublicDraft(version.Id,digest,1,submit.ReportDigest,1,Guid.NewGuid(),"Public draft fixture");
             async Task<Microsoft.AspNetCore.Http.IResult> Prepare(PrepareReportPublicDraft draft,ClaimsPrincipal actor)
             {
