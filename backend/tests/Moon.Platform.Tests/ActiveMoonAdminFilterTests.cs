@@ -83,11 +83,18 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
         var http = Http(db, Caller(owner.ExternalSubject));
         var nextCalled = false;
         var marker = new object();
-        var result = await filter.InvokeAsync(new Invocation(http), _ =>
+        var result = await filter.InvokeAsync(new Invocation(http), async _ =>
         {
             nextCalled = true;
             Assert.NotNull(db.Database.CurrentTransaction);
-            return ValueTask.FromResult<object?>(marker);
+            await using var contender = Db();
+            await using var contenderTransaction = await contender.Database.BeginTransactionAsync();
+            await using var command = contender.Database.GetDbConnection().CreateCommand();
+            command.CommandText = "SELECT pg_try_advisory_xact_lock(hashtextextended('moon.principal:moon', 0))";
+            var acquired = (bool)(await command.ExecuteScalarAsync())!;
+            Assert.False(acquired);
+            await contenderTransaction.RollbackAsync();
+            return marker;
         });
 
         Assert.True(nextCalled);
