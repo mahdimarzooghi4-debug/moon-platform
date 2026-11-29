@@ -74,6 +74,15 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             MoonDbContext db,CancellationToken ct)=>Task.FromResult<VerifiedReportProof?>(proof);
     }
 
+    private sealed class SettlementFixture(bool complete=true,bool moonVerified=true):IDirectSettlementAdmission
+    {
+        public Task<VerifiedSettlementEvidence?> VerifyAsync(ClaimsPrincipal caller,DirectSettlementSnapshot snapshot,
+            Guid reportId,string reportDigest,MoonDbContext db,CancellationToken ct)=>
+            Task.FromResult<VerifiedSettlementEvidence?>(new(snapshot.Identity,reportId,reportDigest,snapshot.HistoryDigest,
+                caller.FindFirstValue("sub")!,"fixture-settlement-evidence",new FinancialSettlementFacts(
+                    complete,true,true,true,true,true,true,true,true,moonVerified)));
+    }
+
     private sealed class FixedClock(DateTimeOffset now):TimeProvider
     {
         public override DateTimeOffset GetUtcNow()=>now;
@@ -430,6 +439,43 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Empty(await db.Set<ExecutionDisbursement>().ToListAsync());
             Assert.Empty(await db.LedgerJournals.ToListAsync());
             Assert.Equal("start_or_stop_already_recorded",(await Start(startProof)).Code);
+            var settlement=new RecordSettlementReportCommand(paymentIdentity,Guid.NewGuid(),new string('3',64),Guid.NewGuid());
+            async Task<DirectSettlementResult> Settle(ClaimsPrincipal who,RecordSettlementReportCommand input,bool complete=true)
+            {
+                await using var writer=Db();
+                return await new DirectFinancialSettlement(writer,new SettlementFixture(complete,false)).RecordAsync(who,input);
+            }
+            Assert.Equal("settlement_history_unresolved",(await Settle(officerCaller,settlement)).Code);
+            var finalReport=report with {Identity=report.Identity with {StageSequence=null},ReportId=Guid.NewGuid(),
+                ReportDigest=new string('4',64),CommandId=Guid.NewGuid()};
+            Assert.Equal("applied",(await Report(authorCaller,finalReport,new VerifiedReportProof("fixture-startup","fixture-final",null,null,null))).Code);
+            var finalReview=finalReport with {Kind=ApprovedReportingBoundary.Approved,ExpectedRevision=1,CommandId=Guid.NewGuid()};
+            Assert.Equal("applied",(await Report(principalCaller,finalReview,new VerifiedReportProof(reviewer.ExternalSubject,
+                "fixture-final-review",new string('5',64),null,new FinalReportFacts([1],[1],true,true,true,true,true,true,true,true,true,true,false)))).Code);
+            Assert.Equal("organization_settlement_authority_required",(await Settle(principalCaller,settlement)).Code);
+            Assert.Equal("financial_obligations_unresolved",(await Settle(officerCaller,settlement,false)).Code);
+            var settled=await Settle(officerCaller,settlement);
+            Assert.Equal("reported",settled.Code);
+            var moonReviewer=new AppUser{ExternalSubject="fixture-moon-settlement"};
+            db.Users.Add(moonReviewer);await db.SaveChangesAsync();
+            await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,moonReviewer);
+            var moonCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",moonReviewer.ExternalSubject),
+                new Claim("roles",SystemRoles.SystemAdmin)],"fixture"));
+            var check=new VerifySettlementReportCommand(paymentIdentity,settled.AuditId!.Value,Guid.NewGuid());
+            async Task<DirectSettlementResult> VerifySettlement(ClaimsPrincipal who,VerifySettlementReportCommand input,bool verified=true)
+            {
+                await using var writer=Db();
+                return await new DirectFinancialSettlement(writer,new SettlementFixture(true,verified)).VerifyAsync(who,input);
+            }
+            Assert.Equal("moon_settlement_authority_required",(await VerifySettlement(officerCaller,check)).Code);
+            Assert.Equal("settlement_report_changed",(await VerifySettlement(moonCaller,check with {ReportAuditId=Guid.NewGuid()})).Code);
+            Assert.Equal("moon_settlement_verification_required",(await VerifySettlement(moonCaller,check,false)).Code);
+            Assert.Equal("verified",(await VerifySettlement(moonCaller,check)).Code);
+            await using(var writer=Db())
+            {
+                await using var tx=await writer.Database.BeginTransactionAsync();
+                Assert.Equal("verified",(await DirectFinancialSettlement.ReadCurrentAsync(writer,paymentIdentity)).Code);
+            }
             var lateCommand=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
             Assert.Equal("recorded",(await Record(lateCommand,receiptProof with {EvidenceId=lateCommand.EvidenceId,
                 AmountRial=1,ReceivedAtUtc=DateTimeOffset.UtcNow,TransactionFingerprint=new string('d',64)})).Code);
@@ -437,6 +483,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             {
                 await using var tx=await writer.Database.BeginTransactionAsync();
                 Assert.Equal("closure_history_stale",(await DirectFundingClosure.ReadCurrentAsync(writer,project.Id)).Code);
+                Assert.Equal("settlement_history_stale",(await DirectFinancialSettlement.ReadCurrentAsync(writer,paymentIdentity)).Code);
             }
             Assert.Empty(await db.FundingPayments.ToListAsync());
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
