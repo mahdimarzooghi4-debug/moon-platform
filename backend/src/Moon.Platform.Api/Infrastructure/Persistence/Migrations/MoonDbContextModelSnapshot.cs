@@ -1399,6 +1399,28 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("users", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.PrincipalDesignationEvent", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uuid");
+                    b.Property<string>("ScopeKey").IsRequired().HasMaxLength(60).HasColumnType("character varying(60)");
+                    b.Property<Guid?>("OrganizationId").HasColumnType("uuid");
+                    b.Property<int>("Revision").HasColumnType("integer");
+                    b.Property<Guid?>("PreviousEventId").HasColumnType("uuid");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<Guid>("TargetUserId").HasColumnType("uuid");
+                    b.Property<string>("TargetSubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("ActorSubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("EvidenceRef").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("CorrelationId").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
+                    b.Property<DateTimeOffset>("OccurredAtUtc").HasColumnType("timestamp with time zone");
+                    b.HasKey("Id");
+                    b.HasIndex("OrganizationId");
+                    b.HasIndex("PreviousEventId");
+                    b.HasIndex("TargetUserId");
+                    b.HasIndex("ScopeKey", "Revision").IsUnique();
+                    b.ToTable("principal_designation_events", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.Membership", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1901,6 +1923,16 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PaymentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.PrincipalDesignationEvent", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.Organization", null)
+                        .WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.PrincipalDesignationEvent", null)
+                        .WithMany().HasForeignKey("PreviousEventId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.AppUser", null)
+                        .WithMany().HasForeignKey("TargetUserId").OnDelete(DeleteBehavior.Restrict).IsRequired();
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.Membership", b =>
