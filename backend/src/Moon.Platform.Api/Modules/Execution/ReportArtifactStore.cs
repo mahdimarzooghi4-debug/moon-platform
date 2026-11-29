@@ -2,7 +2,7 @@ using System.Security.Cryptography;
 
 namespace Moon.Platform.Api.Modules.Execution;
 
-public enum ReportArtifactKind { PrivateReport, PublicRepresentation }
+public enum ReportArtifactKind { PrivateReport, PublicRepresentation, StageEvidence, StageEvidenceManifest }
 
 public sealed record ReportArtifactKey(ReportIdentity Identity, Guid ReportId,
     ReportArtifactKind Kind, string Digest);
@@ -80,6 +80,8 @@ public sealed class LocalReportArtifactStore : IReportArtifactStore
         {
             ReportArtifactKind.PrivateReport => "private",
             ReportArtifactKind.PublicRepresentation => "public-representation",
+            ReportArtifactKind.StageEvidence => "stage-evidence",
+            ReportArtifactKind.StageEvidenceManifest => "stage-evidence-manifest",
             _ => throw new ArgumentException("Invalid report artifact kind.", nameof(key))
         };
         return Path.Combine(root, key.Identity.ProjectId.ToString("N"), key.Identity.ApprovedVersionId.ToString("N"),

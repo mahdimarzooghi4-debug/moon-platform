@@ -9,7 +9,7 @@ using Moon.Platform.Api.Modules.Projects;
 namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record RecordReportCommand(ReportIdentity Identity, string Kind, Guid ReportId,
-    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null);
+    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null, StageEvidenceSubmission? StageEvidence = null);
 public sealed record VerifiedReportProof(string ActorSubject, string EvidenceRef,
     string? ApprovedPublicDigest, StagePerformanceFacts? StagePerformance, FinalReportFacts? FinalReport);
 public sealed record RecordedReportResult(string Code, RecordedReportState? State = null);
@@ -39,6 +39,8 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             || command.CommandId == Guid.Empty || command.ExpectedRevision < 0
             || !ApprovedReportingBoundary.ValidDigest(command.ReportDigest)
             || command.Kind is not (ApprovedReportingBoundary.Submitted or ApprovedReportingBoundary.Approved or ApprovedReportingBoundary.Rejected))
+            return new("invalid_report_command");
+        if (command.StageEvidence is not null && (command.Kind != ApprovedReportingBoundary.Submitted || identity.StageSequence is null))
             return new("invalid_report_command");
         if (command.Kind == ApprovedReportingBoundary.Rejected
             ? string.IsNullOrWhiteSpace(command.RejectionReason) || command.RejectionReason.Length > 4000

@@ -15,9 +15,9 @@ public sealed record ReportArtifactIntakeResult(string Code, ReportArtifactKey? 
 public sealed class StartupReportArtifactIntake(MoonDbContext db, IReportArtifactStore store)
 {
     public async Task<ReportArtifactIntakeResult> StoreAsync(ClaimsPrincipal caller, ReportIdentity identity,
-        Guid reportId, ReadOnlyMemory<byte> content, CancellationToken ct = default)
+        Guid reportId, ReadOnlyMemory<byte> content, CancellationToken ct = default, ReportArtifactKind kind = ReportArtifactKind.PrivateReport)
     {
-        if (!ApprovedReportingBoundary.ValidIdentity(identity) || reportId == Guid.Empty || content.IsEmpty)
+        if (!ApprovedReportingBoundary.ValidIdentity(identity) || reportId == Guid.Empty || content.IsEmpty || kind is not (ReportArtifactKind.PrivateReport or ReportArtifactKind.StageEvidence))
             return new("invalid_report_artifact");
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await new ScopedCapabilityService(db).AuthorizeStartupReportAsync(caller, identity.ProjectId, ct))
@@ -38,6 +38,8 @@ public sealed class StartupReportArtifactIntake(MoonDbContext db, IReportArtifac
         if (!plan.StructurallyComplete || plan.PlanDigest != identity.PlanDigest
             || (identity.StageSequence is int stage && (plan.Stages is null || !plan.Stages.Any(s => s.Number == stage))))
             return new("approved_plan_changed");
+        if (kind == ReportArtifactKind.StageEvidence && (identity.StageSequence is null || !plan.StageEvidenceRequirementsComplete))
+            return new("stage_evidence_requirements_unavailable");
         var projectKey = project.Id.ToString();
         if (await db.AuditEvents.AsNoTracking().AnyAsync(a => a.SubjectType == "project" && a.SubjectId == projectKey
             && (a.Action == "execution.project.stopped" || a.Action == "execution.operational_closed"), ct))
@@ -48,7 +50,7 @@ public sealed class StartupReportArtifactIntake(MoonDbContext db, IReportArtifac
             || !RecordedReportCommands.MatchesStart(starts[0], identity))
             return new("start_authorization_not_verified");
         var bytes = content.ToArray();
-        var key = new ReportArtifactKey(identity, reportId, ReportArtifactKind.PrivateReport,
+        var key = new ReportArtifactKey(identity, reportId, kind,
             Convert.ToHexStringLower(SHA256.HashData(bytes)));
         await store.PutAsync(key, bytes, ct);
         await tx.CommitAsync(ct);
@@ -66,7 +68,7 @@ public static class ReportArtifactIntakeEndpoints
 
     public static async Task<IResult> UploadAsync(Guid projectId, Guid reportId, Guid approvedVersionId,
         string planDigest, int? stageSequence, ClaimsPrincipal caller, HttpContext context, MoonDbContext db,
-        CancellationToken ct)
+        CancellationToken ct, bool evidence = false)
     {
         context.Response.Headers.CacheControl = "no-store";
         var identity = new ReportIdentity(projectId, approvedVersionId, planDigest, stageSequence);
@@ -101,7 +103,7 @@ public static class ReportArtifactIntakeEndpoints
         try
         {
             var result = await new StartupReportArtifactIntake(db, stores[0]).StoreAsync(
-                caller, identity, reportId, body.ToArray(), ct);
+                caller, identity, reportId, body.ToArray(), ct, evidence ? ReportArtifactKind.StageEvidence : ReportArtifactKind.PrivateReport);
             return result.Code switch
             {
                 "stored_draft" => Results.Ok(result),

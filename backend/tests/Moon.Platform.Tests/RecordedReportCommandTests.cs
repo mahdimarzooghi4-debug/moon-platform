@@ -37,13 +37,14 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var project=new Project{OrganizationId=owner.Id,CreatedBySubject=author.ExternalSubject,Status=ProjectStatuses.Published,
             SubmittedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
         db.Projects.Add(project);
-        var json=JsonSerializer.Serialize(new {planSchemaVersion=1,steps=new Dictionary<string,Dictionary<string,string[]>>
+        var json=JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
             ["1"]=new(){["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
             ["2"]=new(){["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["1"],
                 ["تاریخ پایان"]=["30"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
                 ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["100"],
-                ["پرداخت فاز (تومان)"]=["100"],["زمان و شرایط پرداخت فاز"]=["Terms"]},
+                ["پرداخت فاز (تومان)"]=["100"],["زمان و شرایط پرداخت فاز"]=["Terms"],
+                [CompleteProjectPlan.StageEvidenceField]=["Evidence for KPI"]},
             ["3"]=new(){["بودجه کل پروژه (تومان)"]=["100"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
         }});
         var version=new ProjectVersion{ProjectId=project.Id,VersionNumber=1,Title="Fixture",CreatedBySubject=author.ExternalSubject,
@@ -57,8 +58,11 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var bytes=System.Text.Encoding.UTF8.GetBytes("actual test report draft");
         var store=new LocalReportArtifactStore(root);
         var actualAdmission=new StoredReportDraftAdmission(store);
+        var attachment=System.Text.Encoding.UTF8.GetBytes("actual supporting evidence");
+        var attachmentDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(attachment));
         var submit=new RecordReportCommand(identity,"SUBMITTED",Guid.NewGuid(),
-            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),0,Guid.NewGuid());
+            Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes)),0,Guid.NewGuid(),
+            StageEvidence:new("Observed test result",false,[attachmentDigest]));
         // Real private draft intake: no recorded report or publication is created.
         {
             var intake=new StartupReportArtifactIntake(db,store);
@@ -73,6 +77,9 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.NotNull(stored.Artifact);
             Assert.Equal(bytes,await store.ReadVerifiedAsync(stored.Artifact!));
             Assert.Equal(stored,(await intake.StoreAsync(Caller(author),identity,submit.ReportId,bytes)));
+            var evidenceStored=await intake.StoreAsync(Caller(author),identity,submit.ReportId,attachment,kind:ReportArtifactKind.StageEvidence);
+            Assert.Equal("stored_draft",evidenceStored.Code);
+            Assert.Equal(attachmentDigest,evidenceStored.Artifact!.Digest);
             // A real storage adapter enables staging independently of report admission.
             var services=new Microsoft.Extensions.DependencyInjection.ServiceCollection();
             Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IReportArtifactStore>(services,store);
@@ -107,9 +114,19 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             return await new RecordedReportCommands(writer,actualAdmission).ExecuteAsync(caller,c);
         }
         Assert.Equal("report_evidence_not_verified",(await RunActual(submit with {ReportDigest=new string('f',64)},author,SystemRoles.Startup)).Code);
+        Assert.Equal("report_evidence_not_verified",(await RunActual(submit with {StageEvidence=null},author,SystemRoles.Startup)).Code);
+        Assert.Equal("report_evidence_not_verified",(await RunActual(submit with {StageEvidence=new("Observed",false,[new string('f',64)])},author,SystemRoles.Startup)).Code);
         Assert.Equal("applied",(await RunActual(submit,author,SystemRoles.Startup)).Code);
+        var submittedAudit=await db.AuditEvents.AsNoTracking().SingleAsync(a=>a.Action=="execution.report.recorded");
+        var submittedEvent=JsonSerializer.Deserialize<ApprovedReportEvent>(submittedAudit.AfterJson!)!;
+        Assert.StartsWith(StageEvidenceManifest.ReferencePrefix,submittedEvent.EvidenceRef);
+        var manifestDigest=submittedEvent.EvidenceRef[StageEvidenceManifest.ReferencePrefix.Length..];
+        var manifest=JsonSerializer.Deserialize<StageEvidenceManifest>(await store.ReadVerifiedAsync(
+            new(identity,submit.ReportId,ReportArtifactKind.StageEvidenceManifest,manifestDigest)))!;
+        Assert.Equal("Evidence for KPI",manifest.RequiredEvidence);
+        Assert.Equal(attachmentDigest,Assert.Single(manifest.AttachmentDigests));
         Assert.False(actualAdmission.Supports(ApprovedReportingBoundary.Approved));
-        var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence"};
+        var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence",StageEvidence=null};
         Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         {
@@ -147,14 +164,14 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         // Even a trusted fixture claiming every stage is complete cannot
         // close the project when the actual stage is rejected.
         var final=submit with {Identity=identity with {StageSequence=null},ReportId=Guid.NewGuid(),
-            ReportDigest=new string('d',64),CommandId=Guid.NewGuid()};
+            ReportDigest=new string('d',64),CommandId=Guid.NewGuid(),StageEvidence=null};
         Assert.Equal("applied",(await Run(final,author,SystemRoles.Startup,authorProof)).Code);
         var finalApproval=final with {Kind="APPROVED",ExpectedRevision=1,CommandId=Guid.NewGuid()};
         var finalProof=new VerifiedReportProof(reviewer.ExternalSubject,"fixture-only-final",new string('e',64),null,
             new FinalReportFacts([1],[1],true,true,true,true,true,true,true,true,true,true,false));
         Assert.Equal("all_approved_stages_must_be_complete",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);
         Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.operational_closed"));
-        var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=new string('c',64),ExpectedRevision=2,CommandId=Guid.NewGuid()};
+        var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=new string('c',64),ExpectedRevision=2,CommandId=Guid.NewGuid(),StageEvidence=null};
         Assert.Equal("applied",(await Run(correction,author,SystemRoles.Startup,authorProof)).Code);
         var approval=correction with {Kind="APPROVED",ExpectedRevision=3,CommandId=Guid.NewGuid()};
         Assert.Equal("complete_performance_not_established",(await Run(approval,reviewer,SystemRoles.ProductOwner,

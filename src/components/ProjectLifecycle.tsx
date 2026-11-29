@@ -3,10 +3,12 @@ import { getValidSession } from "../auth/oidc";
 import { ShortfallPlan } from "./ShortfallPlan";
 import { StartupReportArtifactForm } from "./StartupReportArtifactForm";
 
+type StageTerms = { deliverable:string; indicator:string; targetAndUnit:string; measurementMethod:string; requiredEvidence?:string | null };
+type EvidenceManifest = { identity:{projectId:string;approvedVersionId:string;planDigest:string;stageSequence:number}; reportId:string; reportDigest:string; revision:number; observedResult:string; attachmentDigests:string[]; reportContainsEvidence:boolean };
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
-  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean; stageTerms?:StageTerms; evidenceManifestDigest?:string;
 };
 
 type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
@@ -113,11 +115,15 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
     {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>
       {data.reports.map(report => <li key={report.stage ?? "final"}>
         {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
+        {report.stageTerms && <dl><dt>تعهد</dt><dd>{report.stageTerms.deliverable}</dd>
+          <dt>شاخص و هدف مصوب</dt><dd>{report.stageTerms.indicator} · {report.stageTerms.targetAndUnit}</dd>
+          <dt>روش سنجش</dt><dd>{report.stageTerms.measurementMethod}</dd>
+          <dt>شواهد مصوب</dt><dd>{report.stageTerms.requiredEvidence??"در نسخه طرح ثبت نشده است"}</dd></dl>}
         {panel === "startup" && report.rejectionReason && <p>دلیل رد: {report.rejectionReason}</p>}
         {panel === "startup" && data.reportVersionId && data.reportPlanDigest && report.canUploadArtifact &&
           <StartupReportArtifactForm key={JSON.stringify([projectId, data.reportVersionId, data.reportPlanDigest, report.stage, report.revision])}
             projectId={projectId} versionId={data.reportVersionId} planDigest={data.reportPlanDigest}
-            stage={report.stage} revision={report.revision} canSubmit={report.canSubmit}
+            stage={report.stage} revision={report.revision} canSubmit={report.canSubmit} requiredEvidence={report.stageTerms?.requiredEvidence}
             onComplete={() => setAttempt(value => value + 1)} />}
         {panel === "startup" && report.canSubmit && !report.canUploadArtifact &&
           <p>مسیر دریافت فایل گزارش در دسترس نیست.</p>}
@@ -158,19 +164,29 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
     finally{setBusy(false);}
   }
 
-  async function download() {
+  const [evidence,setEvidence]=useState<EvidenceManifest>();
+  async function download(evidenceDigest?:string, manifest=false) {
     if (busy || !report.canDownloadArtifact || !report.reportId || !report.reportDigest) return;
     setBusy(true); setMessage("");
     try {
       const session=await getValidSession(); if(!session)throw Error("access");
       const query=new URLSearchParams({approvedVersionId:versionId,planDigest,reportDigest:report.reportDigest,revision:String(report.revision)});
       if(report.stage!==null)query.set("stageSequence",String(report.stage));
+      if(manifest)query.set("manifest","true");
+      if(evidenceDigest)query.set("evidenceDigest",evidenceDigest);
       const response=await fetch(base+`/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(report.reportId)}/artifact?${query}`,{
         cache:"no-store",headers:{Authorization:`Bearer ${session.accessToken}`}
       });
       if(!response.ok)throw Error("download");
+      if(manifest){
+        const data=await response.json() as EvidenceManifest;
+        if(data.identity?.projectId!==projectId||data.identity.approvedVersionId!==versionId||data.identity.planDigest!==planDigest
+          ||data.identity.stageSequence!==report.stage||data.reportId!==report.reportId||data.reportDigest!==report.reportDigest
+          ||data.revision!==report.revision||!Array.isArray(data.attachmentDigests))throw Error("manifest");
+        setEvidence(data);return;
+      }
       const url=URL.createObjectURL(await response.blob());
-      const link=document.createElement("a");link.href=url;link.download="report-"+report.reportId+".bin";
+      const link=document.createElement("a");link.href=url;link.download=evidenceDigest?"evidence-"+evidenceDigest+".bin":"report-"+report.reportId+".bin";
       document.body.appendChild(link);link.click();link.remove();
       window.setTimeout(()=>URL.revokeObjectURL(url),1000);
     }catch{setMessage("دریافت نسخه دقیق مستندات تأیید نشد.");}
@@ -221,6 +237,13 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
       <p>شناسهٔ گزارش <bdi>{report.reportId}</bdi></p>
       {report.canDownloadArtifact && <><button type="button" disabled={busy} onClick={()=>void download()}>دریافت فایل خصوصی گزارش</button>
       <p>فایل بررسی امنیتی نشده است؛ فقط در محیط آزمایشی ایمن باز شود.</p></>}
+      {report.canDownloadArtifact && report.evidenceManifestDigest && <section>
+        <button type="button" disabled={busy} onClick={()=>void download(undefined,true)}>دریافت فهرست شواهد ثبت‌شده</button>
+        {evidence && <><p>نتیجه اعلام‌شده استارتاپ: {evidence.observedResult}</p>
+          {evidence.reportContainsEvidence&&<p>استارتاپ اعلام کرده است فایل گزارش نیز حاوی شواهد است.</p>}
+          {evidence.attachmentDigests.map(d=><button key={d} type="button" disabled={busy} onClick={()=>void download(d)}>دریافت شاهد <bdi>{d.slice(0,12)}</bdi></button>)}
+          <p>شواهد هنوز ارزیابی یا تأیید نشده‌اند.</p></>}
+      </section>}
       {report.canPreparePublicDraft && <fieldset><legend>پیش‌نویس نسخه عمومی</legend>
         <p>متن پیشنهادی را بدون اطلاعات خصوصی تهیه کنید. ذخیره آن به معنی تأیید حریم خصوصی یا انتشار نیست.</p>
         <label>متن پیشنهادی<textarea value={publicText} disabled={busy} onChange={e=>{setPublicText(e.target.value);setPublicDigest("");}}/></label>

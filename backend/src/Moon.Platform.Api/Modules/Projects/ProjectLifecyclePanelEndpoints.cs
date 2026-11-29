@@ -14,9 +14,9 @@ using Moon.Platform.Api.Modules.Execution;
 namespace Moon.Platform.Api.Modules.Projects;
 
 public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revision = 0, Guid? ReportId = null,
-    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false);
+    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false, ProposedStageTerms? StageTerms = null, string? EvidenceManifestDigest = null);
 public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
-    string ReportDigest, int ExpectedRevision, Guid CommandId);
+    string ReportDigest, int ExpectedRevision, Guid CommandId, StageEvidenceSubmission? StageEvidence = null);
 public sealed record ProjectReportReview(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason);
 public sealed record PrepareReportPublicDraft(Guid VersionId, string PlanDigest, int? Stage, string ReportDigest,
@@ -120,7 +120,7 @@ public static class ProjectLifecyclePanelEndpoints
     public static Task<IResult> SubmitReportAsync(Guid projectId, ProjectReportSubmission input, ClaimsPrincipal caller,
         HttpContext context, MoonDbContext db, CancellationToken ct) =>
         ExecuteReportAsync(new(new(projectId, input.VersionId, input.PlanDigest, input.Stage),
-            ApprovedReportingBoundary.Submitted, input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId),
+            ApprovedReportingBoundary.Submitted, input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, StageEvidence: input.StageEvidence),
             SystemRoles.Startup, caller, context, db, ct);
 
     public static Task<IResult> ReviewReportAsync(Guid projectId, ProjectReportReview input, ClaimsPrincipal caller,
@@ -132,7 +132,7 @@ public static class ProjectLifecyclePanelEndpoints
 
     public static async Task<IResult> DownloadReportAsync(Guid projectId, Guid reportId, Guid approvedVersionId,
         string planDigest, int? stageSequence, string reportDigest, int revision, ClaimsPrincipal caller,
-        HttpContext context, MoonDbContext db, CancellationToken ct)
+        HttpContext context, MoonDbContext db, CancellationToken ct, bool manifest = false, string? evidenceDigest = null)
     {
         context.Response.Headers.CacheControl = "no-store";
         context.Response.Headers["X-Content-Type-Options"] = "nosniff";
@@ -161,9 +161,23 @@ public static class ProjectLifecyclePanelEndpoints
         try
         {
             var bytes = await store.ReadVerifiedAsync(new(identity, reportId, ReportArtifactKind.PrivateReport, reportDigest), ct);
-            return Results.File(bytes, "application/octet-stream", $"report-{reportId:N}.bin");
+            if (!manifest && evidenceDigest is null)
+                return Results.File(bytes, "application/octet-stream", $"report-{reportId:N}.bin");
+            var row = view.Reports.Single(x => x.Stage == stageSequence);
+            if (row.EvidenceManifestDigest is not string manifestDigest || row.StageTerms is not { } terms
+                || (manifest && evidenceDigest is not null))
+                return Results.Conflict(new { code = "stage_evidence_unavailable" });
+            var manifestBytes = await store.ReadVerifiedAsync(new(identity, reportId, ReportArtifactKind.StageEvidenceManifest, manifestDigest), ct);
+            var recorded = JsonSerializer.Deserialize<StageEvidenceManifest>(manifestBytes);
+            if (recorded is null || !recorded.Matches(identity, reportId, reportDigest, revision, terms))
+                return Results.Conflict(new { code = "stage_evidence_unavailable" });
+            if (manifest) return Results.Ok(recorded);
+            if (!ApprovedReportingBoundary.ValidDigest(evidenceDigest) || !recorded.AttachmentDigests.Contains(evidenceDigest!))
+                return Results.NotFound();
+            var evidence = await store.ReadVerifiedAsync(new(identity, reportId, ReportArtifactKind.StageEvidence, evidenceDigest!), ct);
+            return Results.File(evidence, "application/octet-stream", $"evidence-{evidenceDigest}.bin");
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException)
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException or JsonException)
         {
             return EvidenceUnavailable("report_evidence_unavailable");
         }
@@ -388,10 +402,15 @@ public static class ProjectLifecyclePanelEndpoints
                     var canDownload = state == "started" && pendingReview && !includeDraft && artifactIntakeAvailable
                         && (stage is null ? reviewFinal : approveStage || rejectStage);
                     var canPrepare = canDownload && (stage is null ? reviewFinal : approveStage);
+                    var submitted = events.LastOrDefault(e => e.Kind == ApprovedReportingBoundary.Submitted && e.ReportId == reportState.ReportId);
+                    var manifestDigest = submitted is not null && submitted.EvidenceRef.StartsWith(StageEvidenceManifest.ReferencePrefix, StringComparison.Ordinal)
+                        ? submitted.EvidenceRef[StageEvidenceManifest.ReferencePrefix.Length..] : null;
+                    var terms = stage is int stageNumber ? plan.Stages.Single(x=>x.Number==stageNumber) : null;
                     reports.Add(new(stage, reportState.State, reportState.Revision,
                         canApprove || canReject || canDownload ? reportState.ReportId : null,
                         canApprove || canReject || canDownload ? reportState.ReportDigest : null, canSubmit, canApprove, canReject, canUpload, canDownload,
-                        includeDraft && reportState.State == ApprovedReportingBoundary.Rejected ? events.MaxBy(e=>e.Revision)?.RejectionReason : null, canPrepare));
+                        includeDraft && reportState.State == ApprovedReportingBoundary.Rejected ? events.MaxBy(e=>e.Revision)?.RejectionReason : null, canPrepare, terms,
+                        canDownload && ApprovedReportingBoundary.ValidDigest(manifestDigest) ? manifestDigest : null));
                 }
                 catch (Exception e) when (e is InvalidOperationException or JsonException or OverflowException)
                 {
