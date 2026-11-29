@@ -11,6 +11,10 @@ public sealed record FundingCapacityResult(string Code, long? RemainingRial, lon
 
 public static class FundingCapacityBoundary
 {
+    // DEC-0009: 10,000 toman minimum; 5,000 toman increments (IRR storage).
+    public const long MinimumContributionRial = 100_000;
+    public const long ContributionIncrementRial = 50_000;
+
     public static FundingCapacityResult Check(FundingCapacitySnapshot snapshot, long proposedRial)
     {
         if (snapshot.ApprovedTargetRial <= 0 || snapshot.VerifiedReconciledRial < 0
@@ -25,6 +29,10 @@ public static class FundingCapacityBoundary
         var remaining = snapshot.PendingReservedRial >= available ? 0 : available - snapshot.PendingReservedRial;
         if (!snapshot.PublicationConfirmed || !snapshot.OfficialAccountReady)
             return new("funding_not_ready", remaining, 0);
+        if (proposedRial < MinimumContributionRial)
+            return new("contribution_below_minimum", remaining, 0);
+        if (proposedRial % ContributionIncrementRial != 0)
+            return new("contribution_increment_invalid", remaining, 0);
         if (proposedRial > remaining)
             return new("funding_capacity_exceeded", remaining, 0);
         return new("allowed", remaining, 0);

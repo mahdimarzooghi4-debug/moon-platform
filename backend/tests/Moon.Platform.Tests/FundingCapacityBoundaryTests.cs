@@ -23,24 +23,27 @@ public sealed class FundingCapacityBoundaryTests
     }
 
     [Theory]
-    [InlineData(1L)]
-    [InlineData(7L)]
-    [InlineData(99_999L)]
-    [InlineData(100_001L)]
-    [InlineData(123_457L)]
-    [InlineData(999_999L)]
-    public void PositiveRialContributionsHaveNoInventedMinimumOrIncrement(long amount)
+    [InlineData(50_000L,"contribution_below_minimum")]
+    [InlineData(99_999L,"contribution_below_minimum")]
+    [InlineData(100_000L,"allowed")]
+    [InlineData(100_001L,"contribution_increment_invalid")]
+    [InlineData(120_000L,"contribution_increment_invalid")]
+    [InlineData(150_000L,"allowed")]
+    [InlineData(200_000L,"allowed")]
+    [InlineData(250_000L,"allowed")]
+    public void ContributionUsesOwnerApprovedDenomination(long amount,string expected)
     {
         var s=new FundingCapacitySnapshot(1_000_000,0,0,true,true,true);
-        Assert.True(FundingCapacityBoundary.Check(s,amount).Allowed);
+        Assert.Equal(expected,FundingCapacityBoundary.Check(s,amount).Code);
     }
 
     [Fact]
-    public void OnlyNonPositiveAmountsAreRejectedAsInvalid()
+    public void SmallRemainingCapacityDoesNotPermitAnUnapprovedException()
     {
-        var s=new FundingCapacitySnapshot(1_000_000,0,0,true,true,true);
-        Assert.Equal("invalid_funding_amount",FundingCapacityBoundary.Check(s,0).Code);
-        Assert.Equal("invalid_funding_amount",FundingCapacityBoundary.Check(s,-1).Code);
+        var s=new FundingCapacitySnapshot(1_000_000,950_000,0,true,true,true);
+        Assert.Equal("contribution_below_minimum",FundingCapacityBoundary.Check(s,50_000).Code);
+        Assert.Equal("funding_capacity_exceeded",FundingCapacityBoundary.Check(s,100_000).Code);
+        Assert.Equal(50_000L,FundingCapacityBoundary.Check(s,100_000).RemainingRial);
     }
 
 }
