@@ -1153,6 +1153,11 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 var visible = Assert.Single(companyPage.Items);
                 Assert.Equal(recordedCompanyReceipt.ReceiptId, visible.ReceiptId);
                 Assert.Equal("150000", visible.AmountRial);
+                var detail = await CompanyReceiptEndpoints.DetailAsync(visible.ReceiptId, CompanyCaller(companyUser), new DefaultHttpContext(), writer, default);
+                Assert.Equal(visible,Assert.IsType<CompanyReceiptItem>(Assert.IsAssignableFrom<IValueHttpResult>(detail).Value));
+                var hidden = await CompanyReceiptEndpoints.DetailAsync(visible.ReceiptId, CompanyCaller(unrelatedUser), new DefaultHttpContext(), writer, default);
+                Assert.Equal(404,Assert.IsAssignableFrom<IStatusCodeHttpResult>(hidden).StatusCode);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await CompanyReceiptEndpoints.DetailAsync(visible.ReceiptId, officerCaller, new DefaultHttpContext(), writer, default));
                 var unrelated = await CompanyReceiptEndpoints.ListAsync(1, CompanyCaller(unrelatedUser), new DefaultHttpContext(), writer, default);
                 Assert.Empty(Assert.IsType<CompanyReceiptPage>(Assert.IsAssignableFrom<IValueHttpResult>(unrelated).Value).Items);
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(

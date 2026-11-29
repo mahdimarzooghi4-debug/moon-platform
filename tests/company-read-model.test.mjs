@@ -20,4 +20,5 @@ test("direct legacy payment and receipt URLs never show success",()=>{
  assert.equal(workspaceMode("/panel/company/projects/x","x"),"project");
  assert.equal(workspaceMode("/panel/company/projects"),"catalog");
  assert.equal(workspaceMode("/panel/company/participations"),"participations");
+ assert.equal(workspaceMode("/panel/company/participations/00000000-0000-0000-0000-000000000001"),"receipt-detail");
 });

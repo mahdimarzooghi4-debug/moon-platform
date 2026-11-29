@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Funding;
@@ -66,6 +67,17 @@ public sealed class OfficialAccountFoundationTests : IAsyncLifetime
         var accepted=await Run(verify,admin,SystemRoles.SystemAdmin);
         Assert.True(accepted.Account!.HasRecordedVerification);
         Assert.Equal(a,accepted.Account.AccountRef);
+        var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",user.ExternalSubject),new Claim("roles",SystemRoles.Supervisor)],"fixture"));
+        await using(var reader=Db())
+        {
+            var http=new DefaultHttpContext();
+            var result=await OfficialAccountPanelEndpoints.ReadAsync(org.Id,caller,http,reader,default);
+            var view=Assert.IsType<OfficialAccountPanelView>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
+            Assert.Equal("verification_recorded",view.Status);Assert.Equal(2,view.Revision);
+            Assert.Equal("no-store",http.Response.Headers.CacheControl.ToString());
+        }
+        await using(var reader=Db())
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OfficialAccountPanelEndpoints.ReadAsync(other.Id,caller,new DefaultHttpContext(),reader,default));
         var candidates=await Task.WhenAll(Run(Cmd("REGISTERED",b,2),user,SystemRoles.Supervisor),
             Run(Cmd("REGISTERED",Guid.NewGuid(),2),user,SystemRoles.Supervisor));
         Assert.Single(candidates,x=>x.Code=="applied");

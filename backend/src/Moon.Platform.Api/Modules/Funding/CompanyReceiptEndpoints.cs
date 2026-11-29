@@ -17,10 +17,19 @@ public static class CompanyReceiptEndpoints
     public const string AttributionAction = "funding.direct_receipt.company_attributed";
     private const int PageSize = 25;
 
-    public static void MapCompanyReceiptEndpoints(this IEndpointRouteBuilder endpoints) =>
+    public static void MapCompanyReceiptEndpoints(this IEndpointRouteBuilder endpoints)
+    {
         endpoints.MapGet("/api/v1/company-panel/receipts", ListAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/company-panel/receipts/{receiptId:guid}", DetailAsync).RequireAuthorization();
+    }
 
-    public static async Task<IResult> ListAsync(int? page, ClaimsPrincipal caller, HttpContext context,
+    public static Task<IResult> ListAsync(int? page, ClaimsPrincipal caller, HttpContext context,
+        MoonDbContext db, CancellationToken ct) => ReadAsync(page,null,caller,context,db,ct);
+
+    public static Task<IResult> DetailAsync(Guid receiptId, ClaimsPrincipal caller, HttpContext context,
+        MoonDbContext db, CancellationToken ct) => ReadAsync(1,receiptId,caller,context,db,ct);
+
+    private static async Task<IResult> ReadAsync(int? page, Guid? receiptId, ClaimsPrincipal caller, HttpContext context,
         MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
@@ -37,7 +46,7 @@ public static class CompanyReceiptEndpoints
             join association in db.ProjectReceivingOrganizations.AsNoTracking() on receipt.ProjectId equals association.ProjectId
             join organization in db.Organizations.AsNoTracking() on receipt.OrganizationId equals organization.Id
             join version in db.ProjectVersions.AsNoTracking() on receipt.ProjectVersionId equals version.Id
-            where attribution.Action == AttributionAction && attribution.SubjectType == "direct_receipt"
+            where (!receiptId.HasValue || receipt.Id == receiptId.Value) && attribution.Action == AttributionAction && attribution.SubjectType == "direct_receipt"
                 && attribution.OrganizationId == companyKey && attribution.ProjectId == receipt.ProjectId.ToString()
                 && attribution.CorrelationId == receipt.CommandId.ToString() && attribution.ActorSubject == receipt.ActorSubject
                 && receipt.ContributorKind == "COMPANY" && receipt.ContributorRef == companyId
@@ -70,6 +79,12 @@ public static class CompanyReceiptEndpoints
                 : statuses.Contains(DirectFinancialCorrection.RequestAction) ? "pending" : "none";
             items.Add(new(row.Id, row.ProjectId, row.Title, row.OrganizationName,
                 row.AmountRial.ToString(CultureInfo.InvariantCulture), row.ReceivedAtUtc, status));
+        }
+        if(receiptId.HasValue)
+        {
+            if(items.Count==0)return Results.NotFound();
+            if(items.Count!=1)return Results.Conflict(new{code="company_receipt_history_unverified"});
+            return Results.Ok(items[0]);
         }
         return Results.Ok(new CompanyReceiptPage(items, rows.Count > PageSize));
     }

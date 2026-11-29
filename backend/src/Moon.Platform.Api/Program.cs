@@ -313,6 +313,7 @@ app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
 app.MapOrganizationPanelEndpoints();
+app.MapOfficialAccountPanelEndpoints();
 app.MapSettlementPanelEndpoints();
 app.MapProjectEndpoints();
 app.MapProjectOrganizationReviewEndpoints();

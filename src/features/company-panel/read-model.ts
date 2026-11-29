@@ -19,5 +19,6 @@ export function workspaceMode(path:string,projectId?:string){
  if(projectId&&path===root+"/projects/"+projectId)return "project";
  if(path===root+"/account")return "account";
  if(path===root+"/participations")return "participations";
+ if(/^\/panel\/company\/participations\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(path))return "receipt-detail";
  return "unavailable";
 }
