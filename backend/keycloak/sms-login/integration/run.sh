@@ -65,21 +65,33 @@ done
 if [ "$ready" != 1 ]; then docker logs --tail 100 moon-ci-keycloak; exit 1; fi
 # Pull the exact approved Caddy version; a registry 429 is transient, not
 # a reason to change versions or bypass the browser test.
+# Both registries serve the official Docker Library image at the same version.
+# Only recognized registry throttling permits switching source; all other errors fail.
 caddy_image=public.ecr.aws/docker/library/caddy:2.10.2-alpine
-for attempt in 1 2 3; do
-  if docker pull "$caddy_image" >"$fixture/caddy-pull.log" 2>&1; then
-    cat "$fixture/caddy-pull.log"
-    break
-  else
-    status=$?
-    cat "$fixture/caddy-pull.log"
-    if [ "$attempt" -eq 3 ] || ! grep -Eqi 'toomanyrequests|rate exceeded|429' "$fixture/caddy-pull.log"; then
-      exit "$status"
+fallback_image=docker.io/library/caddy:2.10.2-alpine
+pulled=0
+for candidate in "$caddy_image" "$fallback_image"; do
+  for attempt in 1 2 3; do
+    if docker pull "$candidate" >"$fixture/caddy-pull.log" 2>&1; then
+      cat "$fixture/caddy-pull.log"
+      caddy_image="$candidate"
+      pulled=1
+      break 2
+    else
+      status=$?
+      cat "$fixture/caddy-pull.log"
+      if ! grep -Eqi 'toomanyrequests|rate exceeded|429' "$fixture/caddy-pull.log"; then
+        exit "$status"
+      fi
+      echo "Caddy registry rate limited: $candidate (attempt $attempt)" >&2
+      # Try the other official source quickly instead of blocking on one registry.
+      if [[ "$candidate" == public.ecr.aws/* || "$attempt" == 3 ]]; then break; fi
+      sleep "$((attempt * 30))"
     fi
-    echo "Caddy registry rate limited; retry $((attempt + 1))/3" >&2
-    sleep "$((attempt * 30))"
-  fi
+  done
 done
+test "$pulled" = 1
+docker run --pull never --rm --entrypoint caddy "$caddy_image" version | grep -E '^v2\.10\.2([[:space:]]|$)'
 # Use the actual production Caddyfile with a disposable HTTP-only site address.
 # The private admin port is loopback-only in CI; no public admin route.
 docker run --pull never -d --name moon-ci-gateway --network moon-ci-otp --ip 172.30.88.10 \
