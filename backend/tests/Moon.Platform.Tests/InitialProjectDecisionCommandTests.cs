@@ -717,9 +717,9 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 var owningView = await ProjectLifecyclePanelEndpoints.ReadStartupAsync(project.Id, authorCaller, uploadContext, writer, default);
                 Assert.Contains(Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(owningView).Value).Reports,
                     item => item.Stage == 1 && item.CanSubmit);
-                var submitted = await ProjectLifecyclePanelEndpoints.SubmitReportAsync(project.Id, submit, authorCaller,
+                var stageSubmissionResponse = await ProjectLifecyclePanelEndpoints.SubmitReportAsync(project.Id, submit, authorCaller,
                     uploadContext, writer, default);
-                Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(submitted).StatusCode);
+                Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(stageSubmissionResponse).StatusCode);
 
                 var reviewContext = new DefaultHttpContext { RequestServices = reviewEvidence };
                 var reviewerView = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller, reviewContext, writer, default);
