@@ -1,0 +1,80 @@
+import { useRef, useState, type FormEvent } from "react";
+import { getValidSession } from "../auth/oidc";
+
+type Props = { projectId: string; versionId: string; planDigest: string; stage: number | null;
+  revision: number; canSubmit: boolean; onComplete: () => void };
+type Receipt = { code?: string; artifact?: { identity?: { projectId?: string; approvedVersionId?: string;
+  planDigest?: string; stageSequence?: number | null }; reportId?: string; kind?: number; digest?: string } };
+const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+export function StartupReportArtifactForm({projectId,versionId,planDigest,stage,revision,canSubmit,onComplete}:Props) {
+  const [file,setFile]=useState<File>();
+  const [receipt,setReceipt]=useState<{reportId:string;digest:string}>();
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const ids=useRef<{reportId:string;commandId:string}|null>(null);
+  const inFlight=useRef(false);
+  async function upload(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if(!file||inFlight.current||receipt)return;
+    inFlight.current=true;setBusy(true);setMessage("");
+    try {
+      const session=await getValidSession();if(!session)throw Error("access");
+      ids.current??={reportId:crypto.randomUUID(),commandId:crypto.randomUUID()};
+      const reportId=ids.current.reportId;
+      const params=new URLSearchParams({approvedVersionId:versionId,planDigest});
+      if(stage!==null)params.set("stageSequence",String(stage));
+      const response=await fetch(base+`/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/report-artifacts/${reportId}?${params}`,{
+        method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${session.accessToken}`,"Content-Type":"application/octet-stream"},body:file
+      });
+      if(response.status===403)throw Error("access");
+      if(response.status===413)throw Error("size");
+      if(response.status===503)throw Error("storage");
+      if(!response.ok)throw Error("upload");
+      const data=await response.json() as Receipt;
+      const a=data.artifact;
+      if(data.code!=="stored_draft"||a?.reportId!==reportId||a.kind!==0
+        ||a.identity?.projectId!==projectId||a.identity.approvedVersionId!==versionId
+        ||a.identity.planDigest!==planDigest||a.identity.stageSequence!==stage
+        ||typeof a.digest!=="string"||!/^[0-9a-f]{64}$/.test(a.digest))throw Error("receipt");
+      setReceipt({reportId,digest:a.digest});
+    }catch(e){
+      const messages:Record<string,string>={access:"اختیار دسترسی تأیید نشد.",size:"حجم فایل بیش از حد مجاز است.",
+        storage:"ذخیره‌سازی مستندات در دسترس نیست.",receipt:"رسید ثبت فایل تأیید نشد."};
+      setMessage(messages[e instanceof Error?e.message:""]??"ثبت فایل تأیید نشد؛ برای تلاش مجدد همان فایل را نگه دارید.");
+    }finally{inFlight.current=false;setBusy(false);}
+  }
+  async function submit(){
+    if(!receipt||!canSubmit||!ids.current||inFlight.current)return;
+    inFlight.current=true;setBusy(true);setMessage("");
+    try{
+      const session=await getValidSession();if(!session)throw Error("access");
+      const response=await fetch(base+`/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/reports`,{
+        method:"POST",cache:"no-store",headers:{Authorization:`Bearer ${session.accessToken}`,"Content-Type":"application/json"},
+        body:JSON.stringify({versionId,planDigest,stage,expectedRevision:revision,commandId:ids.current.commandId,...receipt})
+      });
+      if(!response.ok)throw Error("submit");
+      const result=await response.json() as {code?:string};
+      if(result.code!=="applied")throw Error("submit");
+      onComplete();
+    }catch{setMessage("ارسال رسمی تأیید نشد. وضعیت واقعی گزارش را دوباره بررسی کنید.");}
+    finally{inFlight.current=false;setBusy(false);}
+  }
+  return <section dir="rtl">
+    <form onSubmit={upload}>
+      <label>فایل گزارش و مستندات
+        <input type="file" required disabled={busy||!!receipt} onChange={e=>{
+          setFile(e.target.files?.[0]);ids.current=null;setReceipt(undefined);setMessage("");
+        }}/>
+      </label>
+      <button type="submit" disabled={!file||busy||!!receipt}>ثبت خصوصی فایل گزارش</button>
+    </form>
+    {receipt&&<><p role="status">فایل به صورت خصوصی ذخیره شد؛ هنوز گزارش رسمی ارسال نشده است.</p>
+      <p>شناسهٔ گزارش: <bdi>{receipt.reportId}</bdi></p>
+      <p>اثر انگشت فایل: <bdi>{receipt.digest}</bdi></p>
+      {canSubmit?<button type="button" disabled={busy} onClick={()=>void submit()}>ارسال رسمی گزارش برای آینه</button>:
+        <p>ارسال رسمی تا اتصال منبع معتبر مستندات غیرفعال است.</p>}
+    </>}
+    {message&&<p role="alert">{message}</p>}
+  </section>;
+}

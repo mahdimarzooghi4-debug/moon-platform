@@ -1,11 +1,12 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
 import { ShortfallPlan } from "./ShortfallPlan";
+import { StartupReportArtifactForm } from "./StartupReportArtifactForm";
 
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
-  canSubmit: boolean; canApprove: boolean; canReject: boolean;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean;
 };
 
 type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
@@ -112,7 +113,14 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
     {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>
       {data.reports.map(report => <li key={report.stage ?? "final"}>
         {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
-        {data.reportVersionId && data.reportPlanDigest && (report.canSubmit || report.canApprove || report.canReject) &&
+        {panel === "startup" && data.reportVersionId && data.reportPlanDigest && report.canUploadArtifact &&
+          <StartupReportArtifactForm key={JSON.stringify([projectId, data.reportVersionId, data.reportPlanDigest, report.stage, report.revision])}
+            projectId={projectId} versionId={data.reportVersionId} planDigest={data.reportPlanDigest}
+            stage={report.stage} revision={report.revision} canSubmit={report.canSubmit}
+            onComplete={() => setAttempt(value => value + 1)} />}
+        {panel === "startup" && report.canSubmit && !report.canUploadArtifact &&
+          <p>مسیر دریافت فایل گزارش در دسترس نیست.</p>}
+        {panel === "aineh" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject) &&
           <ProjectReportForm projectId={projectId} report={report} versionId={data.reportVersionId}
             planDigest={data.reportPlanDigest} onComplete={() => setAttempt(value => value + 1)} />}
       </li>)}
@@ -123,8 +131,6 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
 function ProjectReportForm({ projectId, report, versionId, planDigest, onComplete }: {
   projectId: string; report: LifecycleReport; versionId: string; planDigest: string; onComplete: () => void;
 }) {
-  const [reportId, setReportId] = useState("");
-  const [digest, setDigest] = useState("");
   const [decision, setDecision] = useState(report.canApprove ? "approve" : "reject");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -135,17 +141,14 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
     if (busy) return;
     setBusy(true);
     setMessage("");
-    const path = report.canSubmit
-      ? `/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/reports`
-      : `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/review`;
+    const path = `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/review`;
     try {
       const session = await getValidSession();
       if (!session) throw new Error("access");
       const payload = {
         versionId, planDigest, stage: report.stage, expectedRevision: report.revision, commandId: crypto.randomUUID(),
-        ...(report.canSubmit ? { reportId: reportId.trim(), reportDigest: digest.trim().toLowerCase() }
-          : { reportId: report.reportId, reportDigest: report.reportDigest, approve: decision === "approve",
-              rejectionReason: decision === "reject" ? reason.trim() : null }),
+        reportId: report.reportId, reportDigest: report.reportDigest, approve: decision === "approve",
+        rejectionReason: decision === "reject" ? reason.trim() : null,
       };
       const response = await fetch(base + path, {
         method: "POST", cache: "no-store",
@@ -174,16 +177,6 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
   }
 
   return <form onSubmit={submit}>
-    {report.canSubmit ? <>
-      <label>شناسهٔ گزارش از سامانهٔ مستندات
-        <input dir="ltr" required value={reportId} onChange={event => setReportId(event.target.value)}
-          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" />
-      </label>
-      <label>اثر انگشت SHA-256 گزارش
-        <input dir="ltr" required value={digest} onChange={event => setDigest(event.target.value)}
-          pattern="[0-9a-fA-F]{64}" maxLength={64} />
-      </label>
-    </> : <>
       <p>شناسهٔ گزارش <bdi>{report.reportId}</bdi></p>
       <label>نتیجهٔ بررسی
         <select value={decision} onChange={event => setDecision(event.target.value)}>
@@ -193,9 +186,8 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
       </label>
       {decision === "reject" && <label>دلیل رد<textarea required maxLength={4000} value={reason}
         onChange={event => setReason(event.target.value)} /></label>}
-    </>}
-    <button type="submit" disabled={busy || (!report.canSubmit && (!report.reportId || !report.reportDigest))}>
-      {busy ? "در حال بررسی…" : report.canSubmit ? "ارسال گزارش" : "ثبت نتیجهٔ بررسی"}
+    <button type="submit" disabled={busy || !report.reportId || !report.reportDigest}>
+      {busy ? "در حال بررسی…" : "ثبت نتیجهٔ بررسی"}
     </button>
     {message && <p role="alert">{message}</p>}
   </form>;

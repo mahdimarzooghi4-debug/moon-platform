@@ -11,7 +11,7 @@ using Moon.Platform.Api.Modules.Execution;
 namespace Moon.Platform.Api.Modules.Projects;
 
 public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revision = 0, Guid? ReportId = null,
-    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false);
+    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false);
 public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId);
 public sealed record ProjectReportReview(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
@@ -56,7 +56,7 @@ public static class ProjectLifecyclePanelEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await new ScopedCapabilityService(db).AuthorizeStartupReportAsync(caller, projectId, ct))
             return Results.Forbid();
-        return await ReadAsync(db, projectId, true, caller, Admission<IRecordedReportAdmission>(context) is not null, false, false, PublicationEnabled(context), ct);
+        return await ReadAsync(db, projectId, true, caller, Admission<IRecordedReportAdmission>(context) is not null, false, false, PublicationEnabled(context), ct, ArtifactIntakeAvailable(context));
     }
 
     public static async Task<IResult> ReadAinehAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context,
@@ -119,6 +119,10 @@ public static class ProjectLifecyclePanelEndpoints
             input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason),
             SystemRoles.ProductOwner, caller, context, db, ct);
 
+    private static bool ArtifactIntakeAvailable(HttpContext context) =>
+        Admission<IReportArtifactStore>(context) is not null
+        && Admission<ReportArtifactIntakeOptions>(context) is { MaxBytes: > 0 };
+
     private static bool PublicationEnabled(HttpContext context) =>
         context.RequestServices?.GetService<IConfiguration>()?.GetValue<bool>("Projects:AutomaticPublicationEnabled") == true;
 
@@ -177,7 +181,7 @@ public static class ProjectLifecyclePanelEndpoints
         && await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct);
 
     private static async Task<IResult> ReadAsync(MoonDbContext db, Guid projectId, bool includeDraft,
-        ClaimsPrincipal caller, bool admissionAvailable, bool startAdmissionAvailable, bool stopAdmissionAvailable, bool publicationEnabled, CancellationToken ct)
+        ClaimsPrincipal caller, bool admissionAvailable, bool startAdmissionAvailable, bool stopAdmissionAvailable, bool publicationEnabled, CancellationToken ct, bool artifactIntakeAvailable = false)
     {
         var project = await (
             from p in db.Projects.AsNoTracking()
@@ -253,11 +257,16 @@ public static class ProjectLifecyclePanelEndpoints
                     var pendingReview = reportState.State == ApprovedReportingBoundary.Submitted;
                     var canSubmit = reportActionsAvailable && includeDraft
                         && (reportState.State == ApprovedReportingBoundary.Empty || reportState.State == ApprovedReportingBoundary.Rejected);
+                    var canUpload = artifactIntakeAvailable && includeDraft && state == "started"
+                        && executionVersion.LockedAtUtc is not null && project.Status == ProjectStatuses.Published
+                        && project.PublishedAtUtc is not null && started.Length == 1
+                        && RecordedReportCommands.MatchesStart(started[0], identity)
+                        && (reportState.State == ApprovedReportingBoundary.Empty || reportState.State == ApprovedReportingBoundary.Rejected);
                     var canApprove = pendingReview && (stage is null ? reviewFinal : approveStage);
                     var canReject = pendingReview && (stage is null ? reviewFinal : rejectStage);
                     reports.Add(new(stage, reportState.State, reportState.Revision,
                         canApprove || canReject ? reportState.ReportId : null,
-                        canApprove || canReject ? reportState.ReportDigest : null, canSubmit, canApprove, canReject));
+                        canApprove || canReject ? reportState.ReportDigest : null, canSubmit, canApprove, canReject, canUpload));
                 }
                 catch (Exception e) when (e is InvalidOperationException or JsonException or OverflowException)
                 {
@@ -305,7 +314,7 @@ public static class ProjectLifecyclePanelEndpoints
         return Results.Ok(new ProjectLifecycleView(projectId, executionVersion?.Title ?? version.Title, state, funding, receiver?.Name,
             started.Length == 1 ? started[0].OccurredAtUtc : null, stopped.Length == 1 ? stopped[0].OccurredAtUtc : null,
             completed.Length == 1 ? completed[0].OccurredAtUtc : null, reports,
-            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? executionVersion?.Id : null,
-            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? plan?.PlanDigest : null, executionActions, publication, publication == "published" ? project.PublishedAtUtc : null));
+            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject || x.CanUploadArtifact) ? executionVersion?.Id : null,
+            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject || x.CanUploadArtifact) ? plan?.PlanDigest : null, executionActions, publication, publication == "published" ? project.PublishedAtUtc : null));
     }
 }

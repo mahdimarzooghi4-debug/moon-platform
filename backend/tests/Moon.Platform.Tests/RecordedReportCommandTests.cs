@@ -72,6 +72,18 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.NotNull(stored.Artifact);
             Assert.Equal(bytes,await store.ReadVerifiedAsync(stored.Artifact!));
             Assert.Equal(stored,(await intake.StoreAsync(Caller(author),identity,submit.ReportId,bytes)));
+            // A real storage adapter enables staging independently of report admission.
+            var services=new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IReportArtifactStore>(services,store);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services,new ReportArtifactIntakeOptions(1024));
+            await using var provider=Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+            var context=new Microsoft.AspNetCore.Http.DefaultHttpContext {RequestServices=provider};
+            var viewResult=await ProjectLifecyclePanelEndpoints.ReadStartupAsync(project.Id,Caller(author),context,db,default);
+            var view=Assert.IsType<ProjectLifecycleView>(((Microsoft.AspNetCore.Http.IValueHttpResult)viewResult).Value);
+            Assert.Equal(version.Id,view.ReportVersionId);
+            Assert.Equal(digest,view.ReportPlanDigest);
+            Assert.All(view.Reports,row=>{Assert.True(row.CanUploadArtifact);Assert.False(row.CanSubmit);});
+            Assert.Equal(2,view.Reports.Count);
             Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.recorded"||a.Action=="execution.report.publication_requested"));
         }
         finally { if(Directory.Exists(root))Directory.Delete(root,true); }
