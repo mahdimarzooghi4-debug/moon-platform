@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import { getValidSession } from "../auth/oidc";
+import { CorrectionRequest, correctionLabel } from "./FinancialCorrections";
 
 type Project = { projectId: string; title: string; status: string; assignedAtUtc: string };
 type Payout = { auditId: string; projectId: string; title: string; amountRial: string; paidAtUtc: string;
-  isAdvance: boolean; stageSequence: number | null };
+  isAdvance: boolean; stageSequence: number | null; correctionStatus: string; canRequestCorrection: boolean };
 type StoppedProject = { projectId: string; title: string; stoppedAtUtc: string; reconciliationStatus: string;
   shareCount: number | null; recordedReturns: number | null; recordedTransfers: number | null };
 type ActivityPage = { items: (Project | Payout | StoppedProject)[]; hasNextPage: boolean };
@@ -69,7 +70,7 @@ export function OrganizationProjectActivity({ organizationId, section }: {
         <thead><tr><th scope="col">پروژه</th>
           <th scope="col">{payouts ? "زمان پرداخت" : stopped ? "زمان توقف" : "زمان انتساب"}</th>
           <th scope="col">{payouts ? "نوع پرداخت" : stopped ? "وضعیت تطبیق منابع" : "وضعیت پروژه"}</th>
-          {payouts && <th scope="col">مبلغ ثبت اولیه</th>}
+          {payouts && <><th scope="col">مبلغ ثبت اولیه</th><th scope="col">وضعیت اصلاح</th></>}
           {stopped && <th scope="col">سهم‌ها و اقدامات ثبت‌شده</th>}
         </tr></thead>
         <tbody>{data.items.map(row => "auditId" in row ? <tr key={row.auditId}>
@@ -78,6 +79,8 @@ export function OrganizationProjectActivity({ organizationId, section }: {
           <td>{row.isAdvance ? "پیش‌پرداخت" : row.stageSequence === null
             ? "پرداخت پروژه" : `پرداخت مرحلهٔ ${number.format(row.stageSequence)}`}</td>
           <td>{number.format(BigInt(row.amountRial))} ریال</td>
+          <td>{correctionLabel(row.correctionStatus)}{row.canRequestCorrection && <CorrectionRequest organizationId={organizationId}
+            projectId={row.projectId} recordId={row.auditId} kind="PAYOUT" amountRial={row.amountRial} onComplete={() => setAttempt(x => x + 1)} />}</td>
         </tr> : "stoppedAtUtc" in row ? <tr key={row.projectId}>
           <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
           <td>{date.format(new Date(row.stoppedAtUtc))}</td>

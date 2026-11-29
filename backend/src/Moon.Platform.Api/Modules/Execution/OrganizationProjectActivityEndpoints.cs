@@ -1,3 +1,4 @@
+using Moon.Platform.Api.Modules.Funding;
 using System.Globalization;
 using System.Security.Claims;
 using System.Text.Json;
@@ -10,7 +11,7 @@ namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record OrganizationProjectEntry(Guid ProjectId, string Title, string Status, DateTimeOffset AssignedAtUtc);
 public sealed record OrganizationPayoutEntry(Guid AuditId, Guid ProjectId, string Title, string AmountRial,
-    DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence);
+    DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence, string CorrectionStatus = "none", bool CanRequestCorrection = false);
 public sealed record OrganizationStoppedEntry(Guid ProjectId, string Title, DateTimeOffset StoppedAtUtc,
     string ReconciliationStatus, int? ShareCount, int? RecordedReturns, int? RecordedTransfers);
 public sealed record OrganizationActivityPage<T>(IReadOnlyList<T> Items, bool HasNextPage);
@@ -83,6 +84,8 @@ public static class OrganizationProjectActivityEndpoints
             PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.payout.record", ct);
         if (!auth.Allowed) return Results.Forbid();
 
+        var canRequest = FinancialCorrectionPanelEndpoints.Admission(context) is not null && (await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.correction.request", ct)).Allowed;
         var organizationKey = organizationId.ToString("D");
         var rows = await (
             from row in db.AuditEvents.AsNoTracking()
@@ -109,13 +112,22 @@ public static class OrganizationProjectActivityEndpoints
         var versionIds = payments.Select(x => x.Payment.Identity.VersionId).Distinct().ToArray();
         var versions = await db.ProjectVersions.AsNoTracking().Where(x => versionIds.Contains(x.Id))
             .Select(x => new { x.Id, x.ProjectId, x.Title }).ToDictionaryAsync(x => x.Id, ct);
+        var correctionKeys = payments.Select(x => DirectFinancialCorrection.Payout + ":" + x.AuditId.ToString("D")).ToArray();
+        var correctionRows = await db.AuditEvents.AsNoTracking().Where(x => x.OrganizationId == organizationKey
+            && x.SubjectType == "direct_financial_correction" && correctionKeys.Contains(x.SubjectId)
+            && (x.Action == DirectFinancialCorrection.RequestAction || x.Action == DirectFinancialCorrection.ApprovalAction))
+            .Select(x => new { x.SubjectId, x.ProjectId, x.Action }).ToListAsync(ct);
         var items = new List<OrganizationPayoutEntry>(payments.Count);
         foreach (var (auditId, payment) in payments)
         {
             if (!versions.TryGetValue(payment.Identity.VersionId, out var version) || version.ProjectId != payment.Identity.ProjectId)
                 return Results.Conflict(new { code = "payout_history_unverified" });
+            var corrections = correctionRows.Where(x => x.ProjectId == version.ProjectId.ToString("D")
+                && x.SubjectId == DirectFinancialCorrection.Payout + ":" + auditId.ToString("D")).Select(x => x.Action).ToArray();
+            var correctionStatus = corrections.Contains(DirectFinancialCorrection.ApprovalAction) ? "approved"
+                : corrections.Contains(DirectFinancialCorrection.RequestAction) ? "pending" : "none";
             items.Add(new(auditId, version.ProjectId, version.Title, payment.AmountRial.ToString(CultureInfo.InvariantCulture),
-                payment.PaidAtUtc, payment.AdvanceAuditId.HasValue, payment.StageSequence));
+                payment.PaidAtUtc, payment.AdvanceAuditId.HasValue, payment.StageSequence, correctionStatus, canRequest && correctionStatus == "none"));
         }
         return Results.Ok(new OrganizationActivityPage<OrganizationPayoutEntry>(items, rows.Count > PageSize));
     }

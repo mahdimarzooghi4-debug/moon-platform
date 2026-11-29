@@ -7,7 +7,7 @@ using Moon.Platform.Api.Modules.Identity;
 namespace Moon.Platform.Api.Modules.Funding;
 
 public sealed record OrganizationReceiptItem(Guid ReceiptId, Guid ProjectId, string ProjectTitle, string AmountRial,
-    DateTimeOffset ReceivedAtUtc, string CorrectionStatus);
+    DateTimeOffset ReceivedAtUtc, string CorrectionStatus, bool CanRequestCorrection = false);
 
 public sealed record OrganizationReceiptPage(IReadOnlyList<OrganizationReceiptItem> Items, bool HasNextPage);
 
@@ -32,6 +32,8 @@ public static class OrganizationReceiptEndpoints
         if (!authority.Allowed)
             return Results.Forbid();
 
+        var canRequest = FinancialCorrectionPanelEndpoints.Admission(context) is not null && (await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.correction.request", ct)).Allowed;
         var matches = await (
             from receipt in db.DirectFundingReceipts.AsNoTracking()
             join association in db.ProjectReceivingOrganizations.AsNoTracking() on receipt.ProjectId equals association.ProjectId
@@ -60,7 +62,7 @@ public static class OrganizationReceiptEndpoints
                 ? events.Contains(DirectFinancialCorrection.ApprovalAction) ? "approved" : "pending"
                 : "none";
             return new OrganizationReceiptItem(x.Id, x.ProjectId, x.Title,
-                x.AmountRial.ToString(CultureInfo.InvariantCulture), x.ReceivedAtUtc, status);
+                x.AmountRial.ToString(CultureInfo.InvariantCulture), x.ReceivedAtUtc, status, canRequest && status == "none");
         }).ToArray();
         return Results.Ok(new OrganizationReceiptPage(items, matches.Count > PageSize));
     }

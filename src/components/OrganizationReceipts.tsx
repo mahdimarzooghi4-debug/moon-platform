@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import { getValidSession } from "../auth/oidc";
+import { CorrectionRequest, correctionLabel } from "./FinancialCorrections";
 
 type Receipt = { receiptId: string; projectId: string; projectTitle: string; amountRial: string;
-  receivedAtUtc: string; correctionStatus: string };
+  receivedAtUtc: string; correctionStatus: string; canRequestCorrection: boolean };
 type ReceiptPage = { items: Receipt[]; hasNextPage: boolean };
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -50,8 +51,10 @@ export function OrganizationReceipts({ organizationId }: { organizationId: strin
           <td>{receipt.projectTitle || <bdi>{receipt.projectId}</bdi>}</td>
           <td>{currency.format(BigInt(receipt.amountRial))} ریال</td>
           <td>{date.format(new Date(receipt.receivedAtUtc))}</td>
-          <td>{receipt.correctionStatus === "approved" ? "اصلاح تأییدشده"
-            : receipt.correctionStatus === "pending" ? "اصلاح در انتظار تأیید" : "بدون اصلاح"}</td>
+          <td>{correctionLabel(receipt.correctionStatus)}
+            {receipt.canRequestCorrection && <CorrectionRequest organizationId={organizationId} projectId={receipt.projectId}
+              recordId={receipt.receiptId} kind="RECEIPT" amountRial={receipt.amountRial} onComplete={() => setAttempt(x => x + 1)} />}
+          </td>
         </tr>)}</tbody>
       </table>
     </div> : <p>رسیدی برای نمایش وجود ندارد.</p>}

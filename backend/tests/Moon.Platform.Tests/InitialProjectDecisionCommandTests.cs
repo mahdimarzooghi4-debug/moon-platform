@@ -886,7 +886,22 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal("organization_correction_authority_required",(await RequestCorrection(moonCaller,requestCorrection)).Code);
             Assert.Equal("correction_baseline_changed",(await RequestCorrection(officerCaller,requestCorrection with {ExpectedAmountRial=99})).Code);
             Assert.Equal("correction_evidence_unverified",(await RequestCorrection(officerCaller,requestCorrection,false)).Code);
-            var correction=await RequestCorrection(officerCaller,requestCorrection);
+            var panelInput=new SubmitPanelCorrection(project.Id,DirectFinancialCorrection.Receipt,receipt.Id,"100001","100000",
+                requestCorrection.Reason,requestCorrection.EvidenceId,requestCorrection.CommandId);
+            using var absentCorrectionServices=new ServiceCollection().BuildServiceProvider();
+            using var correctionServices=new ServiceCollection().AddSingleton<IDirectCorrectionAdmission>(new CorrectionFixture(true)).BuildServiceProvider();
+            await using var correctionWriter=Db();
+            var missingEvidence=await FinancialCorrectionPanelEndpoints.SubmitAsync(association.RegisteredOrganizationId,panelInput,officerCaller,
+                new DefaultHttpContext{RequestServices=absentCorrectionServices},correctionWriter,default);
+            Assert.Equal(503,Assert.IsAssignableFrom<IStatusCodeHttpResult>(missingEvidence).StatusCode);
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await FinancialCorrectionPanelEndpoints.SubmitAsync(
+                Guid.NewGuid(),panelInput,officerCaller,new DefaultHttpContext{RequestServices=correctionServices},correctionWriter,default));
+            var badAmount=await FinancialCorrectionPanelEndpoints.SubmitAsync(association.RegisteredOrganizationId,
+                panelInput with {CorrectedAmountRial="100000.5"},officerCaller,new DefaultHttpContext{RequestServices=correctionServices},correctionWriter,default);
+            Assert.Equal(400,Assert.IsAssignableFrom<IStatusCodeHttpResult>(badAmount).StatusCode);
+            var submittedCorrection=await FinancialCorrectionPanelEndpoints.SubmitAsync(association.RegisteredOrganizationId,panelInput,officerCaller,
+                new DefaultHttpContext{RequestServices=correctionServices},correctionWriter,default);
+            var correction=Assert.IsType<FinancialCorrectionResult>(Assert.IsAssignableFrom<IValueHttpResult>(submittedCorrection).Value);
             Assert.Equal("requested",correction.Code);
             Assert.Equal("correction_already_recorded",(await RequestCorrection(officerCaller,requestCorrection)).Code);
             async Task<FinancialCorrectionProjectionResult> ProjectCorrection(Guid organizationId)
@@ -905,7 +920,30 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal("moon_correction_authority_required",(await ApproveCorrection(officerCaller,approveCorrection)).Code);
             Assert.Equal("correction_request_changed",(await ApproveCorrection(moonCaller,approveCorrection with {RequestAuditId=Guid.NewGuid()})).Code);
             Assert.Equal("correction_evidence_unverified",(await ApproveCorrection(moonCaller,approveCorrection,false)).Code);
-            var approvedCorrection = await ApproveCorrection(moonCaller,approveCorrection);
+            var pendingPanel=await FinancialCorrectionPanelEndpoints.MoonAsync(project.Id,1,moonCaller,
+                new DefaultHttpContext{RequestServices=correctionServices},correctionWriter,default);
+            var pendingCorrection=Assert.Single(Assert.IsType<CorrectionPanelPage>(Assert.IsAssignableFrom<IValueHttpResult>(pendingPanel).Value).Items);
+            Assert.Equal("pending",pendingCorrection.Status);
+            Assert.True(pendingCorrection.CanApprove);
+            Assert.Equal("100001",pendingCorrection.OriginalAmountRial);
+            Assert.Equal("100000",pendingCorrection.CorrectedAmountRial);
+            var disabledPanel=await FinancialCorrectionPanelEndpoints.MoonAsync(project.Id,1,moonCaller,
+                new DefaultHttpContext{RequestServices=absentCorrectionServices},correctionWriter,default);
+            Assert.False(Assert.Single(Assert.IsType<CorrectionPanelPage>(Assert.IsAssignableFrom<IValueHttpResult>(disabledPanel).Value).Items).CanApprove);
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await FinancialCorrectionPanelEndpoints.MoonAsync(project.Id,1,
+                officerCaller,new DefaultHttpContext{RequestServices=correctionServices},correctionWriter,default));
+            var confirmation=new ConfirmPanelCorrection(approveCorrection.RequestAuditId,approveCorrection.CommandId);
+            var noApprovalEvidence=await FinancialCorrectionPanelEndpoints.ConfirmAsync(project.Id,confirmation,moonCaller,
+                new DefaultHttpContext{RequestServices=absentCorrectionServices},correctionWriter,default);
+            Assert.Equal(503,Assert.IsAssignableFrom<IStatusCodeHttpResult>(noApprovalEvidence).StatusCode);
+            var approvedResponse=await FinancialCorrectionPanelEndpoints.ConfirmAsync(project.Id,confirmation,moonCaller,
+                new DefaultHttpContext{RequestServices=correctionServices},correctionWriter,default);
+            var approvedCorrection=Assert.IsType<FinancialCorrectionResult>(Assert.IsAssignableFrom<IValueHttpResult>(approvedResponse).Value);
+            var organizationCorrections=await FinancialCorrectionPanelEndpoints.OrganizationAsync(association.RegisteredOrganizationId,1,officerCaller,
+                new DefaultHttpContext(),correctionWriter,default);
+            var approvedPanel=Assert.Single(Assert.IsType<CorrectionPanelPage>(Assert.IsAssignableFrom<IValueHttpResult>(organizationCorrections).Value).Items);
+            Assert.Equal("approved",approvedPanel.Status);
+            Assert.False(approvedPanel.CanApprove);
             Assert.Equal("approved", approvedCorrection.Code);
             var projection = await ProjectCorrection(association.RegisteredOrganizationId);
             Assert.Equal("projected", projection.Code);
