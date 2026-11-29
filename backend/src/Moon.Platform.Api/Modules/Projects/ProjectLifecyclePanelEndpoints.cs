@@ -184,7 +184,7 @@ public static class ProjectLifecyclePanelEndpoints
                     v.ProjectId == projectId && v.Id == approvedVersionId, ct);
                 if (version is null) return Results.Conflict(new { code = "approved_plan_changed" });
                 var plan = CompleteProjectPlan.BuildReview(version);
-                var approvedStages = await FinalReportEvidenceManifest.GetApprovedStagesAsync(identity, plan, db, store, ct);
+                var approvedStages = await FinalReportEvidenceManifest.GetApprovedStagesAsync(identity, version, db, store, ct);
                 var manifestBytes = await store.ReadVerifiedAsync(new(identity, reportId, ReportArtifactKind.FinalReportEvidenceManifest, manifestDigest), ct);
                 var recorded = JsonSerializer.Deserialize<FinalReportEvidenceManifest>(manifestBytes);
                 if (recorded is null || approvedStages is null || !recorded.Matches(identity, reportId, reportDigest, revision, approvedStages))

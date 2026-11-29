@@ -35,7 +35,7 @@ public sealed class StoredReportDraftAdmission(IReportArtifactStore store) : IRe
                 if (version is null || !version.IsLocked || version.LockedAtUtc is null) return null;
                 var plan = CompleteProjectPlan.BuildReview(version);
                 if (!plan.StructurallyComplete || plan.PlanDigest != command.Identity.PlanDigest) return null;
-                var manifest = await FinalReportEvidenceManifest.CreateAsync(command, plan, db, store, subject, ct);
+                var manifest = await FinalReportEvidenceManifest.CreateAsync(command, version, db, store, subject, ct);
                 if (manifest is null) return null;
                 foreach (var digest in manifest.AttachmentDigests)
                     await store.ReadVerifiedAsync(new(command.Identity, command.ReportId, ReportArtifactKind.FinalReportEvidence, digest), ct);

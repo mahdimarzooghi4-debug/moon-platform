@@ -22,14 +22,15 @@ public sealed record FinalReportEvidenceManifest(ReportIdentity Identity, Guid R
     public const string ReferencePrefix = "final-evidence-sha256:";
 
     public static async Task<FinalReportEvidenceManifest?> CreateAsync(RecordReportCommand command,
-        CompleteProjectPlan plan, MoonDbContext db, IReportArtifactStore store, string subject, CancellationToken ct)
+        ProjectVersion version, MoonDbContext db, IReportArtifactStore store, string subject, CancellationToken ct)
     {
+        var plan = CompleteProjectPlan.BuildReview(version);
         var input = command.FinalReportEvidence;
         if (command.Kind != ApprovedReportingBoundary.Submitted || command.Identity.StageSequence is not null
             || command.ReportId == Guid.Empty || !ApprovedReportingBoundary.ValidDigest(command.ReportDigest)
             || command.ExpectedRevision < 0 || command.ExpectedRevision == int.MaxValue || input is null
             || !ValidInput(input) || string.IsNullOrWhiteSpace(subject)) return null;
-        var approved = await GetApprovedStagesAsync(command.Identity, plan, db, store, ct);
+        var approved = await GetApprovedStagesAsync(command.Identity, version, db, store, ct);
         if (approved is null) return null;
         return new(command.Identity, command.ReportId, command.ReportDigest, command.ExpectedRevision + 1, subject,
             approved, input.OutcomesSummary.Trim(), input.KpiSummary.Trim(), input.SocialEffectsSummary.Trim(),
@@ -47,10 +48,11 @@ public sealed record FinalReportEvidenceManifest(ReportIdentity Identity, Guid R
             OperationalSummary,FinancialSummary,EvidenceSummary,ReportContainsEvidence,AttachmentDigests));
 
     public static async Task<FinalReportApprovedStageReference[]?> GetApprovedStagesAsync(ReportIdentity finalIdentity,
-        CompleteProjectPlan plan, MoonDbContext db, IReportArtifactStore store, CancellationToken ct)
+        ProjectVersion version, MoonDbContext db, IReportArtifactStore store, CancellationToken ct)
     {
         try
         {
+            var plan = CompleteProjectPlan.BuildReview(version);
             if (!ApprovedReportingBoundary.ValidIdentity(finalIdentity) || finalIdentity.StageSequence is not null
                 || !plan.StructurallyComplete || plan.PlanDigest != finalIdentity.PlanDigest || plan.Stages is null
                 || plan.Stages.Count == 0 || plan.Stages.Select(s=>s.Number).Distinct().Count()!=plan.Stages.Count)

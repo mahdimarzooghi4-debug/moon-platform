@@ -43,7 +43,7 @@ public sealed class StartupReportArtifactIntake(MoonDbContext db, IReportArtifac
         if (kind == ReportArtifactKind.FinalReportEvidence)
         {
             if (identity.StageSequence is not null) return new("invalid_report_artifact");
-            if (await FinalReportEvidenceManifest.GetApprovedStagesAsync(identity, plan, db, store, ct) is null)
+            if (await FinalReportEvidenceManifest.GetApprovedStagesAsync(identity, version, db, store, ct) is null)
                 return new("all_approved_stages_must_be_complete");
         }
         var projectKey = project.Id.ToString();

@@ -250,7 +250,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var finalEvidenceInput=new FinalReportEvidenceSubmission("Reviewed outcomes","Reviewed KPIs","Reviewed social effects",
             "Compared with approved plan","Operational summary","Financial summary","Evidence summary",false,[finalAttachmentDigest]);
         var finalCommand=final with {FinalReportEvidence=finalEvidenceInput};
-        var finalManifest=await FinalReportEvidenceManifest.CreateAsync(finalCommand,CompleteProjectPlan.BuildReview(version),
+        var finalManifest=await FinalReportEvidenceManifest.CreateAsync(finalCommand,version,
             db,store,author.ExternalSubject,default);
         Assert.NotNull(finalManifest);
         Assert.Equal(new[]{1},finalManifest!.ApprovedStages.Select(x=>x.StageSequence));
