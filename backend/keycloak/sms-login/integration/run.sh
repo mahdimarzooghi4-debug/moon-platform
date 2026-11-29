@@ -26,12 +26,21 @@ docker build -t moon-platform/keycloak:ci-browser "$root"
 docker network create --subnet 172.30.88.0/24 moon-ci-otp >/dev/null
 docker run -d --name moon-ci-pg --network moon-ci-otp -e POSTGRES_USER=moonci \
   -e POSTGRES_PASSWORD=ci-only-db -e POSTGRES_DB=keycloak postgres:18 >/dev/null
+# The init-only PostgreSQL server does not accept TCP connections.
+postgres_ready=0
 for i in $(seq 1 60); do
-  if docker exec moon-ci-pg pg_isready -U moonci -d keycloak >/dev/null 2>&1; then break; fi
+  if docker exec -e PGPASSWORD=ci-only-db moon-ci-pg psql -h 127.0.0.1 -U moonci -d keycloak -v ON_ERROR_STOP=1 -Atc 'SELECT 1' >/dev/null 2>&1; then
+    postgres_ready=1
+    break
+  fi
   sleep 1
 done
-docker exec moon-ci-pg createdb -U moonci otp
-docker exec -i moon-ci-pg psql -U moonci -d otp -v ON_ERROR_STOP=1 < "$root/schema.sql"
+if [[ "$postgres_ready" != 1 ]]; then
+  echo 'PostgreSQL did not become ready on TCP' >&2
+  exit 1
+fi
+docker exec -e PGPASSWORD=ci-only-db moon-ci-pg createdb -h 127.0.0.1 -U moonci otp
+docker exec -i -e PGPASSWORD=ci-only-db moon-ci-pg psql -h 127.0.0.1 -U moonci -d otp -v ON_ERROR_STOP=1 < "$root/schema.sql"
 docker run -d --name moon-ci-sms --network moon-ci-otp --network-alias api.sms.ir \
   -p 127.0.0.1:18443:443 -v "$fixture:/fixture:ro" python:3.13-alpine \
   python /fixture/mock_sms.py >/dev/null
