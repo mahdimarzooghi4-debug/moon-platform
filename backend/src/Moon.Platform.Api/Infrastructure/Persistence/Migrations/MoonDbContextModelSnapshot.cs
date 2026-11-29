@@ -1418,6 +1418,31 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("users", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.DelegatedCapabilityEvent", b =>
+                {
+                    b.Property<Guid>("Id").HasColumnType("uuid");
+                    b.Property<string>("ScopeKey").IsRequired().HasMaxLength(60).HasColumnType("character varying(60)");
+                    b.Property<Guid?>("OrganizationId").HasColumnType("uuid");
+                    b.Property<Guid>("TargetUserId").HasColumnType("uuid");
+                    b.Property<string>("TargetSubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("Operation").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+                    b.Property<int>("Revision").HasColumnType("integer");
+                    b.Property<Guid?>("PreviousEventId").HasColumnType("uuid");
+                    b.Property<string>("Kind").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+                    b.Property<Guid>("ActorAcceptanceEventId").HasColumnType("uuid");
+                    b.Property<string>("ActorSubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("CorrelationId").IsRequired().HasMaxLength(128).HasColumnType("character varying(128)");
+                    b.Property<DateTimeOffset>("OccurredAtUtc").HasColumnType("timestamp with time zone");
+                    b.HasKey("Id");
+                    b.HasIndex("OrganizationId");
+                    b.HasIndex("TargetUserId");
+                    b.HasIndex("PreviousEventId");
+                    b.HasIndex("ActorAcceptanceEventId");
+                    b.HasIndex("CorrelationId").IsUnique();
+                    b.HasIndex("ScopeKey", "TargetUserId", "Operation", "Revision").IsUnique();
+                    b.ToTable("delegated_capability_events", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.PrincipalDesignationEvent", b =>
                 {
                     b.Property<Guid>("Id").HasColumnType("uuid");
@@ -1950,6 +1975,18 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("PaymentId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.DelegatedCapabilityEvent", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.Organization", null)
+                        .WithMany().HasForeignKey("OrganizationId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.DelegatedCapabilityEvent", null)
+                        .WithMany().HasForeignKey("PreviousEventId").OnDelete(DeleteBehavior.Restrict);
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.AppUser", null)
+                        .WithMany().HasForeignKey("TargetUserId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.PrincipalDesignationEvent", null)
+                        .WithMany().HasForeignKey("ActorAcceptanceEventId").OnDelete(DeleteBehavior.Restrict).IsRequired();
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.PrincipalDesignationEvent", b =>
