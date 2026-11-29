@@ -107,6 +107,7 @@ const AdminSupportPage = lazy(() => import("../features/admin-panel/support-requ
 const AdminContentManagementPage = lazy(() => import("../features/admin-panel/content"));
 const AdminSettingsPage = lazy(() => import("../features/admin-panel/settings"));
 const AdminAccessPolicyPage = lazy(() => import("../features/admin-panel/access-policy"));
+const PrincipalAppointmentsPage = lazy(() => import("../features/admin-panel/principal-appointments"));
 
 const CreativeHouseDashboardPage = lazy(() => import("../panels/creative-house"));
 const CreativeHouseStartupEvaluationsPage = lazy(() => import("../panels/creative-house/startup-evaluations/LiveStartupEvaluations"));
@@ -283,6 +284,7 @@ export function AppRouter() {
         <Route path="/panel/admin/support-requests" element={lazyElement(AdminSupportPage)} />
         <Route path="/panel/admin/content" element={lazyElement(AdminContentManagementPage)} />
         <Route path="/panel/admin/settings/access-policy" element={lazyElement(AdminAccessPolicyPage)} />
+        <Route path="/panel/admin/settings/principal-appointments" element={lazyElement(PrincipalAppointmentsPage)} />
         <Route path="/panel/admin/settings" element={lazyElement(AdminSettingsPage)} />
 
         <Route path="/panel/creative-house" element={lazyElement(CreativeHouseDashboardPage)} />

@@ -74,7 +74,8 @@ public sealed class PrincipalDesignationCommands(MoonDbContext db, IPrincipalCom
         {
             var moon = await ReadState("moon", null, ct);
             if (moon.State != PrincipalDesignationHistory.Accepted || moon.RecordedSubject != proof.ActorSubject
-                || moon.RecordedUserId is not Guid actorId || !await ActiveIdentity(actorId, proof.ActorSubject, ct))
+                || moon.RecordedUserId is not Guid actorId || !await ActiveIdentity(actorId, proof.ActorSubject, ct)
+                || !(await new ScopedCapabilityService(db).AuthorizeAsync(caller,"moon",null,PrincipalCapabilityBoundary.ManageSubordinateAccess,ct)).Allowed)
                 return new("moon_principal_required");
         }
         if (command.Operation == PrincipalDesignationOperations.Accept

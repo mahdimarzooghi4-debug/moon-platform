@@ -43,6 +43,7 @@ export default function AdminAccessPolicy() {
 
         <section className="admin-form-actions admin-access-actions">
           <Link className="admin-users-button" to="/panel/admin/settings">بازگشت تنظیمات</Link>
+          <Link className="admin-users-button" to="/panel/admin/settings/principal-appointments">انتصاب مدیران آینه و سازمان‌ها</Link>
           <p className="admin-form-actions-note">سیاست‌های دسترسی این صفحه فقط برای مرور مدیریتی نمایش داده می‌شوند و ویرایش policy در Backend انجام می‌شود.</p>
         </section>
       </main>

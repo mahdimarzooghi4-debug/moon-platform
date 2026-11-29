@@ -1,0 +1,47 @@
+using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
+using Microsoft.EntityFrameworkCore;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Identity;
+using Xunit;
+
+namespace Moon.Platform.Tests;
+
+public sealed class PrincipalAppointmentEndpointsTests : IAsyncLifetime
+{
+    private readonly string connection=TestPostgresDatabase.CreateConnectionString();
+    private MoonDbContext Db()=>new(new DbContextOptionsBuilder<MoonDbContext>().UseNpgsql(connection).Options);
+    public async Task InitializeAsync(){await using var db=Db();await db.Database.MigrateAsync();}
+    public async Task DisposeAsync(){await using var db=Db();await TestPostgresDatabase.DeleteAsync(db);}
+    private sealed class Eligibility(string? subject):IPrincipalAppointmentEligibility
+    {
+        public Task<bool> CanAppointAsync(string s,string role,CancellationToken ct)=>Task.FromResult(s==subject&&role==SystemRoles.ProductOwner);
+    }
+    private static ClaimsPrincipal Caller(AppUser u,string role=SystemRoles.SystemAdmin)=>new(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",role)],"fixture"));
+    [Fact]
+    public async Task AppointmentOnlyForAcceptedMoonPrincipalAndVacancyDoesNotGrantAuthority()
+    {
+        await using var db=Db();
+        var moon=new AppUser{ExternalSubject="fixture-moon"};
+        var target=new AppUser{ExternalSubject="fixture-aineh"};
+        var outsider=new AppUser{ExternalSubject="fixture-outsider"};
+        var house=new Organization{Name="Fixture house",Type="creative_house"};
+        db.Users.AddRange(moon,target,outsider);db.Organizations.Add(house);
+        db.Memberships.Add(new Membership{UserId=target.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
+        await db.SaveChangesAsync();
+        var cmd=new PrincipalAppointmentInput(target.Id,0,Guid.NewGuid());
+        var yes=new Eligibility(target.ExternalSubject);var no=new Eligibility(null);
+        var http=new DefaultHttpContext();
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(moon),http,db,yes,default));
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,moon);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(outsider),http,db,yes,default));
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(moon),http,db,no,default));
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(moon),http,db,yes,default)).StatusCode);
+        var view=Assert.IsType<PrincipalPositionView>(Assert.IsAssignableFrom<IValueHttpResult>(await PrincipalAppointmentEndpoints.ReadAsync(house.Id,1,Caller(moon),http,db,default)).Value);
+        Assert.Equal(PrincipalDesignationHistory.Pending,view.State);Assert.Equal(1,view.Revision);Assert.Equal(target.Id,view.RecordedUserId);
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd with{ExpectedRevision=1,CommandId=Guid.NewGuid()},Caller(moon),http,db,yes,default)).StatusCode);
+        await using(var tx=await db.Database.BeginTransactionAsync())
+            Assert.False((await new ScopedCapabilityService(db).AuthorizeAsync(Caller(target,SystemRoles.ProductOwner),"aineh",house.Id,"project.stop")).Allowed);
+        Assert.Equal(1,await db.PrincipalDesignationEvents.CountAsync(x=>x.ScopeKey=="aineh"));
+    }
+}

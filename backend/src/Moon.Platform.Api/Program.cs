@@ -311,6 +311,7 @@ app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
 app.MapPanelDelegationEndpoints();
 app.MapMoonDelegationEndpoints();
+app.MapPrincipalAppointmentEndpoints();
 app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
