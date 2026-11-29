@@ -8,11 +8,11 @@ using Moon.Platform.Api.Infrastructure.Persistence;
 namespace Moon.Platform.Api.Modules.Execution;
 
 // Development adapter. Approval requires explicit human findings and privacy confirmation;
-// bytes alone never establish performance. Final-report approval is not supported.
+// bytes alone never establish performance. Development-only registration.
 public sealed class StoredReportDraftAdmission(IReportArtifactStore store) : IRecordedReportAdmission
 {
     public bool Supports(string kind) => kind is ApprovedReportingBoundary.Submitted or ApprovedReportingBoundary.Rejected or ApprovedReportingBoundary.Approved;
-    public bool SupportsApproval(int? stage) => stage is > 0;
+    public bool SupportsApproval(int? stage) => stage is null or > 0;
 
     public async Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller, RecordReportCommand command,
         MoonDbContext db, CancellationToken ct)
@@ -26,7 +26,9 @@ public sealed class StoredReportDraftAdmission(IReportArtifactStore store) : IRe
             await store.ReadVerifiedAsync(new(command.Identity, command.ReportId,
                 ReportArtifactKind.PrivateReport, command.ReportDigest), ct);
             if (command.Kind == ApprovedReportingBoundary.Approved)
-                return await VerifyStageApprovalAsync(command, db, subject, ct);
+                return command.Identity.StageSequence is null
+                    ? await FinalReportReview.VerifyApprovalAsync(command, db, store, subject, ct)
+                    : await VerifyStageApprovalAsync(command, db, subject, ct);
             if (command.Kind == ApprovedReportingBoundary.Submitted && command.Identity.StageSequence is null)
             {
                 if (command.FinalReportEvidence is null) return null;

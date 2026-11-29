@@ -8,7 +8,7 @@ type EvidenceManifest = { identity:{projectId:string;approvedVersionId:string;pl
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
-  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean; stageTerms?:StageTerms; evidenceManifestDigest?:string; canRecordStageFindings?:boolean;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean; stageTerms?:StageTerms; evidenceManifestDigest?:string; canRecordStageFindings?:boolean; canRecordFinalFindings?:boolean;
 };
 
 type ExecutionActions = { versionId: string; planDigest: string; associationId: string; canStart: boolean; canStop: boolean };
@@ -171,8 +171,35 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
   const [evidence,setEvidence]=useState<EvidenceManifest>();
   const [findings,setFindings]=useState({evidenceComplete:"",obligationsFulfilled:"",kpisAchieved:"",evidenceFinding:"",obligationFinding:"",kpiFinding:""});
   const [findingReceipt,setFindingReceipt]=useState("");
+  const finalAxes=[["outcomes","نتایج و دستاوردها"],["kpis","شاخص‌های عملکرد"],["socialEffects","اثرات اجتماعی"],
+    ["planComparison","مقایسه با طرح مصوب"],["operationalSummary","جمع‌بندی اجرایی"],["financialSummary","جمع‌بندی مالی"],
+    ["evidence","شواهد و مستندات"]] as const;
+  const [finalFindings,setFinalFindings]=useState<Record<string,{reviewed:string;rationale:string}>>({});
+  const finalReady=!!evidence&&finalAxes.every(([key])=>!!finalFindings[key]?.reviewed&&!!finalFindings[key]?.rationale.trim());
+  async function recordFinalFindings(){
+    if(busy||!finalReady||!report.canRecordFinalFindings||!report.reportId||!report.reportDigest||!report.evidenceManifestDigest||report.stage!==null)return;
+    setBusy(true);setMessage("");setFindingReceipt("");setHumanApproval(false);
+    try{
+      const session=await getValidSession();if(!session)throw Error("access");
+      const commandId=crypto.randomUUID();
+      const response=await fetch(base+`/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(report.reportId)}/final-findings`,{
+        method:"POST",cache:"no-store",headers:{"Content-Type":"application/json",Authorization:`Bearer ${session.accessToken}`},
+        body:JSON.stringify({versionId,planDigest,reportDigest:report.reportDigest,expectedRevision:report.revision,
+          manifestDigest:report.evidenceManifestDigest,commandId,findings:Object.fromEntries(finalAxes.map(([key])=>[key,
+            {reviewed:finalFindings[key].reviewed==="yes",rationale:finalFindings[key].rationale.trim()}]))})
+      });
+      if(!response.ok)throw Error("findings");
+      const result=await response.json();
+      if(result.identity?.projectId!==projectId||result.identity.approvedVersionId!==versionId||result.identity.planDigest!==planDigest
+        ||result.identity.stageSequence!==null||result.reportId!==report.reportId||result.reportDigest!==report.reportDigest
+        ||result.revision!==report.revision||result.manifestDigest!==report.evidenceManifestDigest||result.findingId!==commandId)throw Error("receipt");
+      setFindingReceipt(commandId);
+    }catch{setMessage("ثبت ارزیابی گزارش نهایی تأیید نشد.");}
+    finally{setBusy(false);}
+  }
   const approvalReady=!!findingReceipt&&!!publicDigest&&!!publicDraftCommandId&&privacyReviewed&&humanApproval
-    &&findings.evidenceComplete==="yes"&&findings.obligationsFulfilled==="yes"&&findings.kpisAchieved==="yes";
+    &&(report.stage===null?finalAxes.every(([key])=>finalFindings[key]?.reviewed==="yes")
+      :findings.evidenceComplete==="yes"&&findings.obligationsFulfilled==="yes"&&findings.kpisAchieved==="yes");
   const findingReady=!!evidence&&!!report.evidenceManifestDigest&&!!findings.evidenceComplete&&!!findings.obligationsFulfilled&&!!findings.kpisAchieved
     &&!!findings.evidenceFinding.trim()&&!!findings.obligationFinding.trim()&&!!findings.kpiFinding.trim();
   async function recordFindings(){
@@ -238,7 +265,8 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
         versionId, planDigest, stage: report.stage, expectedRevision: report.revision, commandId: crypto.randomUUID(),
         reportId: report.reportId, reportDigest: report.reportDigest, approve: decision === "approve",
         rejectionReason: decision === "reject" ? reason.trim() : null,
-        stageApproval: decision==="approve"?{findingId:findingReceipt,publicDraftCommandId,publicDigest,privacyReviewed,humanApproval}:null,
+        stageApproval: decision==="approve"&&report.stage!==null?{findingId:findingReceipt,publicDraftCommandId,publicDigest,privacyReviewed,humanApproval}:null,
+        finalApproval: decision==="approve"&&report.stage===null?{findingId:findingReceipt,publicDraftCommandId,publicDigest,privacyReviewed,humanApproval}:null,
       };
       const response = await fetch(base + path, {
         method: "POST", cache: "no-store",
@@ -300,6 +328,19 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
         <button type="button" disabled={busy||!findingReady||!!findingReceipt} onClick={()=>void recordFindings()}>ثبت یافته‌های کارشناسی</button>
         {findingReceipt&&<p role="status">یافته‌ها ثبت شدند؛ گزارش هنوز تأیید نشده است. <bdi>{findingReceipt}</bdi></p>}
       </fieldset>}
+      {report.canRecordFinalFindings && evidence && <fieldset><legend>ارزیابی کارشناسی گزارش جامع نهایی</legend>
+        <p>برای هر محور، نتیجه بررسی و دلیل مستند را ثبت کنید. این اقدام تسویه مالی یا خاتمه خودکار پروژه نیست.</p>
+        {finalAxes.map(([key,label])=><div key={key}>
+          <label>{label}<select disabled={busy} value={finalFindings[key]?.reviewed??""} onChange={e=>{
+            setFindingReceipt("");setHumanApproval(false);setFinalFindings(old=>({...old,[key]:{reviewed:e.target.value,rationale:old[key]?.rationale??""}}));}}>
+            <option value="">انتخاب نتیجه</option><option value="yes">بررسی و تأیید شد</option><option value="no">تأیید نشد</option>
+          </select></label>
+          <label>شرح بررسی {label}<textarea disabled={busy} maxLength={8000} value={finalFindings[key]?.rationale??""} onChange={e=>{
+            setFindingReceipt("");setHumanApproval(false);setFinalFindings(old=>({...old,[key]:{reviewed:old[key]?.reviewed??"",rationale:e.target.value}}));}}/></label>
+        </div>)}
+        <button type="button" disabled={busy||!finalReady||!!findingReceipt} onClick={()=>void recordFinalFindings()}>ثبت ارزیابی نهایی</button>
+        {findingReceipt&&<p role="status">ارزیابی ثبت شد؛ خاتمه عملیات هنوز تأیید نشده است. <bdi>{findingReceipt}</bdi></p>}
+      </fieldset>}
       {report.canPreparePublicDraft && <fieldset><legend>پیش‌نویس نسخه عمومی</legend>
         <p>متن پیشنهادی را بدون اطلاعات خصوصی تهیه کنید. ذخیره آن به معنی تأیید حریم خصوصی یا انتشار نیست.</p>
         <label>متن پیشنهادی<textarea value={publicText} disabled={busy} onChange={e=>{setPublicText(e.target.value);setPublicDigest("");setPublicDraftCommandId("");setPrivacyReviewed(false);setHumanApproval(false);}}/></label>
@@ -317,7 +358,7 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
     {decision==="approve" && report.canApprove && <fieldset><legend>تأیید نهایی انسانی</legend>
       <p>فقط یافته‌های کامل و متن عمومی ثبت‌شده همین نسخه قابل تأیید هستند.</p>
       <label><input type="checkbox" disabled={busy||!publicDigest} checked={privacyReviewed} onChange={e=>setPrivacyReviewed(e.target.checked)}/> متن عمومی ثبت‌شده را بررسی کردم؛ اطلاعات خصوصی و غیرمجاز برای انتشار ندارد.</label>
-      <label><input type="checkbox" disabled={busy||!findingReceipt} checked={humanApproval} onChange={e=>setHumanApproval(e.target.checked)}/> تحقق کامل تعهدات و شاخص‌ها و کفایت شواهد را تأیید می‌کنم.</label>
+      <label><input type="checkbox" disabled={busy||!findingReceipt} checked={humanApproval} onChange={e=>setHumanApproval(e.target.checked)}/> {report.stage===null?"گزارش جامع و خاتمه عملیات اجرایی را تأیید می‌کنم؛ این تأیید به معنی تسویه مالی نیست.":"تحقق کامل تعهدات و شاخص‌ها و کفایت شواهد را تأیید می‌کنم."}</label>
     </fieldset>}
     <button type="submit" disabled={busy || !report.reportId || !report.reportDigest || (decision==="approve"&&!approvalReady)}>
       {busy ? "در حال بررسی…" : "ثبت نتیجهٔ بررسی"}

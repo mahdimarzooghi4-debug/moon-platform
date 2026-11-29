@@ -9,8 +9,10 @@ using Moon.Platform.Api.Modules.Projects;
 namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record RecordReportCommand(ReportIdentity Identity, string Kind, Guid ReportId,
-    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null, StageEvidenceSubmission? StageEvidence = null, StageApprovalSelection? StageApproval = null, FinalReportEvidenceSubmission? FinalReportEvidence = null);
+    string ReportDigest, int ExpectedRevision, Guid CommandId, string? RejectionReason = null, StageEvidenceSubmission? StageEvidence = null, StageApprovalSelection? StageApproval = null, FinalReportEvidenceSubmission? FinalReportEvidence = null, FinalApprovalSelection? FinalApproval = null);
 public sealed record StageApprovalSelection(Guid FindingId, Guid PublicDraftCommandId, string PublicDigest,
+    bool PrivacyReviewed, bool HumanApproval);
+public sealed record FinalApprovalSelection(Guid FindingId, Guid PublicDraftCommandId, string PublicDigest,
     bool PrivacyReviewed, bool HumanApproval);
 public sealed record VerifiedReportProof(string ActorSubject, string EvidenceRef,
     string? ApprovedPublicDigest, StagePerformanceFacts? StagePerformance, FinalReportFacts? FinalReport);
@@ -42,6 +44,8 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             || command.CommandId == Guid.Empty || command.ExpectedRevision < 0
             || !ApprovedReportingBoundary.ValidDigest(command.ReportDigest)
             || command.Kind is not (ApprovedReportingBoundary.Submitted or ApprovedReportingBoundary.Approved or ApprovedReportingBoundary.Rejected))
+            return new("invalid_report_command");
+        if (command.FinalApproval is not null && (command.Kind != ApprovedReportingBoundary.Approved || identity.StageSequence is not null))
             return new("invalid_report_command");
         if (command.StageApproval is not null && (command.Kind != ApprovedReportingBoundary.Approved || identity.StageSequence is null))
             return new("invalid_report_command");

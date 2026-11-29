@@ -14,12 +14,12 @@ using Moon.Platform.Api.Modules.Execution;
 namespace Moon.Platform.Api.Modules.Projects;
 
 public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revision = 0, Guid? ReportId = null,
-    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false, ProposedStageTerms? StageTerms = null, string? EvidenceManifestDigest = null, bool CanRecordStageFindings = false);
+    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false, ProposedStageTerms? StageTerms = null, string? EvidenceManifestDigest = null, bool CanRecordStageFindings = false, bool CanRecordFinalFindings = false);
 public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId, StageEvidenceSubmission? StageEvidence = null,
     FinalReportEvidenceSubmission? FinalReportEvidence = null);
 public sealed record ProjectReportReview(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
-    string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason, StageApprovalSelection? StageApproval = null);
+    string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason, StageApprovalSelection? StageApproval = null, FinalApprovalSelection? FinalApproval = null);
 public sealed record PrepareReportPublicDraft(Guid VersionId, string PlanDigest, int? Stage, string ReportDigest,
     int ExpectedRevision, Guid CommandId, string Text);
 public sealed record PreparedReportPublicDraft(ReportIdentity Identity, Guid ReportId, string ReportDigest,
@@ -58,6 +58,8 @@ public static class ProjectLifecyclePanelEndpoints
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/start", StartAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/stop", StopAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/final-findings", RecordFinalFindingsAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/stage-findings", RecordStageFindingsAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
@@ -138,7 +140,7 @@ public static class ProjectLifecyclePanelEndpoints
         HttpContext context, MoonDbContext db, CancellationToken ct) =>
         ExecuteReportAsync(new(new(projectId, input.VersionId, input.PlanDigest, input.Stage),
             input.Approve ? ApprovedReportingBoundary.Approved : ApprovedReportingBoundary.Rejected,
-            input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason, StageApproval: input.StageApproval),
+            input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason, StageApproval: input.StageApproval, FinalApproval: input.FinalApproval),
             SystemRoles.ProductOwner, caller, context, db, ct);
 
     public static async Task<IResult> DownloadReportAsync(Guid projectId, Guid reportId, Guid approvedVersionId,
@@ -296,6 +298,65 @@ public static class ProjectLifecyclePanelEndpoints
             else
                 await new AuditWriter(db).AppendAsync(new AuditWriteRequest(subject, StageFindingsAction,
                     "approved_report", scope, correlation, OrganizationId:orgKey, ProjectId:projectKey, AfterJson:json), ct);
+            await tx.CommitAsync(ct);
+            return Results.Ok(receipt);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or InvalidDataException
+            or JsonException or InvalidOperationException or OverflowException)
+        {
+            return EvidenceUnavailable("report_evidence_unavailable");
+        }
+    }
+
+    public static async Task<IResult> RecordFinalFindingsAsync(Guid projectId, Guid reportId, RecordFinalFindings input,
+        ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var identity = new ReportIdentity(projectId, input.VersionId, input.PlanDigest, null);
+        if (!ApprovedReportingBoundary.ValidIdentity(identity) || reportId == Guid.Empty || input.CommandId == Guid.Empty
+            || input.ExpectedRevision < 1 || !ApprovedReportingBoundary.ValidDigest(input.ReportDigest)
+            || !ApprovedReportingBoundary.ValidDigest(input.ManifestDigest) || input.Findings?.Valid() != true)
+            return Results.BadRequest(new { code = "invalid_final_findings" });
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await new ScopedCapabilityService(db).AuthorizeAinehAsync(caller, "project.final_report.approve", ct))
+            return Results.Forbid();
+        var store = Admission<IReportArtifactStore>(context);
+        if (store is null || !ArtifactIntakeAvailable(context)) return EvidenceUnavailable("report_evidence_unavailable");
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+        var viewResult = await ReadAsync(db, projectId, false, caller, Admission<IRecordedReportAdmission>(context),
+            false, false, PublicationEnabled(context), ct, ArtifactIntakeAvailable(context));
+        if (viewResult is not IValueHttpResult { Value: ProjectLifecycleView view }
+            || view.ReportVersionId != input.VersionId || view.ReportPlanDigest != input.PlanDigest
+            || !view.Reports.Any(x=>x.Stage==null && x.CanRecordFinalFindings && x.Revision==input.ExpectedRevision
+                && x.ReportId==reportId && x.ReportDigest==input.ReportDigest && x.EvidenceManifestDigest==input.ManifestDigest))
+            return Results.Conflict(new { code = "report_revision_changed" });
+        var subject = caller.FindFirstValue("sub")!;
+        var correlation = input.CommandId.ToString("D");
+        try
+        {
+            var verified = await FinalReportReview.VerifySubmissionAsync(identity, reportId, input.ReportDigest, input.ExpectedRevision, db, store, ct);
+            if (verified is null || verified.ManifestDigest != input.ManifestDigest)
+                return Results.Conflict(new { code = "final_report_evidence_unavailable" });
+            var receipt = new FinalFindingsReceipt(identity, reportId, input.ReportDigest, input.ExpectedRevision,
+                verified.Submission.EventId, input.ManifestDigest, input.CommandId, subject, input.Findings);
+            var scope = projectId.ToString("D") + ":final";
+            var projectKey = projectId.ToString("D");
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({"moon.report-command:" + correlation}, 0))", ct);
+            var existing = await db.AuditEvents.AsNoTracking().Where(a=>a.CorrelationId==correlation).Take(2).ToListAsync(ct);
+            if (existing.Count != 0)
+            {
+                if (existing.Count != 1 || existing[0].Action != FinalReportReview.FindingsAction || existing[0].ActorSubject != subject
+                    || existing[0].SubjectType != "approved_report" || existing[0].SubjectId != scope
+                    || existing[0].OrganizationId != verified.OrganizationKey || existing[0].ProjectId != projectKey
+                    || JsonSerializer.Deserialize<FinalFindingsReceipt>(existing[0].AfterJson ?? "null") != receipt)
+                    return Results.Conflict(new { code = "command_already_recorded" });
+            }
+            else
+                await new AuditWriter(db).AppendAsync(new AuditWriteRequest(subject, FinalReportReview.FindingsAction,
+                    "approved_report", scope, correlation, OrganizationId:verified.OrganizationKey, ProjectId:projectKey,
+                    AfterJson:JsonSerializer.Serialize(receipt)), ct);
             await tx.CommitAsync(ct);
             return Results.Ok(receipt);
         }
@@ -532,14 +593,15 @@ public static class ProjectLifecyclePanelEndpoints
                         ? submitted.EvidenceRef[manifestPrefix.Length..] : null;
                     var terms = stage is int stageNumber ? plan.Stages.Single(x=>x.Number==stageNumber) : null;
                     if (admission is StoredReportDraftAdmission)
-                        canApprove = canApprove && canPrepare && terms?.RequiredEvidence is not null
+                        canApprove = canApprove && canPrepare && (stage is null || terms?.RequiredEvidence is not null)
                             && ApprovedReportingBoundary.ValidDigest(manifestDigest);
                     reports.Add(new(stage, reportState.State, reportState.Revision,
                         canApprove || canReject || canDownload ? reportState.ReportId : null,
                         canApprove || canReject || canDownload ? reportState.ReportDigest : null, canSubmit, canApprove, canReject, canUpload, canDownload,
                         includeDraft && reportState.State == ApprovedReportingBoundary.Rejected ? events.MaxBy(e=>e.Revision)?.RejectionReason : null, canPrepare, terms,
                         canDownload && ApprovedReportingBoundary.ValidDigest(manifestDigest) ? manifestDigest : null,
-                        canPrepare && stage is not null && terms?.RequiredEvidence is not null && ApprovedReportingBoundary.ValidDigest(manifestDigest)));
+                        canPrepare && stage is not null && terms?.RequiredEvidence is not null && ApprovedReportingBoundary.ValidDigest(manifestDigest),
+                        canPrepare && stage is null && ApprovedReportingBoundary.ValidDigest(manifestDigest)));
                 }
                 catch (Exception e) when (e is InvalidOperationException or JsonException or OverflowException)
                 {

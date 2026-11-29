@@ -129,7 +129,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal("Evidence for KPI",manifest.RequiredEvidence);
         Assert.Equal(attachmentDigest,Assert.Single(manifest.AttachmentDigests));
         Assert.True(actualAdmission.SupportsApproval(1));
-        Assert.False(actualAdmission.SupportsApproval(null));
+        Assert.True(actualAdmission.SupportsApproval(null));
         var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence",StageEvidence=null};
         Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
@@ -200,6 +200,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             new FinalReportFacts([1],[1],true,true,true,true,true,true,true,true,true,true,false));
         Assert.Equal("all_approved_stages_must_be_complete",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);
         Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.operational_closed"));
+        Assert.Equal("applied",(await Run(final with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Fixture premature report"},
+            reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
         var correctedBytes=System.Text.Encoding.UTF8.GetBytes("corrected test report and evidence");
         var correction=submit with {ReportId=Guid.NewGuid(),ReportDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(correctedBytes)),
             ExpectedRevision=2,CommandId=Guid.NewGuid(),StageEvidence=new("Corrected observed result",true,[])};
@@ -242,6 +244,10 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Single(results,x=>x.Code=="applied");
         Assert.Single(results,x=>x.Code=="report_revision_changed");
         var finalIdentity=identity with {StageSequence=null};
+        var finalBytes=System.Text.Encoding.UTF8.GetBytes("actual comprehensive final report");
+        final=final with {ReportId=Guid.NewGuid(),ReportDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(finalBytes)),
+            ExpectedRevision=2,CommandId=Guid.NewGuid()};
+        Assert.Equal("stored_draft",(await new StartupReportArtifactIntake(db,store).StoreAsync(authorCaller,finalIdentity,final.ReportId,finalBytes)).Code);
         var finalAttachment=System.Text.Encoding.UTF8.GetBytes("final report supporting evidence");
         var finalAttachmentDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(finalAttachment));
         var finalAttachmentStored=await new StartupReportArtifactIntake(db,store).StoreAsync(authorCaller,finalIdentity,final.ReportId,
@@ -250,17 +256,58 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var finalEvidenceInput=new FinalReportEvidenceSubmission("Reviewed outcomes","Reviewed KPIs","Reviewed social effects",
             "Compared with approved plan","Operational summary","Financial summary","Evidence summary",false,[finalAttachmentDigest]);
         var finalCommand=final with {FinalReportEvidence=finalEvidenceInput};
-        var finalManifest=await FinalReportEvidenceManifest.CreateAsync(finalCommand,version,
-            db,store,author.ExternalSubject,default);
-        Assert.NotNull(finalManifest);
-        Assert.Equal(new[]{1},finalManifest!.ApprovedStages.Select(x=>x.StageSequence));
+        Assert.Equal("report_evidence_not_verified",(await RunActual(finalCommand with {FinalReportEvidence=null},author,SystemRoles.Startup)).Code);
+        Assert.Equal("applied",(await RunActual(finalCommand,author,SystemRoles.Startup)).Code);
+        var finalRows=await db.AuditEvents.AsNoTracking().Where(a=>a.Action=="execution.report.recorded"&&a.SubjectId==project.Id.ToString()+":final").ToListAsync();
+        var finalEvent=finalRows.Select(a=>JsonSerializer.Deserialize<ApprovedReportEvent>(a.AfterJson!)!).Single(e=>e.Revision==3);
+        var finalManifestDigest=finalEvent.EvidenceRef[FinalReportEvidenceManifest.ReferencePrefix.Length..];
+        var finalManifest=JsonSerializer.Deserialize<FinalReportEvidenceManifest>(await store.ReadVerifiedAsync(
+            new(finalIdentity,final.ReportId,ReportArtifactKind.FinalReportEvidenceManifest,finalManifestDigest)))!;
+        Assert.Equal(new[]{1},finalManifest.ApprovedStages.Select(x=>x.StageSequence));
         Assert.Equal(finalAttachmentDigest,Assert.Single(finalManifest.AttachmentDigests));
-        var finalManifestBytes=JsonSerializer.SerializeToUtf8Bytes(finalManifest);
-        var finalManifestDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(finalManifestBytes));
-        await store.PutAsync(new(finalIdentity,final.ReportId,ReportArtifactKind.FinalReportEvidenceManifest,finalManifestDigest),finalManifestBytes);
-        Assert.Equal(finalManifestBytes,await store.ReadVerifiedAsync(new(finalIdentity,final.ReportId,ReportArtifactKind.FinalReportEvidenceManifest,finalManifestDigest)));
-        Assert.Equal("applied",(await Run(finalApproval,reviewer,SystemRoles.ProductOwner,finalProof)).Code);
-        Assert.Equal(6,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
+        finalApproval=final with {Kind="APPROVED",ExpectedRevision=3,CommandId=Guid.NewGuid()};
+        Assert.Equal("report_evidence_not_verified",(await RunActual(finalApproval,reviewer,SystemRoles.ProductOwner)).Code);
+        {
+            var services=new Microsoft.Extensions.DependencyInjection.ServiceCollection();
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IReportArtifactStore>(services,store);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IRecordedReportAdmission>(services,actualAdmission);
+            Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton(services,new ReportArtifactIntakeOptions(1024));
+            await using var provider=Microsoft.Extensions.DependencyInjection.ServiceCollectionContainerBuilderExtensions.BuildServiceProvider(services);
+            var context=new Microsoft.AspNetCore.Http.DefaultHttpContext {RequestServices=provider};
+            var reviewerCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),
+                new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+            var yes=new FinalReviewFinding(true,"Fixture reviewed evidence");
+            var finding=new RecordFinalFindings(version.Id,digest,final.ReportDigest,3,finalManifestDigest,Guid.NewGuid(),
+                new(yes,yes,yes,yes,yes,yes,yes));
+            async Task<Microsoft.AspNetCore.Http.IResult> Findings(RecordFinalFindings input,ClaimsPrincipal actor)
+            {
+                await using var writer=Db();
+                return await ProjectLifecyclePanelEndpoints.RecordFinalFindingsAsync(project.Id,final.ReportId,input,actor,context,writer,default);
+            }
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Findings(finding,authorCaller));
+            Assert.Equal(400,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Findings(finding with {Findings=finding.Findings with {Evidence=new(null,"Unknown")}},reviewerCaller)).StatusCode);
+            Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Findings(finding with {ExpectedRevision=2},reviewerCaller)).StatusCode);
+            var negative=finding with {CommandId=Guid.NewGuid(),Findings=finding.Findings with {Evidence=new(false,"Evidence insufficient")}};
+            Assert.IsType<FinalFindingsReceipt>(((Microsoft.AspNetCore.Http.IValueHttpResult)await Findings(negative,reviewerCaller)).Value);
+            var draft=new PrepareReportPublicDraft(version.Id,digest,null,final.ReportDigest,3,Guid.NewGuid(),"Reviewed final public text");
+            PreparedReportPublicDraft publicReceipt;
+            await using(var writer=Db())
+                publicReceipt=Assert.IsType<PreparedReportPublicDraft>(((Microsoft.AspNetCore.Http.IValueHttpResult)await ProjectLifecyclePanelEndpoints.PreparePublicDraftAsync(
+                    project.Id,final.ReportId,draft,reviewerCaller,context,writer,default)).Value);
+            var negativeSelection=new FinalApprovalSelection(negative.CommandId,draft.CommandId,publicReceipt.PublicDigest,true,true);
+            Assert.Equal("report_evidence_not_verified",(await RunActual(finalApproval with {FinalApproval=negativeSelection},reviewer,SystemRoles.ProductOwner)).Code);
+            var receipt=Assert.IsType<FinalFindingsReceipt>(((Microsoft.AspNetCore.Http.IValueHttpResult)await Findings(finding,reviewerCaller)).Value);
+            Assert.Equal(finalEvent.EventId,receipt.SubmissionEventId);
+            Assert.Equal(receipt,((Microsoft.AspNetCore.Http.IValueHttpResult)await Findings(finding,reviewerCaller)).Value);
+            Assert.Equal(409,((Microsoft.AspNetCore.Http.IStatusCodeHttpResult)await Findings(finding with {Findings=finding.Findings with {Evidence=new(false,"Different")}},reviewerCaller)).StatusCode);
+            var selection=new FinalApprovalSelection(finding.CommandId,draft.CommandId,publicReceipt.PublicDigest,true,true);
+            Assert.Equal("report_evidence_not_verified",(await RunActual(finalApproval with {FinalApproval=selection with {PrivacyReviewed=false}},reviewer,SystemRoles.ProductOwner)).Code);
+            Assert.Equal("report_evidence_not_verified",(await RunActual(finalApproval with {FinalApproval=selection with {PublicDigest=new string('f',64)}},reviewer,SystemRoles.ProductOwner)).Code);
+            Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.operational_closed"));
+            finalApproval=finalApproval with {FinalApproval=selection};
+        }
+        Assert.Equal("applied",(await RunActual(finalApproval,reviewer,SystemRoles.ProductOwner)).Code);
+        Assert.Equal(8,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.recorded"));
         Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.publication_requested"));
         Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.operational_closed"));
         Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.published"));
