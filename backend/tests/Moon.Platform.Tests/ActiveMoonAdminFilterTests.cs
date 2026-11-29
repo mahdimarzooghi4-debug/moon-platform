@@ -120,6 +120,28 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
     }
 
     [Fact]
+    public async Task PendingAppointmentDoesNotGrantLegacyAdminAccess()
+    {
+        await using var db = Db();
+        var pending = new AppUser { ExternalSubject = "fixture-pending-principal" };
+        db.Users.Add(pending);
+        await db.SaveChangesAsync();
+        db.PrincipalDesignationEvents.Add(new PrincipalDesignationEvent
+        {
+            ScopeKey = "moon", Revision = 1, Kind = PrincipalDesignationKinds.Appointed,
+            TargetUserId = pending.Id, TargetSubject = pending.ExternalSubject,
+            ActorSubject = "fixture-platform-owner", EvidenceRef = "fixture-owner-appointment",
+            CorrelationId = Guid.NewGuid().ToString("D"), OccurredAtUtc = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+
+        var result = await new ActiveMoonAdminFilter().InvokeAsync(
+            new Invocation(Http(db, Caller(pending.ExternalSubject))),
+            _ => ValueTask.FromResult<object?>(Results.Ok()));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(result);
+    }
+
+    [Fact]
     public async Task AcceptedIdentityWithoutRequiredKeycloakRoleIsDenied()
     {
         await using var db = Db();
