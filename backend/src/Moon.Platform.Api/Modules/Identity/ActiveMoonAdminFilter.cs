@@ -1,3 +1,4 @@
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Moon.Platform.Api.Infrastructure.Persistence;
 
@@ -14,7 +15,10 @@ public sealed class ActiveMoonAdminFilter : IEndpointFilter
         http.Response.Headers.CacheControl = "no-store";
         var db = http.RequestServices.GetRequiredService<MoonDbContext>();
         await using var transaction = await db.Database.BeginTransactionAsync(
-            System.Data.IsolationLevel.RepeatableRead, http.RequestAborted);
+            System.Data.IsolationLevel.ReadCommitted, http.RequestAborted);
+        // PostgreSQL REPEATABLE READ could pin a snapshot before the advisory
+        // lock finishes waiting. READ COMMITTED observes committed revocation
+        // in the authorization queries issued after the lock is acquired.
         var authorization = await new ScopedCapabilityService(db).AuthorizeAsync(
             http.User, "moon", null, PrincipalCapabilityBoundary.ManageSubordinateAccess, http.RequestAborted);
         if (!authorization.Allowed)

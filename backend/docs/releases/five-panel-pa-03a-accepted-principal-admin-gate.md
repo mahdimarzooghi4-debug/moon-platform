@@ -13,9 +13,9 @@ The gate requires an authenticated active database identity, the existing Keyclo
 
 ## Revocation and transaction semantics
 
-The filter starts a PostgreSQL REPEATABLE READ transaction and calls the existing `ScopedCapabilityService` with the nondelegable `identity.subordinate_access.manage` operation. This is intentionally a principal-only admission check; it does not invent a delegated operation mapping for legacy endpoints.
+The filter starts a PostgreSQL READ COMMITTED transaction and calls the existing `ScopedCapabilityService` with the nondelegable `identity.subordinate_access.manage` operation. This is intentionally a principal-only admission check; it does not invent a delegated operation mapping for legacy endpoints.
 
-The Moon principal advisory transaction lock remains held for the full endpoint execution. Appointment, replacement, and revocation use the same lock namespace, so a principal transition serializes with an already-admitted legacy admin request. After revocation commits, subsequent requests fail closed.
+The Moon principal advisory transaction lock remains held for the full endpoint execution. Appointment, replacement, and revocation use the same lock namespace, so a principal transition serializes with an already-admitted legacy admin request. After revocation commits, subsequent requests fail closed. READ COMMITTED is required here: a REPEATABLE READ snapshot acquired by the lock query before waiting could retain obsolete principal history even after a competing revocation commits. Read models invoked under the filter use the ambient READ COMMITTED transaction; their independent invocation retains REPEATABLE READ.
 
 Existing handlers that opened their own transactions now reuse the ambient request transaction. Direct invocation outside the filter retains their original transaction behavior. The dashboard, Aineh inventory and project oversight read models preserve REPEATABLE READ when invoked independently.
 
@@ -29,4 +29,6 @@ Existing handlers that opened their own transactions now reuse the ambient reque
 
 ## Verification
 
-PostgreSQL integration tests cover role-only denial, accepted-principal admission, lock/transaction continuity through the endpoint, post-revocation denial, and rejection when the Keycloak role is absent.
+PostgreSQL integration tests cover role-only denial, accepted-principal admission, lock/transaction continuity through the endpoint, post-revocation denial, a real blocked advisory-lock waiter that must see the committed revocation, and rejection when the Keycloak role is absent.
+
+CI correction: restore the EF Core relational extension import and use the framework DefaultEndpointFilterInvocationContext instead of a custom test subclass. Exact-head CI pending. Full legacy route capability mapping, external account provisioning atomicity and operational owner configuration remain outside this correction.
