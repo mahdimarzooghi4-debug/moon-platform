@@ -89,7 +89,9 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT pg_advisory_xact_lock(hashtextextended({"moon.direct-receipt-command:"+cmd.CommandId.ToString("D")},0))",ct);
         if(await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.CommandId==cmd.CommandId,ct))
             return new("receipt_command_already_recorded");
-        if(await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.TransactionFingerprint==proof.TransactionFingerprint,ct))
+        if(await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.TransactionFingerprint==proof.TransactionFingerprint,ct)
+            ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.Action==Moon.Platform.Api.Modules.Execution.DirectExecutionPayments.PaymentAction
+                &&x.SubjectType=="execution_bank_transaction"&&x.SubjectId==proof.TransactionFingerprint,ct))
             return new("bank_transaction_already_recorded");
         var receipt=new DirectFundingReceipt
         {

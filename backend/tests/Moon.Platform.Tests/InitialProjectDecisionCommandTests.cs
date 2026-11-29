@@ -61,6 +61,19 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             MoonDbContext db,CancellationToken ct)=>Task.FromResult<ProjectStartProof?>(proof);
     }
 
+    private sealed class PaymentFixture(VerifiedAdvanceTerms? advance,VerifiedExecutionPayment? payment):IExecutionPaymentAdmission
+    {
+        public Task<VerifiedAdvanceTerms?> VerifyAdvanceAsync(ClaimsPrincipal caller,AuthorizeAdvanceCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult(advance);
+        public Task<VerifiedExecutionPayment?> VerifyPaymentAsync(ClaimsPrincipal caller,RecordExecutionPaymentCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult(payment);
+    }
+    private sealed class ReportFixture(VerifiedReportProof proof):IRecordedReportAdmission
+    {
+        public Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller,RecordReportCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult<VerifiedReportProof?>(proof);
+    }
+
     private sealed class FixedClock(DateTimeOffset now):TimeProvider
     {
         public override DateTimeOffset GetUtcNow()=>now;
@@ -94,7 +107,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 ["تاریخ پایان"]=["30"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
                 ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["30000"],
                 ["پرداخت فاز (تومان)"]=["30000"],["زمان و شرایط پرداخت فاز"]=["Terms"]},
-            ["3"]=new() {["بودجه کل پروژه (تومان)"]=["30000"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+            ["3"]=new() {["بودجه کل پروژه (تومان)"]=["30000"],["شرایط پیش‌پرداخت پروژه"]=["۵۰۰۰ تومان پس از مجوز آینه، کسر از پرداخت مرحله اول"]}
         }});
         var version = new ProjectVersion {ProjectId=project.Id,VersionNumber=1,Title="Fixture",
             CreatedBySubject="fixture-startup",ProposalDataJson=json,FundingTargetMinor=300000,FundingTargetCurrency="IRR",
@@ -348,7 +361,74 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     .ExecuteAsync(principalCaller,startCmd);
             }
             Assert.Equal("funding_closure_unverified",(await Start(startProof with {FundingClosureAuditId=Guid.NewGuid()})).Code);
-            Assert.Equal("applied",(await Start(startProof)).Code);
+            var started=await Start(startProof);
+            Assert.Equal("applied",started.Code);
+            var paymentIdentity=new ExecutionPaymentIdentity(project.Id,startCmd.ExpectedVersionId,startCmd.ExpectedPlanDigest,
+                association.AssociationId,association.RegisteredOrganizationId,started.AuthorizationAuditId!.Value);
+            var advance=new AuthorizeAdvanceCommand(paymentIdentity,Guid.NewGuid(),null,50000,Guid.NewGuid());
+            var advanceProof=new VerifiedAdvanceTerms(advance.CommandId,paymentIdentity,advance.TermId,null,50000,50000,
+                new string('e',64),"fixture-exact-advance-terms",true);
+            var officerCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
+                new Claim("roles",SystemRoles.Supervisor)],"fixture"));
+            async Task<ExecutionPaymentResult> Authorize(ClaimsPrincipal who,AuthorizeAdvanceCommand input,VerifiedAdvanceTerms? evidence)
+            {
+                await using var writer=Db();
+                return await new DirectExecutionPayments(writer,new PaymentFixture(evidence,null)).AuthorizeAdvanceAsync(who,input);
+            }
+            Assert.Equal("aineh_authority_required",(await Authorize(officerCaller,advance,advanceProof)).Code);
+            Assert.Equal("advance_terms_unverified",(await Authorize(principalCaller,advance,advanceProof with {ConditionsFulfilled=false})).Code);
+            var another=advance with {CommandId=Guid.NewGuid()};
+            var advanceResults=await Task.WhenAll(Authorize(principalCaller,advance,advanceProof),
+                Authorize(principalCaller,another,advanceProof with {CommandId=another.CommandId}));
+            var authorized=Assert.Single(advanceResults,x=>x.Code=="authorized");
+            Assert.Single(advanceResults,x=>x.Code=="advance_capacity_exceeded");
+            var pay=new RecordExecutionPaymentCommand(paymentIdentity,authorized.AuditId,null,Guid.NewGuid(),Guid.NewGuid());
+            var payProof=new VerifiedExecutionPayment(pay.CommandId,pay.EvidenceId,paymentIdentity,pay.AdvanceAuditId,null,
+                owner.Id,50000,0,bankAccount,verified.Id,DateTimeOffset.UtcNow,new string('e',64),"fixture-bank-payout",
+                "fixture-reconciled",officer.ExternalSubject);
+            async Task<ExecutionPaymentResult> Pay(ClaimsPrincipal who,RecordExecutionPaymentCommand input,VerifiedExecutionPayment? evidence)
+            {
+                await using var writer=Db();
+                return await new DirectExecutionPayments(writer,new PaymentFixture(null,evidence)).RecordAsync(who,input);
+            }
+            Assert.Equal("payout_authority_required",(await Pay(principalCaller,pay,payProof)).Code);
+            Assert.Equal("payment_evidence_unverified",(await Pay(officerCaller,pay,payProof with {StartupOrganizationId=recipient.Id})).Code);
+            Assert.Equal("advance_payment_capacity_exceeded",(await Pay(officerCaller,pay,payProof with {AmountRial=50001})).Code);
+            Assert.Equal("recorded",(await Pay(officerCaller,pay,payProof)).Code);
+            var stagePay=new RecordExecutionPaymentCommand(paymentIdentity,null,1,Guid.NewGuid(),Guid.NewGuid());
+            var stageProof=payProof with {CommandId=stagePay.CommandId,EvidenceId=stagePay.EvidenceId,
+                AdvanceAuditId=null,StageSequence=1,AmountRial=(shortfall?200010:300000)-50000,StageOffsetRial=50000,
+                TransactionFingerprint=new string('f',64),PaidAtUtc=DateTimeOffset.UtcNow};
+            Assert.Equal("stage_performance_approval_required",(await Pay(officerCaller,stagePay,stageProof)).Code);
+            if(!shortfall)
+            {
+                var startup=new AppUser{ExternalSubject="fixture-startup"};
+                db.Users.Add(startup);
+                db.Memberships.Add(new Membership{UserId=startup.Id,OrganizationId=owner.Id,RoleId=SystemRoles.StartupId});
+                await db.SaveChangesAsync();
+            }
+            var authorCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub","fixture-startup"),
+                new Claim("roles",SystemRoles.Startup)],"fixture"));
+            var report=new RecordReportCommand(new ReportIdentity(project.Id,paymentIdentity.VersionId,paymentIdentity.PlanDigest,1),
+                ApprovedReportingBoundary.Submitted,Guid.NewGuid(),new string('1',64),0,Guid.NewGuid());
+            async Task<RecordedReportResult> Report(ClaimsPrincipal who,RecordReportCommand input,VerifiedReportProof evidence)
+            {
+                await using var writer=Db();
+                return await new RecordedReportCommands(writer,new ReportFixture(evidence)).ExecuteAsync(who,input);
+            }
+            Assert.Equal("applied",(await Report(authorCaller,report,new VerifiedReportProof("fixture-startup","fixture-report",null,null,null))).Code);
+            var review=report with {Kind=ApprovedReportingBoundary.Approved,ExpectedRevision=1,CommandId=Guid.NewGuid()};
+            Assert.Equal("applied",(await Report(principalCaller,review,new VerifiedReportProof(reviewer.ExternalSubject,
+                "fixture-performance",new string('2',64),new StagePerformanceFacts(true,true,true,true,true,false,true),null))).Code);
+            stageProof=stageProof with {PaidAtUtc=DateTimeOffset.UtcNow};
+            Assert.Equal("stage_payment_capacity_exceeded",(await Pay(officerCaller,stagePay,stageProof with {AmountRial=stageProof.AmountRial+1})).Code);
+            Assert.Equal("bank_transaction_already_recorded",(await Pay(officerCaller,stagePay,stageProof with
+                {TransactionFingerprint=receipt.TransactionFingerprint})).Code);
+            Assert.Equal("recorded",(await Pay(officerCaller,stagePay,stageProof)).Code);
+            Assert.Equal(2,await db.AuditEvents.CountAsync(x=>x.Action==DirectExecutionPayments.PaymentAction));
+            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action==DirectExecutionPayments.AdvanceAction));
+            Assert.Empty(await db.Set<ExecutionDisbursement>().ToListAsync());
+            Assert.Empty(await db.LedgerJournals.ToListAsync());
             Assert.Equal("start_or_stop_already_recorded",(await Start(startProof)).Code);
             var lateCommand=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
             Assert.Equal("recorded",(await Record(lateCommand,receiptProof with {EvidenceId=lateCommand.EvidenceId,
