@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Funding;
 using Moon.Platform.Api.Modules.Identity;
@@ -9,10 +10,15 @@ using Moon.Platform.Api.Modules.Execution;
 
 namespace Moon.Platform.Api.Modules.Projects;
 
-public sealed record ProjectLifecycleReport(int? Stage, string Status);
+public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revision = 0, Guid? ReportId = null,
+    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false);
+public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
+    string ReportDigest, int ExpectedRevision, Guid CommandId);
+public sealed record ProjectReportReview(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
+    string ReportDigest, int ExpectedRevision, Guid CommandId, bool Approve, string? RejectionReason);
 public sealed record ProjectLifecycleView(Guid ProjectId, string Title, string Status, string FundingStatus, string? ReceivingOrganization,
     DateTimeOffset? StartedAtUtc, DateTimeOffset? StoppedAtUtc, DateTimeOffset? CompletedAtUtc,
-    IReadOnlyList<ProjectLifecycleReport> Reports);
+    IReadOnlyList<ProjectLifecycleReport> Reports, Guid? ReportVersionId = null, string? ReportPlanDigest = null);
 public sealed record AinehFollowupItem(Guid ProjectId, string Title, string StartupName);
 public sealed record AinehFollowupPage(IReadOnlyList<AinehFollowupItem> Items, bool HasNextPage);
 
@@ -30,6 +36,9 @@ public static class ProjectLifecyclePanelEndpoints
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}", ReadAinehAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapGet("/api/v1/creative-house/project-followup", ListAinehAsync).RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapPost("/api/v1/startup-panel/projects/{projectId:guid}/reports", SubmitReportAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/review", ReviewReportAsync)
+            .RequireAuthorization(ProjectPolicies.Publisher);
     }
 
     public static async Task<IResult> ReadStartupAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context,
@@ -39,7 +48,7 @@ public static class ProjectLifecyclePanelEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!await new ScopedCapabilityService(db).AuthorizeStartupReportAsync(caller, projectId, ct))
             return Results.Forbid();
-        return await ReadAsync(db, projectId, true, ct);
+        return await ReadAsync(db, projectId, true, caller, Admission(context) is not null, ct);
     }
 
     public static async Task<IResult> ReadAinehAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context,
@@ -48,7 +57,46 @@ public static class ProjectLifecyclePanelEndpoints
         context.Response.Headers.CacheControl = "no-store";
         await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
         if (!await CanReadAinehAsync(db, caller, ct)) return Results.Forbid();
-        return await ReadAsync(db, projectId, false, ct);
+        return await ReadAsync(db, projectId, false, caller, Admission(context) is not null, ct);
+    }
+
+    public static Task<IResult> SubmitReportAsync(Guid projectId, ProjectReportSubmission input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct) =>
+        ExecuteReportAsync(new(new(projectId, input.VersionId, input.PlanDigest, input.Stage),
+            ApprovedReportingBoundary.Submitted, input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId),
+            SystemRoles.Startup, caller, context, db, ct);
+
+    public static Task<IResult> ReviewReportAsync(Guid projectId, ProjectReportReview input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct) =>
+        ExecuteReportAsync(new(new(projectId, input.VersionId, input.PlanDigest, input.Stage),
+            input.Approve ? ApprovedReportingBoundary.Approved : ApprovedReportingBoundary.Rejected,
+            input.ReportId, input.ReportDigest, input.ExpectedRevision, input.CommandId, input.RejectionReason),
+            SystemRoles.ProductOwner, caller, context, db, ct);
+
+    private static IRecordedReportAdmission? Admission(HttpContext context)
+    {
+        var providers = context.RequestServices?.GetServices<IRecordedReportAdmission>().Take(2).ToArray();
+        return providers is { Length: 1 } ? providers[0] : null;
+    }
+
+    private static async Task<IResult> ExecuteReportAsync(RecordReportCommand command, string role, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", role)) return Results.Forbid();
+        var admission = Admission(context);
+        if (admission is null)
+            return Results.Json(new { code = "report_evidence_unavailable" }, statusCode: StatusCodes.Status503ServiceUnavailable);
+
+        var result = await new RecordedReportCommands(db, admission).ExecuteAsync(caller, command, ct);
+        var body = new { result.Code };
+        return result.Code switch
+        {
+            "applied" => Results.Ok(body),
+            "report_authority_required" => Results.Forbid(),
+            "invalid_report_command" or "invalid_rejection_reason" => Results.BadRequest(body),
+            _ => Results.Conflict(body),
+        };
     }
 
     public static async Task<IResult> ListAinehAsync(int? page, ClaimsPrincipal caller, HttpContext context,
@@ -79,7 +127,8 @@ public static class ProjectLifecyclePanelEndpoints
         && caller.FindFirstValue("sub") is { Length: > 0 } subject
         && await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct);
 
-    private static async Task<IResult> ReadAsync(MoonDbContext db, Guid projectId, bool includeDraft, CancellationToken ct)
+    private static async Task<IResult> ReadAsync(MoonDbContext db, Guid projectId, bool includeDraft,
+        ClaimsPrincipal caller, bool admissionAvailable, CancellationToken ct)
     {
         var project = await (
             from p in db.Projects.AsNoTracking()
@@ -118,6 +167,14 @@ public static class ProjectLifecyclePanelEndpoints
         var executionVersion = approvedRedesign is null ? version : await db.ProjectVersions.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ProjectId == projectId && x.Id == approvedRedesign.VersionId, ct);
         var reports = new List<ProjectLifecycleReport>();
+        var reportActionsAvailable = admissionAvailable && state == "started";
+        var scopeAuthority = new ScopedCapabilityService(db);
+        var approveStage = reportActionsAvailable && !includeDraft
+            && await scopeAuthority.AuthorizeAinehAsync(caller, "stage.performance.approve", ct);
+        var rejectStage = reportActionsAvailable && !includeDraft
+            && await scopeAuthority.AuthorizeAinehAsync(caller, "stage.report.review", ct);
+        var reviewFinal = reportActionsAvailable && !includeDraft
+            && await scopeAuthority.AuthorizeAinehAsync(caller, "project.final_report.approve", ct);
         if (redesign.Code != "ok" || executionVersion is null)
             state = "requires_review";
         var plan = executionVersion is null ? null : CompleteProjectPlan.BuildReview(executionVersion);
@@ -143,7 +200,14 @@ public static class ProjectLifecyclePanelEndpoints
                             events.Add(report);
                     }
                     var reportState = ApprovedReportingBoundary.Replay(identity, events.OrderBy(x => x.Revision));
-                    reports.Add(new(stage, reportState.State));
+                    var pendingReview = reportState.State == ApprovedReportingBoundary.Submitted;
+                    var canSubmit = reportActionsAvailable && includeDraft
+                        && (reportState.State == ApprovedReportingBoundary.Empty || reportState.State == ApprovedReportingBoundary.Rejected);
+                    var canApprove = pendingReview && (stage is null ? reviewFinal : approveStage);
+                    var canReject = pendingReview && (stage is null ? reviewFinal : rejectStage);
+                    reports.Add(new(stage, reportState.State, reportState.Revision,
+                        canApprove || canReject ? reportState.ReportId : null,
+                        canApprove || canReject ? reportState.ReportDigest : null, canSubmit, canApprove, canReject));
                 }
                 catch (Exception e) when (e is InvalidOperationException or JsonException or OverflowException)
                 {
@@ -158,6 +222,8 @@ public static class ProjectLifecyclePanelEndpoints
             select organization.Name).SingleOrDefaultAsync(ct);
         return Results.Ok(new ProjectLifecycleView(projectId, executionVersion?.Title ?? version.Title, state, funding, receiver,
             started.Length == 1 ? started[0].OccurredAtUtc : null, stopped.Length == 1 ? stopped[0].OccurredAtUtc : null,
-            completed.Length == 1 ? completed[0].OccurredAtUtc : null, reports));
+            completed.Length == 1 ? completed[0].OccurredAtUtc : null, reports,
+            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? executionVersion?.Id : null,
+            reports.Any(x => x.CanSubmit || x.CanApprove || x.CanReject) ? plan?.PlanDigest : null));
     }
 }

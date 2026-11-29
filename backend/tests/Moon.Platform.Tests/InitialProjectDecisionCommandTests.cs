@@ -699,10 +699,40 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 await using var writer=Db();
                 return await new RecordedReportCommands(writer,new ReportFixture(evidence)).ExecuteAsync(who,input);
             }
-            Assert.Equal("applied",(await Report(authorCaller,report,new VerifiedReportProof("fixture-startup","fixture-report",null,null,null))).Code);
-            var reportReview=report with {Kind=ApprovedReportingBoundary.Approved,ExpectedRevision=1,CommandId=Guid.NewGuid()};
-            Assert.Equal("applied",(await Report(principalCaller,reportReview,new VerifiedReportProof(reviewer.ExternalSubject,
-                "fixture-performance",new string('2',64),new StagePerformanceFacts(true,true,true,true,true,false,true),null))).Code);
+            using (var noReportEvidence = new ServiceCollection().BuildServiceProvider())
+            using (var uploadEvidence = new ServiceCollection().AddSingleton<IRecordedReportAdmission>(new ReportFixture(
+                new VerifiedReportProof("fixture-startup", "fixture-report", null, null, null))).BuildServiceProvider())
+            using (var reviewEvidence = new ServiceCollection().AddSingleton<IRecordedReportAdmission>(new ReportFixture(
+                new VerifiedReportProof(reviewer.ExternalSubject, "fixture-performance", new string('2',64),
+                    new StagePerformanceFacts(true,true,true,true,true,false,true), null))).BuildServiceProvider())
+            await using (var writer = Db())
+            {
+                var submit = new ProjectReportSubmission(paymentIdentity.VersionId, paymentIdentity.PlanDigest, 1,
+                    report.ReportId, report.ReportDigest, 0, report.CommandId);
+                var unavailable = await ProjectLifecyclePanelEndpoints.SubmitReportAsync(project.Id, submit, authorCaller,
+                    new DefaultHttpContext { RequestServices = noReportEvidence }, writer, default);
+                Assert.Equal(StatusCodes.Status503ServiceUnavailable, Assert.IsAssignableFrom<IStatusCodeHttpResult>(unavailable).StatusCode);
+
+                var uploadContext = new DefaultHttpContext { RequestServices = uploadEvidence };
+                var owningView = await ProjectLifecyclePanelEndpoints.ReadStartupAsync(project.Id, authorCaller, uploadContext, writer, default);
+                Assert.Contains(Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(owningView).Value).Reports,
+                    item => item.Stage == 1 && item.CanSubmit);
+                var submitted = await ProjectLifecyclePanelEndpoints.SubmitReportAsync(project.Id, submit, authorCaller,
+                    uploadContext, writer, default);
+                Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(submitted).StatusCode);
+
+                var reviewContext = new DefaultHttpContext { RequestServices = reviewEvidence };
+                var reviewerView = await ProjectLifecyclePanelEndpoints.ReadAinehAsync(project.Id, principalCaller, reviewContext, writer, default);
+                Assert.Contains(Assert.IsType<ProjectLifecycleView>(Assert.IsAssignableFrom<IValueHttpResult>(reviewerView).Value).Reports,
+                    item => item.Stage == 1 && item.CanApprove && item.Revision == 1);
+                var review = new ProjectReportReview(paymentIdentity.VersionId, paymentIdentity.PlanDigest, 1,
+                    report.ReportId, report.ReportDigest, 1, Guid.NewGuid(), true, null);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await ProjectLifecyclePanelEndpoints.ReviewReportAsync(
+                    project.Id, review, authorCaller, reviewContext, writer, default));
+                var approved = await ProjectLifecyclePanelEndpoints.ReviewReportAsync(project.Id, review, principalCaller,
+                    reviewContext, writer, default);
+                Assert.Equal(StatusCodes.Status200OK, Assert.IsAssignableFrom<IStatusCodeHttpResult>(approved).StatusCode);
+            }
             stageProof=stageProof with {PaidAtUtc=DateTimeOffset.UtcNow};
             Assert.Equal("stage_payment_capacity_exceeded",(await Pay(officerCaller,stagePay,stageProof with {AmountRial=stageProof.AmountRial+1})).Code);
             Assert.Equal("bank_transaction_already_recorded",(await Pay(officerCaller,stagePay,stageProof with

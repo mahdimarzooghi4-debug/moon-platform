@@ -1,5 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
+
+type LifecycleReport = {
+  stage: number | null; status: string; revision: number;
+  reportId?: string; reportDigest?: string;
+  canSubmit: boolean; canApprove: boolean; canReject: boolean;
+};
 
 type Lifecycle = {
   projectId: string;
@@ -10,7 +16,9 @@ type Lifecycle = {
   startedAtUtc: string | null;
   stoppedAtUtc: string | null;
   completedAtUtc: string | null;
-  reports: { stage: number | null; status: string }[];
+  reports: LifecycleReport[];
+  reportVersionId?: string;
+  reportPlanDigest?: string;
 };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -86,7 +94,91 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
     {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>
       {data.reports.map(report => <li key={report.stage ?? "final"}>
         {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
+        {data.reportVersionId && data.reportPlanDigest && (report.canSubmit || report.canApprove || report.canReject) &&
+          <ProjectReportForm projectId={projectId} report={report} versionId={data.reportVersionId}
+            planDigest={data.reportPlanDigest} onComplete={() => setAttempt(value => value + 1)} />}
       </li>)}
     </ul></>}
   </>;
+}
+
+function ProjectReportForm({ projectId, report, versionId, planDigest, onComplete }: {
+  projectId: string; report: LifecycleReport; versionId: string; planDigest: string; onComplete: () => void;
+}) {
+  const [reportId, setReportId] = useState("");
+  const [digest, setDigest] = useState("");
+  const [decision, setDecision] = useState(report.canApprove ? "approve" : "reject");
+  const [reason, setReason] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    const path = report.canSubmit
+      ? `/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/reports`
+      : `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/review`;
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error("access");
+      const payload = {
+        versionId, planDigest, stage: report.stage, expectedRevision: report.revision, commandId: crypto.randomUUID(),
+        ...(report.canSubmit ? { reportId: reportId.trim(), reportDigest: digest.trim().toLowerCase() }
+          : { reportId: report.reportId, reportDigest: report.reportDigest, approve: decision === "approve",
+              rejectionReason: decision === "reject" ? reason.trim() : null }),
+      };
+      const response = await fetch(base + path, {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify(payload),
+      });
+      if (response.status === 403) throw new Error("access");
+      if (response.status === 503) throw new Error("report_evidence_unavailable");
+      if (!response.ok) {
+        const error = await response.json() as { code?: string };
+        throw new Error(error.code ?? "failed");
+      }
+      onComplete();
+    } catch (error) {
+      const messages: Record<string, string> = {
+        access: "اختیار ثبت این اقدام تأیید نشد.",
+        report_evidence_unavailable: "منبع مستندات گزارش در دسترس نیست.",
+        report_evidence_not_verified: "مستندات گزارش تأیید نشد.",
+        approved_plan_changed: "نسخهٔ تأییدشدهٔ طرح تغییر کرده است.",
+        report_lifecycle_closed: "این پروژه در وضعیت پذیرش گزارش نیست.",
+      };
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت انجام نشد. وضعیت گزارش را دوباره بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <form onSubmit={submit}>
+    {report.canSubmit ? <>
+      <label>شناسهٔ گزارش از سامانهٔ مستندات
+        <input dir="ltr" required value={reportId} onChange={event => setReportId(event.target.value)}
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" />
+      </label>
+      <label>اثر انگشت SHA-256 گزارش
+        <input dir="ltr" required value={digest} onChange={event => setDigest(event.target.value)}
+          pattern="[0-9a-fA-F]{64}" maxLength={64} />
+      </label>
+    </> : <>
+      <p>شناسهٔ گزارش <bdi>{report.reportId}</bdi></p>
+      <label>نتیجهٔ بررسی
+        <select value={decision} onChange={event => setDecision(event.target.value)}>
+          {report.canApprove && <option value="approve">تأیید</option>}
+          {report.canReject && <option value="reject">رد</option>}
+        </select>
+      </label>
+      {decision === "reject" && <label>دلیل رد<textarea required maxLength={4000} value={reason}
+        onChange={event => setReason(event.target.value)} /></label>}
+    </>}
+    <button type="submit" disabled={busy || (!report.canSubmit && (!report.reportId || !report.reportDigest))}>
+      {busy ? "در حال بررسی…" : report.canSubmit ? "ارسال گزارش" : "ثبت نتیجهٔ بررسی"}
+    </button>
+    {message && <p role="alert">{message}</p>}
+  </form>;
 }
