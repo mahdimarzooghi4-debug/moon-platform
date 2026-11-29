@@ -35,11 +35,13 @@ public static class PanelDelegationEndpoints
     }
     private static async Task<bool> MayManage(Scope scope,ClaimsPrincipal caller,MoonDbContext db,CancellationToken ct)
         =>(await new ScopedCapabilityService(db).AuthorizeAsync(caller,scope.Key,scope.Org,PrincipalCapabilityBoundary.ManageSubordinateAccess,ct)).Allowed;
-    private static IQueryable<PanelDelegationMember> Members(Scope scope,MoonDbContext db)
+    private static IQueryable<PanelDelegationMember> Members(Scope scope,MoonDbContext db,Guid? exclude=null,Guid? target=null)
         =>from user in db.Users.AsNoTracking()
           join membership in db.Memberships.AsNoTracking() on user.Id equals membership.UserId
           join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
           where membership.OrganizationId==scope.Org&&role.Id==scope.RoleId&&role.Code==scope.RoleCode
+              &&(!exclude.HasValue||user.Id!=exclude.Value)&&(!target.HasValue||user.Id==target.Value)
+          orderby user.DisplayName,user.Id
           select new PanelDelegationMember(user.Id,user.DisplayName,user.IsActive&&membership.IsActive);
     public static async Task<IResult> ListAsync(string panel,Guid? organizationId,int? page,ClaimsPrincipal caller,HttpContext context,MoonDbContext db,CancellationToken ct)
     {
@@ -49,7 +51,7 @@ public static class PanelDelegationEndpoints
         var scope=await ResolveAsync(panel,organizationId,db,ct);
         if(scope is null||!await MayManage(scope,caller,db,ct))return Results.Forbid();
         var principal=await db.Users.AsNoTracking().Where(x=>x.ExternalSubject==caller.FindFirstValue("sub")).Select(x=>x.Id).SingleAsync(ct);
-        var rows=await Members(scope,db).Where(x=>x.UserId!=principal).OrderBy(x=>x.DisplayName).ThenBy(x=>x.UserId)
+        var rows=await Members(scope,db,exclude:principal)
             .Skip(((page??1)-1)*PageSize).Take(PageSize+1).ToListAsync(ct);
         return Results.Ok(new PanelDelegationPage(rows.Take(PageSize).ToArray(),rows.Count>PageSize,scope.Operations));
     }
@@ -64,7 +66,7 @@ public static class PanelDelegationEndpoints
         if(target is null||target.ExternalSubject==caller.FindFirstValue("sub"))return Results.NotFound();
         var history=await db.DelegatedCapabilityEvents.AsNoTracking().Where(x=>x.ScopeKey==scope.Key&&x.TargetUserId==targetUserId&&x.Operation==operation)
             .OrderBy(x=>x.Revision).ToListAsync(ct);
-        if(history.Count==0&&!await Members(scope,db).AnyAsync(x=>x.UserId==targetUserId,ct))return Results.NotFound();
+        if(history.Count==0&&!await Members(scope,db,target:targetUserId).AnyAsync(ct))return Results.NotFound();
         try
         {
             if(history.Any(x=>x.TargetSubject!=target.ExternalSubject))throw new InvalidOperationException();
