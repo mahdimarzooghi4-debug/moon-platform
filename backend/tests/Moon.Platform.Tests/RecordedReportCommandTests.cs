@@ -311,6 +311,12 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action=="execution.report.publication_requested"));
         Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.operational_closed"));
         Assert.False(await db.AuditEvents.AnyAsync(a=>a.Action=="execution.report.published"));
+        Assert.Null(await Moon.Platform.Api.Modules.Funding.IndividualReceiptContact.ResolveAsync(db,project.Id,Guid.NewGuid()));
+        await using(var contactRead=await db.Database.BeginTransactionAsync())
+        {
+            Assert.Null(await Moon.Platform.Api.Modules.Funding.IndividualReceiptContact.ResolveAsync(db,project.Id,Guid.NewGuid()));
+            await contactRead.CommitAsync();
+        }
         var publisher=new ApprovedReportPublication(db,store);
         Assert.Empty((await publisher.ReadPublicAsync(project.Id))!);
         Assert.Null(await publisher.ReadPublicAsync(Guid.NewGuid()));

@@ -136,7 +136,9 @@ public sealed class ReportSmsDispatcher(IServiceScopeFactory scopes,IConfigurati
 
     private static async Task<string?> ResolveMobileAsync(MoonDbContext db,KeycloakAccountClient accounts,ReportSmsObligation value,CancellationToken ct)
     {
-        // Individual contributor GUID mapping has no approved live identity contract.
+        // A guest has no account: read only the number recorded with actual reconciled receipts.
+        if(value.ContributorKind=="INDIVIDUAL")
+            return await IndividualReceiptContact.ResolveAsync(db,value.Identity.ProjectId,value.ContributorRef,ct);
         if(value.ContributorKind!="COMPANY")return null;
         var company=value.ContributorRef;
         var members=await (from m in db.Memberships.AsNoTracking()
