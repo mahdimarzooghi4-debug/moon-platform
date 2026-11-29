@@ -65,6 +65,12 @@ public sealed class MoonOwnerPrincipalCommands(MoonDbContext db,MoonOwnerAppoint
         new PrincipalDesignationCommands(db,new OwnerVerifier(db,binding,owner,accounts))
             .ExecuteAsync(caller,new("moon",null,PrincipalDesignationOperations.Appoint,targetId,revision,commandId),ct);
     public Task<PrincipalCommandResult> AcceptAsync(ClaimsPrincipal caller,Guid targetId,int revision,Guid commandId,CancellationToken ct=default)=>
+        AcceptPendingAsync(db,binding,sessions,caller,targetId,revision,commandId,ct);
+
+    // Acceptance is independent of the owner command transport. It can only
+    // consume an existing valid owner-bound pending appointment.
+    internal static Task<PrincipalCommandResult> AcceptPendingAsync(MoonDbContext db,MoonOwnerAppointmentBinding binding,
+        IPrincipalSessionVerifier sessions,ClaimsPrincipal caller,Guid targetId,int revision,Guid commandId,CancellationToken ct=default)=>
         new PrincipalDesignationCommands(db,new MobileVerifier(db,binding,sessions))
             .ExecuteAsync(caller,new("moon",null,PrincipalDesignationOperations.Accept,targetId,revision,commandId),ct);
 
