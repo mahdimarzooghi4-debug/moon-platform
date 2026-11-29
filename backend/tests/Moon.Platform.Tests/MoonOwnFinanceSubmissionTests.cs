@@ -33,7 +33,7 @@ public sealed class MoonOwnFinanceSubmissionTests : IAsyncLifetime
         }
         int? Code(IResult result)=>Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode;
         var caller=Caller(principal.ExternalSubject);
-        Assert.Equal(403,Code(await Record(Caller(other.ExternalSubject),cmd)));
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Record(Caller(other.ExternalSubject),cmd));
         Assert.Equal(400,Code(await Record(caller,cmd,"revenues")));
         Assert.Equal(400,Code(await Record(caller,cmd with{Amount="0.00"})));
         Assert.Equal(400,Code(await Record(caller,cmd with{EvidenceRef=""})));
