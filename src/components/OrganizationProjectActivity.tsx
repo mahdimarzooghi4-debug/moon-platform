@@ -4,7 +4,9 @@ import { getValidSession } from "../auth/oidc";
 type Project = { projectId: string; title: string; status: string; assignedAtUtc: string };
 type Payout = { auditId: string; projectId: string; title: string; amountRial: string; paidAtUtc: string;
   isAdvance: boolean; stageSequence: number | null };
-type ActivityPage = { items: (Project | Payout)[]; hasNextPage: boolean };
+type StoppedProject = { projectId: string; title: string; stoppedAtUtc: string; reconciliationStatus: string;
+  shareCount: number | null; recordedReturns: number | null; recordedTransfers: number | null };
+type ActivityPage = { items: (Project | Payout | StoppedProject)[]; hasNextPage: boolean };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const number = new Intl.NumberFormat("fa-IR");
@@ -22,11 +24,12 @@ const status: Record<string, string> = {
 
 export function OrganizationProjectActivity({ organizationId, section }: {
   organizationId: string;
-  section: "projects" | "payouts";
+  section: "projects" | "payouts" | "stopped";
 }) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
-  const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/${section}?page=${page}`;
+  const resource = section === "stopped" ? "stopped-projects" : section;
+  const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/${resource}?page=${page}`;
   const [result, setResult] = useState<{ path: string; data?: ActivityPage; error?: string }>();
 
   useEffect(() => {
@@ -59,13 +62,15 @@ export function OrganizationProjectActivity({ organizationId, section }: {
 
   const data = result.data;
   const payouts = section === "payouts";
+  const stopped = section === "stopped";
   return <>
     {data?.items.length ? <div className="overflow-x-auto">
-      <table aria-label={payouts ? "سوابق پرداخت به استارتاپ‌ها" : "پروژه‌های منتسب"}>
+      <table aria-label={payouts ? "سوابق پرداخت به استارتاپ‌ها" : stopped ? "پروژه‌های متوقف‌شده" : "پروژه‌های منتسب"}>
         <thead><tr><th scope="col">پروژه</th>
-          <th scope="col">{payouts ? "زمان پرداخت" : "زمان انتساب"}</th>
-          <th scope="col">{payouts ? "نوع پرداخت" : "وضعیت پروژه"}</th>
+          <th scope="col">{payouts ? "زمان پرداخت" : stopped ? "زمان توقف" : "زمان انتساب"}</th>
+          <th scope="col">{payouts ? "نوع پرداخت" : stopped ? "وضعیت تطبیق منابع" : "وضعیت پروژه"}</th>
           {payouts && <th scope="col">مبلغ ثبت اولیه</th>}
+          {stopped && <th scope="col">سهم‌ها و اقدامات ثبت‌شده</th>}
         </tr></thead>
         <tbody>{data.items.map(row => "auditId" in row ? <tr key={row.auditId}>
           <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
@@ -73,13 +78,21 @@ export function OrganizationProjectActivity({ organizationId, section }: {
           <td>{row.isAdvance ? "پیش‌پرداخت" : row.stageSequence === null
             ? "پرداخت پروژه" : `پرداخت مرحلهٔ ${number.format(row.stageSequence)}`}</td>
           <td>{number.format(BigInt(row.amountRial))} ریال</td>
+        </tr> : "stoppedAtUtc" in row ? <tr key={row.projectId}>
+          <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
+          <td>{date.format(new Date(row.stoppedAtUtc))}</td>
+          <td>{row.reconciliationStatus === "reconciled" ? "تطبیق ثبت‌شده"
+            : row.reconciliationStatus === "not_recorded" ? "تطبیق ثبت نشده" : "نیازمند بررسی"}</td>
+          <td>{row.shareCount !== null && row.recordedReturns !== null && row.recordedTransfers !== null
+            ? `${number.format(row.shareCount)} سهم، ${number.format(row.recordedReturns)} بازگشت، ${number.format(row.recordedTransfers)} انتقال`
+            : "—"}</td>
         </tr> : <tr key={row.projectId}>
           <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
           <td>{date.format(new Date(row.assignedAtUtc))}</td>
           <td>{status[row.status] ?? "نیازمند بررسی"}</td>
         </tr>)}</tbody>
       </table>
-    </div> : <p>{payouts ? "پرداختی برای نمایش ثبت نشده است." : "پروژه‌ای به این سازمان منتسب نشده است."}</p>}
+    </div> : <p>{payouts ? "پرداختی برای نمایش ثبت نشده است." : stopped ? "پروژهٔ متوقف‌شده‌ای برای این سازمان ثبت نشده است." : "پروژه‌ای به این سازمان منتسب نشده است."}</p>}
     {(page > 1 || data?.hasNextPage) && <nav aria-label="صفحه‌بندی اطلاعات">
       <button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>صفحهٔ قبل</button>
       <span> صفحهٔ {number.format(page)} </span>

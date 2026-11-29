@@ -311,6 +311,20 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 var residualCmd=new ResidualReconciliationCommand(project.Id,association.RegisteredOrganizationId,stopped.StopAuditId!.Value,Guid.NewGuid());
                 var residualCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
                     new Claim("roles",SystemRoles.Supervisor)],"fixture"));
+                async Task<OrganizationStoppedEntry> ReadStopped()
+                {
+                    await using var writer = Db();
+                    var response = await OrganizationProjectActivityEndpoints.ListStoppedAsync(association.RegisteredOrganizationId,
+                        1, residualCaller, new DefaultHttpContext(), writer, default);
+                    return Assert.Single(Assert.IsType<OrganizationActivityPage<OrganizationStoppedEntry>>(
+                        Assert.IsAssignableFrom<IValueHttpResult>(response).Value).Items);
+                }
+
+                Assert.Equal("not_recorded", (await ReadStopped()).ReconciliationStatus);
+                await using (var writer = Db())
+                    Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                        await OrganizationProjectActivityEndpoints.ListStoppedAsync(Guid.NewGuid(), 1,
+                            residualCaller, new DefaultHttpContext(), writer, default));
                 async Task<ResidualReconciliationResult> Reconcile(ClaimsPrincipal who,ResidualReconciliationCommand input,long remaining,bool complete=true)
                 {
                     await using var writer=Db();
@@ -495,6 +509,11 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     Assert.Equal("already_reconciled",(await DirectStoppedResidual.ReadCurrentAsync(writer,project.Id,
                         association.RegisteredOrganizationId,stopped.StopAuditId.Value)).Code);
                 }
+                var stoppedOverview = await ReadStopped();
+                Assert.Equal("reconciled", stoppedOverview.ReconciliationStatus);
+                Assert.Equal(2, stoppedOverview.ShareCount);
+                Assert.Equal(wholeResidual ? 1 : 0, stoppedOverview.RecordedReturns);
+                Assert.Equal(wholeResidual ? 1 : 0, stoppedOverview.RecordedTransfers);
                 Assert.Empty(await db.FundingPayments.ToListAsync());
                 return;
             }

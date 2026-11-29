@@ -11,6 +11,8 @@ namespace Moon.Platform.Api.Modules.Execution;
 public sealed record OrganizationProjectEntry(Guid ProjectId, string Title, string Status, DateTimeOffset AssignedAtUtc);
 public sealed record OrganizationPayoutEntry(Guid AuditId, Guid ProjectId, string Title, string AmountRial,
     DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence);
+public sealed record OrganizationStoppedEntry(Guid ProjectId, string Title, DateTimeOffset StoppedAtUtc,
+    string ReconciliationStatus, int? ShareCount, int? RecordedReturns, int? RecordedTransfers);
 public sealed record OrganizationActivityPage<T>(IReadOnlyList<T> Items, bool HasNextPage);
 
 public static class OrganizationProjectActivityEndpoints
@@ -24,6 +26,7 @@ public static class OrganizationProjectActivityEndpoints
     {
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects", ListProjectsAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/payouts", ListPayoutsAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/stopped-projects", ListStoppedAsync).RequireAuthorization();
     }
 
     public static async Task<IResult> ListProjectsAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
@@ -115,6 +118,84 @@ public static class OrganizationProjectActivityEndpoints
                 payment.PaidAtUtc, payment.AdvanceAuditId.HasValue, payment.StageSequence));
         }
         return Results.Ok(new OrganizationActivityPage<OrganizationPayoutEntry>(items, rows.Count > PageSize));
+    }
+
+    public static async Task<IResult> ListStoppedAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!TryPage(page, out var offset)) return Results.BadRequest(new { code = "invalid_page" });
+
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var auth = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.settlement.record", ct);
+        if (!auth.Allowed) return Results.Forbid();
+
+        var matches = await (
+            from assignment in db.ProjectReceivingOrganizations.AsNoTracking()
+            join project in db.Projects.AsNoTracking() on assignment.ProjectId equals project.Id
+            join version in db.ProjectVersions.AsNoTracking()
+                on new { ProjectId = project.Id, Number = project.CurrentVersionNumber }
+                equals new { version.ProjectId, Number = version.VersionNumber }
+            from stop in db.AuditEvents.AsNoTracking()
+                .Where(x => x.ProjectId == project.Id.ToString() && x.SubjectId == x.ProjectId
+                    && x.SubjectType == "project" && x.Action == Stopped)
+                .OrderByDescending(x => x.OccurredAtUtc).ThenByDescending(x => x.Id).Take(1)
+            where assignment.RegisteredOrganizationId == organizationId
+            orderby project.Id
+            select new { project.Id, version.Title, StopId = stop.Id, stop.OccurredAtUtc })
+            .Skip(offset).Take(PageSize + 1).ToListAsync(ct);
+
+        var items = new List<OrganizationStoppedEntry>();
+        foreach (var project in matches.Take(PageSize))
+        {
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT 1 FROM moon.projects WHERE \"Id\"={project.Id} FOR UPDATE", ct);
+            var residual = await DirectStoppedResidual.ReadCurrentAsync(db, project.Id, organizationId, project.StopId, ct);
+            var reconciled = residual.Record;
+            if (residual.Code != "already_reconciled" || reconciled is null || residual.AuditId is not Guid reconciliationId)
+            {
+                items.Add(new(project.Id, project.Title, project.OccurredAtUtc,
+                    residual.Code == "residual_not_recorded" ? "not_recorded" : "requires_review", null, null, null));
+                continue;
+            }
+
+            var projectKey = project.Id.ToString("D");
+            var organizationKey = organizationId.ToString("D");
+            var dispositions = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId == projectKey
+                && (x.Action == DirectResidualDisposition.ReturnAction || x.Action == DirectResidualDisposition.TransferAction))
+                .Select(x => new { x.Action, x.OrganizationId, x.AfterJson }).ToListAsync(ct);
+
+            var returns = 0;
+            var transfers = 0;
+            var contributors = new HashSet<string>(StringComparer.Ordinal);
+            var valid = true;
+            foreach (var row in dispositions)
+            {
+                RecordedResidualDisposition? outcome;
+                try { outcome = JsonSerializer.Deserialize<RecordedResidualDisposition>(row.AfterJson ?? "null"); }
+                catch (JsonException) { outcome = null; }
+
+                if (outcome?.Command is not { } command || outcome.Share is not { } share
+                    || !reconciled.Shares.Contains(share) || share.WholeRial is not > 0 || share.WholeRial != outcome.AmountRial
+                    || row.OrganizationId != organizationKey || command.OrganizationId != organizationId
+                    || command.SourceProjectId != project.Id || command.StopAuditId != project.StopId
+                    || command.ReconciliationAuditId != reconciliationId
+                    || command.DestinationProjectId.HasValue != (row.Action == DirectResidualDisposition.TransferAction)
+                    || outcome.DestinationReceiptId.HasValue != command.DestinationProjectId.HasValue
+                    || !contributors.Add(share.ContributorRef))
+                {
+                    valid = false;
+                    break;
+                }
+                if (row.Action == DirectResidualDisposition.ReturnAction) returns++;
+                else transfers++;
+            }
+            items.Add(valid
+                ? new(project.Id, project.Title, project.OccurredAtUtc, "reconciled", reconciled.Shares.Count, returns, transfers)
+                : new(project.Id, project.Title, project.OccurredAtUtc, "requires_review", null, null, null));
+        }
+        return Results.Ok(new OrganizationActivityPage<OrganizationStoppedEntry>(items, matches.Count > PageSize));
     }
 
     private static RecordedExecutionPayment? ParsePayment(string? json)
