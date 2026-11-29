@@ -11,16 +11,34 @@ namespace Moon.Platform.Api.Modules.Execution;
 public static class ReportSmsTemplate
 {
     public const string Id="811872";
+    public const string PublicOrigin="https://mahcsr.ir";
+    public const int MaxParameterLength=40;
+    public static bool IsApprovedOrigin(string? origin)=>string.Equals(origin,PublicOrigin,StringComparison.Ordinal)
+        ||string.Equals(origin,PublicOrigin+"/",StringComparison.Ordinal);
+
     public static IReadOnlyDictionary<string,string>? Tokens(string? origin,string? title,ReportSmsObligation obligation)
     {
-        if(string.IsNullOrWhiteSpace(title)||!Uri.TryCreate(origin,UriKind.Absolute,out var uri)
-            ||uri.Scheme!=Uri.UriSchemeHttps||uri.UserInfo.Length!=0||uri.AbsolutePath!="/"
-            ||uri.Query.Length!=0||uri.Fragment.Length!=0||!ApprovedReportingBoundary.ValidIdentity(obligation.Identity)
-            ||obligation.ReportId==Guid.Empty)return null;
+        if(!IsApprovedOrigin(origin)||string.IsNullOrWhiteSpace(title)||!ApprovedReportingBoundary.ValidIdentity(obligation.Identity)
+            ||obligation.ReportId==Guid.Empty||obligation.PublicationAuditId==Guid.Empty)return null;
+        var label=string.Join(" ",title.Split((char[]?)null,StringSplitOptions.RemoveEmptyEntries));
+        if(label.Length>MaxParameterLength)
+        {
+            // Keep whole Unicode text elements, with room for an ellipsis.
+            var e=System.Globalization.StringInfo.GetTextElementEnumerator(label);
+            var shortLabel=new System.Text.StringBuilder();
+            while(e.MoveNext())
+            {
+                var part=e.GetTextElement();
+                if(shortLabel.Length+part.Length>MaxParameterLength-1)break;
+                shortLabel.Append(part);
+            }
+            if(shortLabel.Length==0)return null;
+            label=shortLabel.ToString().TrimEnd()+"…";
+        }
         return new Dictionary<string,string>
         {
-            ["PROJECT"]=title,
-            ["LINK"]=uri.GetLeftPart(UriPartial.Authority)+ReportNotificationNotice.RelativeLink(obligation.Identity.ProjectId,obligation.ReportId)
+            ["PROJECT"]=label,
+            ["LINK"]="r/"+obligation.PublicationAuditId.ToString("N")
         };
     }
 }
@@ -47,9 +65,7 @@ public sealed class ReportSmsDispatcher(IServiceScopeFactory scopes,IConfigurati
             ||!string.Equals(configuration["ExternalServices:Sms:Provider"],"SmsIr",StringComparison.OrdinalIgnoreCase)
             ||string.IsNullOrWhiteSpace(configuration["ExternalServices:Sms:ApiKey"])
             ||configuration["ExternalServices:Sms:ReportNotificationTemplateId"]!=ReportSmsTemplate.Id
-            ||!Uri.TryCreate(configuration["ExternalServices:Sms:ReportPublicOrigin"],UriKind.Absolute,out var origin)
-            ||origin.Scheme!=Uri.UriSchemeHttps||origin.UserInfo.Length!=0||origin.AbsolutePath!="/"
-            ||origin.Query.Length!=0||origin.Fragment.Length!=0)return false;
+            ||!ReportSmsTemplate.IsApprovedOrigin(configuration["ExternalServices:Sms:ReportPublicOrigin"]))return false;
         await using var scope=scopes.CreateAsyncScope();
         var db=scope.ServiceProvider.GetRequiredService<MoonDbContext>();
         var now=DateTimeOffset.UtcNow;

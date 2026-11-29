@@ -65,6 +65,7 @@ const ProjectsLoadingPage = lazy(() => import("../features/projects/states/loadi
 const ProjectsEmptyPage = lazy(() => import("../features/projects/states/empty"));
 const ProjectsErrorPage = lazy(() => import("../features/projects/states/error"));
 const ProjectDetailsPage = lazy(() => import("../features/projects/PublicProjectDetail"));
+const LinkedReportPage = lazy(() => import("../features/projects/PublicLinkedReport"));
 
 const StartupPanelDashboardPage = lazy(() => import("../features/startup-panel"));
 const StartupPanelProjectsPage = lazy(() => import("../features/startup-panel/projects"));
@@ -349,6 +350,7 @@ export function AppRouter() {
         <Route path="/projects/states/empty" element={lazyElement(ProjectsEmptyPage)} />
         <Route path="/projects/states/error" element={lazyElement(ProjectsErrorPage)} />
         <Route path="/projects/variants/rural-women" element={lazyElement(ProjectsPage)} />
+        <Route path="/r/:code" element={lazyElement(LinkedReportPage)} />
         <Route path="/projects/:projectId" element={lazyElement(ProjectDetailsPage)} />
         <Route path="*" element={lazyElement(NotFoundPage)} />
       </Routes>

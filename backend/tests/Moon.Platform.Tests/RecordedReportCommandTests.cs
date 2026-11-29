@@ -326,6 +326,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var finalRequest=requests.Single(a=>a.SubjectId==project.Id.ToString()+":final");
         var notifications=new ReportNotificationPreparation(db,publisher);
         Assert.Equal("publication_not_verified",(await notifications.PrepareAsync(stageRequest.Id)).Code);
+        Assert.Null(await publisher.ReadLinkedReportAsync(stageRequest.Id));
+        Assert.Null(await publisher.ReadLinkedReportAsync(Guid.NewGuid()));
         Assert.False(await db.OutboxMessages.AnyAsync(x=>x.EventType==ReportNotificationNotice.EventType));
         var missingStore=new LocalReportArtifactStore(Path.Combine(root,"missing-public"));
         Assert.Equal("publication_evidence_unavailable",(await new ApprovedReportPublication(db,missingStore).PublishAsync(stageRequest.Id)).Code);
@@ -356,7 +358,17 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal(2,await db.AuditEvents.CountAsync(a=>a.Action==ApprovedReportPublication.CompletedAction));
         var publicationRows=await db.AuditEvents.AsNoTracking().Where(a=>a.Action==ApprovedReportPublication.CompletedAction).ToListAsync();
         foreach(var publishedRow in publicationRows)
+        {
             Assert.Equal("contributor_history_unverified",(await notifications.PrepareAsync(publishedRow.Id)).Code);
+            var linked=await publisher.ReadLinkedReportAsync(publishedRow.Id);
+            Assert.NotNull(linked);
+            Assert.Equal(project.Id,linked!.ProjectId);
+            Assert.Equal("Fixture",linked.ProjectTitle);
+            Assert.Equal(publicReports.Single(x=>x.ReportId==linked.Report.ReportId),linked.Report);
+            Assert.DoesNotContain("fixture-reviewer",JsonSerializer.Serialize(linked));
+            Assert.DoesNotContain(finalManifestDigest,JsonSerializer.Serialize(linked));
+        }
+        Assert.Null(await publisher.ReadLinkedReportAsync(finalRequest.Id));
         Assert.False(await db.OutboxMessages.AnyAsync(x=>x.EventType==ReportNotificationNotice.EventType));
         Assert.False(await db.AuditEvents.AnyAsync(x=>x.Action==ReportNotificationPreparation.PreparedAction));
         Assert.Equal(1,await db.AuditEvents.CountAsync(a=>a.Action=="execution.operational_closed"));

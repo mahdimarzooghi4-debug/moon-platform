@@ -53,6 +53,26 @@ public static class ApprovedReportPublicEndpoints
     public static void MapApprovedReportPublicEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/approved-reports",ReadAsync).AllowAnonymous();
+        endpoints.MapGet("/api/v1/public/reports/{code}",ReadLinkedAsync).AllowAnonymous();
+    }
+
+    public static async Task<IResult> ReadLinkedAsync(string code,HttpContext context,CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl="no-store";
+        context.Response.Headers["X-Content-Type-Options"]="nosniff";
+        if(code.Length!=32||!Guid.TryParseExact(code,"N",out var id)||id==Guid.Empty)return Results.NotFound();
+        var services=context.RequestServices.GetServices<ApprovedReportPublication>().Take(2).ToArray();
+        if(services.Length!=1)return Results.Json(new {code="report_publication_unavailable"},statusCode:503);
+        try
+        {
+            var report=await services[0].ReadLinkedReportAsync(id,ct);
+            return report is null?Results.NotFound():Results.Ok(report);
+        }
+        catch(Exception ex) when(ex is System.Text.Json.JsonException or InvalidOperationException or OverflowException
+            or IOException or UnauthorizedAccessException or InvalidDataException or System.Text.DecoderFallbackException)
+        {
+            return Results.Json(new {code="report_publication_unavailable"},statusCode:503);
+        }
     }
 
     public static async Task<IResult> ReadAsync(Guid projectId,HttpContext context,CancellationToken ct)

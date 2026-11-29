@@ -9,6 +9,7 @@ using Moon.Platform.Api.Modules.Projects;
 namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record PublicApprovedReport(Guid ReportId, int? Stage, string Text, DateTimeOffset PublishedAtUtc);
+public sealed record PublicLinkedReport(Guid ProjectId,string ProjectTitle,PublicApprovedReport Report);
 public sealed record ReportPublicationResult(string Code);
 internal sealed record ReportPublicationRequest(Guid ApprovalEventId, ReportIdentity Identity, Guid ReportId, string PublicDigest);
 internal sealed record ReportPublicationCompletion(Guid RequestAuditId, Guid ApprovalEventId, Guid PublicationEventId,
@@ -90,6 +91,27 @@ public sealed class ApprovedReportPublication(MoonDbContext db, IReportArtifactS
         }
         await tx.CommitAsync(ct);
         return result.OrderBy(x=>x.Stage is null).ThenBy(x=>x.Stage).ToArray();
+    }
+
+    // A short public URL identifies a committed completion, never a draft or an approval intent.
+    public async Task<PublicLinkedReport?> ReadLinkedReportAsync(Guid publicationId,CancellationToken ct=default)
+    {
+        if(publicationId==Guid.Empty)return null;
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        var row=await db.AuditEvents.AsNoTracking().SingleOrDefaultAsync(a=>a.Id==publicationId&&a.Action==CompletedAction,ct);
+        if(row is null)return null;
+        var completion=JsonSerializer.Deserialize<ReportPublicationCompletion>(row.AfterJson??"null");
+        if(completion?.Identity is not { } identity||!ApprovedReportingBoundary.ValidIdentity(identity))
+            throw new InvalidDataException("Invalid report publication history.");
+        var candidate=await LoadAsync(identity,ct);
+        if(candidate?.Completion?.Id!=publicationId)throw new InvalidDataException("Invalid report publication lineage.");
+        var title=await db.ProjectVersions.AsNoTracking().Where(v=>v.ProjectId==identity.ProjectId
+            &&v.Id==identity.ApprovedVersionId).Select(v=>v.Title).SingleOrDefaultAsync(ct);
+        if(string.IsNullOrWhiteSpace(title))throw new InvalidDataException("Public project title unavailable.");
+        var result=new PublicLinkedReport(identity.ProjectId,title,
+            new(candidate.Approval.ReportId,identity.StageSequence,candidate.Text,row.OccurredAtUtc));
+        await tx.CommitAsync(ct);
+        return result;
     }
 
     // Internal consumer must hold the project lock and revalidate the exact public representation.

@@ -7,3 +7,6 @@ export function formatMoney(value:string|null,currency:string|null){if(value===n
 
 export type PublicApprovedReport={reportId:string;stage:number|null;text:string;publishedAtUtc:string};
 export async function fetchApprovedReports(id:string,signal?:AbortSignal){const r=await fetch(base+"/api/v1/public/projects/"+encodeURIComponent(id)+"/approved-reports",{signal,cache:"no-store",headers:{Accept:"application/json"}});if(!r.ok)throw new Error("approved_reports_"+r.status);return await r.json() as PublicApprovedReport[]}
+
+export type PublicLinkedReport={projectId:string;projectTitle:string;report:PublicApprovedReport};
+export async function fetchLinkedReport(code:string,signal?:AbortSignal):Promise<PublicLinkedReport|null>{if(!/^[0-9a-f]{32}$/i.test(code))return null;const r=await fetch(base+"/api/v1/public/reports/"+encodeURIComponent(code),{signal,cache:"no-store",headers:{Accept:"application/json"}});if(r.status===404)return null;if(!r.ok)throw new Error("linked_report_"+r.status);return await r.json() as PublicLinkedReport}
