@@ -1,0 +1,18 @@
+# Moon owner bootstrap — bounded technical design and parallel release admission
+
+Status: technical proposal and CI coverage change only; no owner trust adapter, appointment, account mutation, or deployment. Source: DEC-0008 decisions 1–8; baseline a10e93d2d4117b44452e9332235755b912f365d9.
+
+## Approved contract and exact gap
+The platform owner alone designates the initial Moon principal using the explicitly designated mobile number. No first-user or system_admin-role bootstrap. Appointment remains pending until the intended appointee authenticates using their own mobile and explicitly accepts. Exactly one position, immediate revocation, history retained. The existing PrincipalDesignationCommands service has the transaction and owner evidence boundary, but no real owner authority adapter. Existing PrincipalAcceptanceEndpoints resolves only Aineh and organization scopes; Moon acceptance and its UI do not yet exist.
+
+## Parallel implementation slices (proposed)
+1. Owner trust boundary: a restricted operator interface, not a public role-based endpoint, with an independently authenticated owner decision and auditable owner identity. Choose and verify the actual owner trust mechanism before registering an adapter; possession of a system_admin token, database row or target mobile is insufficient. No actual designated mobile in the repo, logs, fixture, URL or CI. No generic endpoint accepting OwnerAuthority=true.
+2. Appointment: bind exact owner authorization, operation, canonical designated mobile, actual active account and live realm eligibility, target subject, command ID and expected revision. Persist an integrity-protected binding to the designated mobile without exposing it or allowing a later mobile change to silently transfer the appointment. Reuse the existing transaction/global lock/history, not a second designation table. Pending grants no principal authority.
+3. Acceptance: adapt the existing signed post-appointment OTP evidence, opaque live session verification and single-use challenge check to scope moon with no organization membership requirement; require actual system_admin role and active user, exact pending subject/revision and the owner-designated mobile binding. No acceptance by mere role, pre-appointment OTP, stale account, mismatched mobile or duplicate proof. Add explicit UI after server admission; do not auto-accept.
+4. Owner removal/replacement: apply exact revision and independently authenticated owner decision, preserve history, revoke old authority at commit, reconcile prior online sessions separately with retry; incoming appointment remains pending.
+5. Security/release: audit legacy role-only mutation endpoints and concurrency; verify actual Keycloak privileges and coordinated release bundle. No deployment or live owner account action before explicit approval.
+
+## Verification gates
+Disposable PostgreSQL: vacancy/one position, wrong owner, wrong target/mobile, stale revision, duplicate proof, inactive or interrupted account, replacement race, old session denial, remote failure/retry, no automatic elevation. Real Keycloak rehearsal: signed proof and opaque session, live role/mobile, session invalidation; no production secrets. Five-panel browser checks and all checked-in frontend Node regression tests.
+
+The release workflow previously enumerated six of nine checked-in frontend test files and skipped OIDC entry, admin finance routing and own-finance routing. Run the entire tests/*.test.mjs suite after npm ci, preserving existing browser/backend and deployment-contract checks. Exact-head CI is required. Actual owner channel and designated mobile are not supplied; neither is inferred. This document does not approve a new business policy.
