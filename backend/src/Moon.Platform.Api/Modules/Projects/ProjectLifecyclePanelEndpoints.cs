@@ -183,7 +183,6 @@ public static class ProjectLifecyclePanelEndpoints
                 var version = await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v =>
                     v.ProjectId == projectId && v.Id == approvedVersionId, ct);
                 if (version is null) return Results.Conflict(new { code = "approved_plan_changed" });
-                var plan = CompleteProjectPlan.BuildReview(version);
                 var approvedStages = await FinalReportEvidenceManifest.GetApprovedStagesAsync(identity, version, db, store, ct);
                 var manifestBytes = await store.ReadVerifiedAsync(new(identity, reportId, ReportArtifactKind.FinalReportEvidenceManifest, manifestDigest), ct);
                 var recorded = JsonSerializer.Deserialize<FinalReportEvidenceManifest>(manifestBytes);

@@ -24,7 +24,6 @@ public sealed record FinalReportEvidenceManifest(ReportIdentity Identity, Guid R
     public static async Task<FinalReportEvidenceManifest?> CreateAsync(RecordReportCommand command,
         ProjectVersion version, MoonDbContext db, IReportArtifactStore store, string subject, CancellationToken ct)
     {
-        var plan = CompleteProjectPlan.BuildReview(version);
         var input = command.FinalReportEvidence;
         if (command.Kind != ApprovedReportingBoundary.Submitted || command.Identity.StageSequence is not null
             || command.ReportId == Guid.Empty || !ApprovedReportingBoundary.ValidDigest(command.ReportDigest)
