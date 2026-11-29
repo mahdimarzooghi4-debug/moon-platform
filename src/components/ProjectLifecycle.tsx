@@ -1,5 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
+import { ShortfallPlan } from "./ShortfallPlan";
 
 type LifecycleReport = {
   stage: number | null; status: string; revision: number;
@@ -104,6 +105,8 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
       {data.stoppedAtUtc && <><dt>تاریخ توقف</dt><dd>{date.format(new Date(data.stoppedAtUtc))}</dd></>}
       {data.completedAtUtc && <><dt>تاریخ پایان اجرا</dt><dd>{date.format(new Date(data.completedAtUtc))}</dd></>}
     </dl>
+    {data.fundingStatus === "SHORTFALL_REDESIGN_REQUIRED" && <ShortfallPlan key={path} projectId={projectId} panel={panel}
+      onComplete={() => setAttempt(value => value + 1)} />}
     {data.executionActions && <ProjectExecutionForm projectId={projectId} actions={data.executionActions}
       onComplete={() => setAttempt(value => value + 1)} />}
     {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>

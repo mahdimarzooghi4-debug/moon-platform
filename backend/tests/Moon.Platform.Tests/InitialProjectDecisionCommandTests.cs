@@ -684,16 +684,47 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 }
                 Assert.Equal("startup_authority_required",(await Submit(principalCaller,submit)).Code);
                 Assert.Equal("redesign_plan_incomplete_or_budget_mismatch",(await Submit(startupCaller,submit with {ProposalJson=json})).Code);
-                var proposed=await Submit(startupCaller,submit);
-                Assert.Equal("applied",proposed.Code);
+                await using(var writer=Db())
+                {
+                    var denied=await ShortfallPlanEndpoints.ReadStartupAsync(project.Id,principalCaller,new DefaultHttpContext(),writer,default);
+                    Assert.Equal(403,Assert.IsAssignableFrom<IStatusCodeHttpResult>(denied).StatusCode);
+                    var initial=await ShortfallPlanEndpoints.ReadStartupAsync(project.Id,startupCaller,new DefaultHttpContext(),writer,default);
+                    var view=Assert.IsType<ShortfallPanelView>(Assert.IsAssignableFrom<IValueHttpResult>(initial).Value);
+                    Assert.True(view.CanSubmit);Assert.Equal("200010",view.BudgetRial);
+                    using var proposal=JsonDocument.Parse(revisedJson);
+                    var response=await ShortfallPlanEndpoints.SubmitAsync(project.Id,
+                        new(submit.ClosureAuditId,submit.ExpectedRevision,submit.CommandId,submit.Title,submit.Description,proposal.RootElement),
+                        startupCaller,new DefaultHttpContext(),writer,default);
+                    Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode);
+                }
+                ShortfallPlanState proposed;
+                await using(var reader=Db())
+                {
+                    await using var transaction=await reader.Database.BeginTransactionAsync();
+                    proposed=await ShortfallRedesignCommands.ReadAsync(reader,project.Id);
+                }
+                Assert.Equal("ok",proposed.Code);
                 var first=proposed.Last!;
                 var review=new ReviewShortfallPlan(project.Id,submit.ClosureAuditId,first.VersionId,first.PlanDigest,
                     proposed.Revision,Guid.NewGuid(),false,"Revise scope");
                 Assert.Equal("aineh_authority_required",(await Review(startupCaller,review)).Code);
                 Assert.Equal("redesign_baseline_changed",(await Review(principalCaller,review with {PlanDigest=new string('0',64)})).Code);
-                var rejected=await Review(principalCaller,review);
-                Assert.Equal("applied",rejected.Code);
-                var resubmitted=await Submit(startupCaller,submit with {ExpectedRevision=rejected.Revision,CommandId=Guid.NewGuid()});
+                int rejectedRevision;
+                await using(var writer=Db())
+                {
+                    var read=await ShortfallPlanEndpoints.ReadAinehAsync(project.Id,principalCaller,new DefaultHttpContext(),writer,default);
+                    var view=Assert.IsType<ShortfallPanelView>(Assert.IsAssignableFrom<IValueHttpResult>(read).Value);
+                    Assert.True(view.CanReview);Assert.Equal(first.PlanDigest,view.Plan.PlanDigest);
+                    var response=await ShortfallPlanEndpoints.ReviewAsync(project.Id,
+                        new(review.ClosureAuditId,review.VersionId,review.PlanDigest,review.ExpectedRevision,review.CommandId,false,review.Reason),
+                        principalCaller,new DefaultHttpContext(),writer,default);
+                    Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode);
+                    var after=await ShortfallPlanEndpoints.ReadStartupAsync(project.Id,startupCaller,new DefaultHttpContext(),writer,default);
+                    var next=Assert.IsType<ShortfallPanelView>(Assert.IsAssignableFrom<IValueHttpResult>(after).Value);
+                    Assert.True(next.CanSubmit);Assert.Equal("Revise scope",next.RejectionReason);
+                    rejectedRevision=next.Revision;
+                }
+                var resubmitted=await Submit(startupCaller,submit with {ExpectedRevision=rejectedRevision,CommandId=Guid.NewGuid()});
                 Assert.Equal("applied",resubmitted.Code);
                 var secondPlan=resubmitted.Last!;
                 var accepted=await Review(principalCaller,review with {VersionId=secondPlan.VersionId,PlanDigest=secondPlan.PlanDigest,

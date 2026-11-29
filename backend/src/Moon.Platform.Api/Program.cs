@@ -349,6 +349,7 @@ app.MapSettlementPanelEndpoints();
 app.MapProjectEndpoints();
 app.MapProjectOrganizationReviewEndpoints();
 app.MapProjectLifecyclePanelEndpoints();
+app.MapShortfallPlanEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
 app.MapOrganizationReceiptEndpoints();
