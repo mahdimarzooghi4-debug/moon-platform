@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { SettlementStatus } from "../../../components/SettlementStatus";
 import { AdminSidebar } from "../components/AdminSidebar";
 import { getAdminManagedProject, saveAdminManagedProject } from "../management-api";
 import { getAdminProject, updateAdminProject, type AdminProjectRecord } from "../project-store";
@@ -127,6 +128,10 @@ export default function AdminProjectDetail() {
           <Link className="admin-users-button" to="/panel/admin/projects">بازگشت</Link>
           <p className="admin-form-actions-note">{saved ? "تغییرات پروژه در منبع مدیریتی ثبت شد." : "اطلاعات قابل ویرایش است."}</p>
         </section>
+        {project && projectId && <section className="admin-form-card">
+          <h2>وضعیت تسویهٔ مالی</h2>
+          <SettlementStatus projectId={projectId} />
+        </section>}
       </main>
       <AdminSidebar active="projects" />
     </div>

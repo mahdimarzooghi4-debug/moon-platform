@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Http;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
@@ -795,6 +796,23 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             {
                 await using var tx = await writer.Database.BeginTransactionAsync();
                 Assert.Equal("verified", (await DirectCorrectedSettlement.ReadCurrentAsync(writer, paymentIdentity)).Code);
+            }
+            await using (var writer = Db())
+            {
+                var context = new DefaultHttpContext();
+                var response = await SettlementPanelEndpoints.OrganizationAsync(association.RegisteredOrganizationId,
+                    officerCaller, context, writer, default);
+                var rows = Assert.IsType<List<SettlementPanelStatus>>(Assert.IsAssignableFrom<IValueHttpResult>(response).Value);
+                Assert.Equal("corrected_verified", Assert.Single(rows).Status);
+                Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await SettlementPanelEndpoints.OrganizationAsync(Guid.NewGuid(), officerCaller, new DefaultHttpContext(), writer, default));
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await SettlementPanelEndpoints.MoonAsync(project.Id, officerCaller, new DefaultHttpContext(), writer, default));
+
+                var moon = await SettlementPanelEndpoints.MoonAsync(project.Id, moonCaller, new DefaultHttpContext(), writer, default);
+                Assert.Equal("corrected_verified", Assert.IsType<SettlementPanelStatus>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(moon).Value).Status);
             }
             var payoutRow = await db.AuditEvents.AsNoTracking().FirstAsync(x => x.Action == DirectExecutionPayments.PaymentAction);
             var payoutRecord = JsonSerializer.Deserialize<RecordedExecutionPayment>(payoutRow.AfterJson!)!;
