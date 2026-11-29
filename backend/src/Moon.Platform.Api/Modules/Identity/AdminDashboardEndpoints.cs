@@ -18,7 +18,8 @@ public static class AdminDashboardEndpoints
     public static void MapAdminDashboardEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/v1/admin/dashboard", ReadAsync)
-            .RequireAuthorization(AdminAccessPolicies.SystemAdmin);
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
+            .AddEndpointFilter<ActiveMoonAdminFilter>();
     }
 
     public static async Task<IResult> ReadAsync(ClaimsPrincipal principal, HttpContext context,
@@ -30,7 +31,9 @@ public static class AdminDashboardEndpoints
 
         context.Response.Headers.CacheControl = "no-store";
         // Consistent read snapshot; no external integrations or business mutations.
-        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var transaction = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct)
+            : null;
         var active = await db.Organizations.AsNoTracking().Where(x => x.Status == "active")
             .GroupBy(x => x.Type).Select(g => new { Type = g.Key, Count = g.Count() }).ToListAsync(ct);
         int Count(string type) => active.SingleOrDefault(x => x.Type == type)?.Count ?? 0;
@@ -52,7 +55,7 @@ public static class AdminDashboardEndpoints
             .Select(x => new AdminDashboardActivity(x.Id, x.Action, x.OccurredAtUtc)).ToListAsync(ct);
         var result = new AdminDashboardSnapshot(Count("supervisor") + Count("emdad"),
             Count("company"), Count("startup"), published, pending, activation, activity, DateTimeOffset.UtcNow);
-        await transaction.CommitAsync(ct);
+        if (transaction is not null) await transaction.CommitAsync(ct);
         return Results.Ok(result);
     }
 }

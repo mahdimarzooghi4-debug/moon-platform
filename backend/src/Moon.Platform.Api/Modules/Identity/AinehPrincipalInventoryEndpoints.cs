@@ -25,7 +25,9 @@ public static class AinehPrincipalInventoryEndpoints
             || !principal.HasClaim("roles", SystemRoles.SystemAdmin))
             return Results.Forbid();
 
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct)
+            : null;
         if (!await db.Users.AsNoTracking().AnyAsync(x => x.ExternalSubject == subject && x.IsActive, ct))
             return Results.Forbid();
 
@@ -50,7 +52,7 @@ public static class AinehPrincipalInventoryEndpoints
             blockers.Add("single_active_aineh_context_not_established");
         if (memberships.Count == 0)
             blockers.Add("no_active_canonical_membership_observed");
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return Results.Ok(new AinehPrincipalInventoryView(contexts, memberships, false, blockers));
     }
 }

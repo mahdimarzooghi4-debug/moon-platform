@@ -53,7 +53,9 @@ public static class AdminProjectOversightEndpoints
         HttpContext http, IIdentitySyncService identity, MoonDbContext db, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct)
+            : null;
         if (!await Allowed(principal,identity,ct)) return Results.Forbid();
         var term=q?.Trim()??"";
         if(term.Length>200)return Results.BadRequest(new {code="search_too_long"});
@@ -63,18 +65,20 @@ public static class AdminProjectOversightEndpoints
         if(term.Length>0)rows=rows.Where(x=>x.StartupName.Contains(term)||(x.Title!=null&&x.Title.Contains(term)));
         var total=await rows.CountAsync(ct);
         var items=await rows.OrderByDescending(x=>x.CreatedAtUtc).ThenBy(x=>x.ProjectId).Skip((current-1)*size).Take(size).ToListAsync(ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return Results.Ok(new AdminProjectOversightPage(items.Select(x=>x.View()).ToArray(),current,total,size));
     }
     public static async Task<IResult> DetailAsync(string id, ClaimsPrincipal principal, HttpContext http,
         IIdentitySyncService identity, MoonDbContext db, CancellationToken ct)
     {
         http.Response.Headers.CacheControl="no-store";
-        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        await using var tx = db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct)
+            : null;
         if(!await Allowed(principal,identity,ct))return Results.Forbid();
         if(!Guid.TryParse(id,out var projectId))return Results.NotFound();
         var row=await Rows(db).SingleOrDefaultAsync(x=>x.ProjectId==projectId,ct);
-        await tx.CommitAsync(ct);
+        if (tx is not null) await tx.CommitAsync(ct);
         return row is null?Results.NotFound():Results.Ok(row.View());
     }
     public static IResult RejectMutation(HttpContext http)
