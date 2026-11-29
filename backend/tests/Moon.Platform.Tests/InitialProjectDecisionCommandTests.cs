@@ -738,6 +738,13 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             var correction=await RequestCorrection(officerCaller,requestCorrection);
             Assert.Equal("requested",correction.Code);
             Assert.Equal("correction_already_recorded",(await RequestCorrection(officerCaller,requestCorrection)).Code);
+            async Task<FinancialCorrectionProjectionResult> ProjectCorrection(Guid organizationId)
+            {
+                await using var writer = Db();
+                return await new DirectFinancialCorrectionProjection(writer).ReadAsync(project.Id, organizationId);
+            }
+            Assert.Equal("correction_approval_pending", (await ProjectCorrection(association.RegisteredOrganizationId)).Code);
+            Assert.Equal("correction_projection_scope_changed", (await ProjectCorrection(Guid.NewGuid())).Code);
             var approveCorrection=new ApproveFinancialCorrection(target,correction.AuditId!.Value,Guid.NewGuid());
             async Task<FinancialCorrectionResult> ApproveCorrection(ClaimsPrincipal who,ApproveFinancialCorrection input,bool evidence=true)
             {
@@ -747,8 +754,36 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal("moon_correction_authority_required",(await ApproveCorrection(officerCaller,approveCorrection)).Code);
             Assert.Equal("correction_request_changed",(await ApproveCorrection(moonCaller,approveCorrection with {RequestAuditId=Guid.NewGuid()})).Code);
             Assert.Equal("correction_evidence_unverified",(await ApproveCorrection(moonCaller,approveCorrection,false)).Code);
-            Assert.Equal("approved",(await ApproveCorrection(moonCaller,approveCorrection)).Code);
+            var approvedCorrection = await ApproveCorrection(moonCaller,approveCorrection);
+            Assert.Equal("approved", approvedCorrection.Code);
+            var projection = await ProjectCorrection(association.RegisteredOrganizationId);
+            Assert.Equal("projected", projection.Code);
+            var amounts = Assert.IsType<CorrectedProjectAmounts>(projection.Amounts);
+            var appliedCorrection = Assert.Single(amounts.Corrections);
+            Assert.Equal(correction.AuditId!.Value, appliedCorrection.RequestAuditId);
+            Assert.Equal(approvedCorrection.AuditId!.Value, appliedCorrection.ApprovalAuditId);
+            Assert.Equal(100001L, appliedCorrection.Baseline.OriginalAmountRial);
+            Assert.Equal(100000L, appliedCorrection.CorrectedAmountRial);
+            Assert.Equal(amounts.OriginalReceiptsRial - 1, amounts.CorrectedReceiptsRial);
+            Assert.Equal(amounts.OriginalPayoutsRial, amounts.CorrectedPayoutsRial);
+            Assert.Equal(amounts.CorrectedReceiptsRial - amounts.CorrectedPayoutsRial, amounts.CorrectedReceiptLessPayoutRial);
             Assert.Equal("correction_already_approved",(await ApproveCorrection(moonCaller,approveCorrection)).Code);
+            var payoutRow = await db.AuditEvents.AsNoTracking().FirstAsync(x => x.Action == DirectExecutionPayments.PaymentAction);
+            var payoutRecord = JsonSerializer.Deserialize<RecordedExecutionPayment>(payoutRow.AfterJson!)!;
+            var payoutTarget = new CorrectionTarget(project.Id, association.RegisteredOrganizationId,
+                DirectFinancialCorrection.Payout, payoutRow.Id);
+            var payoutRequest = new RequestFinancialCorrection(payoutTarget, payoutRecord.AmountRial,
+                payoutRecord.AmountRial - 1, "Bank payout correction", Guid.NewGuid(), Guid.NewGuid());
+            var recordedPayoutCorrection = await RequestCorrection(officerCaller, payoutRequest);
+            Assert.Equal("requested", recordedPayoutCorrection.Code);
+            Assert.Equal("correction_approval_pending", (await ProjectCorrection(association.RegisteredOrganizationId)).Code);
+            Assert.Equal("approved", (await ApproveCorrection(moonCaller, new ApproveFinancialCorrection(payoutTarget,
+                recordedPayoutCorrection.AuditId!.Value, Guid.NewGuid()))).Code);
+            var combinedAmounts = Assert.IsType<CorrectedProjectAmounts>(
+                (await ProjectCorrection(association.RegisteredOrganizationId)).Amounts);
+            Assert.Equal(2, combinedAmounts.Corrections.Count);
+            Assert.Equal(amounts.CorrectedReceiptsRial, combinedAmounts.CorrectedReceiptsRial);
+            Assert.Equal(amounts.OriginalPayoutsRial - 1, combinedAmounts.CorrectedPayoutsRial);
             Assert.Equal(100001L,(await db.DirectFundingReceipts.AsNoTracking().SingleAsync(x=>x.Id==receipt.Id)).AmountRial);
             Assert.True(await DirectFinancialCorrection.HasUnresolvedProjectionAsync(db,project.Id));
             Assert.Equal("financial_correction_unresolved",(await Reserve(final,reservationProof with {CommandId=final.CommandId})).Code);
@@ -757,8 +792,8 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 await using var tx=await writer.Database.BeginTransactionAsync();
                 Assert.Equal("financial_history_unverified",(await DirectFundingClosure.ReadCurrentAsync(writer,project.Id)).Code);
             }
-            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.RequestAction));
-            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.ApprovalAction));
+            Assert.Equal(2,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.RequestAction));
+            Assert.Equal(2,await db.AuditEvents.CountAsync(x=>x.Action==DirectFinancialCorrection.ApprovalAction));
             Assert.Empty(await db.FundingPayments.ToListAsync());
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }

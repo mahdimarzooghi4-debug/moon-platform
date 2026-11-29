@@ -48,7 +48,7 @@ public sealed class DirectFinancialCorrection(MoonDbContext db,IDirectCorrection
             "finance.correction.request",ct);
         if(!auth.Allowed)return new("organization_correction_authority_required");
         await LockProject(cmd.Target.ProjectId,ct);
-        var baseline=await ReadOriginalAsync(cmd.Target,ct);
+        var baseline=await ReadOriginalAsync(db,cmd.Target,ct);
         if(baseline is null||baseline.OriginalAmountRial!=cmd.ExpectedAmountRial)return new("correction_baseline_changed");
         if(await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.SubjectType=="direct_financial_correction"
             &&x.SubjectId==Scope(cmd.Target)&&(x.Action==RequestAction||x.Action==ApprovalAction),ct))
@@ -104,7 +104,7 @@ public sealed class DirectFinancialCorrection(MoonDbContext db,IDirectCorrection
         db.AuditEvents.AsNoTracking().AnyAsync(x=>x.ProjectId==projectId.ToString()
             &&(x.Action==RequestAction||x.Action==ApprovalAction),ct);
 
-    private async Task<CorrectionBaseline?> ReadOriginalAsync(CorrectionTarget target,CancellationToken ct)
+    internal static async Task<CorrectionBaseline?> ReadOriginalAsync(MoonDbContext db,CorrectionTarget target,CancellationToken ct)
     {
         var association=await db.ProjectReceivingOrganizations.AsNoTracking().SingleOrDefaultAsync(x=>x.ProjectId==target.ProjectId,ct);
         if(association is null||association.RegisteredOrganizationId!=target.OrganizationId)return null;
@@ -129,10 +129,10 @@ public sealed class DirectFinancialCorrection(MoonDbContext db,IDirectCorrection
         catch(JsonException){return null;}
     }
     private static string Digest<T>(T value)=>Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(value)));
-    private static string Scope(CorrectionTarget t)=>t.Kind+":"+t.RecordId.ToString("D");
-    private static bool Valid(CorrectionTarget t)=>t.ProjectId!=Guid.Empty&&t.OrganizationId!=Guid.Empty&&t.RecordId!=Guid.Empty
+    internal static string Scope(CorrectionTarget t)=>t.Kind+":"+t.RecordId.ToString("D");
+    internal static bool Valid(CorrectionTarget t)=>t.ProjectId!=Guid.Empty&&t.OrganizationId!=Guid.Empty&&t.RecordId!=Guid.Empty
         &&t.Kind is Receipt or Payout;
-    private static bool Evidence(string? s)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=200;
+    internal static bool Evidence(string? s)=>!string.IsNullOrWhiteSpace(s)&&s.Length<=200;
     private static bool Matches(VerifiedCorrectionEvidence? p,ClaimsPrincipal caller,CorrectionBaseline baseline,long amount,Guid evidence,Guid cmd)=>
         p is not null&&p.Baseline==baseline&&p.CorrectedAmountRial==amount&&p.EvidenceId==evidence&&p.CommandId==cmd
         &&p.ActorSubject==caller.FindFirstValue("sub")&&Evidence(p.EvidenceRef);
