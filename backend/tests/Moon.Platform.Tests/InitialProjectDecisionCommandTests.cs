@@ -33,9 +33,10 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("APPROVE")]
-    [InlineData("REJECT")]
-    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision)
+    [InlineData("APPROVE",false)]
+    [InlineData("APPROVE",true)]
+    [InlineData("REJECT",false)]
+    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication)
     {
         await using var db = Db();
         var owner = new Organization { Name="Startup fixture", Type="startup" };
@@ -117,5 +118,35 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         Assert.Equal(decision=="APPROVE"?1:0,await db.AuditEvents.CountAsync(x=>x.Action=="project.publication_requested"));
         Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action=="project.initial_approval"||x.Action=="project.initial_rejection"));
         Assert.Equal(delegateUser.ExternalSubject,(await db.AuditEvents.AsNoTracking().SingleAsync(x=>x.Action=="project.initial_approval"||x.Action=="project.initial_rejection")).ActorSubject);
+        if(ambiguousPublication)
+        {
+            var request=await db.AuditEvents.AsNoTracking().SingleAsync(x=>x.Action==ApprovedProjectPublication.RequestedAction);
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(request.ActorSubject,request.Action,
+                request.SubjectType,request.SubjectId,request.CorrelationId,OrganizationId:request.OrganizationId,
+                ProjectId:request.ProjectId,AfterJson:request.AfterJson));
+        }
+        async Task<ApprovedProjectPublicationResult> Publish()
+        {
+            await using var writer=Db();
+            return await new ApprovedProjectPublication(writer).PublishAsync(project.Id);
+        }
+        if(decision=="APPROVE" && !ambiguousPublication)
+        {
+            var publication=await Task.WhenAll(Publish(),Publish());
+            Assert.Single(publication,x=>x.Code=="published");
+            Assert.Single(publication,x=>x.Code=="already_published");
+            Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action==ApprovedProjectPublication.CompletedAction));
+            var card=Assert.Single(await PublicProjectCatalog.ListAsync(db,project.Id));
+            Assert.NotNull(card.TargetMinor);
+            Assert.Null(card.RaisedMinor);
+            Assert.Null(card.FundingPercent);
+        }
+        else
+        {
+            Assert.Equal(ambiguousPublication?"publication_request_ambiguous":"project_not_approved",(await Publish()).Code);
+            Assert.Empty(await PublicProjectCatalog.ListAsync(db,project.Id));
+            Assert.False(await db.AuditEvents.AnyAsync(x=>x.Action==ApprovedProjectPublication.CompletedAction));
+        }
+        Assert.Empty(await db.FundingCommitments.ToListAsync());
     }
 }
