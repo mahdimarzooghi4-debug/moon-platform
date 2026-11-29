@@ -82,7 +82,7 @@ public sealed class DirectFinancialCorrection(MoonDbContext db,IDirectCorrection
         FinancialCorrectionRequestRecord? request;
         try{request=JsonSerializer.Deserialize<FinancialCorrectionRequestRecord>(row.AfterJson??"null");}
         catch(JsonException){return new("correction_history_invalid");}
-        var baseline=await ReadOriginalAsync(cmd.Target,ct);
+        var baseline=await ReadOriginalAsync(db,cmd.Target,ct);
         if(baseline is null||request is null||request.Baseline!=baseline||request.CorrectedAmountRial<0
             ||request.CorrectedAmountRial==baseline.OriginalAmountRial||request.EvidenceId==Guid.Empty
             ||string.IsNullOrWhiteSpace(request.Reason)||!Evidence(request.EvidenceRef))
