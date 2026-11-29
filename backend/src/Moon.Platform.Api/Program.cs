@@ -310,6 +310,7 @@ app.MapCompanyApplicationReviewEndpoints();
 app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
 app.MapPanelDelegationEndpoints();
+app.MapMoonDelegationEndpoints();
 app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();

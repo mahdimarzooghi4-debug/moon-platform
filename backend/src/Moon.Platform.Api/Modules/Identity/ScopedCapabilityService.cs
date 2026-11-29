@@ -16,7 +16,12 @@ public sealed record ScopedCapabilityResult(string Code, int? Revision = null)
 // Existing authenticated session and persisted accepted designation are required.
 // Internal only until principal bootstrap/acceptance and account lifecycle are wired.
 // Authorization must be evaluated in the SAME transaction as the protected operation.
-public sealed class ScopedCapabilityService(MoonDbContext db)
+public interface IMoonInternalRoleVerifier
+{
+    Task<bool> IsActiveMoonAdminAsync(string subject,CancellationToken ct);
+}
+
+public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleVerifier? moonRoleVerifier=null)
 {
     public async Task<ScopedCapabilityResult> AuthorizeAsync(ClaimsPrincipal caller, string scope, Guid? org,
         string operation, CancellationToken ct=default)
@@ -116,7 +121,8 @@ public sealed class ScopedCapabilityService(MoonDbContext db)
             || principal.RecordedUserId==target.Id || principal.RecordedSubject is not string actor)
             return new("target_not_eligible");
         if(cmd.Grant && (!await ActiveUser(target.Id,target.ExternalSubject,ct)
-            || (panel!="moon" && await MembershipId(panel,cmd.OrganizationId,target.Id,ct) is null)))
+            || (panel!="moon" && await MembershipId(panel,cmd.OrganizationId,target.Id,ct) is null)
+            || (panel=="moon" && (moonRoleVerifier is null || !await moonRoleVerifier.IsActiveMoonAdminAsync(target.ExternalSubject,ct)))))
             return new("target_not_eligible");
         var correlation=cmd.CommandId.ToString("D");
         await db.Database.ExecuteSqlInterpolatedAsync(
