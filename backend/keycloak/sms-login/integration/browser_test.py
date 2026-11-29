@@ -166,6 +166,7 @@ def accept(page, verifier, state, nonce, code, user):
     audience = claims["aud"] if isinstance(claims["aud"], list) else [claims["aud"]]
     assert "moon-api" in audience
     assert claims.get("azp") == "moon-web"
+    assert isinstance(claims.get("sid"), str) and len(claims["sid"]) == 36
     proof = claims["moon_sms_proof"].split(":")
     assert len(proof) == 4 and proof[0] == "v1"
     assert 0 <= int(time.time()*1000) - int(proof[1]) < 120000

@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
-public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility
+public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier
 {
     public async Task<string?> CreateDisabledAsync(
         string username, string firstName, string lastName, string email, string temporaryPassword,
@@ -145,6 +145,42 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         }
         catch(Exception e) when(!ct.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
         {return false;}
+    }
+
+    public async Task<string?> ReadCurrentMobileAsync(string subject,string sessionId,string role,CancellationToken ct)
+    {
+        if(!Guid.TryParseExact(subject,"D",out _)||!Guid.TryParseExact(sessionId,"D",out _)
+            ||role is not (SystemRoles.ProductOwner or SystemRoles.Supervisor))return null;
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(5));
+        try
+        {
+            var (usersUrl,token)=await AuthenticateAsync(timeout.Token);
+            async Task<JsonDocument?> Read(string suffix)
+            {
+                using var request=new HttpRequestMessage(HttpMethod.Get,usersUrl+"/"+subject+suffix);
+                request.Headers.Authorization=new AuthenticationHeaderValue("Bearer",token);
+                using var response=await client.SendAsync(request,timeout.Token);
+                return response.IsSuccessStatusCode?await response.Content.ReadFromJsonAsync<JsonDocument>(timeout.Token):null;
+            }
+            static string? StringProperty(JsonElement e,string key)=>
+                e.ValueKind==JsonValueKind.Object&&e.TryGetProperty(key,out var v)&&v.ValueKind==JsonValueKind.String?v.GetString():null;
+            using var account=await Read("");
+            if(account is null||StringProperty(account.RootElement,"id")!=subject
+                ||!account.RootElement.TryGetProperty("enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.True
+                ||NormalizeMobile(StringProperty(account.RootElement,"username")) is not string mobile)return null;
+            using var roles=await Read("/role-mappings/realm/composite");
+            if(roles is null||roles.RootElement.ValueKind!=JsonValueKind.Array||!roles.RootElement.EnumerateArray().Any(r=>
+                StringProperty(r,"name")==role&&r.TryGetProperty("clientRole",out var cr)&&cr.ValueKind==JsonValueKind.False))return null;
+            using var sessions=await Read("/sessions");
+            if(sessions is null||sessions.RootElement.ValueKind!=JsonValueKind.Array||!sessions.RootElement.EnumerateArray().Any(s=>
+                StringProperty(s,"id")==sessionId&&StringProperty(s,"userId")==subject
+                &&s.TryGetProperty("clients",out var clients)&&clients.ValueKind==JsonValueKind.Object
+                &&clients.EnumerateObject().Any(c=>c.Value.ValueKind==JsonValueKind.String&&c.Value.GetString()=="moon-web")))return null;
+            return mobile;
+        }
+        catch(Exception e) when(!ct.IsCancellationRequested&&e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        {return null;}
     }
 
     internal static string? NormalizeMobile(string? value) =>

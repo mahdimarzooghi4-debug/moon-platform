@@ -47,6 +47,13 @@ public sealed class PrincipalDesignationCommands(MoonDbContext db, IPrincipalCom
                 or PrincipalDesignationOperations.Revoke or PrincipalDesignationOperations.Replace))
             return new("invalid_command");
 
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        // Global ordering: Moon position first, then target position. Same lock
+        // namespace as the database history guard; revocation cannot race a
+        // new appointment by the outgoing Moon principal through this service.
+        await LockScope("moon", ct);
+        if (command.ScopeKey != "moon")
+            await LockScope(command.ScopeKey, ct);
         var proof = await verifier.VerifyAsync(caller, command, ct);
         if (proof is null || string.IsNullOrWhiteSpace(proof.ActorSubject) || proof.ActorSubject.Length > 200
             || string.IsNullOrWhiteSpace(proof.EvidenceRef) || proof.EvidenceRef.Length > 200)
@@ -62,13 +69,6 @@ public sealed class PrincipalDesignationCommands(MoonDbContext db, IPrincipalCom
                 || caller.FindFirstValue("sub") != proof.ActorSubject || !caller.HasClaim("roles", SystemRoles.SystemAdmin))
             return new("authority_not_verified");
 
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
-        // Global ordering: Moon position first, then target position. Same lock
-        // namespace as the database history guard; revocation cannot race a
-        // new appointment by the outgoing Moon principal through this service.
-        await LockScope("moon", ct);
-        if (command.ScopeKey != "moon")
-            await LockScope(command.ScopeKey, ct);
         var current = await ReadState(command.ScopeKey, command.OrganizationId, ct);
         if (command.Operation != PrincipalDesignationOperations.Accept && command.ScopeKey != "moon")
         {
