@@ -103,18 +103,28 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Task.FromResult<VerifiedResidualReconciliation?>(new(cmd.CommandId,cmd.ProjectId,cmd.OrganizationId,cmd.StopAuditId,
                 baseline.HistoryDigest,baseline.ReceivedRial,remaining,complete,true,caller.FindFirstValue("sub")!,"fixture-residual"));
     }
+    private sealed class ResidualChoiceFixture(VerifiedResidualChoice proof) : IResidualChoiceAdmission
+    {
+        public Task<VerifiedResidualChoice?> VerifyAsync(ClaimsPrincipal caller, ResidualChoiceCommand command,
+            CancellationToken cancellationToken) => Task.FromResult<VerifiedResidualChoice?>(proof with { Command = command });
+
+        public Task<bool> IsDestinationEligibleAsync(Guid projectId, MoonDbContext db,
+            CancellationToken cancellationToken) => Task.FromResult(false);
+    }
+
     private sealed class FixedClock(DateTimeOffset now):TimeProvider
     {
         public override DateTimeOffset GetUtcNow()=>now;
     }
 
     [Theory]
-    [InlineData("APPROVE",false,false,false)]
-    [InlineData("APPROVE",false,true,false)]
-    [InlineData("APPROVE",false,false,true)]
-    [InlineData("APPROVE",true,false,false)]
-    [InlineData("REJECT",false,false,false)]
-    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication,bool shortfall,bool stopEarly)
+    [InlineData("APPROVE",false,false,false,false)]
+    [InlineData("APPROVE",false,true,false,false)]
+    [InlineData("APPROVE",false,false,true,false)]
+    [InlineData("APPROVE",false,false,true,true)]
+    [InlineData("APPROVE",true,false,false,false)]
+    [InlineData("REJECT",false,false,false,false)]
+    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication,bool shortfall,bool stopEarly,bool wholeResidual)
     {
         await using var db = Db();
         var owner = new Organization { Name="Startup fixture", Type="startup" };
@@ -289,12 +299,51 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.Equal("residual_financial_history_unverified",(await Reconcile(residualCaller,residualCmd with{StopAuditId=Guid.NewGuid()},100001)).Code);
                 Assert.Equal("residual_evidence_unverified",(await Reconcile(residualCaller,residualCmd,100001,false)).Code);
                 Assert.Equal("residual_evidence_unverified",(await Reconcile(residualCaller,residualCmd,200003)).Code);
-                var residuals=await Task.WhenAll(Reconcile(residualCaller,residualCmd,100001),
-                    Reconcile(residualCaller,residualCmd with{CommandId=Guid.NewGuid()},100001));
+                var remaining = wholeResidual ? 100000L : 100001L;
+                var residuals=await Task.WhenAll(Reconcile(residualCaller,residualCmd,remaining),
+                    Reconcile(residualCaller,residualCmd with{CommandId=Guid.NewGuid()},remaining));
                 var reconciled=Assert.Single(residuals,x=>x.Code=="reconciled");
                 Assert.Single(residuals,x=>x.Code=="already_reconciled");
                 Assert.Equal(200002L,reconciled.Record!.ReceivedRial);
-                Assert.All(reconciled.Record.Shares,x=>{Assert.Equal("100001",x.Numerator);Assert.Equal("2",x.Denominator);Assert.Null(x.WholeRial);});
+                if (!wholeResidual)
+                    Assert.All(reconciled.Record.Shares,x=>{Assert.Equal("100001",x.Numerator);Assert.Equal("2",x.Denominator);Assert.Null(x.WholeRial);});
+
+                var choice = new ResidualChoiceCommand(Guid.NewGuid(), project.Id, association.RegisteredOrganizationId,
+                    stopped.StopAuditId.Value, reconciled.AuditId!.Value, ResidualInstructionKinds.Return, null);
+                var choiceClock = new FixedClock(DateTimeOffset.UtcNow);
+                var contributor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "fixture-contributor")], "fixture"));
+                var choiceProof = new VerifiedResidualChoice(choice, "fixture-contributor",
+                    reconciled.Record.Shares[0].ContributorRef, "fixture-notice", choiceClock.GetUtcNow().AddDays(4));
+                async Task<ResidualChoiceResult> Choose(ResidualChoiceCommand input, VerifiedResidualChoice evidence)
+                {
+                    await using var writer = Db();
+                    return await new DirectResidualChoices(writer, new ResidualChoiceFixture(evidence), choiceClock)
+                        .RecordAsync(contributor, input);
+                }
+
+                Assert.Equal("contributor_share_not_found", (await Choose(choice, choiceProof with { ContributorRef = "other" })).Code);
+                if (wholeResidual)
+                {
+                    Assert.Equal("decision_window_closed", (await Choose(choice,
+                        choiceProof with { DecisionDeadlineUtc = choiceClock.GetUtcNow() })).Code);
+                    Assert.Equal("same_organization_destination_required", (await Choose(choice with
+                        { Kind = ResidualInstructionKinds.Transfer, DestinationProjectId = project.Id }, choiceProof)).Code);
+                    var responses = await Task.WhenAll(Choose(choice, choiceProof), Choose(choice, choiceProof));
+                    var created = Assert.Single(responses, x => x.Code == "recorded");
+                    Assert.Equal(created.AuditId, Assert.Single(responses, x => x.Code == "already_recorded").AuditId);
+                    Assert.Equal(new ResidualChoiceResult("already_recorded", created.AuditId), await Choose(choice, choiceProof));
+                    Assert.Equal("instruction_already_recorded", (await Choose(choice with
+                        { CommandId = Guid.NewGuid(), Kind = ResidualInstructionKinds.DelegateAineh }, choiceProof)).Code);
+                    var delegateChoice = choice with { CommandId = Guid.NewGuid(), Kind = ResidualInstructionKinds.DelegateAineh };
+                    Assert.Equal("recorded", (await Choose(delegateChoice,
+                        choiceProof with { ContributorRef = reconciled.Record.Shares[1].ContributorRef })).Code);
+                    Assert.Equal(2, await db.AuditEvents.CountAsync(x => x.Action == DirectResidualChoices.Action));
+                }
+                else
+                {
+                    Assert.Equal("exact_payable_share_required", (await Choose(choice, choiceProof)).Code);
+                    Assert.Empty(await db.AuditEvents.Where(x => x.Action == DirectResidualChoices.Action).ToListAsync());
+                }
                 await using(var writer=Db())
                 {
                     await using var tx=await writer.Database.BeginTransactionAsync();
