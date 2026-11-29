@@ -4,6 +4,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
+using Moon.Platform.Api.Modules.Funding;
 using Moon.Platform.Api.Modules.Projects;
 
 namespace Moon.Platform.Api.Modules.Execution;
@@ -12,7 +13,7 @@ public sealed record ProjectStartAuthorizationCommand(Guid ProjectId, Guid Expec
     string ExpectedPlanDigest, Guid ExpectedAssociationId, DateOnly OfficialStartDate, Guid CommandId);
 public sealed record ProjectStartProof(string ActorSubject, string FundingEvidenceRef,
     Guid VersionId, string PlanDigest, Guid AssociationId, Guid RegisteredOrganizationId,
-    ExecutionStartFacts Funding, IReadOnlyList<RelativeStageTerm> ApprovedRelativeStages);
+    ExecutionStartFacts Funding, IReadOnlyList<RelativeStageTerm> ApprovedRelativeStages, Guid? FundingClosureAuditId = null);
 public sealed record ProjectStartAuthorizationResult(string Code, Guid? AuthorizationAuditId = null);
 
 // Trusted adapter must check Aineh operation authority within this transaction,
@@ -97,6 +98,14 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
         if (blocker is not null) return new(blocker);
         if (plan.Stages is null || proof.ApprovedRelativeStages.Count != plan.Stages.Count)
             return new("approved_relative_stages_required");
+        var closure=await DirectFundingClosure.ReadCurrentAsync(db,project.Id,ct);
+        if(closure.Code!="already_closed"||closure.AuditId!=proof.FundingClosureAuditId||closure.Closure is null)
+            return new("funding_closure_unverified");
+        if(closure.Closure.Outcome!=DirectFundingClosure.Full)
+            return new("shortfall_redesign_approval_required");
+        if(closure.Closure.ReceivedRial!=proof.Funding.VerifiedReconciledRial
+            ||closure.Closure.TargetRial!=proof.Funding.ApprovedBudgetRial)
+            return new("funding_closure_amount_mismatch");
         IReadOnlyList<ScheduledStage> schedule;
         try { schedule = ApprovedExecutionSchedule.Build(command.OfficialStartDate, proof.ApprovedRelativeStages); }
         catch (Exception e) when (e is InvalidOperationException or ArgumentOutOfRangeException)
@@ -112,7 +121,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
             {
                 VersionId = version.Id, PlanDigest = plan.PlanDigest, association.AssociationId,
                 association.RegisteredOrganizationId, command.OfficialStartDate,
-                proof.FundingEvidenceRef, proof.Funding.ApprovedBudgetRial,
+                proof.FundingEvidenceRef, proof.FundingClosureAuditId, proof.Funding.ApprovedBudgetRial,
                 proof.Funding.VerifiedReconciledRial, RelativeStages = proof.ApprovedRelativeStages, Schedule = schedule
             })), ct);
         await tx.CommitAsync(ct);

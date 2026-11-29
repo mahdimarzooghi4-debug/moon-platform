@@ -5,6 +5,7 @@ using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Modules.Funding;
+using Moon.Platform.Api.Modules.Execution;
 using Moon.Platform.Api.Modules.Projects;
 using Xunit;
 
@@ -48,6 +49,18 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             MoonDbContext db,CancellationToken ct)=>Task.FromResult(resolution);
     }
 
+    private sealed class ClosureFixture(DateTimeOffset cutoff,bool complete=true):IDirectFundingClosureAdmission
+    {
+        public Task<VerifiedFundingClosure?> VerifyAsync(DirectFundingSnapshot snapshot,MoonDbContext db,CancellationToken ct)=>
+            Task.FromResult<VerifiedFundingClosure?>(new(snapshot.ProjectId,snapshot.HistoryDigest,snapshot.PublishedAtUtc,
+                cutoff,"fixture-only-closure",complete,true));
+    }
+    private sealed class StartFixture(ProjectStartProof proof):IProjectStartAdmission
+    {
+        public Task<ProjectStartProof?> VerifyAsync(ClaimsPrincipal caller,ProjectStartAuthorizationCommand command,
+            MoonDbContext db,CancellationToken ct)=>Task.FromResult<ProjectStartProof?>(proof);
+    }
+
     [Theory]
     [InlineData("APPROVE",false)]
     [InlineData("APPROVE",true)]
@@ -71,8 +84,8 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         var json = JsonSerializer.Serialize(new {planSchemaVersion=1,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
             ["1"]=new() {["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
-            ["2"]=new() {["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["A"],
-                ["تاریخ پایان"]=["B"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
+            ["2"]=new() {["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["1"],
+                ["تاریخ پایان"]=["30"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
                 ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["30000"],
                 ["پرداخت فاز (تومان)"]=["30000"],["زمان و شرایط پرداخت فاز"]=["Terms"]},
             ["3"]=new() {["بودجه کل پروژه (تومان)"]=["30000"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
@@ -220,6 +233,12 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 reservationProof with {CommandId=competing.CommandId}));
             Assert.Single(attempts,x=>x.Code=="reserved");
             Assert.Single(attempts,x=>x.Code=="funding_capacity_exceeded");
+            async Task<DirectFundingClosureResult> Close(bool complete=true)
+            {
+                await using var writer=Db();
+                return await new DirectFundingClosure(writer,new ClosureFixture(published.AddDays(20),complete)).CloseAsync(project.Id);
+            }
+            Assert.Equal("pending_payment_unresolved",(await Close()).Code);
             var pending=await db.DirectContributionReservations.AsNoTracking().SingleAsync();
             var resolve=new ResolveContributionReservationCommand(Guid.NewGuid(),pending.Id,association.RegisteredOrganizationId,null);
             var resolution=new VerifiedReservationResolution(resolve.CommandId,pending.Id,null,officer.ExternalSubject,
@@ -252,6 +271,40 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal(2,await db.DirectReservationResolutions.CountAsync());
             var final=reserve with {CommandId=Guid.NewGuid()};
             Assert.Equal("funding_capacity_exceeded",(await Reserve(final,reservationProof with {CommandId=final.CommandId})).Code);
+            Assert.Equal("closure_evidence_unverified",(await Close(false)).Code);
+            Assert.Equal("funding_window_open",(await Close()).Code);
+            var finalReceipt=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
+            var finalProof=receiptProof with {EvidenceId=finalReceipt.EvidenceId,AmountRial=99999,
+                ReceivedAtUtc=DateTimeOffset.UtcNow,TransactionFingerprint=new string('c',64)};
+            Assert.Equal("recorded",(await Record(finalReceipt,finalProof)).Code);
+            var closures=await Task.WhenAll(Close(),Close());
+            var closed=Assert.Single(closures,x=>x.Code=="closed");
+            Assert.Single(closures,x=>x.Code=="already_closed");
+            Assert.Equal(DirectFundingClosure.Full,closed.Closure!.Outcome);
+            Assert.Equal(300000L,closed.Closure.ReceivedRial);
+            Assert.Equal("funding_closed",(await Reserve(final,reservationProof with {CommandId=final.CommandId})).Code);
+            var startCmd=new ProjectStartAuthorizationCommand(project.Id,version.Id,digest,association.AssociationId,
+                new DateOnly(2028,1,1),Guid.NewGuid());
+            var startProof=new ProjectStartProof(reviewer.ExternalSubject,"fixture-only-start",version.Id,digest,
+                association.AssociationId,association.RegisteredOrganizationId,
+                new ExecutionStartFacts(300000,300000,true,true,true,true,false,false,true,true,true),[new(1,1,30)],closed.AuditId);
+            async Task<ProjectStartAuthorizationResult> Start(ProjectStartProof proof)
+            {
+                await using var writer=Db();
+                return await new ProjectStartAuthorizationCommands(writer,new StartFixture(proof))
+                    .ExecuteAsync(principalCaller,startCmd);
+            }
+            Assert.Equal("funding_closure_unverified",(await Start(startProof with {FundingClosureAuditId=Guid.NewGuid()})).Code);
+            Assert.Equal("applied",(await Start(startProof)).Code);
+            Assert.Equal("start_or_stop_already_recorded",(await Start(startProof)).Code);
+            var lateCommand=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
+            Assert.Equal("recorded",(await Record(lateCommand,receiptProof with {EvidenceId=lateCommand.EvidenceId,
+                AmountRial=1,ReceivedAtUtc=DateTimeOffset.UtcNow,TransactionFingerprint=new string('d',64)})).Code);
+            await using(var writer=Db())
+            {
+                await using var tx=await writer.Database.BeginTransactionAsync();
+                Assert.Equal("closure_history_stale",(await DirectFundingClosure.ReadCurrentAsync(writer,project.Id)).Code);
+            }
             Assert.Empty(await db.FundingPayments.ToListAsync());
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }

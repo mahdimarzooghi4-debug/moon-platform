@@ -31,7 +31,7 @@ public sealed class ProjectStartAuthorizationCommandTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task StartRecordsOneImmutableAuthorizationWithoutCreatingLegacyExecutionOrPayment()
+    public async Task LegacyPublicationCannotStartWithoutVerifiedClosure()
     {
         await using var db=Db();
         var owner=new Organization {Name="Startup fixture",Type="startup"};
@@ -86,11 +86,8 @@ public sealed class ProjectStartAuthorizationCommandTests : IAsyncLifetime
         Assert.Equal("approved_relative_stages_required",(await Run(command,proof with {ApprovedRelativeStages=[]})).Code);
         Assert.Empty(await db.AuditEvents.ToListAsync());
         var results=await Task.WhenAll(Run(command,proof),Run(command with {CommandId=Guid.NewGuid()},proof));
-        Assert.Single(results,x=>x.Code=="applied");
-        Assert.Single(results,x=>x.Code=="start_or_stop_already_recorded");
-        var audit=await db.AuditEvents.AsNoTracking().SingleAsync();
-        Assert.Equal("execution.start.authorized",audit.Action);
-        Assert.Equal(results.Single(x=>x.Code=="applied").AuthorizationAuditId,audit.Id);
+        Assert.All(results,x=>Assert.Equal("funding_closure_unverified",x.Code));
+        Assert.Empty(await db.AuditEvents.ToListAsync());
         Assert.Empty(await db.Set<ExecutionStage>().ToListAsync());
         Assert.Empty(await db.FundingPayments.ToListAsync());
         Assert.Equal(ProjectStatuses.Published,(await db.Projects.AsNoTracking().SingleAsync()).Status);

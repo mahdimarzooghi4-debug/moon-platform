@@ -58,7 +58,7 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
             || !DirectFundingReceiptCommands.MatchesPublication(publications[0],p,v,a,digest))
             return new("publication_unverified");
         if(await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.SubjectType=="project" && x.SubjectId==key &&
-            (x.Action=="execution.project.stopped" || x.Action=="execution.operational_closed" || x.Action=="execution.start.authorized"),ct))
+            (x.Action=="execution.project.stopped" || x.Action=="execution.operational_closed" || x.Action=="execution.start.authorized" || x.Action==DirectFundingClosure.Action),ct))
             return new("funding_closed");
         if(!await db.Organizations.AsNoTracking().AnyAsync(x=>x.Id==p.OrganizationId && x.Type=="startup" && x.Status=="active",ct))
             return new("startup_owner_not_active");
