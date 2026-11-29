@@ -1,0 +1,10 @@
+# Integrated candidate — Code Review pass 01
+
+Reviewed head 1323cc64533d8e09c51643d17f29b58651f46cf7, main 11d387975e9085778f613ea55126fd0b88c43326. At review time Release Verify backend and deployment-contract jobs passed, Moon SMS Login Verify passed; frontend and candidate bundle pending. Review covers route boundary, identity retrieval, new read-only endpoints and projections, integration and known limits.
+
+Confirmed defects fixed in this commit:
+- AuthGate previously read window pathname outside BrowserRouter, while App only subscribed to popstate. React Router Link/Navigate transitions need not dispatch popstate. A previous allowed boolean could also survive route changes until asynchronous identity revalidation. Move BrowserRouter to App root, subscribe AppShell/AuthGate to useLocation, key protected gate by pathname so old authorization cannot mount a new protected path. Same role mapping, no new privilege, no preview expansion. Add mock-only browser regression: authenticated company navigation, fresh /me held pending, no protected shell, inactive result -> forbidden. /me requests no-store. Existing backend authorization remains mandatory.
+- Admin sidebar used local-only clearSession; use shared RP-initiated OIDC logout consistent with other panels.
+- Directory status lookup used plain object property access; switch prevents inherited prototype values being returned for unknown status. Regression added.
+
+Remaining release blockers: integrated exact-head CI and actual browser/operator QA; legacy startup stage/report/financing and Aineh milestone/report interactions remain sample or incomplete; legacy fund-manager standalone and cross-panel demo flows still require separate review; company/startup single-user backend cardinality and delegated permissions not implemented. Financial/assignment/write contracts, real direct organization receipt and payout evidence, certificate authority and start/performance lifecycle remain unimplemented. No new business rule, public content change, deployment or merge. This is a focused code review pass, not final production signoff.
