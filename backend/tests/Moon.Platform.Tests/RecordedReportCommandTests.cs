@@ -46,8 +46,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             SubmittedAtUtc=DateTimeOffset.UtcNow,ApprovedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow.AddDays(-2),PublishedBySubject=verifiedFunding
                 ? ApprovedProjectPublication.SystemActor : reviewer.ExternalSubject};
         db.Projects.Add(project);
-        var budgetToman = shortfall ? "30000" : "20000";
-        var json=JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
+        static string PlanJson(string budgetToman) => JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
             ["1"]=new(){["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
             ["2"]=new(){["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["1"],
@@ -58,7 +57,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             ["3"]=new(){["بودجه کل پروژه (تومان)"]=[budgetToman],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
         }});
         var version=new ProjectVersion{ProjectId=project.Id,VersionNumber=1,Title="Fixture",CreatedBySubject=author.ExternalSubject,
-            ProposalDataJson=json,FundingTargetMinor=shortfall ? 300_000 : 200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
+            ProposalDataJson=PlanJson(shortfall ? "30000" : "20000"),FundingTargetMinor=shortfall ? 300_000 : 200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
         db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
         var digest=ProjectPlanFingerprint.Compute(version);
         var identity=new ReportIdentity(project.Id,version.Id,digest,1);
@@ -70,12 +69,46 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(200_000L, closure.Closure?.ReceivedRial);
             Assert.Equal(300_000L, closure.Closure?.TargetRial);
             await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
-            await using var transaction = await db.Database.BeginTransactionAsync();
-            var start = new ProjectStartAuthorizationCommand(project.Id, version.Id, digest,
+            var closureIdForRedesign = Assert.IsType<Guid>(closure.AuditId);
+            var startup = FinanceCaller(author, SystemRoles.Startup);
+            var aineh = FinanceCaller(reviewer, SystemRoles.ProductOwner);
+            var redesign = new ShortfallRedesignCommands(db);
+            var originalStart = new ProjectStartAuthorizationCommand(project.Id, version.Id, digest,
                 closure.Closure!.AssociationId, new DateOnly(2028, 1, 1), Guid.NewGuid());
-            Assert.Null(await new RecordedFundingStartAdmission().VerifyAsync(
-                FinanceCaller(reviewer, SystemRoles.ProductOwner), start, db, default));
+            var authorize = new ProjectStartAuthorizationCommands(db, new RecordedFundingStartAdmission());
+            Assert.Equal("start_evidence_not_verified", (await authorize.ExecuteAsync(aineh, originalStart)).Code);
+
+            var submitPlan = new SubmitShortfallPlan(project.Id, closureIdForRedesign, 0, Guid.NewGuid(),
+                "Fixture revised scope", "Reduced scope", PlanJson("20000"));
+            Assert.Equal("redesign_plan_incomplete_or_budget_mismatch",
+                (await redesign.SubmitAsync(startup, submitPlan with { ProposalJson = PlanJson("30000") })).Code);
+            var submitted = await redesign.SubmitAsync(startup, submitPlan);
+            Assert.Equal("applied", submitted.Code);
+            var revised = Assert.IsType<ShortfallPlanEvent>(submitted.Last);
+            Assert.Equal(200_000L, revised.BudgetRial);
+            Assert.NotEqual(version.Id, revised.VersionId);
+
+            var start = originalStart with { ExpectedVersionId = revised.VersionId, ExpectedPlanDigest = revised.PlanDigest };
+            Assert.Equal("start_evidence_not_verified", (await authorize.ExecuteAsync(aineh, start)).Code);
+            var review = new ReviewShortfallPlan(project.Id, closureIdForRedesign, revised.VersionId, revised.PlanDigest,
+                submitted.Revision, Guid.NewGuid(), true, null);
+            Assert.Equal("aineh_authority_required", (await redesign.ReviewAsync(startup, review)).Code);
+            var approved = await redesign.ReviewAsync(aineh, review);
+            Assert.Equal("applied", approved.Code);
+            Assert.Equal(ShortfallRedesignCommands.Approved, approved.Last?.Kind);
+            Assert.Equal("start_evidence_not_verified", (await authorize.ExecuteAsync(aineh, originalStart)).Code);
             Assert.False(await db.AuditEvents.AnyAsync(row => row.Action == "execution.start.authorized"));
+
+            var authorized = await authorize.ExecuteAsync(aineh, start);
+            Assert.Equal("applied", authorized.Code);
+            var authorization = await db.AuditEvents.AsNoTracking().SingleAsync(row =>
+                row.Action == "execution.start.authorized" && row.Id == authorized.AuthorizationAuditId);
+            using var details = JsonDocument.Parse(authorization.AfterJson!);
+            Assert.Equal(revised.VersionId, details.RootElement.GetProperty("VersionId").GetGuid());
+            Assert.Equal(closureIdForRedesign, details.RootElement.GetProperty("FundingClosureAuditId").GetGuid());
+            Assert.Equal(approved.AuditId, details.RootElement.GetProperty("RedesignApprovalAuditId").GetGuid());
+            Assert.Equal(200_000L, details.RootElement.GetProperty("ApprovedBudgetRial").GetInt64());
+            Assert.Equal(version.VersionNumber, (await db.Projects.AsNoTracking().SingleAsync()).CurrentVersionNumber);
             return;
         }
         var closureId = closure?.AuditId;
