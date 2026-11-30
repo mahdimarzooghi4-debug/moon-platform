@@ -156,18 +156,21 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             ["KeycloakProvisioning:Authority"]="https://fixture.invalid/realms/moon",
             ["KeycloakProvisioning:ClientSecret"]="fixture"
         }).Build();
-        var handler=new ProvisioningHandler(subject,true);
+        var handler=new ProvisioningHandler(subject);
         using var http=new HttpClient(handler);
         var keycloak=new KeycloakAccountClient(http,config);
-        async Task<IResult> Approve(CurrentIdentity who,string? password)
+        async Task<IResult> Approve(CurrentIdentity who,bool confirm)
         {
             await using var db=Db();
-            return await StartupRegistrationEndpoints.ApproveAsync(application.Id,new(password),new ClaimsPrincipal(),new DefaultHttpContext(),
+            return await StartupRegistrationEndpoints.ApproveAsync(application.Id,new(confirm),new ClaimsPrincipal(),new DefaultHttpContext(),
                 new FixedIdentity(who),db,new AuditWriter(db),keycloak,CancellationToken.None);
         }
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
-            await Approve(actor with { IdentityRoles=[SystemRoles.SystemAdmin] },"fixture-password-123"));
-        await Assert.ThrowsAsync<HttpRequestException>(()=>Approve(actor,"fixture-password-123"));
+            await Approve(actor with { IdentityRoles=[SystemRoles.SystemAdmin] },true));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Approve(actor with { Memberships=[] },true));
+        Assert.Equal(400,((IStatusCodeHttpResult)await Approve(actor,false)).StatusCode);
+        Assert.Equal(0,handler.Creates);
+        await Assert.ThrowsAsync<HttpRequestException>(()=>Approve(actor,true));
         await using(var pending=Db())
         {
             var row=await pending.StartupApplications.SingleAsync();
@@ -178,8 +181,8 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             Assert.False((await pending.Memberships.SingleAsync()).IsActive);
             Assert.Empty(await pending.OutboxMessages.ToListAsync());
         }
-        Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,null)).StatusCode);
-        Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,null)).StatusCode);
+        Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,true)).StatusCode);
+        Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,true)).StatusCode);
         await using var verify=Db();
         Assert.Equal("approved",(await verify.StartupApplications.SingleAsync()).Status);
         Assert.True((await verify.Users.SingleAsync()).IsActive);
@@ -197,7 +200,7 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             CancellationToken cancellationToken = default) => Task.FromResult(identity);
     }
 
-    private sealed class ProvisioningHandler(string subject, bool startup = false) : HttpMessageHandler
+    private sealed class ProvisioningHandler(string subject) : HttpMessageHandler
     {
         public int Creates { get; private set; }
         public int Enables { get; private set; }
@@ -211,7 +214,8 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
                 var body = await request.Content!.ReadAsStringAsync(ct);
                 using var json = System.Text.Json.JsonDocument.Parse(body);
                 Assert.False(json.RootElement.GetProperty("enabled").GetBoolean());
-                Assert.Equal(startup, json.RootElement.TryGetProperty("credentials", out _));
+                Assert.False(json.RootElement.TryGetProperty("credentials", out _));
+                Assert.Empty(json.RootElement.GetProperty("requiredActions").EnumerateArray());
                 var response = new HttpResponseMessage(HttpStatusCode.Created);
                 response.Headers.Location = new Uri("https://fixture.invalid/admin/realms/moon/users/" + subject);
                 return response;

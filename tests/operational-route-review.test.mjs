@@ -59,3 +59,14 @@ test("Aineh workspaces read real lifecycle and allowlisted history rather than l
  assert.match(s,/\/api\/v1\/creative-house\/project-followup/);
  assert.match(read("src/panels/creative-house/AinehShell.tsx"),/logout\(\)/);
 });
+
+test("startup approval is explicit and passwordless in the active frontend and API contract",()=>{
+ const page=read("src/panels/creative-house/startup-evaluations/LiveStartupEvaluations.tsx");
+ const api=read("src/features/startup-registration/api.ts");
+ const backend=read("backend/src/Moon.Platform.Api/Modules/StartupRegistration/StartupRegistrationEndpoints.cs");
+ assert.doesNotMatch(page,/temporaryPassword|type="password"/);
+ assert.match(page,/name="confirmReview"/);
+ assert.match(api,/JSON.stringify\(\{ confirmReview \}\)/);
+ assert.match(backend,/CreateSmsOnlyDisabledAsync/);
+ assert.doesNotMatch(backend,/TemporaryPassword|CreateDisabledAsync/);
+});

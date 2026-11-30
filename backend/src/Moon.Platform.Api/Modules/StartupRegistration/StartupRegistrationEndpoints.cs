@@ -32,7 +32,7 @@ public sealed class StartupApplication
     public DateTimeOffset SubmittedAtUtc { get; init; } = DateTimeOffset.UtcNow;
 }
 
-public sealed record ApproveStartupApplicationRequest(string? TemporaryPassword);
+public sealed record ApproveStartupApplicationRequest(bool ConfirmReview);
 
 internal sealed record StartupMobileRequest(string? Mobile, string? Code);
 internal sealed record TrackStartupApplicationRequest(string? TrackingCode, string? Mobile, string? MobileVerification);
@@ -305,6 +305,9 @@ public static class StartupRegistrationEndpoints
             || !actor.Memberships.Any(m => m.OrganizationType == "creative_house" && m.RoleCode == SystemRoles.ProductOwner))
             return Results.Forbid();
 
+        if (!request.ConfirmReview)
+            return Results.BadRequest(new { code = "explicit_review_required" });
+
         string activationSubject;
         Guid organizationId;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
@@ -325,13 +328,11 @@ public static class StartupRegistrationEndpoints
             {
                 if (application.Status != "pending_review" || application.ActivationSubject is not null
                     || application.ActivatedOrganizationId is not null) return Results.Conflict();
-                if (request.TemporaryPassword is not { Length: >= 12 and <= 128 })
-                    return Results.BadRequest(new { code = "invalid_temporary_password" });
                 var role = await db.Roles.SingleAsync(item => item.Id == SystemRoles.StartupId && item.Code == SystemRoles.Startup, ct);
                 var names = application.ContactName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
                 if (names.Length != 2) return Results.BadRequest(new { code = "full_name_required" });
-                var createdSubject = await keycloak.CreateDisabledAsync(application.Mobile, names[0], names[1],
-                    application.Email, request.TemporaryPassword, ct);
+                var createdSubject = await keycloak.CreateSmsOnlyDisabledAsync(application.Mobile, names[0], names[1],
+                    application.Email, ct);
                 if (createdSubject is null) return Results.Conflict(new { code = "account_exists_or_pending" });
                 var organization = new Organization { Name = application.Name, Type = "startup", Status = "pending_activation" };
                 var user = new AppUser { ExternalSubject = createdSubject, DisplayName = application.ContactName, IsActive = false };

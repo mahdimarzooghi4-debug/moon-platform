@@ -24,6 +24,7 @@ export default function LiveStartupEvaluations() {
   const [loadingError, setLoadingError] = useState("");
   const [approvalError, setApprovalError] = useState("");
   const [pending, setPending] = useState("");
+  const [notice, setNotice] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -39,12 +40,15 @@ export default function LiveStartupEvaluations() {
     event.preventDefault();
     if (pending) return;
     const form = event.currentTarget;
-    const password = String(new FormData(form).get("temporaryPassword") ?? "");
+    const confirmed = new FormData(form).get("confirmReview") === "yes";
+    if (!confirmed || !["pending_review", "pending_activation"].includes(application.status)) return;
+    setNotice("");
     setPending(application.id);
     setApprovalError("");
     try {
-      await approveStartupApplication(application.id, password);
+      await approveStartupApplication(application.id, confirmed);
       form.reset();
+      setNotice("تأیید و فعال‌سازی حساب ثبت شد. ورود استارتاپ با شماره موبایل و کد یک‌بارمصرف انجام می‌شود.");
       setRevision((value) => value + 1);
     } catch (cause) {
       setApprovalError(cause instanceof Error ? cause.message : "تأیید انجام نشد.");
@@ -67,6 +71,7 @@ export default function LiveStartupEvaluations() {
           </h2>
           {loadingError && <p className="px-5 py-4 text-red-700" role="alert">{loadingError}</p>}
           {approvalError && <p className="px-5 py-4 text-red-700" role="alert">{approvalError}</p>}
+          {notice && <p className="aineh-approval-success" role="status">{notice}</p>}
           {!items && !loadingError && <p className="px-5 py-4" role="status">در حال دریافت پرونده‌ها…</p>}
           {items?.length === 0 && <p className="px-5 py-4">در این صفحه پرونده‌ای وجود ندارد.</p>}
           {items?.map((item) => (
@@ -108,20 +113,24 @@ export default function LiveStartupEvaluations() {
                     </div>
                   </section>
                 )}
-                {item.status !== "approved" && (
-                  <form onSubmit={(event) => approve(event, item)} className="flex flex-wrap items-end gap-3 border-t border-[#dde7f0] pt-4">
-                    {item.status === "pending_review" && (
-                      <label className="text-sm font-semibold">رمز موقت حساب
-                        <input name="temporaryPassword" type="password" autoComplete="new-password" dir="ltr"
-                          minLength={12} maxLength={128} required className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" />
+                {["pending_review","pending_activation"].includes(item.status) && (
+                  <section className="aineh-approval-box" aria-label="تصمیم نهایی پرونده">
+                    <div className="aineh-approval-heading">
+                      <div><h3>تصمیم و فعال‌سازی حساب</h3><p>حساب استارتاپ با شماره موبایل ثبت‌شده فعال می‌شود. هیچ رمز موقتی توسط مدیر تعیین نمی‌شود.</p></div>
+                      <span className="aineh-status">ورود پیامکی</span>
+                    </div>
+                    {item.status === "pending_activation" && <p className="aineh-muted">درخواست تأیید قبلاً ثبت شده است. ادامه فعال‌سازی، همان حساب ثبت‌شده را پیگیری می‌کند و حساب جدیدی نمی‌سازد.</p>}
+                    <form onSubmit={(event) => approve(event, item)} className="aineh-approval-form">
+                      <label className="aineh-approval-confirm"><input name="confirmReview" type="checkbox" value="yes" required disabled={Boolean(pending)}/>
+                        <span>{item.status === "pending_activation" ? "ادامه فعال‌سازی همین پرونده را تأیید می‌کنم." : "اطلاعات و مدارک پرونده را بررسی کرده‌ام و تأیید نهایی را ثبت می‌کنم."}</span>
                       </label>
-                    )}
-                    <button disabled={Boolean(pending)}
-                      className="rounded-lg bg-[#167dca] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-                      {item.status === "pending_activation" ? "ادامهٔ فعال‌سازی" : "تأیید نهایی و ساخت حساب"}
-                    </button>
-                  </form>
+                      <button type="submit" disabled={Boolean(pending)} className="aineh-approval-primary">
+                        {pending === item.id ? "در حال ثبت و فعال‌سازی…" : item.status === "pending_activation" ? "ادامهٔ فعال‌سازی" : "تأیید و فعال‌سازی ورود پیامکی"}
+                      </button>
+                    </form>
+                  </section>
                 )}
+                {item.status === "approved" && <p className="aineh-approval-success">حساب استارتاپ تأیید و فعال شده است.</p>}
               </div>
             </details>
           ))}
