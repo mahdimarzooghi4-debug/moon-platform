@@ -35,5 +35,9 @@ test("public checkout never mounts simulated payment results or browser-only par
  const checkout=read("src/participation-checkout/IndividualCheckout.tsx");
  assert.doesNotMatch(checkout,/createIndividualParticipation|localStorage|ParticipantInfoCard|parseAmount|verified|redirecting/);
  assert.match(checkout,/ContributionStatus/);
- assert.match(checkout,/disabled/);
+ const status=read("src/participation-checkout/ContributionStatus.tsx");
+ assert.match(status,/data\.canInitiate && <ContributionOrderForm/);
+ assert.match(status,/contribution-checkout/);
+ assert.match(status,/response\.status === 200 && result\.code === "checkout_ready"/);
+ assert.match(status,/response\.status === 202 && result\.code === "gateway_order_pending"/);
 });
