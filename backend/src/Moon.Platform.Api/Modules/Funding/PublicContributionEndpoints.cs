@@ -19,6 +19,8 @@ public static class PublicContributionEndpoints
     {
         endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/contribution-options", ReadAsync).AllowAnonymous();
         endpoints.MapPost("/api/v1/public/projects/{projectId:guid}/contribution-checkout", BeginAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/contribution-checkout/{reservationId:guid}",
+            DirectGatewayCheckoutStatusEndpoint.ReadAsync).RequireAuthorization();
     }
 
     public static async Task<IResult> BeginAsync(Guid projectId, BeginContributionCheckout input,
