@@ -69,7 +69,8 @@ public sealed class DirectGatewayReceiptAdmission(IDirectGatewayReceiptSource so
             reservation.AccountVerificationEventId, reservation.ContributorRef, reservation.ContributorKind,
             evidence.AmountRial, evidence.ReceivedAtUtc, evidence.TransactionFingerprint,
             evidence.VerificationEvidenceRef, evidence.ReconciliationEvidenceRef, actor,
-            IndividualReservationId: reservation.ContributorKind == "INDIVIDUAL" ? reservation.Id : null);
+            IndividualReservationId: reservation.ContributorKind == "INDIVIDUAL" ? reservation.Id : null,
+            GatewayReservationId: reservation.Id);
     }
 }
 
