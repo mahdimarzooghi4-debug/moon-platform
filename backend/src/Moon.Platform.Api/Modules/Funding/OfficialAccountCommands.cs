@@ -15,7 +15,7 @@ public sealed record OfficialAccountCommandResult(string Code, RecordedOfficialA
 // Trusted server-side adapter must acquire the principal/capability lock
 // inside this transaction, resolve the protected account reference and validate
 // authoritative ownership/validity evidence for verification.
-// No runtime adapter or HTTP mutation is registered in this slice.
+// HTTP mutations require exactly one trusted adapter; no runtime source is registered.
 public interface IOfficialAccountAdmission
 {
     Task<OfficialAccountCommandProof?> VerifyAsync(ClaimsPrincipal caller, OfficialAccountCommand command,
