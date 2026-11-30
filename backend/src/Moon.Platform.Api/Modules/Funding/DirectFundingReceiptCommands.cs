@@ -71,18 +71,6 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
             || proof.ReceivedAtUtc>DateTimeOffset.UtcNow || !Digest(proof.TransactionFingerprint)
             || !Evidence(proof.EvidenceRef) || !Evidence(proof.ReconciliationEvidenceRef))
             return new("receipt_evidence_unverified");
-        var contact=proof.IndividualContact;
-        if(proof.IndividualReservationId is Guid reservationId)
-        {
-            var reserved=await IndividualReceiptContact.ReadReservationContactAsync(db,proof,reservationId,ct);
-            if(reserved is null||(contact is not null&&(contact.ProjectId!=reserved.ProjectId
-                ||contact.ContributorRef!=reserved.ContributorRef||contact.Mobile!=reserved.Mobile)))
-                return new("individual_reservation_contact_mismatch");
-            contact=reserved;
-        }
-        if(contact is not null&&(!IndividualReceiptContact.Matches(proof,contact)
-            ||!await IndividualReceiptContact.IsConsistentAsync(db,contact,ct)))
-            return new("individual_contact_evidence_mismatch");
         var accountHistory=await db.OfficialAccountEvents.AsNoTracking().Where(x=>x.OrganizationId==cmd.OrganizationId)
             .OrderBy(x=>x.Revision).ToListAsync(ct);
         RecordedOfficialAccount account;
@@ -105,6 +93,18 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
             ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>(x.Action==Moon.Platform.Api.Modules.Execution.DirectExecutionPayments.PaymentAction
                 ||x.Action==Moon.Platform.Api.Modules.Execution.DirectResidualDisposition.ReturnAction)&&x.SubjectType=="execution_bank_transaction"&&x.SubjectId==proof.TransactionFingerprint,ct))
             return new("bank_transaction_already_recorded");
+        var contact=proof.IndividualContact;
+        if(proof.IndividualReservationId is Guid reservationId)
+        {
+            var reserved=await IndividualReceiptContact.ReadReservationContactAsync(db,proof,reservationId,ct);
+            if(reserved is null||(contact is not null&&(contact.ProjectId!=reserved.ProjectId
+                ||contact.ContributorRef!=reserved.ContributorRef||contact.Mobile!=reserved.Mobile)))
+                return new("individual_reservation_contact_mismatch");
+            contact=reserved;
+        }
+        if(contact is not null&&(!IndividualReceiptContact.Matches(proof,contact)
+            ||!await IndividualReceiptContact.IsConsistentAsync(db,contact,ct)))
+            return new("individual_contact_evidence_mismatch");
         var receipt=new DirectFundingReceipt
         {
             ProjectId=cmd.ProjectId,ProjectVersionId=version.Id,AssociationId=association.AssociationId,
