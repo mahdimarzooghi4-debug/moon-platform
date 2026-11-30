@@ -4,16 +4,23 @@ import { CorrectionRequest, correctionLabel } from "./FinancialCorrections";
 
 type Receipt = { receiptId: string; projectId: string; projectTitle: string; amountRial: string;
   receivedAtUtc: string; correctionStatus: string; canRequestCorrection: boolean };
-type ReceiptPage = { items: Receipt[]; hasNextPage: boolean };
+type PendingReservation = {
+  reservationId: string;
+  projectId: string;
+  projectTitle: string;
+  amountRial: string;
+  reservedAtUtc: string;
+};
+type FinancePage<T> = { items: T[]; hasNextPage: boolean };
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const currency = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
 
-export function OrganizationReceipts({ organizationId }: { organizationId: string }) {
+function useFinancePage<T>(organizationId: string, resource: "receipts" | "pending-reservations", label: string) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
-  const [result, setResult] = useState<{ page: number; data?: ReceiptPage; error?: string }>();
+  const [result, setResult] = useState<{ page: number; data?: FinancePage<T>; error?: string }>();
 
   useEffect(() => {
     const controller = new AbortController();
@@ -21,26 +28,42 @@ export function OrganizationReceipts({ organizationId }: { organizationId: strin
     async function load() {
       const session = await getValidSession();
       if (!session) throw new Error("access");
-      const response = await fetch(`${apiBase}/api/v1/organization-panel/${encodeURIComponent(organizationId)}/receipts?page=${page}`, {
+      const response = await fetch(`${apiBase}/api/v1/organization-panel/${encodeURIComponent(organizationId)}/${resource}?page=${page}`, {
         cache: "no-store",
         signal: controller.signal,
         headers: { Accept: "application/json", Authorization: `Bearer ${session.accessToken}` },
       });
       if (!response.ok) throw new Error(response.status === 403 ? "access" : "unavailable");
-      const data = await response.json() as ReceiptPage;
+      const data = await response.json() as FinancePage<T>;
       if (!controller.signal.aborted) setResult({ page, data });
     }
     void load().catch((error: unknown) => {
       if (!controller.signal.aborted) setResult({ page, error: error instanceof Error && error.message === "access"
-        ? "اختیار مالی برای مشاهدهٔ دریافت‌های این سازمان تأیید نشد."
-        : "دریافت فهرست رسیدها انجام نشد." });
+        ? "اختیار مالی برای مشاهدهٔ اطلاعات این سازمان تأیید نشد."
+        : `دریافت فهرست ${label} انجام نشد.` });
     });
     return () => controller.abort();
-  }, [organizationId, page, attempt]);
+  }, [organizationId, resource, label, page, attempt]);
 
+  return { page, setPage, result, refresh: () => setAttempt(value => value + 1) };
+}
+
+function FinancePagination({ page, hasNextPage, label, setPage }: {
+  page: number; hasNextPage?: boolean; label: string; setPage: (page: number) => void;
+}) {
+  if (page === 1 && !hasNextPage) return null;
+  return <nav aria-label={`صفحه‌بندی ${label}`}>
+    <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>صفحهٔ قبل</button>
+    <span> صفحهٔ {currency.format(page)} </span>
+    <button type="button" disabled={!hasNextPage} onClick={() => setPage(page + 1)}>صفحهٔ بعد</button>
+  </nav>;
+}
+
+function RecordedReceipts({ organizationId }: { organizationId: string }) {
+  const { page, setPage, result, refresh } = useFinancePage<Receipt>(organizationId, "receipts", "رسیدها");
   if (!result || result.page !== page) return <p role="status">در حال دریافت رسیدها…</p>;
   if (result.error) return <div role="alert"><p>{result.error}</p>
-    <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>;
+    <button type="button" onClick={refresh}>تلاش مجدد</button></div>;
 
   const data = result.data;
   return <>
@@ -53,15 +76,47 @@ export function OrganizationReceipts({ organizationId }: { organizationId: strin
           <td>{date.format(new Date(receipt.receivedAtUtc))}</td>
           <td>{correctionLabel(receipt.correctionStatus)}
             {receipt.canRequestCorrection && <CorrectionRequest organizationId={organizationId} projectId={receipt.projectId}
-              recordId={receipt.receiptId} kind="RECEIPT" amountRial={receipt.amountRial} onComplete={() => setAttempt(x => x + 1)} />}
+              recordId={receipt.receiptId} kind="RECEIPT" amountRial={receipt.amountRial} onComplete={refresh} />}
           </td>
         </tr>)}</tbody>
       </table>
     </div> : <p>رسیدی برای نمایش وجود ندارد.</p>}
-    {(page > 1 || data?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدها">
-      <button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>صفحهٔ قبل</button>
-      <span> صفحهٔ {currency.format(page)} </span>
-      <button type="button" disabled={!data?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>
-    </nav>}
+    <FinancePagination page={page} hasNextPage={data?.hasNextPage} label="رسیدها" setPage={setPage} />
+  </>;
+}
+
+function PendingReservations({ organizationId }: { organizationId: string }) {
+  const { page, setPage, result, refresh } = useFinancePage<PendingReservation>(
+    organizationId, "pending-reservations", "رزروهای در انتظار تطبیق",
+  );
+  if (!result || result.page !== page) return <p role="status">در حال دریافت رزروهای در انتظار تطبیق…</p>;
+  if (result.error) return <div role="alert"><p>{result.error}</p>
+    <button type="button" onClick={refresh}>تلاش مجدد</button></div>;
+
+  const data = result.data;
+  return <>
+    {data?.items.length ? <div className="overflow-x-auto">
+      <table aria-label="رزروهای در انتظار تطبیق">
+        <thead><tr><th scope="col">پروژه</th><th scope="col">مبلغ رزرو</th><th scope="col">زمان رزرو</th></tr></thead>
+        <tbody>{data.items.map(reservation => <tr key={reservation.reservationId}>
+          <td>{reservation.projectTitle || <bdi>{reservation.projectId}</bdi>}</td>
+          <td>{currency.format(BigInt(reservation.amountRial))} ریال</td>
+          <td>{date.format(new Date(reservation.reservedAtUtc))}</td>
+        </tr>)}</tbody>
+      </table>
+    </div> : <p>رزروی در انتظار تطبیق نیست.</p>}
+    <FinancePagination page={page} hasNextPage={data?.hasNextPage} label="رزروها" setPage={setPage} />
+  </>;
+}
+
+export function OrganizationReceipts({ organizationId }: { organizationId: string }) {
+  return <>
+    <section aria-label="رسیدهای ثبت‌شده">
+      <RecordedReceipts key={organizationId} organizationId={organizationId} />
+    </section>
+    <section aria-label="رزروهای در انتظار تطبیق">
+      <h3>رزروهای در انتظار تطبیق</h3>
+      <PendingReservations key={organizationId} organizationId={organizationId} />
+    </section>
   </>;
 }
