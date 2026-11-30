@@ -566,7 +566,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                         destinationAssociation.AssociationId, verified.Id, 300000);
                     var ordinaryProof = new VerifiedContributionAdmission(ordinary.CommandId, destination.Id,
                         destinationVersion.Id, destinationAssociation.AssociationId, verified.Id, Guid.NewGuid(), "INDIVIDUAL",
-                        ordinary.AmountRial, destinationPublished!.Value, destinationPublished!.Value.AddDays(20),
+                        ordinary.AmountRial, destinationPublished!.Value, FundingCalendar.ClosesAtUtc(destinationPublished!.Value),
                         true, true, "fixture-ordinary-destination");
                     await using (var writer = Db())
                         Assert.Equal("funding_capacity_exceeded",
@@ -627,7 +627,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             var published=(await db.Projects.AsNoTracking().SingleAsync()).PublishedAtUtc!.Value;
             var reserve=new ReserveContributionCommand(Guid.NewGuid(),project.Id,version.Id,association.AssociationId,verified.Id,100000);
             var reservationProof=new VerifiedContributionAdmission(reserve.CommandId,project.Id,version.Id,association.AssociationId,
-                verified.Id,receipt.ContributorRef,"INDIVIDUAL",reserve.AmountRial,published,published.AddDays(20),true,true,"fixture-window",guest);
+                verified.Id,receipt.ContributorRef,"INDIVIDUAL",reserve.AmountRial,published,FundingCalendar.ClosesAtUtc(published),true,true,"fixture-window",guest);
             async Task<DirectReservationResult> Reserve(ReserveContributionCommand input,VerifiedContributionAdmission? evidence)
             {
                 await using var writer=Db();
@@ -665,8 +665,8 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             async Task<DirectFundingClosureResult> Close(bool complete=true,bool expired=false)
             {
                 await using var writer=Db();
-                return await new DirectFundingClosure(writer,new ClosureFixture(published.AddDays(20),complete),
-                    expired?new FixedClock(published.AddDays(21)):null).CloseAsync(project.Id);
+                return await new DirectFundingClosure(writer,new ClosureFixture(FundingCalendar.ClosesAtUtc(published),complete),
+                    expired?new FixedClock(FundingCalendar.ClosesAtUtc(published).AddMinutes(1)):null).CloseAsync(project.Id);
             }
             Assert.Equal("pending_payment_unresolved",(await Close()).Code);
             var pending=await db.DirectContributionReservations.AsNoTracking().SingleAsync();
@@ -704,8 +704,8 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             }
             Assert.Equal("reservation_already_resolved",(await Resolve(resolve,resolution with {NoPaymentConclusivelyEstablished=true})).Code);
             var nextReserve=reserve with {CommandId=Guid.NewGuid()};
-            Assert.Equal("funding_window_changed",(await Reserve(nextReserve,reservationProof with
-                {CommandId=nextReserve.CommandId,FundingClosesAtUtc=published.AddDays(21)})).Code);
+            Assert.Equal("contribution_evidence_unverified",(await Reserve(nextReserve,reservationProof with
+                {CommandId=nextReserve.CommandId,FundingClosesAtUtc=FundingCalendar.ClosesAtUtc(published).AddMinutes(1)})).Code);
             Assert.Equal("reserved",(await Reserve(nextReserve,reservationProof with {CommandId=nextReserve.CommandId})).Code);
             var pending2=await db.DirectContributionReservations.AsNoTracking().SingleAsync(x=>x.Id==nextReserve.CommandId);
             var matchCommand=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
