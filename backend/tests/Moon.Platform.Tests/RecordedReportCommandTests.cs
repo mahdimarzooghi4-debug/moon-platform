@@ -589,7 +589,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             stopId, reconciliationId, instruction.Id, null, null, null, Guid.NewGuid());
         Assert.Equal("residual_disposition_evidence_unverified", (await disposition.RecordAsync(organization, refund)).Code);
         returnEvidence.Reconciled = true;
-        var recorded = await disposition.RecordAsync(organization, refund);
+        var recorded = await RecordDispositionThroughPanelAsync(db, organization, refund, returnEvidence);
         Assert.Equal("recorded", recorded.Code);
         Assert.Equal(recorded.AuditId, (await disposition.RecordAsync(organization, refund)).AuditId);
         Assert.Equal("residual_disposition_already_recorded",
@@ -713,16 +713,32 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal("pending_payment_unresolved", (await closer.CloseAsync(destination.Project.Id)).Code);
 
         var credit = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(row => row.Id == receipt.ReceiptId);
-        var disposition = new DirectResidualDisposition(db, new FixtureResidualTransferAdmission(contributorRef, credit), TimeProvider.System);
+        var evidence = new FixtureResidualTransferAdmission(contributorRef, credit);
+        var disposition = new DirectResidualDisposition(db, evidence, TimeProvider.System);
         var record = new RecordResidualDispositionCommand(Guid.NewGuid(), source.Id, org, stopId, reconciliationId,
             instructionId, selectionId, holdId, destination.Project.Id, Guid.NewGuid());
-        var transferred = await disposition.RecordAsync(organization, record);
+        var transferred = await RecordDispositionThroughPanelAsync(db, organization, record, evidence);
         Assert.Equal("recorded", transferred.Code);
         Assert.Equal(transferred.AuditId, (await disposition.RecordAsync(organization, record)).AuditId);
         Assert.Equal(1, await db.AuditEvents.CountAsync(row => row.Action == DirectResidualDisposition.TransferReceiptAction));
         var closed = await closer.CloseAsync(destination.Project.Id);
         Assert.Equal("closed", closed.Code);
         Assert.Equal(40_000L, closed.Closure?.ReceivedRial);
+    }
+
+    private static async Task<ResidualDispositionResult> RecordDispositionThroughPanelAsync(MoonDbContext db,
+        ClaimsPrincipal organization, RecordResidualDispositionCommand command, IResidualDispositionAdmission evidence)
+    {
+        await using var services = new ServiceCollection().AddSingleton<IResidualDispositionAdmission>(evidence).BuildServiceProvider();
+        var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+        var input = new OrganizationProjectActivityEndpoints.SubmitStoppedDisposition(command.CommandId, command.StopAuditId,
+            command.ReconciliationAuditId, command.InstructionAuditId, command.SelectionAuditId, command.ReservationAuditId,
+            command.DestinationProjectId, command.EvidenceId);
+        var result = await OrganizationProjectActivityEndpoints.RecordStoppedDispositionAsync(
+            command.OrganizationId, command.SourceProjectId, input, organization, context, db, default);
+        Assert.Equal(200, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result).StatusCode);
+        return Assert.IsType<ResidualDispositionResult>(
+            Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
     }
 
     private sealed class FixtureTransferReceiptAdmission(VerifiedDirectReceipt proof) : IDirectReceiptAdmission
