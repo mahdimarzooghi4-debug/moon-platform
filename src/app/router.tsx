@@ -27,6 +27,7 @@ const ProjectImpactReportFinalPage = lazy(() => import("../project-impact-report
 const ProjectImpactReportPendingPage = lazy(() => import("../project-impact-report/states/pending"));
 const ProjectImpactReportPrintPage = lazy(() => import("../project-impact-report/print"));
 const ParticipationCheckoutPage = lazy(() => import("../participation-checkout"));
+const ResidualChoicePage = lazy(() => import("../participation-checkout/ResidualChoice"));
 const ParticipationPaymentStatusPage = lazy(() => import("../participation-checkout/PaymentStatus"));
 const ParticipationUnavailablePage = lazy(() => import("../participation-checkout/PaymentUnavailable"));
 const FaqPage = lazy(() => import("../faq"));
@@ -178,6 +179,7 @@ export function AppRouter() {
         <Route path="/projects/:projectId/participate/unavailable" element={lazyElement(ParticipationUnavailablePage)} />
         <Route path="/participation/track/*" element={<Navigate to="/contact" replace />} />
         <Route path="/participation/modal" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/projects/:projectId/residual-choice" element={lazyElement(ResidualChoicePage)} />
         <Route path="/projects/:projectId/payment-status/:reservationId" element={lazyElement(ParticipationPaymentStatusPage)} />
         <Route path="/payment/result/success" element={lazyElement(ParticipationUnavailablePage)} />
         <Route path="/payment/result/failed" element={lazyElement(ParticipationUnavailablePage)} />
