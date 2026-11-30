@@ -29,9 +29,10 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding, bool shortfall)
     {
         await using var db=Db();
         var owner=new Organization{Name="Startup fixture",Type="startup"};
@@ -45,22 +46,39 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             SubmittedAtUtc=DateTimeOffset.UtcNow,ApprovedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow.AddDays(-2),PublishedBySubject=verifiedFunding
                 ? ApprovedProjectPublication.SystemActor : reviewer.ExternalSubject};
         db.Projects.Add(project);
+        var budgetToman = shortfall ? "30000" : "20000";
         var json=JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
             ["1"]=new(){["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
             ["2"]=new(){["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["1"],
                 ["تاریخ پایان"]=["30"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
-                ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["20000"],
-                ["پرداخت فاز (تومان)"]=["20000"],["زمان و شرایط پرداخت فاز"]=["Terms"],
+                ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=[budgetToman],
+                ["پرداخت فاز (تومان)"]=[budgetToman],["زمان و شرایط پرداخت فاز"]=["Terms"],
                 [CompleteProjectPlan.StageEvidenceField]=["Evidence for KPI"]},
-            ["3"]=new(){["بودجه کل پروژه (تومان)"]=["20000"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+            ["3"]=new(){["بودجه کل پروژه (تومان)"]=[budgetToman],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
         }});
         var version=new ProjectVersion{ProjectId=project.Id,VersionNumber=1,Title="Fixture",CreatedBySubject=author.ExternalSubject,
-            ProposalDataJson=json,FundingTargetMinor=200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
+            ProposalDataJson=json,FundingTargetMinor=shortfall ? 300_000 : 200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
         db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
         var digest=ProjectPlanFingerprint.Compute(version);
         var identity=new ReportIdentity(project.Id,version.Id,digest,1);
-        Guid? closureId = verifiedFunding ? await RecordVerifiedFundingAsync(db, project, version, reviewer) : null;
+        var closure = verifiedFunding ? await RecordVerifiedFundingAsync(db, project, version, reviewer, shortfall) : null;
+        if (shortfall)
+        {
+            Assert.NotNull(closure);
+            Assert.Equal(DirectFundingClosure.Shortfall, closure.Closure?.Outcome);
+            Assert.Equal(200_000L, closure.Closure?.ReceivedRial);
+            Assert.Equal(300_000L, closure.Closure?.TargetRial);
+            await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var start = new ProjectStartAuthorizationCommand(project.Id, version.Id, digest,
+                closure.Closure!.AssociationId, new DateOnly(2028, 1, 1), Guid.NewGuid());
+            Assert.Null(await new RecordedFundingStartAdmission().VerifyAsync(
+                FinanceCaller(reviewer, SystemRoles.ProductOwner), start, db, default));
+            Assert.False(await db.AuditEvents.AnyAsync(row => row.Action == "execution.start.authorized"));
+            return;
+        }
+        var closureId = closure?.AuditId;
         await new AuditWriter(db).AppendAsync(new AuditWriteRequest(reviewer.ExternalSubject,"execution.start.authorized","project",
             project.Id.ToString(),"fixture-start",OrganizationId:owner.Id.ToString(),ProjectId:project.Id.ToString(),
             AfterJson:JsonSerializer.Serialize(new {VersionId=version.Id,PlanDigest=digest,FundingClosureAuditId=closureId})));
@@ -391,8 +409,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
 
     private const string FixtureMobile = "09000000000";
 
-    private static async Task<Guid> RecordVerifiedFundingAsync(
-        MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer)
+    private static async Task<DirectFundingClosureResult> RecordVerifiedFundingAsync(
+        MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer, bool shortfall)
     {
         await db.Entry(project).ReloadAsync();
         var recipient = new Organization { Name = "Receipt fixture", Type = "supervisor" };
@@ -523,10 +541,42 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Null((await Checkout(input, 409)).RedirectUri);
         }
         Assert.Equal(2, await db.DirectFundingReceipts.CountAsync());
+        if (shortfall)
+        {
+            var publishedAt = project.PublishedAtUtc!.Value;
+            var cutoff = publishedAt.AddDays(30);
+            var beforeCutoff = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(cutoff.AddSeconds(-1)));
+            Assert.Equal("funding_window_open", (await beforeCutoff.CloseAsync(project.Id)).Code);
+
+            var pending = new ReserveContributionCommand(Guid.NewGuid(), project.Id, version.Id,
+                association.AssociationId, accountVerification.Id, 100_000);
+            var pendingAdmission = new FixtureContributionAdmission(new(pending.CommandId, project.Id, version.Id,
+                association.AssociationId, accountVerification.Id, contributor, "INDIVIDUAL", pending.AmountRial,
+                publishedAt, cutoff, true, true, "test-awaiting-payment"));
+            Assert.Equal("reserved", (await new DirectContributionReservationCommands(db, pendingAdmission)
+                .ReserveAsync(organizationCaller, pending)).Code);
+
+            var atCutoff = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(cutoff));
+            Assert.Equal("pending_payment_unresolved", (await atCutoff.CloseAsync(project.Id)).Code);
+            var resolve = new ResolveContributionReservationCommand(Guid.NewGuid(), pending.CommandId, recipient.Id, null);
+            Assert.Equal("payment_outcome_unresolved", (await new DirectContributionReservationCommands(db, pendingAdmission)
+                .ResolveAsync(organizationCaller, resolve)).Code);
+            Assert.False(await db.AuditEvents.AnyAsync(row => row.Action == DirectFundingClosure.Action));
+
+            pendingAdmission.NoPaymentConclusivelyEstablished = true;
+            Assert.Equal("resolved", (await new DirectContributionReservationCommands(db, pendingAdmission)
+                .ResolveAsync(organizationCaller, resolve)).Code);
+            var shortfallClosure = await atCutoff.CloseAsync(project.Id);
+            Assert.Equal("closed", shortfallClosure.Code);
+            Assert.Equal(shortfallClosure.AuditId, (await atCutoff.CloseAsync(project.Id)).AuditId);
+            return shortfallClosure;
+        }
+
         var closure = await new DirectFundingClosure(db, new FixtureClosureAdmission()).CloseAsync(project.Id);
         Assert.Equal("closed", closure.Code);
         Assert.Equal(DirectFundingClosure.Full, closure.Closure?.Outcome);
-        return Assert.IsType<Guid>(closure.AuditId);
+        Assert.NotNull(closure.AuditId);
+        return closure;
     }
 
     private async Task VerifySmsDispatchAsync(IReportArtifactStore store,
@@ -620,15 +670,22 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Task.FromResult<OfficialAccountCommandProof?>(new(caller.FindFirstValue("sub")!, "test-account-evidence"));
     }
 
+    private sealed class FixedClock(DateTimeOffset now) : TimeProvider
+    {
+        public override DateTimeOffset GetUtcNow() => now;
+    }
+
     private sealed class FixtureContributionAdmission(VerifiedContributionAdmission proof) : IContributionReservationAdmission
     {
+        public bool NoPaymentConclusivelyEstablished { get; set; }
+
         public Task<VerifiedContributionAdmission?> VerifyAsync(ClaimsPrincipal caller, ReserveContributionCommand command,
             MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedContributionAdmission?>(proof);
 
         public Task<VerifiedReservationResolution?> ResolveAsync(ClaimsPrincipal caller, ResolveContributionReservationCommand command,
             MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedReservationResolution?>(
             new(command.CommandId, command.ReservationId, command.ReceiptId,
-                caller.FindFirstValue("sub")!, "test-resolution", false));
+                caller.FindFirstValue("sub")!, "test-resolution", NoPaymentConclusivelyEstablished));
     }
 
     private sealed class FixtureCheckoutGateway(string fingerprint) : IDirectGatewayOrderCreator, IDirectGatewayReceiptSource
