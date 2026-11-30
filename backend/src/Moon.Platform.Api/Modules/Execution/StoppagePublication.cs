@@ -87,7 +87,7 @@ public sealed class StoppagePublication(MoonDbContext db, IReportArtifactStore s
             return string.IsNullOrWhiteSpace(text) ? null : new(request, approval, text);
         }
         catch (Exception ex) when (ex is JsonException or InvalidOperationException or KeyNotFoundException
-            or FormatException or IOException or UnauthorizedAccessException or DecoderFallbackException)
+            or FormatException or IOException or InvalidDataException or UnauthorizedAccessException or DecoderFallbackException)
         {
             return null;
         }
