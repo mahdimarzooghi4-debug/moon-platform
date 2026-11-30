@@ -1059,7 +1059,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             var advancePayment = new RecordExecutionPaymentCommand(identity, advanceId, null, Guid.NewGuid(), Guid.NewGuid());
             fixture.amount = AdvanceRial;
             Assert.Equal("payout_authority_required", (await payments.RecordAsync(aineh, advancePayment)).Code);
-            Assert.Equal("recorded", (await payments.RecordAsync(caller, advancePayment)).Code);
+            Assert.Equal("recorded", (await fixture.RecordThroughPanelAsync(db, advancePayment, 200)).Code);
             Assert.Equal("command_already_recorded", (await payments.RecordAsync(caller, advancePayment)).Code);
 
             fixture.amount = StageRial;
@@ -1080,7 +1080,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             amount = StageRial + 1;
             Assert.Equal("stage_payment_capacity_exceeded", (await payments.RecordAsync(organizationCaller, payment)).Code);
             amount = StageRial;
-            var recorded = await payments.RecordAsync(organizationCaller, payment);
+            var recorded = await RecordThroughPanelAsync(db, payment, 200);
             Assert.Equal("recorded", recorded.Code);
 
             var rows = await db.AuditEvents.AsNoTracking().Where(row => row.Action == DirectExecutionPayments.PaymentAction)
@@ -1091,6 +1091,24 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(StageRial, stage.AmountRial);
             Assert.Equal(AdvanceRial, stage.StageOffsetRial);
             Assert.NotNull(stage.PerformanceApprovalEventId);
+        }
+
+        private async Task<ExecutionPaymentResult> RecordThroughPanelAsync(MoonDbContext db,
+            RecordExecutionPaymentCommand payment, int statusCode)
+        {
+            await using var services = new ServiceCollection().AddSingleton<IExecutionPaymentAdmission>(this).BuildServiceProvider();
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+            var projects = await OrganizationProjectActivityEndpoints.ListProjectsAsync(identity.OrganizationId, 1,
+                organizationCaller, context, db, default);
+            var projectPage = Assert.IsType<OrganizationActivityPage<OrganizationProjectEntry>>(
+                Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(projects).Value);
+            Assert.True(Assert.Single(projectPage.Items, row => row.ProjectId == identity.ProjectId).CanRecordPayout);
+            var input = new SubmitOrganizationPayout(payment.EvidenceId, payment.CommandId, payment.AdvanceAuditId, payment.StageSequence);
+            var result = await OrganizationProjectActivityEndpoints.RecordPayoutAsync(identity.OrganizationId, identity.ProjectId,
+                input, organizationCaller, context, db, default);
+            Assert.Equal(statusCode, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result).StatusCode);
+            return Assert.IsType<ExecutionPaymentResult>(
+                Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
         }
 
         public async Task AssertSettlementBlockedBeforeCompletionAsync(MoonDbContext db)
