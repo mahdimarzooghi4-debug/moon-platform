@@ -57,7 +57,7 @@ public sealed class DirectStoppedResidual(MoonDbContext db,IStoppedResidualAdmis
         if (existing.Code == "already_reconciled" && existing.AuditId is Guid existingId
             && existing.Record is { } existingRecord)
         {
-            await EnqueueChoiceSmsAsync(existingRecord, existingId, ct);
+            await EnqueuePublishedChoiceSmsAsync(db, existingRecord, existingId, ct);
             await tx.CommitAsync(ct);
             return existing;
         }
@@ -75,13 +75,15 @@ public sealed class DirectStoppedResidual(MoonDbContext db,IStoppedResidualAdmis
         var id=await new AuditWriter(db).AppendAsync(new AuditWriteRequest(proof.ActorSubject,Action,"project",key,
             cmd.CommandId.ToString("D"),OrganizationId:cmd.OrganizationId.ToString(),ProjectId:key,
             AfterJson:JsonSerializer.Serialize(record)),ct);
-        await EnqueueChoiceSmsAsync(record, id, ct);
+        await EnqueuePublishedChoiceSmsAsync(db, record, id, ct);
         await tx.CommitAsync(ct);
         return new("reconciled",id,record);
     }
 
-    private async Task EnqueueChoiceSmsAsync(RecordedResidualReconciliation record, Guid reconciliationId, CancellationToken ct)
+    internal static async Task EnqueuePublishedChoiceSmsAsync(MoonDbContext db, RecordedResidualReconciliation record,
+        Guid reconciliationId, CancellationToken ct)
     {
+        if (!await StoppagePublication.HasRecordedPublicationAsync(db, record.ProjectId, record.StopAuditId, ct)) return;
         var writer = new OutboxWriter(db);
         var project = record.ProjectId.ToString("D");
         foreach (var share in record.Shares.Where(share => share.WholeRial is > 0))
