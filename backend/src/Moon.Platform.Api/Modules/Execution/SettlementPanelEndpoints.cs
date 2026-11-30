@@ -119,35 +119,12 @@ public static class SettlementPanelEndpoints
 
         var reports = await OriginalReportsAsync(db, projectId, ct);
         var identity = reports.Count == 0 && organizationId.HasValue
-            ? await ReadStartIdentityAsync(db, projectId, receiving.RegisteredOrganizationId, ct)
+            ? await ExecutionStartIdentity.ReadAsync(db, projectId, receiving.RegisteredOrganizationId, ct)
             : reports.Count == 1 ? ParseReport(reports[0].AfterJson)?.Snapshot?.Identity : null;
         if (identity is null || identity.ProjectId != projectId || identity.OrganizationId != receiving.RegisteredOrganizationId)
             return new(null, Results.Conflict(new { code = "settlement_history_unresolved" }));
 
         return new(identity, OriginalReportAuditId: reports.Count == 1 ? reports[0].Id : null);
-    }
-
-    private static async Task<ExecutionPaymentIdentity?> ReadStartIdentityAsync(
-        MoonDbContext db, Guid projectId, Guid organizationId, CancellationToken ct)
-    {
-        var key = projectId.ToString("D");
-        var starts = await db.AuditEvents.AsNoTracking().Where(row => row.ProjectId == key && row.SubjectId == key
-            && row.SubjectType == "project" && row.Action == "execution.start.authorized").Take(2).ToListAsync(ct);
-        if (starts.Count != 1) return null;
-        try
-        {
-            using var document = JsonDocument.Parse(starts[0].AfterJson ?? "null");
-            var start = document.RootElement;
-            if (start.GetProperty("RegisteredOrganizationId").GetGuid() != organizationId) return null;
-            var digest = start.GetProperty("PlanDigest").GetString();
-            if (!ApprovedReportingBoundary.ValidDigest(digest)) return null;
-            return new(projectId, start.GetProperty("VersionId").GetGuid(), digest!,
-                start.GetProperty("AssociationId").GetGuid(), organizationId, starts[0].Id);
-        }
-        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
-        {
-            return null;
-        }
     }
 
     private static IDirectSettlementAdmission? Admission(HttpContext context)
@@ -188,7 +165,7 @@ public static class SettlementPanelEndpoints
         var reportRows = await OriginalReportsAsync(db, projectId, ct);
         if (reportRows.Count == 0)
         {
-            var start = await ReadStartIdentityAsync(db, projectId, organizationId, ct);
+            var start = await ExecutionStartIdentity.ReadAsync(db, projectId, organizationId, ct);
             var startVersionId = start?.VersionId ?? Guid.Empty;
             var initialTitle = await db.ProjectVersions.AsNoTracking().Where(x => x.ProjectId == projectId)
                 .OrderByDescending(x => x.Id == startVersionId)
