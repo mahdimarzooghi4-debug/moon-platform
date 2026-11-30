@@ -731,12 +731,30 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     {
         await using var services = new ServiceCollection().AddSingleton<IResidualDispositionAdmission>(evidence).BuildServiceProvider();
         var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
-        var input = new OrganizationProjectActivityEndpoints.SubmitStoppedDisposition(command.CommandId, command.StopAuditId,
-            command.ReconciliationAuditId, command.InstructionAuditId, command.SelectionAuditId, command.ReservationAuditId,
-            command.DestinationProjectId, command.EvidenceId);
+        async Task<OrganizationStoppedEntry> ReadProject()
+        {
+            var page = await OrganizationProjectActivityEndpoints.ListStoppedAsync(
+                command.OrganizationId, 1, organization, context, db, default);
+            var data = Assert.IsType<OrganizationActivityPage<OrganizationStoppedEntry>>(
+                Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(page).Value);
+            return Assert.Single(data.Items, row => row.ProjectId == command.SourceProjectId);
+        }
+
+        var before = await ReadProject();
+        Assert.NotNull(before.DispositionOptions);
+        var selected = Assert.Single(before.DispositionOptions, row => row.InstructionAuditId == command.InstructionAuditId);
+        Assert.Equal(command.SelectionAuditId, selected.SelectionAuditId);
+        Assert.Equal(command.ReservationAuditId, selected.ReservationAuditId);
+        Assert.Equal(command.DestinationProjectId, selected.DestinationProjectId);
+        var input = new OrganizationProjectActivityEndpoints.SubmitStoppedDisposition(command.CommandId, selected.StopAuditId,
+            selected.ReconciliationAuditId, selected.InstructionAuditId, selected.SelectionAuditId, selected.ReservationAuditId,
+            selected.DestinationProjectId, command.EvidenceId);
         var result = await OrganizationProjectActivityEndpoints.RecordStoppedDispositionAsync(
             command.OrganizationId, command.SourceProjectId, input, organization, context, db, default);
         Assert.Equal(200, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result).StatusCode);
+        var after = await ReadProject();
+        Assert.NotNull(after.DispositionOptions);
+        Assert.DoesNotContain(after.DispositionOptions, row => row.InstructionAuditId == command.InstructionAuditId);
         return Assert.IsType<ResidualDispositionResult>(
             Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
     }
