@@ -27,18 +27,7 @@ const ProjectImpactReportFinalPage = lazy(() => import("../project-impact-report
 const ProjectImpactReportPendingPage = lazy(() => import("../project-impact-report/states/pending"));
 const ProjectImpactReportPrintPage = lazy(() => import("../project-impact-report/print"));
 const ParticipationCheckoutPage = lazy(() => import("../participation-checkout"));
-const ParticipationCheckoutFundedPage = lazy(() => import("../participation-checkout/funded"));
-const ParticipationCheckoutLoadingPage = lazy(() => import("../participation-checkout/loading"));
-const ParticipationCheckoutRedirectingPage = lazy(() => import("../participation-checkout/redirecting"));
-const ParticipationCheckoutPaymentErrorPage = lazy(() => import("../participation-checkout/payment-error"));
-const ParticipationCheckoutUnavailablePage = lazy(() => import("../participation-checkout/unavailable"));
-const ParticipationModalPage = lazy(() => import("../participation-modal"));
-const PaymentResultSuccessPage = lazy(() => import("../payment-result/success"));
-const PaymentResultFailedPage = lazy(() => import("../payment-result/failed"));
-const PaymentResultPendingPage = lazy(() => import("../payment-result/pending"));
-const PaymentResultCanceledPage = lazy(() => import("../payment-result/canceled"));
-const PaymentResultErrorsPage = lazy(() => import("../payment-result/errors"));
-const PaymentResultReceiptPage = lazy(() => import("../payment-result/receipt"));
+const ParticipationUnavailablePage = lazy(() => import("../participation-checkout/PaymentUnavailable"));
 const FaqPage = lazy(() => import("../faq"));
 const ContactSupportPage = lazy(() => import("../contact-support"));
 const NewsListPage = lazy(() => import("../news-list/LiveNewsList"));
@@ -176,24 +165,24 @@ export function AppRouter() {
         <Route path="/projects/:projectId/impact-report" element={lazyElement(ProjectImpactReportPage)} />
         <Route path="/participation/checkout" element={lazyElement(ParticipationCheckoutPage)} />
         <Route path="/projects/:projectId/participate" element={lazyElement(ParticipationCheckoutPage)} />
-        <Route path="/participation/checkout/funded" element={lazyElement(ParticipationCheckoutFundedPage)} />
-        <Route path="/projects/:projectId/participate/funded" element={lazyElement(ParticipationCheckoutFundedPage)} />
-        <Route path="/participation/checkout/loading" element={lazyElement(ParticipationCheckoutLoadingPage)} />
-        <Route path="/projects/:projectId/participate/loading" element={lazyElement(ParticipationCheckoutLoadingPage)} />
-        <Route path="/participation/checkout/redirecting" element={lazyElement(ParticipationCheckoutRedirectingPage)} />
-        <Route path="/projects/:projectId/participate/redirecting" element={lazyElement(ParticipationCheckoutRedirectingPage)} />
-        <Route path="/participation/checkout/payment-error" element={lazyElement(ParticipationCheckoutPaymentErrorPage)} />
-        <Route path="/projects/:projectId/participate/payment-error" element={lazyElement(ParticipationCheckoutPaymentErrorPage)} />
-        <Route path="/participation/checkout/unavailable" element={lazyElement(ParticipationCheckoutUnavailablePage)} />
-        <Route path="/projects/:projectId/participate/unavailable" element={lazyElement(ParticipationCheckoutUnavailablePage)} />
+        <Route path="/participation/checkout/funded" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/projects/:projectId/participate/funded" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/participation/checkout/loading" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/projects/:projectId/participate/loading" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/participation/checkout/redirecting" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/projects/:projectId/participate/redirecting" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/participation/checkout/payment-error" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/projects/:projectId/participate/payment-error" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/participation/checkout/unavailable" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/projects/:projectId/participate/unavailable" element={lazyElement(ParticipationUnavailablePage)} />
         <Route path="/participation/track/*" element={<Navigate to="/contact" replace />} />
-        <Route path="/participation/modal" element={lazyElement(ParticipationModalPage)} />
-        <Route path="/payment/result/success" element={lazyElement(PaymentResultSuccessPage)} />
-        <Route path="/payment/result/failed" element={lazyElement(PaymentResultFailedPage)} />
-        <Route path="/payment/result/pending" element={lazyElement(PaymentResultPendingPage)} />
-        <Route path="/payment/result/canceled" element={lazyElement(PaymentResultCanceledPage)} />
-        <Route path="/payment/result/errors" element={lazyElement(PaymentResultErrorsPage)} />
-        <Route path="/payment/result/receipt" element={lazyElement(PaymentResultReceiptPage)} />
+        <Route path="/participation/modal" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/payment/result/success" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/payment/result/failed" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/payment/result/pending" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/payment/result/canceled" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/payment/result/errors" element={lazyElement(ParticipationUnavailablePage)} />
+        <Route path="/payment/result/receipt" element={lazyElement(ParticipationUnavailablePage)} />
         <Route path="/faq" element={lazyElement(FaqPage)} />
         <Route path="/contact" element={lazyElement(ContactSupportPage)} />
         <Route path="/contact-support" element={lazyElement(ContactSupportPage)} />

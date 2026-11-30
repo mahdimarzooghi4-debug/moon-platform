@@ -627,7 +627,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             var published=(await db.Projects.AsNoTracking().SingleAsync()).PublishedAtUtc!.Value;
             var reserve=new ReserveContributionCommand(Guid.NewGuid(),project.Id,version.Id,association.AssociationId,verified.Id,100000);
             var reservationProof=new VerifiedContributionAdmission(reserve.CommandId,project.Id,version.Id,association.AssociationId,
-                verified.Id,receipt.ContributorRef,"INDIVIDUAL",reserve.AmountRial,published,published.AddDays(20),true,true,"fixture-window");
+                verified.Id,receipt.ContributorRef,"INDIVIDUAL",reserve.AmountRial,published,published.AddDays(20),true,true,"fixture-window",guest);
             async Task<DirectReservationResult> Reserve(ReserveContributionCommand input,VerifiedContributionAdmission? evidence)
             {
                 await using var writer=Db();
@@ -635,13 +635,33 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     .ReserveAsync(new ClaimsPrincipal(),input);
             }
             Assert.Equal("contribution_evidence_unverified",(await Reserve(reserve,null)).Code);
+            Assert.Equal("individual_contact_evidence_mismatch",(await Reserve(reserve,reservationProof with
+                {IndividualContact=guest with {Mobile="09100000000"}})).Code);
+            var otherRef=Guid.NewGuid();
+            Assert.Equal("individual_contact_evidence_mismatch",(await Reserve(reserve,reservationProof with
+                {ContributorRef=otherRef,IndividualContact=guest with {ContributorRef=otherRef}})).Code);
             Assert.Equal("contribution_increment_invalid",(await Reserve(reserve with {AmountRial=100001},
                 reservationProof with {AmountRial=100001})).Code);
             var competing=reserve with {CommandId=Guid.NewGuid()};
+            await using(var reader=Db())
+            {
+                var view=Assert.IsType<PublicContributionOptions>(Assert.IsAssignableFrom<IValueHttpResult>(
+                    await PublicContributionEndpoints.ReadAsync(project.Id,new DefaultHttpContext(),reader,default)).Value);
+                Assert.False(view.CanInitiate);Assert.Equal("payment_source_unavailable",view.Status);
+                Assert.Equal("199999",view.RecordedRemainingRial);
+            }
             var attempts=await Task.WhenAll(Reserve(reserve,reservationProof),Reserve(competing,
                 reservationProof with {CommandId=competing.CommandId}));
             Assert.Single(attempts,x=>x.Code=="reserved");
             Assert.Single(attempts,x=>x.Code=="funding_capacity_exceeded");
+            await using(var reader=Db())
+            {
+                var view=Assert.IsType<PublicContributionOptions>(Assert.IsAssignableFrom<IValueHttpResult>(
+                    await PublicContributionEndpoints.ReadAsync(project.Id,new DefaultHttpContext(),reader,default)).Value);
+                Assert.False(view.CanInitiate);Assert.Equal("recorded_capacity_insufficient",view.Status);
+                Assert.Equal("99999",view.RecordedRemainingRial);
+                Assert.DoesNotContain(guest.Mobile,JsonSerializer.Serialize(view));
+            }
             async Task<DirectFundingClosureResult> Close(bool complete=true,bool expired=false)
             {
                 await using var writer=Db();
@@ -691,8 +711,18 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             var matchCommand=receiptCommand with {CommandId=Guid.NewGuid(),EvidenceId=Guid.NewGuid()};
             var matchProof=receiptProof with {EvidenceId=matchCommand.EvidenceId,AmountRial=pending2.AmountRial,
                 ReceivedAtUtc=DateTimeOffset.UtcNow,TransactionFingerprint=new string('b',64)};
-            var matched=await Record(matchCommand,matchProof);
+            Assert.Equal("individual_reservation_contact_mismatch",(await Record(matchCommand,
+                matchProof with {IndividualReservationId=Guid.NewGuid()})).Code);
+            Assert.Equal("individual_reservation_contact_mismatch",(await Record(matchCommand,
+                matchProof with {IndividualReservationId=pending2.Id,IndividualContact=guest with {Mobile="09100000000"}})).Code);
+            var matched=await Record(matchCommand,matchProof with {IndividualReservationId=pending2.Id});
             Assert.Equal("recorded",matched.Code);
+            await using(var reader=Db())
+            {
+                await using var tx=await reader.Database.BeginTransactionAsync();
+                Assert.Equal(guest.Mobile,await IndividualReceiptContact.ResolveAsync(reader,project.Id,guest.ContributorRef));
+            }
+            Assert.DoesNotContain(guest.Mobile,JsonSerializer.Serialize(await db.AuditEvents.AsNoTracking().ToListAsync()));
             var link=new ResolveContributionReservationCommand(Guid.NewGuid(),pending2.Id,association.RegisteredOrganizationId,matched.ReceiptId);
             var linkProof=new VerifiedReservationResolution(link.CommandId,pending2.Id,matched.ReceiptId,
                 officer.ExternalSubject,"fixture-match",false);

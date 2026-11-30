@@ -13,7 +13,7 @@ public sealed record RecordDirectReceiptCommand(Guid ProjectId,Guid Organization
 public sealed record VerifiedDirectReceipt(Guid EvidenceId,Guid ProjectId,Guid OrganizationId,Guid ProjectVersionId,
     Guid AssociationId,Guid AccountRef,Guid AccountVerificationEventId,Guid ContributorRef,string ContributorKind,
     long AmountRial,DateTimeOffset ReceivedAtUtc,string TransactionFingerprint,string EvidenceRef,
-    string ReconciliationEvidenceRef,string ActorSubject,RegisteredIndividualContact? IndividualContact=null);
+    string ReconciliationEvidenceRef,string ActorSubject,RegisteredIndividualContact? IndividualContact=null,Guid? IndividualReservationId=null);
 public sealed record RecordDirectReceiptResult(string Code,Guid? ReceiptId=null);
 
 // Must resolve authoritative bank evidence and reconciliation, actual contributor
@@ -71,7 +71,17 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
             || proof.ReceivedAtUtc>DateTimeOffset.UtcNow || !Digest(proof.TransactionFingerprint)
             || !Evidence(proof.EvidenceRef) || !Evidence(proof.ReconciliationEvidenceRef))
             return new("receipt_evidence_unverified");
-        if(proof.IndividualContact is not null && !IndividualReceiptContact.Matches(proof,proof.IndividualContact))
+        var contact=proof.IndividualContact;
+        if(proof.IndividualReservationId is Guid reservationId)
+        {
+            var reserved=await IndividualReceiptContact.ReadReservationContactAsync(db,proof,reservationId,ct);
+            if(reserved is null||(contact is not null&&(contact.ProjectId!=reserved.ProjectId
+                ||contact.ContributorRef!=reserved.ContributorRef||contact.Mobile!=reserved.Mobile)))
+                return new("individual_reservation_contact_mismatch");
+            contact=reserved;
+        }
+        if(contact is not null&&(!IndividualReceiptContact.Matches(proof,contact)
+            ||!await IndividualReceiptContact.IsConsistentAsync(db,contact,ct)))
             return new("individual_contact_evidence_mismatch");
         var accountHistory=await db.OfficialAccountEvents.AsNoTracking().Where(x=>x.OrganizationId==cmd.OrganizationId)
             .OrderBy(x=>x.Revision).ToListAsync(ct);
@@ -113,7 +123,7 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
             receipt.Id.ToString(),cmd.CommandId.ToString("D"),OrganizationId:cmd.OrganizationId.ToString(),ProjectId:key,
             AfterJson:JsonSerializer.Serialize(new {receipt.Id,receipt.ProjectVersionId,receipt.AssociationId,
                 receipt.AccountVerificationEventId,receipt.AmountRial,receipt.ReceivedAtUtc})),ct);
-        if(proof.IndividualContact is { } contact)
+        if(contact is not null)
             await IndividualReceiptContact.RecordAsync(db,receipt,contact,ct);
         // A company-panel binding uses the verified company organization ID, never a representative ID.
         if (receipt.ContributorKind == "COMPANY" && await db.Organizations.AsNoTracking()

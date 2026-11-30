@@ -14,7 +14,7 @@ public sealed record ReserveContributionCommand(Guid CommandId,Guid ProjectId,Gu
     Guid ExpectedAssociationId,Guid ExpectedAccountVerificationId,long AmountRial);
 public sealed record VerifiedContributionAdmission(Guid CommandId,Guid ProjectId,Guid VersionId,Guid AssociationId,
     Guid AccountVerificationId,Guid ContributorRef,string ContributorKind,long AmountRial,DateTimeOffset PublishedAtUtc,
-    DateTimeOffset FundingClosesAtUtc,bool CompleteHistory,bool CurrentAccountReady,string EvidenceRef);
+    DateTimeOffset FundingClosesAtUtc,bool CompleteHistory,bool CurrentAccountReady,string EvidenceRef,RegisteredIndividualContact? IndividualContact=null);
 public sealed record ResolveContributionReservationCommand(Guid CommandId,Guid ReservationId,Guid OrganizationId,
     Guid? ReceiptId);
 public sealed record VerifiedReservationResolution(Guid CommandId,Guid ReservationId,Guid? ReceiptId,
@@ -81,6 +81,8 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
             || proof.FundingClosesAtUtc.Offset!=TimeSpan.Zero || proof.FundingClosesAtUtc<=p.PublishedAtUtc.Value
             || proof.FundingClosesAtUtc-p.PublishedAtUtc.Value>TimeSpan.FromDays(31))
             return new("contribution_evidence_unverified");
+        if(proof.IndividualContact is { } contact&&(!IndividualReceiptContact.Matches(proof,contact)
+            ||!await IndividualReceiptContact.IsConsistentAsync(db,contact,ct)))return new("individual_contact_evidence_mismatch");
         // 31 days is only an outer safety bound, not the chosen calendar policy.
         if(now>=proof.FundingClosesAtUtc) return new("funding_closed");
         RecordedOfficialAccount account;
@@ -114,6 +116,8 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
             ReservedAtUtc=now,EvidenceRef=proof.EvidenceRef};
         db.DirectContributionReservations.Add(row);
         await db.SaveChangesAsync(ct);
+        if(proof.IndividualContact is { } registeredContact)
+            await IndividualReceiptContact.RecordReservationAsync(db,row,registeredContact,ct);
         await new AuditWriter(db).AppendAsync(new AuditWriteRequest("contributor:"+proof.ContributorRef.ToString("D"),
             "funding.direct_reservation.created","direct_reservation",row.Id.ToString(),cmd.CommandId.ToString(),
             OrganizationId:row.OrganizationId.ToString(),ProjectId:key,AfterJson:JsonSerializer.Serialize(new

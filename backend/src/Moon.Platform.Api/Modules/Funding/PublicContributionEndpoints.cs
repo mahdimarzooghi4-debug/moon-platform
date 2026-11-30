@@ -1,0 +1,59 @@
+using System.Globalization;
+using Microsoft.EntityFrameworkCore;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Projects;
+
+namespace Moon.Platform.Api.Modules.Funding;
+
+// Recorded database capacity is informational, not confirmation of complete
+// external bank history, a valid payment gateway or an approved deadline.
+public sealed record PublicContributionOptions(Guid ProjectId,string Status,string MinimumRial,string IncrementRial,
+    string? TargetRial,string? RecordedRemainingRial,bool CanInitiate);
+
+public static class PublicContributionEndpoints
+{
+    public static void MapPublicContributionEndpoints(this IEndpointRouteBuilder endpoints)=>
+        endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/contribution-options",ReadAsync).AllowAnonymous();
+
+    private static string Money(long value)=>value.ToString(CultureInfo.InvariantCulture);
+
+    public static async Task<IResult> ReadAsync(Guid projectId,HttpContext context,MoonDbContext db,CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl="no-store";
+        await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
+        var card=(await PublicProjectCatalog.ListAsync(db,projectId,ct)).SingleOrDefault();
+        if(card is null)return Results.NotFound();
+        PublicContributionOptions View(string state,long? remaining=null)=>new(projectId,state,
+            Money(FundingCapacityBoundary.MinimumContributionRial),Money(FundingCapacityBoundary.ContributionIncrementRial),
+            card.FundingCurrency=="IRR"?card.TargetMinor:null,remaining is long n?Money(n):null,false);
+        if(card.IsClosed)return Results.Ok(View("funding_closed"));
+        var snapshot=await DirectFundingClosure.ReadSnapshotAsync(db,projectId,ct);
+        if(snapshot is null)return Results.Ok(View("financial_history_unverified"));
+        var key=projectId.ToString();
+        if(await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.SubjectType=="project"&&x.SubjectId==key
+            &&(x.Action==DirectFundingClosure.Action||x.Action=="execution.start.authorized"),ct))
+            return Results.Ok(View("funding_closed"));
+        var now=DateTimeOffset.UtcNow;
+        if((snapshot.ReservedWindowEndUtc is DateTimeOffset cutoff&&now>=cutoff)
+            ||now-snapshot.PublishedAtUtc>=TimeSpan.FromDays(31))
+            return Results.Ok(View("funding_closed"));
+        var pending=await db.DirectContributionReservations.AsNoTracking().Where(x=>x.ProjectId==projectId
+            &&!db.DirectReservationResolutions.Any(y=>y.ReservationId==x.Id)).SumAsync(x=>(decimal)x.AmountRial,ct);
+        pending+=snapshot.PendingResidualRial;
+        if(pending<0||pending>long.MaxValue||pending!=decimal.Truncate(pending))return Results.Ok(View("financial_history_unverified"));
+        if(snapshot.ReceivedRial>snapshot.TargetRial)return Results.Ok(View("observed_excess_requires_review",0));
+        var remaining=Math.Max(0m,(decimal)snapshot.TargetRial-snapshot.ReceivedRial-pending);
+        var accountRows=await db.OfficialAccountEvents.AsNoTracking().Where(x=>x.OrganizationId==snapshot.OrganizationId)
+            .OrderBy(x=>x.Revision).ToListAsync(ct);
+        RecordedOfficialAccount account;
+        try{account=OfficialAccountHistory.Replay(snapshot.OrganizationId,accountRows);}
+        catch(InvalidOperationException){return Results.Ok(View("financial_history_unverified"));}
+        catch(OverflowException){return Results.Ok(View("financial_history_unverified"));}
+        if(!account.HasRecordedVerification||!await db.Organizations.AsNoTracking().AnyAsync(x=>x.Id==snapshot.OrganizationId
+            &&x.Status=="active"&&(x.Type=="supervisor"||x.Type=="emdad"),ct))
+            return Results.Ok(View("official_account_unverified"));
+        // No source is enabled. Never permit payment from this read model.
+        return Results.Ok(View(remaining<FundingCapacityBoundary.MinimumContributionRial?"recorded_capacity_insufficient":
+            "payment_source_unavailable",(long)remaining));
+    }
+}

@@ -373,6 +373,7 @@ app.MapReportArtifactIntakeEndpoints();
 app.MapApprovedReportPublicEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
+app.MapPublicContributionEndpoints();
 app.MapOrganizationReceiptEndpoints();
 app.MapFinancialCorrectionPanelEndpoints();
 app.MapAdminProjectFinanceEndpoints();

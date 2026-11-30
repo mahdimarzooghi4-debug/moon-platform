@@ -10,3 +10,6 @@ export async function fetchApprovedReports(id:string,signal?:AbortSignal){const 
 
 export type PublicLinkedReport={projectId:string;projectTitle:string;report:PublicApprovedReport};
 export async function fetchLinkedReport(code:string,signal?:AbortSignal):Promise<PublicLinkedReport|null>{if(!/^[0-9a-f]{32}$/i.test(code))return null;const r=await fetch(base+"/api/v1/public/reports/"+encodeURIComponent(code),{signal,cache:"no-store",headers:{Accept:"application/json"}});if(r.status===404)return null;if(!r.ok)throw new Error("linked_report_"+r.status);return await r.json() as PublicLinkedReport}
+
+export type PublicContributionOptions={projectId:string;status:string;minimumRial:string;incrementRial:string;targetRial:string|null;recordedRemainingRial:string|null;canInitiate:boolean};
+export async function fetchContributionOptions(id:string,signal?:AbortSignal):Promise<PublicContributionOptions|null>{const r=await fetch(base+"/api/v1/public/projects/"+encodeURIComponent(id)+"/contribution-options",{signal,cache:"no-store",headers:{Accept:"application/json"}});if(r.status===404)return null;if(!r.ok)throw new Error("contribution_options_"+r.status);const data=await r.json() as PublicContributionOptions;if(data.projectId.toLowerCase()!==id.toLowerCase())throw new Error("contribution_project_mismatch");return data}

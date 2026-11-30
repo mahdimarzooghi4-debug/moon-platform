@@ -26,3 +26,14 @@ test("retired fund cannot gain admin scope; old success paths are nontransaction
  assert.equal(operationalArea("/panel/admin/reports/individual-participations"),"admin-individual-participations");
  assert.equal(operationalArea("/"),"unknown");
 });
+
+test("public checkout never mounts simulated payment results or browser-only participant proof",()=>{
+ const router=read("src/app/router.tsx");
+ for(const line of router.split("\n").filter(l=>/<Route path="\/(?:payment\/result\/|participation\/checkout\/|projects\/:projectId\/participate\/|participation\/modal")/.test(l))){
+  assert.match(line,/lazyElement\(ParticipationUnavailablePage\)/,line);
+ }
+ const checkout=read("src/participation-checkout/IndividualCheckout.tsx");
+ assert.doesNotMatch(checkout,/createIndividualParticipation|localStorage|ParticipantInfoCard|parseAmount|verified|redirecting/);
+ assert.match(checkout,/ContributionStatus/);
+ assert.match(checkout,/disabled/);
+});
