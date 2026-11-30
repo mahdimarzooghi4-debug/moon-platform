@@ -35,7 +35,14 @@ public interface IContributionReservationAdmission
 
 public sealed class DirectContributionReservationCommands(MoonDbContext db,IContributionReservationAdmission admission)
 {
-    public async Task<DirectReservationResult> ReserveAsync(ClaimsPrincipal caller,ReserveContributionCommand cmd,CancellationToken ct=default)
+    public Task<DirectReservationResult> ReserveAsync(ClaimsPrincipal caller, ReserveContributionCommand cmd,
+        CancellationToken ct = default) => ReserveAsync(caller, cmd, allowCheckoutRetry: false, ct);
+
+    internal Task<DirectReservationResult> ReserveForCheckoutAsync(ClaimsPrincipal caller, ReserveContributionCommand cmd,
+        CancellationToken ct) => ReserveAsync(caller, cmd, allowCheckoutRetry: true, ct);
+
+    private async Task<DirectReservationResult> ReserveAsync(ClaimsPrincipal caller, ReserveContributionCommand cmd,
+        bool allowCheckoutRetry, CancellationToken ct)
     {
         if(cmd.CommandId==Guid.Empty || cmd.ProjectId==Guid.Empty || cmd.ExpectedVersionId==Guid.Empty
             || cmd.ExpectedAssociationId==Guid.Empty || cmd.ExpectedAccountVerificationId==Guid.Empty)
@@ -92,8 +99,18 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
         catch(OverflowException){return new("account_history_invalid");}
         if(account.AccountRef is not Guid accountRef || account.VerificationEventId!=cmd.ExpectedAccountVerificationId)
             return new("account_unavailable");
-        if(await db.DirectContributionReservations.AsNoTracking().AnyAsync(x=>x.Id==cmd.CommandId,ct))
+        var existing = await db.DirectContributionReservations.AsNoTracking().SingleOrDefaultAsync(x => x.Id == cmd.CommandId, ct);
+        if (existing is not null)
+        {
+            if (allowCheckoutRetry && proof.CompleteHistory && proof.CurrentAccountReady
+                && existing.ProjectId == p.Id && existing.ProjectVersionId == v.Id
+                && existing.AssociationId == a.AssociationId && existing.OrganizationId == a.RegisteredOrganizationId
+                && existing.AccountRef == accountRef && existing.AccountVerificationEventId == cmd.ExpectedAccountVerificationId
+                && existing.ContributorRef == proof.ContributorRef && existing.ContributorKind == proof.ContributorKind
+                && existing.AmountRial == cmd.AmountRial && existing.FundingClosesAtUtc == proof.FundingClosesAtUtc)
+                return new("reserved", existing.Id);
             return new("reservation_command_already_recorded");
+        }
         if(await db.DirectContributionReservations.AsNoTracking().AnyAsync(x=>x.ProjectId==p.Id
             && x.FundingClosesAtUtc!=proof.FundingClosesAtUtc,ct)) return new("funding_window_changed");
         if(await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.ProjectId==p.Id
