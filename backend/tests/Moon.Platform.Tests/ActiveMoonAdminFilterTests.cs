@@ -41,7 +41,7 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task LegacySystemAdminRoleWithoutAcceptedMoonPrincipalIsDenied()
+    public async Task ActiveSystemAdminWithoutAppointmentIsAllowed()
     {
         await using var db = Db();
         var legacy = new AppUser { ExternalSubject = "fixture-legacy-admin" };
@@ -56,14 +56,14 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
             return ValueTask.FromResult<object?>(Results.Ok());
         });
 
-        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(result);
-        Assert.False(nextCalled);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.Ok>(result);
+        Assert.True(nextCalled);
         Assert.Null(db.Database.CurrentTransaction);
         Assert.Equal("no-store", http.Response.Headers.CacheControl.ToString());
     }
 
     [Fact]
-    public async Task AcceptedPrincipalHoldsPositionLockAcrossEndpointAndRevocationRemovesAccess()
+    public async Task RoleAdminHoldsPositionLockAndHistoricalRevocationDoesNotReplaceRoleAuthority()
     {
         await using var db = Db();
         var owner = new AppUser { ExternalSubject = "fixture-moon-principal" };
@@ -109,19 +109,17 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
         var afterRevocation = await filter.InvokeAsync(
             new DefaultEndpointFilterInvocationContext(Http(db, Caller(owner.ExternalSubject))),
             _ => ValueTask.FromResult<object?>(marker));
-        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(afterRevocation);
+        Assert.Same(marker, afterRevocation);
     }
 
     [Fact]
-    public async Task RequestWaitingForRevocationLockReadsCommittedHistoryAndIsDenied()
+    public async Task RequestWaitingForLockReadsCommittedAccountDeactivationAndIsDenied()
     {
         await using var setup = Db();
         var owner = new AppUser { ExternalSubject = "fixture-racing-principal" };
         setup.Users.Add(owner);
         await setup.SaveChangesAsync();
         await PrincipalAcceptanceFixture.AcceptAsync(setup, "moon", null, owner);
-        var accepted = await setup.PrincipalDesignationEvents.AsNoTracking()
-            .SingleAsync(x => x.ScopeKey == "moon" && x.Kind == PrincipalDesignationKinds.Accepted);
 
         using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(20));
         var ct = timeout.Token;
@@ -129,15 +127,7 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
         await using var revocation = await writer.Database.BeginTransactionAsync(ct);
         await writer.Database.ExecuteSqlRawAsync(
             "SELECT pg_advisory_xact_lock(hashtextextended('moon.principal:moon', 0))", ct);
-        writer.PrincipalDesignationEvents.Add(new PrincipalDesignationEvent
-        {
-            ScopeKey = "moon", Revision = 3, PreviousEventId = accepted.Id,
-            Kind = PrincipalDesignationKinds.Revoked, TargetUserId = owner.Id,
-            TargetSubject = owner.ExternalSubject, ActorSubject = "fixture-platform-owner",
-            EvidenceRef = "fixture-revocation", CorrelationId = Guid.NewGuid().ToString("D"),
-            OccurredAtUtc = DateTimeOffset.UtcNow
-        });
-        await writer.SaveChangesAsync(ct);
+        await writer.Database.ExecuteSqlInterpolatedAsync($"UPDATE moon.users SET \"IsActive\"=false WHERE \"Id\"={owner.Id}",ct);
 
         await using var reader = Db();
         await reader.Database.OpenConnectionAsync(ct);
@@ -186,7 +176,7 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task PendingAppointmentDoesNotGrantLegacyAdminAccess()
+    public async Task PendingHistoricalAppointmentDoesNotBlockRoleAdmin()
     {
         await using var db = Db();
         var pending = new AppUser { ExternalSubject = "fixture-pending-principal" };
@@ -204,7 +194,7 @@ public sealed class ActiveMoonAdminFilterTests : IAsyncLifetime
         var result = await new ActiveMoonAdminFilter().InvokeAsync(
             new DefaultEndpointFilterInvocationContext(Http(db, Caller(pending.ExternalSubject))),
             _ => ValueTask.FromResult<object?>(Results.Ok()));
-        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(result);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.Ok>(result);
     }
 
     [Fact]

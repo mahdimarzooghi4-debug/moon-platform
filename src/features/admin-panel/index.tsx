@@ -1,7 +1,6 @@
 import { useEffect, useState } from "react";
 import { getValidSession } from "../../auth/oidc";
 import { Link } from "react-router-dom";
-import { PrincipalAcceptance } from "../../components/PrincipalAcceptance";
 import { AdminSidebar } from "./components/AdminSidebar";
 import "./index.css";
 import "./dashboard-live.css";
@@ -44,7 +43,6 @@ export default function AdminMainDashboard(){
   },[revision]);
   return <div className="admin-panel-shell"><main className="admin-dashboard admin-dashboard-live" dir="rtl">
     <header className="admin-topbar"><div className="admin-page-title"><h1>داشبورد مدیریت سامانه ماه</h1><p>نظارت بر اطلاعات ثبت‌شده سامانه</p></div><div className="admin-top-actions"><Link className="admin-action admin-action-primary" to="/panel/admin/users">مدیریت کاربران</Link><button className="admin-action admin-action-secondary" disabled={loading} onClick={()=>setRevision(x=>x+1)}>به‌روزرسانی</button></div></header>
-    <section className="admin-card live-section"><PrincipalAcceptance panel="moon"/></section>
     {loading&&<p role="status">در حال دریافت اطلاعات…</p>}
     {error&&<p role="alert">دریافت اطلاعات از سرور انجام نشد؛ آمار نمونه نمایش داده نمی‌شود.</p>}
     {data&&<p className="text-xs">زمان دریافت: {new Date(data.asOfUtc).toLocaleString("fa-IR")}</p>}

@@ -19,25 +19,16 @@ public sealed class MoonDelegationEndpointsTests : IAsyncLifetime
     }
     private static ClaimsPrincipal Caller(AppUser u)=>new(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",SystemRoles.SystemAdmin)],"fixture"));
     [Fact]
-    public async Task GrantNeedsAcceptedPrincipalAndVerifiedTargetButRevocationDoesNotNeedLiveRole()
+    public async Task CentralRoleDoesNotCreateSyntheticDelegationHistory()
     {
         await using var db=Db();
-        var principal=new AppUser{ExternalSubject="fixture-moon-principal"};
+        var admin=new AppUser{ExternalSubject="fixture-moon-admin"};
         var target=new AppUser{ExternalSubject="fixture-moon-target"};
-        var other=new AppUser{ExternalSubject="fixture-other"};
-        db.Users.AddRange(principal,target,other);await db.SaveChangesAsync();
-        await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,principal);
-        var cmd=new PanelDelegationChange(target.Id,"finance.own.read",true,0,Guid.NewGuid());
-        var no=new Roles(null);var yes=new Roles(target.ExternalSubject);
-        var http=new DefaultHttpContext();
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await MoonDelegationEndpoints.ReadAsync(target.Id,Caller(other),http,db,yes,default));
-        Assert.Equal(404,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await MoonDelegationEndpoints.ReadAsync(other.Id,Caller(principal),http,db,no,default)).StatusCode);
-        Assert.Equal(400,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await MoonDelegationEndpoints.ChangeAsync(cmd,Caller(principal),http,db,no,default)).StatusCode);
-        Assert.Equal("target_not_eligible",(await new ScopedCapabilityService(db).SetAsync(Caller(principal),new("moon",null,target.Id,cmd.Operation,true,0,Guid.NewGuid()))).Code);
-        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await MoonDelegationEndpoints.ChangeAsync(cmd,Caller(principal),http,db,yes,default)).StatusCode);
-        var row=Assert.IsType<MoonDelegationView>(Assert.IsAssignableFrom<IValueHttpResult>(await MoonDelegationEndpoints.ReadAsync(target.Id,Caller(principal),http,db,no,default)).Value);
-        Assert.False(row.Eligible);Assert.True(row.Permissions.Single(x=>x.Operation==cmd.Operation).RecordedGrant);
-        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await MoonDelegationEndpoints.ChangeAsync(cmd with{Grant=false,ExpectedRevision=1,CommandId=Guid.NewGuid()},Caller(principal),http,db,no,default)).StatusCode);
-        Assert.Equal(2,await db.DelegatedCapabilityEvents.CountAsync());
+        db.Users.AddRange(admin,target);await db.SaveChangesAsync();
+        var command=new SetDelegatedCapabilityCommand("moon",null,target.Id,"finance.own.read",true,0,Guid.NewGuid());
+        var result=await new ScopedCapabilityService(db,new Roles(target.ExternalSubject)).SetAsync(Caller(admin),command);
+        Assert.Equal("central_delegation_retired",result.Code);
+        Assert.Empty(await db.DelegatedCapabilityEvents.ToListAsync());
+        Assert.Empty(await db.PrincipalDesignationEvents.ToListAsync());
     }
 }

@@ -25,7 +25,7 @@ public sealed class PrincipalAppointmentEndpointsTests : IAsyncLifetime
     }
     private static ClaimsPrincipal Caller(AppUser u,string role=SystemRoles.SystemAdmin)=>new(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",role)],"fixture"));
     [Fact]
-    public async Task AppointmentOnlyForAcceptedMoonPrincipalAndVacancyDoesNotGrantAuthority()
+    public async Task RoleAdminCanAppointButPendingAinehHasNoAuthority()
     {
         await using var db=Db();
         var moon=new AppUser{ExternalSubject="fixture-moon"};
@@ -38,9 +38,7 @@ public sealed class PrincipalAppointmentEndpointsTests : IAsyncLifetime
         var cmd=new PrincipalAppointmentInput(target.Id,0,Guid.NewGuid());
         var yes=new Eligibility(target.ExternalSubject);var no=new Eligibility(null);
         var http=new DefaultHttpContext();
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(moon),http,db,yes,default));
-        await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,moon);
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(outsider),http,db,yes,default));
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(outsider,SystemRoles.Company),http,db,yes,default));
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(moon),http,db,no,default));
         Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(moon),http,db,yes,default)).StatusCode);
         var view=Assert.IsType<PrincipalPositionView>(Assert.IsAssignableFrom<IValueHttpResult>(await PrincipalAppointmentEndpoints.ReadAsync(house.Id,1,Caller(moon),http,db,default)).Value);
@@ -54,7 +52,7 @@ public sealed class PrincipalAppointmentEndpointsTests : IAsyncLifetime
         await db.SaveChangesAsync();
         var replace=new PrincipalAppointmentInput(next.Id,1,Guid.NewGuid());
         var cleanup=new Cleanup(false);
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.ChangeAsync(house.Id,"REPLACE",replace,Caller(outsider),http,db,new Eligibility(next.ExternalSubject),cleanup,default));
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await PrincipalAppointmentEndpoints.ChangeAsync(house.Id,"REPLACE",replace,Caller(outsider,SystemRoles.Company),http,db,new Eligibility(next.ExternalSubject),cleanup,default));
         Assert.Empty(cleanup.Subjects);
         Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.ChangeAsync(house.Id,"REPLACE",replace,Caller(moon),http,db,new Eligibility(next.ExternalSubject),cleanup,default)).StatusCode);
         Assert.Equal(target.ExternalSubject,Assert.Single(cleanup.Subjects));

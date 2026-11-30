@@ -13,7 +13,8 @@ public sealed record ScopedCapabilityResult(string Code, int? Revision = null)
     public bool Allowed => Code == "allowed";
 }
 
-// Existing authenticated session and persisted accepted designation are required.
+// Central Moon administration uses the authenticated system_admin role and active identity.
+// Other panels retain their accepted designation and delegation requirements.
 // Internal only until principal bootstrap/acceptance and account lifecycle are wired.
 // Authorization must be evaluated in the SAME transaction as the protected operation.
 public interface IMoonInternalRoleVerifier
@@ -37,6 +38,8 @@ public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleV
         if(!await ContextReady(scope,org,ct)) return new("scope_unavailable");
         var user=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.ExternalSubject==subject,ct);
         if(user is null || !await ActiveUser(user.Id,subject,ct)) return new("authority_required");
+        // Owner-approved DEC-0008 amendment: no synthetic appointment or grant.
+        if(panel=="moon") return new("allowed");
         var member=await MembershipId(panel,org,user.Id,ct);
         if(panel!="moon" && member is null) return new("scope_membership_required");
         var current=await ReadPrincipal(scope,org,ct);
@@ -108,6 +111,8 @@ public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleV
     public async Task<ScopedCapabilityResult> SetAsync(ClaimsPrincipal caller,SetDelegatedCapabilityCommand cmd,
         CancellationToken ct=default)
     {
+        // Central role authority makes per-operation Moon grants obsolete. History is retained.
+        if(cmd.ScopeKey=="moon") return new("central_delegation_retired");
         var panel=DelegatedCapabilityHistory.Panel(cmd.ScopeKey,cmd.OrganizationId);
         if(panel is null || !PrincipalCapabilityBoundary.IsDelegable(panel,cmd.Operation)
             || cmd.TargetUserId==Guid.Empty || cmd.CommandId==Guid.Empty || cmd.ExpectedRevision<0)

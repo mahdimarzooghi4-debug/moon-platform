@@ -25,7 +25,6 @@ public sealed class MoonOwnFinanceSubmissionTests : IAsyncLifetime
         var principal=new AppUser{ExternalSubject="own-finance-principal"};
         var other=new AppUser{ExternalSubject="own-finance-other"};
         db.Users.AddRange(principal,other);await db.SaveChangesAsync();
-        await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,principal);
         var cmd=Submission();
         async Task<IResult> Record(ClaimsPrincipal who,OwnFinanceSubmission s,string domain="fund")
         {
@@ -33,7 +32,7 @@ public sealed class MoonOwnFinanceSubmissionTests : IAsyncLifetime
         }
         int? Code(IResult result)=>Assert.IsAssignableFrom<IStatusCodeHttpResult>(result).StatusCode;
         var caller=Caller(principal.ExternalSubject);
-        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Record(Caller(other.ExternalSubject),cmd));
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Record(Caller(other.ExternalSubject,SystemRoles.Company),cmd));
         Assert.Equal(400,Code(await Record(caller,cmd,"revenues")));
         Assert.Equal(400,Code(await Record(caller,cmd with{Amount="0.00"})));
         Assert.Equal(400,Code(await Record(caller,cmd with{EvidenceRef=""})));

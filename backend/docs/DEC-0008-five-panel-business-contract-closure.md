@@ -3,7 +3,11 @@
 Status: Business decisions explicitly approved by the product owner in the follow-up Business Design session. This record governs subsequent Technical design, backlog, implementation and acceptance. It does not authorize production changes or claim implementation/QA completion.
 Related: [DEC-0004](DEC-0004-approval-and-certificate-authority.md), [DEC-0005](DEC-0005-project-funding-and-disbursement-responsibility.md), [DEC-0006](DEC-0006-project-organization-assignment-authority.md), [DEC-0007](DEC-0007-delegated-panel-user-access-management.md), [PA-02](releases/five-panel-pa-02-designation-contract.md), [CP-03a](releases/five-panel-cp-03-decision-evidence.md).
 
-## 01–08 — Principal designation and delegated access
+## 2026-11-30 amendment — central Moon only
+
+The owner approved authenticated `system_admin` plus active matching app identity as central authority, without independent owner appointment/acceptance. This supersedes central-only parts of decisions 1–7. Central per-operation delegation is no longer an authorization mechanism for that role; historical records remain, and no new grants are implied. Other panels retain their principal and delegated authority rules, including mobile acceptance. See [amendment](releases/moon-central-admin-role-authority-amendment.md).
+
+## 01–08 — Principal designation and delegated access (original decisions; central-only amendment above takes precedence)
 
 1. Initial Moon principal: controlled bootstrap at launch using the mobile number explicitly designated by the product owner. No inference from first registration, role, existing membership or seeded identity. Actual number not supplied in this decision.
 2. Moon, the single Aineh and each organization have one principal position; vacancy is permitted under decision 7 and there must never be two effective principals in one context. Each company and each startup has only one active user, with no subordinate accounts.

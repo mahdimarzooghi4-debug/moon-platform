@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AdminSidebar } from "../components/AdminSidebar";
-import {MoonUserDelegation} from "../../../components/MoonUserDelegation";
 import {
   getAdminUser,
   setAdminMembershipActive,
@@ -140,7 +139,6 @@ export default function AdminUserDetail() {
           </section>
         ) : null}
 
-        {userId&&user?.userId===userId&&<MoonUserDelegation key={userId} userId={userId}/>}
         <aside className="admin-info-note admin-info-note-tall">تمام تغییرات وضعیت حساب و Membership در Audit ثبت می‌شوند. سیستم اجازه نمی‌دهد مدیر سامانه حساب خودش را از همین API غیرفعال کند.</aside>
 
         <section className="admin-form-actions">

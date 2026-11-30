@@ -4,9 +4,8 @@ using Moon.Platform.Api.Infrastructure.Persistence;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
-// Legacy central-admin routes are principal-only until each operation has an
-// explicit delegated-capability contract. The Moon position lock is held for
-// the complete request so revocation/replacement cannot race an admitted action.
+// Central admin routes require authenticated system_admin and active app identity.
+// Keep the transaction and global lock across the protected operation.
 public sealed class ActiveMoonAdminFilter : IEndpointFilter
 {
     public async ValueTask<object?> InvokeAsync(EndpointFilterInvocationContext context, EndpointFilterDelegate next)

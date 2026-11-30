@@ -66,7 +66,7 @@ public sealed class PrincipalDesignationCommandTests : IAsyncLifetime
         Assert.True((await Run(appointMoon,"fixture-owner",Proof("fixture-owner",owner:true))).Succeeded);
         Assert.Equal("command_already_recorded",(await Run(appointMoon,"fixture-owner",Proof("fixture-owner",owner:true))).Code);
         var appointHouse = Cmd("aineh",house.Id,"APPOINT",first,0);
-        Assert.Equal("moon_principal_required",(await Run(appointHouse,moon.ExternalSubject,Proof(moon.ExternalSubject,moon:true),true)).Code);
+        Assert.Equal("authority_not_verified",(await Run(appointHouse,moon.ExternalSubject,Proof(moon.ExternalSubject,moon:true),false)).Code);
         var acceptMoon = Cmd("moon",null,"ACCEPT",moon,1);
         Assert.Equal("mobile_acceptance_not_verified",(await Run(acceptMoon,moon.ExternalSubject,Proof(moon.ExternalSubject))).Code);
         Assert.Equal("pending_target_required",(await Run(acceptMoon,outsider.ExternalSubject,Proof(outsider.ExternalSubject,mobile:true))).Code);
@@ -84,7 +84,7 @@ public sealed class PrincipalDesignationCommandTests : IAsyncLifetime
         Assert.Equal("pending_target_required",(await Run(Cmd("aineh",house.Id,"ACCEPT",first,4),first.ExternalSubject,Proof(first.ExternalSubject,mobile:true))).Code);
         Assert.Equal("principal_revision_changed",(await Run(Cmd("aineh",house.Id,"ACCEPT",next,3),next.ExternalSubject,Proof(next.ExternalSubject,mobile:true))).Code);
         Assert.True((await Run(Cmd("moon",null,"REPLACE",nextMoon,2),"fixture-owner",Proof("fixture-owner",owner:true))).Succeeded);
-        Assert.Equal("moon_principal_required",(await Run(Cmd("aineh",house.Id,"REVOKE",next,4),moon.ExternalSubject,Proof(moon.ExternalSubject,moon:true),true)).Code);
+        Assert.Equal("authority_not_verified",(await Run(Cmd("aineh",house.Id,"REVOKE",next,4),moon.ExternalSubject,Proof(moon.ExternalSubject,moon:true),false)).Code);
         Assert.Equal(8,await db.PrincipalDesignationEvents.CountAsync());
         Assert.Equal(6,await db.AuditEvents.CountAsync(x=>x.Action=="identity.principal.designation"));
         Assert.Equal(2,await db.Memberships.CountAsync());

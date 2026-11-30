@@ -289,13 +289,9 @@ var app = builder.Build();
 
 if (ownerCommandMode)
 {
-    // No host start, worker start, automatic migration or production deployment.
-    await using var ownerScope = app.Services.CreateAsyncScope();
-    var result = await MoonOwnerPrivateCommand.RunAsync(
-        ownerScope.ServiceProvider.GetRequiredService<MoonDbContext>(),
-        ownerScope.ServiceProvider.GetRequiredService<KeycloakAccountClient>(),
-        builder.Configuration, Console.In, Console.Out, TimeProvider.System, CancellationToken.None);
-    Environment.ExitCode = result;
+    // Retired central owner command: never fall through into host startup.
+    Console.Error.WriteLine("central_owner_command_retired");
+    Environment.ExitCode = 1;
     return;
 }
 
@@ -364,10 +360,8 @@ app.MapCompanyApplicationReviewEndpoints();
 app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
 app.MapPanelDelegationEndpoints();
-app.MapMoonDelegationEndpoints();
 app.MapPrincipalAppointmentEndpoints();
 app.MapPrincipalAcceptanceEndpoints();
-app.MapMoonPrincipalAcceptanceEndpoints();
 app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();

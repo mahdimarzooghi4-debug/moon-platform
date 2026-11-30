@@ -14,7 +14,7 @@ public sealed class PrincipalSessionFenceTests:IAsyncLifetime
     public async Task DisposeAsync(){await using var db=Db();await TestPostgresDatabase.DeleteAsync(db);}
 
     [Fact]
-    public async Task CommittedRevocationInvalidatesOldBearerAndRefreshWithoutElevatingNewSession()
+    public async Task CommittedRevocationRequiresFreshOtpAndRoleAuthorityRemainsIndependent()
     {
         await using var db=Db();
         var user=new AppUser{ExternalSubject="fixture-outgoing"};var other=new AppUser{ExternalSubject="fixture-other"};
@@ -52,6 +52,6 @@ public sealed class PrincipalSessionFenceTests:IAsyncLifetime
         var fresh=Caller(user,revoked.AddSeconds(1));
         Assert.True(await PrincipalSessionFence.AllowsAsync(db,fresh,now,default));
         await using var tx=await db.Database.BeginTransactionAsync();
-        Assert.False((await new ScopedCapabilityService(db).AuthorizeAsync(fresh,"moon",null,PrincipalCapabilityBoundary.ManageSubordinateAccess)).Allowed);
+        Assert.True((await new ScopedCapabilityService(db).AuthorizeAsync(fresh,"moon",null,PrincipalCapabilityBoundary.ManageSubordinateAccess)).Allowed);
     }
 }
