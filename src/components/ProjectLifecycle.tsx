@@ -98,6 +98,7 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
   if (!data) return null;
   return <>
     {panel === "aineh" && <h2>{data.title}</h2>}
+    {panel === "aineh" && data.status === "stopped" && <ResidualDestinationForm key={projectId} projectId={projectId} />}
     <dl>
       <dt>وضعیت پروژه</dt><dd>{stages[data.status] ?? "نیازمند بررسی"}</dd>
       <dt>انتشار</dt><dd>{publication[data.publicationStatus] ?? "نیازمند بررسی"}
@@ -447,4 +448,92 @@ function ProjectExecutionForm({ projectId, actions, onComplete }: {
     </button>
     {message && <p role="alert">{message}</p>}
   </form>;
+}
+
+function ResidualDestinationForm({ projectId }: { projectId: string }) {
+  const path = `${base}/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/residual-delegations`;
+  const [items, setItems] = useState<{ delegationAuditId: string; amountRial: string }[]>([]);
+  const [attempt, setAttempt] = useState(0);
+  const [delegation, setDelegation] = useState("");
+  const [destination, setDestination] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  useEffect(() => {
+    const controller = new AbortController();
+    async function read() {
+      const session = await getValidSession();
+      if (!session || controller.signal.aborted) return;
+      const response = await fetch(path, { cache: "no-store", signal: controller.signal,
+        headers: { Accept: "application/json", Authorization: `Bearer ${session.accessToken}` } });
+      if (response.status === 403) return;
+      if (!response.ok) throw new Error("list");
+      const data = await response.json();
+      if (!controller.signal.aborted) setItems(data);
+    }
+    void read().catch(() => {
+      if (!controller.signal.aborted) setMessage("دریافت واگذاری‌ها انجام نشد.");
+    });
+    return () => controller.abort();
+  }, [path, attempt]);
+
+  async function select(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !delegation) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) {
+        setMessage("برای ثبت انتخاب دوباره وارد ماه شوید.");
+        return;
+      }
+      const response = await fetch(path, {
+        method: "POST", cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify({ commandId: crypto.randomUUID(), delegationAuditId: delegation,
+          destinationProjectId: destination.trim() }),
+      });
+      if (response.ok) {
+        setItems(current => current.filter(item => item.delegationAuditId !== delegation));
+        setDelegation("");
+        setDestination("");
+        setMessage("مقصد ثبت شد و ظرفیت آن برای این سهم رزرو شد.");
+        return;
+      }
+      const result = await response.json().catch(() => ({})) as { code?: string };
+      const errors: Record<string, string> = {
+        destination_capacity_not_verified: "صلاحیت یا ظرفیت کافی برای مقصد تأیید نشد.",
+        same_organization_destination_required: "مقصد باید به همان سازمان دریافت‌کننده تعلق داشته باشد.",
+        delegated_destination_already_selected: "مقصد این سهم قبلاً ثبت شده است.",
+      };
+      setMessage(errors[result.code ?? ""] ?? "ثبت مقصد انجام نشد.");
+    } catch {
+      setMessage("نتیجه ثبت مشخص نیست. فهرست واگذاری‌ها را دوباره بخوانید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!items.length && !message) return null;
+  return <section aria-label="انتخاب مقصد واگذارشده">
+    <h3>انتخاب مقصد سهم واگذارشده</h3>
+    {!!items.length && <form onSubmit={select}>
+      <label>سهم واگذارشده
+        <select required value={delegation} onChange={event => setDelegation(event.target.value)}>
+          <option value="">انتخاب کنید</option>
+          {items.map(item => <option key={item.delegationAuditId} value={item.delegationAuditId}>
+            {BigInt(item.amountRial).toLocaleString("fa-IR")} ریال · {item.delegationAuditId}
+          </option>)}
+        </select>
+      </label>
+      <label>شناسه پروژه مقصد
+        <input dir="ltr" required value={destination} onChange={event => setDestination(event.target.value)}
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" />
+      </label>
+      <button type="submit" disabled={busy}>{busy ? "در حال بررسی…" : "ثبت پروژه مقصد"}</button>
+    </form>}
+    {message && <p role="status">{message}</p>}
+    <button type="button" disabled={busy} onClick={() => setAttempt(value => value + 1)}>تازه‌سازی واگذاری‌ها</button>
+  </section>;
 }
