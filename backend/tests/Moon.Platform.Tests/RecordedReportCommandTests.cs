@@ -206,7 +206,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.True(actualAdmission.SupportsApproval(1));
         Assert.True(actualAdmission.SupportsApproval(null));
         var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence",StageEvidence=null};
-        Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
+        var unauthorizedReviewer = closure is null ? reviewer : author;
+        Assert.Equal("report_authority_required", (await Run(rejection, unauthorizedReviewer, SystemRoles.ProductOwner, reviewProof)).Code);
         if (closure is null)
             await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         {
