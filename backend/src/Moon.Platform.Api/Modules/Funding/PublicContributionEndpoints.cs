@@ -96,7 +96,7 @@ public static class PublicContributionEndpoints
             return Results.Ok(View("funding_closed"));
         var now=DateTimeOffset.UtcNow;
         if((snapshot.ReservedWindowEndUtc is DateTimeOffset cutoff&&now>=cutoff)
-            ||now-snapshot.PublishedAtUtc>=TimeSpan.FromDays(31))
+            ||now>=FundingCalendar.ClosesAtUtc(snapshot.PublishedAtUtc))
             return Results.Ok(View("funding_closed"));
         var pending=await db.DirectContributionReservations.AsNoTracking().Where(x=>x.ProjectId==projectId
             &&!db.DirectReservationResolutions.Any(y=>y.ReservationId==x.Id)).SumAsync(x=>(decimal)x.AmountRial,ct);
