@@ -33,6 +33,8 @@ public static class OrganizationProjectActivityEndpoints
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/stopped-projects", ListStoppedAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/stopped-projects/{projectId:guid}/reconcile",
             ReconcileStoppedAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/stopped-projects/{projectId:guid}/dispositions",
+            RecordStoppedDispositionAsync).RequireAuthorization();
     }
 
     public static async Task<IResult> ListProjectsAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
@@ -173,6 +175,41 @@ public static class OrganizationProjectActivityEndpoints
                 payment.PaidAtUtc, payment.AdvanceAuditId.HasValue, payment.StageSequence, correctionStatus, canRequest && correctionStatus == "none"));
         }
         return Results.Ok(new OrganizationActivityPage<OrganizationPayoutEntry>(items, rows.Count > PageSize));
+    }
+
+    public sealed record SubmitStoppedDisposition(Guid CommandId, Guid StopAuditId, Guid ReconciliationAuditId,
+        Guid InstructionAuditId, Guid? SelectionAuditId, Guid? ReservationAuditId, Guid? DestinationProjectId, Guid EvidenceId);
+
+    public static async Task<IResult> RecordStoppedDispositionAsync(Guid organizationId, Guid projectId,
+        SubmitStoppedDisposition input, ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            var authority = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+                PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.payout.record", ct);
+            if (!authority.Allowed) return Results.Forbid();
+            if (!await db.ProjectReceivingOrganizations.AsNoTracking().AnyAsync(row =>
+                row.ProjectId == projectId && row.RegisteredOrganizationId == organizationId, ct))
+                return Results.NotFound();
+        }
+
+        var sources = context.RequestServices?.GetServices<IResidualDispositionAdmission>().Take(2).ToArray();
+        if (sources is not { Length: 1 })
+            return Results.Json(new ResidualDispositionResult("residual_disposition_source_unavailable"), statusCode: 503);
+
+        var clock = context.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
+        var command = new RecordResidualDispositionCommand(input.CommandId, projectId, organizationId,
+            input.StopAuditId, input.ReconciliationAuditId, input.InstructionAuditId, input.SelectionAuditId,
+            input.ReservationAuditId, input.DestinationProjectId, input.EvidenceId);
+        var result = await new DirectResidualDisposition(db, sources[0], clock).RecordAsync(caller, command, ct);
+        return result.Code switch
+        {
+            "recorded" or "already_recorded" => Results.Ok(result),
+            "payout_authority_required" => Results.Forbid(),
+            "invalid_residual_disposition" => Results.BadRequest(result),
+            _ => Results.Conflict(result)
+        };
     }
 
     public sealed record ReconcileStoppedProject(Guid CommandId);
