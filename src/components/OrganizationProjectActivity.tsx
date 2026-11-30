@@ -6,7 +6,16 @@ type Project = { projectId: string; title: string; status: string; assignedAtUtc
 type Payout = { auditId: string; projectId: string; title: string; amountRial: string; paidAtUtc: string;
   isAdvance: boolean; stageSequence: number | null; correctionStatus: string; canRequestCorrection: boolean };
 type StoppedProject = { projectId: string; title: string; stoppedAtUtc: string; reconciliationStatus: string;
-  shareCount: number | null; recordedReturns: number | null; recordedTransfers: number | null; canReconcile?: boolean };
+  shareCount: number | null; recordedReturns: number | null; recordedTransfers: number | null; canReconcile?: boolean; dispositionOptions?: DispositionOption[] };
+type DispositionOption = {
+  stopAuditId: string;
+  reconciliationAuditId: string;
+  instructionAuditId: string;
+  selectionAuditId?: string;
+  reservationAuditId?: string;
+  destinationProjectId?: string;
+  amountRial: string;
+};
 type ActivityPage = { items: (Project | Payout | StoppedProject)[]; hasNextPage: boolean };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -91,7 +100,11 @@ export function OrganizationProjectActivity({ organizationId, section }: {
           </td>
           <td>{row.shareCount !== null && row.recordedReturns !== null && row.recordedTransfers !== null
             ? `${number.format(row.shareCount)} سهم، ${number.format(row.recordedReturns)} بازگشت، ${number.format(row.recordedTransfers)} انتقال`
-            : "—"}</td>
+            : "—"}
+            {!!row.dispositionOptions?.length && <DispositionForm key={row.projectId}
+              organizationId={organizationId} projectId={row.projectId} options={row.dispositionOptions}
+              onComplete={() => setAttempt(value => value + 1)} />}
+          </td>
         </tr> : <tr key={row.projectId}>
           <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
           <td>{date.format(new Date(row.assignedAtUtc))}</td>
@@ -220,4 +233,64 @@ function ResidualReconciliation({ organizationId, projectId, onComplete }: {
     </button>
     {message && <p role="status">{message}</p>}
   </div>;
+}
+
+function DispositionForm({ organizationId, projectId, options, onComplete }: {
+  organizationId: string; projectId: string; options: DispositionOption[]; onComplete: () => void;
+}) {
+  const [instruction, setInstruction] = useState("");
+  const [evidenceId, setEvidenceId] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const selected = options.find(option => option.instructionAuditId === instruction);
+    if (!selected || busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) {
+        setMessage("برای ثبت دوباره وارد ماه شوید.");
+        return;
+      }
+      const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/stopped-projects/${encodeURIComponent(projectId)}/dispositions`;
+      const { amountRial: _amount, ...identifiers } = selected;
+      const response = await fetch(base + path, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify({ ...identifiers, evidenceId, commandId: crypto.randomUUID() }),
+      });
+      if (response.ok) onComplete();
+      else if (response.status === 503) setMessage("منبع شواهد بانکی در دسترس نیست.");
+      else if (response.status === 403) setMessage("اختیار ثبت عملیات تأیید نشد.");
+      else setMessage("ثبت انجام نشد. دستور مالی و مدرک بانکی را بررسی کنید.");
+    } catch {
+      setMessage("نتیجه ثبت مشخص نیست. ابتدا وضعیت پروژه را دوباره بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details>
+    <summary>ثبت استرداد یا انتقال انجام‌شده</summary>
+    <form onSubmit={submit}>
+      <label>دستور مالی ثبت‌شده
+        <select required value={instruction} onChange={event => setInstruction(event.target.value)}>
+          <option value="">انتخاب کنید</option>
+          {options.map(option => <option key={option.instructionAuditId} value={option.instructionAuditId}>
+            {option.destinationProjectId ? "انتقال" : "استرداد"} · {number.format(BigInt(option.amountRial))} ریال · {option.instructionAuditId}
+          </option>)}
+        </select>
+      </label>
+      <label>شناسه مدرک بانکی
+        <input dir="ltr" required value={evidenceId} onChange={event => setEvidenceId(event.target.value)}
+          pattern="[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}" />
+      </label>
+      <button type="submit" disabled={busy}>{busy ? "در حال بررسی…" : "ثبت عملیات انجام‌شده"}</button>
+      {message && <p role="status">{message}</p>}
+    </form>
+  </details>;
 }
