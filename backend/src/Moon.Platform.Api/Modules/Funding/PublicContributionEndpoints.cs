@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Projects;
@@ -10,10 +11,61 @@ namespace Moon.Platform.Api.Modules.Funding;
 public sealed record PublicContributionOptions(Guid ProjectId,string Status,string MinimumRial,string IncrementRial,
     string? TargetRial,string? RecordedRemainingRial,bool CanInitiate);
 
+public sealed record BeginContributionCheckout(Guid CommandId, string AmountRial);
+
 public static class PublicContributionEndpoints
 {
-    public static void MapPublicContributionEndpoints(this IEndpointRouteBuilder endpoints)=>
-        endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/contribution-options",ReadAsync).AllowAnonymous();
+    public static void MapPublicContributionEndpoints(this IEndpointRouteBuilder endpoints)
+    {
+        endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/contribution-options", ReadAsync).AllowAnonymous();
+        endpoints.MapPost("/api/v1/public/projects/{projectId:guid}/contribution-checkout", BeginAsync).RequireAuthorization();
+    }
+
+    public static async Task<IResult> BeginAsync(Guid projectId, BeginContributionCheckout input,
+        ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (caller.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+        if (projectId == Guid.Empty || input.CommandId == Guid.Empty
+            || !long.TryParse(input.AmountRial, NumberStyles.None, CultureInfo.InvariantCulture, out var amount)
+            || amount < FundingCapacityBoundary.MinimumContributionRial
+            || amount % FundingCapacityBoundary.ContributionIncrementRial != 0)
+            return Results.BadRequest(new DirectGatewayCheckoutResult("invalid_contribution_amount_or_command"));
+
+        var services = context.RequestServices;
+        var admissions = services?.GetServices<IContributionReservationAdmission>().Take(2).ToArray();
+        var gateways = services?.GetServices<IDirectGatewayOrderCreator>().Take(2).ToArray();
+        if (admissions is not { Length: 1 } || gateways is not { Length: 1 })
+            return Results.Json(new DirectGatewayCheckoutResult("payment_source_unavailable"), statusCode: 503);
+
+        ReserveContributionCommand command;
+        await using (var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct))
+        {
+            var snapshot = await DirectFundingClosure.ReadSnapshotAsync(db, projectId, ct);
+            if (snapshot is null)
+                return Results.Conflict(new DirectGatewayCheckoutResult("financial_history_unverified"));
+            var rows = await db.OfficialAccountEvents.AsNoTracking().Where(e => e.OrganizationId == snapshot.OrganizationId)
+                .OrderBy(e => e.Revision).ToListAsync(ct);
+            RecordedOfficialAccount account;
+            try { account = OfficialAccountHistory.Replay(snapshot.OrganizationId, rows); }
+            catch (Exception error) when (error is InvalidOperationException or OverflowException)
+            {
+                return Results.Conflict(new DirectGatewayCheckoutResult("official_account_unverified"));
+            }
+            if (account.VerificationEventId is not Guid verificationId)
+                return Results.Conflict(new DirectGatewayCheckoutResult("official_account_unverified"));
+            command = new(input.CommandId, projectId, snapshot.VersionId, snapshot.AssociationId, verificationId, amount);
+        }
+
+        var result = await new DirectGatewayCheckout(db, admissions[0], gateways[0]).CreateAsync(caller, command, ct);
+        return result.Code switch
+        {
+            "checkout_ready" => Results.Ok(result),
+            "gateway_order_pending" => Results.Json(result, statusCode: 202),
+            "invalid_gateway_redirect" => Results.Json(result, statusCode: 502),
+            _ => Results.Conflict(result)
+        };
+    }
 
     private static string Money(long value)=>value.ToString(CultureInfo.InvariantCulture);
 
