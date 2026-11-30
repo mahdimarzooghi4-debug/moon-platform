@@ -527,6 +527,23 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.All(record.Shares, share => Assert.Equal(40_000L, share.WholeRial));
         Assert.Equal(reconciliationId, (await reconcile.RecordAsync(organization, command)).AuditId);
 
+        var pendingNotices = await db.OutboxMessages.AsNoTracking()
+            .Where(row => row.EventType == DirectStoppedResidual.ChoiceSmsEventType).ToListAsync();
+        Assert.Equal(2, pendingNotices.Count);
+        Assert.Equal(2, pendingNotices.Select(row => row.DeduplicationKey).Distinct().Count());
+        var recipients = pendingNotices.Select(row =>
+        {
+            Assert.Null(row.PublishedAtUtc);
+            Assert.DoesNotContain(FixtureMobile, row.PayloadJson);
+            Assert.DoesNotContain("09000000001", row.PayloadJson);
+            var notice = JsonSerializer.Deserialize<StoppedProjectChoiceSmsObligation>(row.PayloadJson)!;
+            Assert.Equal(stopId, notice.StopAuditId);
+            Assert.Equal(reconciliationId, notice.ReconciliationAuditId);
+            Assert.Equal($"/projects/{project.Id:D}/residual-choice", notice.RelativePath);
+            return notice.ContributorRef;
+        }).OrderBy(key => key, StringComparer.Ordinal);
+        Assert.Equal(record.Shares.Select(share => share.ContributorRef).OrderBy(key => key, StringComparer.Ordinal), recipients);
+
         var receipt = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(row =>
             row.ProjectId == project.Id && row.TransactionFingerprint == new string('a', 64));
         var contributorRef = $"INDIVIDUAL:{receipt.ContributorRef:D}";
