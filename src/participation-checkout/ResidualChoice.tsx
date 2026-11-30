@@ -52,7 +52,7 @@ function ChoiceForm({ projectId }: { projectId: string }) {
   const [recorded, setRecorded] = useState(false);
   const [message, setMessage] = useState("");
   const sending = useRef(false);
-  const previous = useRef<{ key: string; commandId: string }>();
+  const previous = useRef<{ key: string; commandId: string } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
