@@ -29,12 +29,24 @@ export function ContributionStatus({projectId}:{projectId:string}){
 }
 
 function ContributionOrderForm({ projectId, options }: { projectId: string; options: PublicContributionOptions }) {
-  const [amount, setAmount] = useState("");
+  const storageKey = `moon-contribution-order:${projectId}`;
+  const [saved] = useState(() => {
+    try {
+      const value = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
+      if (typeof value?.commandId === "string" && typeof value?.amountRial === "string"
+        && /^\d{1,19}$/.test(value.amountRial) && BigInt(value.amountRial) % 10n === 0n)
+        return value as { commandId: string; amountRial: string };
+    } catch {
+      // Checkout still works when browser storage is unavailable.
+    }
+    return null;
+  });
+  const [amount, setAmount] = useState(saved ? (BigInt(saved.amountRial) / 10n).toString() : "");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
-  const [retry, setRetry] = useState(false);
+  const [retry, setRetry] = useState(saved !== null);
   const submitting = useRef(false);
-  const order = useRef<{ commandId: string; amountRial: string } | null>(null);
+  const order = useRef(saved);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -62,6 +74,7 @@ function ContributionOrderForm({ projectId, options }: { projectId: string; opti
       }
       const request = retry && order.current ? order.current : { commandId: crypto.randomUUID(), amountRial: rial.toString() };
       order.current = request;
+      try { sessionStorage.setItem(storageKey, JSON.stringify(request)); } catch { /* Keep the in-memory order. */ }
       const response = await fetch(`${apiBase}/api/v1/public/projects/${encodeURIComponent(projectId)}/contribution-checkout`, {
         cache: "no-store",
         method: "POST",
@@ -92,7 +105,10 @@ function ContributionOrderForm({ projectId, options }: { projectId: string; opti
       }
       if (response.status === 400 || response.status === 409 || response.status === 503) {
         setMessage(states[result.code ?? ""] ?? "در حال حاضر امکان ادامه این سفارش فراهم نیست.");
-        if (!retry && !result.code?.startsWith("gateway_")) order.current = null;
+        if (!retry && !result.code?.startsWith("gateway_")) {
+          order.current = null;
+          try { sessionStorage.removeItem(storageKey); } catch { /* Storage is optional. */ }
+        }
         return;
       }
       setRetry(true);
