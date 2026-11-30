@@ -23,16 +23,27 @@ public sealed class DirectGatewayReceiptAdmissionTests
     };
 
     private static DirectGatewayReceiptEvidence Evidence(DirectContributionReservation reservation) =>
-        new(reservation.Id, "saved-order", "saved-order", "saved-merchant", "saved-merchant",
+        new(reservation.Id, "saved-order", "saved-merchant",
             reservation.AccountRef, reservation.AmountRial, "IRR", Reserved.AddMinutes(1), true,
             new string('a', 64), "test-verification", "test-reconciliation");
+
+    private static DirectGatewayOrder SavedOrder(DirectContributionReservation reservation) =>
+        new(reservation.Id, "saved-order", "saved-merchant");
+
+    [Fact]
+    public void EvidenceCannotUseAnOrderSavedForAnotherReservation()
+    {
+        var reservation = Reservation();
+        var otherOrder = SavedOrder(Reservation());
+        Assert.Null(DirectGatewayReceiptAdmission.Match(reservation, otherOrder, Evidence(reservation), "fixture"));
+    }
 
     [Fact]
     public void VerifiedAndReconciledEvidenceUsesSavedProjectAndContributor()
     {
         var reservation = Reservation();
         var evidence = Evidence(reservation);
-        var receipt = Assert.IsType<VerifiedDirectReceipt>(DirectGatewayReceiptAdmission.Match(reservation, evidence, "fixture"));
+        var receipt = Assert.IsType<VerifiedDirectReceipt>(DirectGatewayReceiptAdmission.Match(reservation, SavedOrder(reservation), evidence, "fixture"));
         Assert.Equal(reservation.Id, receipt.IndividualReservationId);
         Assert.Equal(reservation.ProjectId, receipt.ProjectId);
         Assert.Equal(reservation.ProjectVersionId, receipt.ProjectVersionId);
@@ -64,6 +75,6 @@ public sealed class DirectGatewayReceiptAdmissionTests
             evidence with { TransactionFingerprint = "invalid" }
         ];
         Assert.All(rejected, candidate =>
-            Assert.Null(DirectGatewayReceiptAdmission.Match(reservation, candidate, "fixture")));
+            Assert.Null(DirectGatewayReceiptAdmission.Match(reservation, SavedOrder(reservation), candidate, "fixture")));
     }
 }
