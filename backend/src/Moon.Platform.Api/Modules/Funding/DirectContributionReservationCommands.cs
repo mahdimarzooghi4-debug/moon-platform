@@ -44,6 +44,9 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
     private async Task<DirectReservationResult> ReserveAsync(ClaimsPrincipal caller, ReserveContributionCommand cmd,
         bool allowCheckoutRetry, CancellationToken ct)
     {
+        var checkoutSubject = allowCheckoutRetry ? RecordedCheckoutStatusAccess.ReadSubject(caller) : null;
+        if (allowCheckoutRetry && checkoutSubject is null) return new("checkout_identity_required");
+
         if(cmd.CommandId==Guid.Empty || cmd.ProjectId==Guid.Empty || cmd.ExpectedVersionId==Guid.Empty
             || cmd.ExpectedAssociationId==Guid.Empty || cmd.ExpectedAccountVerificationId==Guid.Empty)
             return new("invalid_reservation");
@@ -107,7 +110,8 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
                 && existing.AssociationId == a.AssociationId && existing.OrganizationId == a.RegisteredOrganizationId
                 && existing.AccountRef == accountRef && existing.AccountVerificationEventId == cmd.ExpectedAccountVerificationId
                 && existing.ContributorRef == proof.ContributorRef && existing.ContributorKind == proof.ContributorKind
-                && existing.AmountRial == cmd.AmountRial && existing.FundingClosesAtUtc == proof.FundingClosesAtUtc)
+                && existing.AmountRial == cmd.AmountRial && existing.FundingClosesAtUtc == proof.FundingClosesAtUtc
+                && await new RecordedCheckoutStatusAccess().CanReadAsync(caller, existing, db, ct))
                 return new("reserved", existing.Id);
             return new("reservation_command_already_recorded");
         }
@@ -139,6 +143,8 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
             "funding.direct_reservation.created","direct_reservation",row.Id.ToString(),cmd.CommandId.ToString(),
             OrganizationId:row.OrganizationId.ToString(),ProjectId:key,AfterJson:JsonSerializer.Serialize(new
             {row.Id,row.AmountRial,row.FundingClosesAtUtc,row.ProjectVersionId,row.AssociationId,row.AccountVerificationEventId})),ct);
+        if (checkoutSubject is not null)
+            await RecordedCheckoutStatusAccess.BindAsync(db, row, checkoutSubject, ct);
         await tx.CommitAsync(ct);
         return new("reserved",row.Id);
     }
