@@ -153,6 +153,7 @@ if (builder.Environment.IsDevelopment()
     builder.Services.AddSingleton(new ReportArtifactIntakeOptions(reportLimit));
     builder.Services.AddScoped<IRecordedReportAdmission, StoredReportDraftAdmission>();
     builder.Services.AddScoped<ApprovedReportPublication>();
+    builder.Services.AddScoped<StoppagePublication>();
     if (builder.Configuration.GetValue<bool>("Reports:AutomaticPublicationEnabled"))
         builder.Services.AddHostedService<ApprovedReportPublicationWorker>();
     builder.Services.AddScoped<ReportNotificationPreparation>();
