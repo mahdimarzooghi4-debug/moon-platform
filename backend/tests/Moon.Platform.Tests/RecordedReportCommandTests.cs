@@ -1,9 +1,14 @@
 using System.Security.Claims;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Integrations.Sms;
 using Moon.Platform.Api.Modules.Execution;
+using Moon.Platform.Api.Modules.Funding;
 using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Modules.Projects;
 using Xunit;
@@ -23,8 +28,10 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         public Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller,RecordReportCommand command,MoonDbContext db,CancellationToken ct)=>Task.FromResult(proof);
     }
 
-    [Fact]
-    public async Task ReportReviewRecordsExactVersionAndPublicationIntentWithoutPaymentOrSms()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding)
     {
         await using var db=Db();
         var owner=new Organization{Name="Startup fixture",Type="startup"};
@@ -35,7 +42,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         db.Memberships.Add(new Membership{UserId=reviewer.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
         db.Memberships.Add(new Membership{UserId=author.Id,OrganizationId=owner.Id,RoleId=SystemRoles.StartupId});
         var project=new Project{OrganizationId=owner.Id,CreatedBySubject=author.ExternalSubject,Status=ProjectStatuses.Published,
-            SubmittedAtUtc=DateTimeOffset.UtcNow,ApprovedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow,PublishedBySubject=reviewer.ExternalSubject};
+            SubmittedAtUtc=DateTimeOffset.UtcNow,ApprovedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow.AddDays(-2),PublishedBySubject=verifiedFunding
+                ? ApprovedProjectPublication.SystemActor : reviewer.ExternalSubject};
         db.Projects.Add(project);
         var json=JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
@@ -52,9 +60,10 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
         var digest=ProjectPlanFingerprint.Compute(version);
         var identity=new ReportIdentity(project.Id,version.Id,digest,1);
+        Guid? closureId = verifiedFunding ? await RecordVerifiedFundingAsync(db, project, version, reviewer) : null;
         await new AuditWriter(db).AppendAsync(new AuditWriteRequest(reviewer.ExternalSubject,"execution.start.authorized","project",
             project.Id.ToString(),"fixture-start",OrganizationId:owner.Id.ToString(),ProjectId:project.Id.ToString(),
-            AfterJson:JsonSerializer.Serialize(new {VersionId=version.Id,PlanDigest=digest})));
+            AfterJson:JsonSerializer.Serialize(new {VersionId=version.Id,PlanDigest=digest,FundingClosureAuditId=closureId})));
         var bytes=System.Text.Encoding.UTF8.GetBytes("actual test report draft");
         var store=new LocalReportArtifactStore(root);
         var actualAdmission=new StoredReportDraftAdmission(store);
@@ -359,7 +368,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var publicationRows=await db.AuditEvents.AsNoTracking().Where(a=>a.Action==ApprovedReportPublication.CompletedAction).ToListAsync();
         foreach(var publishedRow in publicationRows)
         {
-            Assert.Equal("contributor_history_unverified",(await notifications.PrepareAsync(publishedRow.Id)).Code);
+            if (!verifiedFunding)
+                Assert.Equal("contributor_history_unverified",(await notifications.PrepareAsync(publishedRow.Id)).Code);
             var linked=await publisher.ReadLinkedReportAsync(publishedRow.Id);
             Assert.NotNull(linked);
             Assert.Equal(project.Id,linked!.ProjectId);
@@ -375,5 +385,198 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Empty(await db.FundingPayments.ToListAsync());
         Assert.Empty(await db.Set<ExecutionDisbursement>().ToListAsync());
         Assert.Empty(await db.Set<ExecutionImpactReport>().ToListAsync());
+        if (verifiedFunding)
+            await VerifySmsDispatchAsync(store, publicationRows, correction.ReportId, final.ReportId);
+    }
+
+    private const string FixtureMobile = "09000000000";
+
+    private static async Task<Guid> RecordVerifiedFundingAsync(
+        MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer)
+    {
+        await db.Entry(project).ReloadAsync();
+        var recipient = new Organization { Name = "Receipt fixture", Type = "supervisor" };
+        var verifier = new AppUser { ExternalSubject = "fixture-receipt-verifier" };
+        var moonAdmin = new AppUser { ExternalSubject = "fixture-account-verifier" };
+        var association = new ProjectReceivingOrganization
+        {
+            ProjectId = project.Id,
+            RegisteredOrganizationId = recipient.Id,
+            ReviewedVersionNumber = version.VersionNumber,
+            SelectedBySubject = reviewer.ExternalSubject,
+            SelectedAtUtc = project.PublishedAtUtc!.Value,
+            CorrelationId = Guid.NewGuid().ToString("D")
+        };
+        db.Organizations.Add(recipient);
+        db.Users.AddRange(verifier, moonAdmin);
+        db.Memberships.Add(new Membership
+        {
+            OrganizationId = recipient.Id, UserId = verifier.Id, RoleId = SystemRoles.SupervisorId
+        });
+        await db.SaveChangesAsync();
+        db.ProjectReceivingOrganizations.Add(association);
+        await db.SaveChangesAsync();
+        await PrincipalAcceptanceFixture.AcceptAsync(db, PrincipalDesignationHistory.OrganizationScope(recipient.Id), recipient.Id, verifier);
+        await PrincipalAcceptanceFixture.AcceptAsync(db, "moon", null, moonAdmin);
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(ApprovedProjectPublication.SystemActor,
+            ApprovedProjectPublication.CompletedAction, "project", project.Id.ToString("D"), association.CorrelationId,
+            OrganizationId: project.OrganizationId.ToString("D"), ProjectId: project.Id.ToString("D"),
+            AfterJson: JsonSerializer.Serialize(new
+            {
+                project.Status, VersionId = version.Id, PlanDigest = CompleteProjectPlan.BuildReview(version).PlanDigest,
+                association.AssociationId, project.PublishedAtUtc
+            })));
+
+        var account = Guid.NewGuid();
+        var accountCommands = new OfficialAccountCommands(db, new FixtureAccountAdmission());
+        var organizationCaller = FinanceCaller(verifier, SystemRoles.Supervisor);
+        Assert.Equal("applied", (await accountCommands.ExecuteAsync(organizationCaller,
+            new(recipient.Id, account, "REGISTERED", 0, Guid.NewGuid()))).Code);
+        Assert.Equal("applied", (await accountCommands.ExecuteAsync(FinanceCaller(moonAdmin, SystemRoles.SystemAdmin),
+            new(recipient.Id, account, "VERIFIED", 1, Guid.NewGuid()))).Code);
+        var accountVerification = await db.OfficialAccountEvents.AsNoTracking()
+            .SingleAsync(e => e.OrganizationId == recipient.Id && e.Kind == "VERIFIED");
+        var contributor = Guid.NewGuid();
+        foreach (var fingerprint in new[] { new string('a', 64), new string('b', 64) })
+        {
+            var evidence = new VerifiedDirectReceipt(Guid.NewGuid(), project.Id, recipient.Id, version.Id,
+                association.AssociationId, account, accountVerification.Id, contributor, "INDIVIDUAL",
+                500, accountVerification.OccurredAtUtc, fingerprint, "test-receipt", "test-reconciliation",
+                verifier.ExternalSubject, new(project.Id, contributor, FixtureMobile, "test-contact"));
+            var record = await new DirectFundingReceiptCommands(db, new FixtureReceiptAdmission(evidence))
+                .RecordAsync(organizationCaller, new(project.Id, recipient.Id, version.Id,
+                    association.AssociationId, evidence.EvidenceId, Guid.NewGuid()));
+            Assert.Equal("recorded", record.Code);
+        }
+        var closure = await new DirectFundingClosure(db, new FixtureClosureAdmission()).CloseAsync(project.Id);
+        Assert.Equal("closed", closure.Code);
+        Assert.Equal(DirectFundingClosure.Full, closure.Closure?.Outcome);
+        return Assert.IsType<Guid>(closure.AuditId);
+    }
+
+    private async Task VerifySmsDispatchAsync(IReportArtifactStore store,
+        IReadOnlyList<AuditEvent> publicationRows, Guid stageReport, Guid finalReport)
+    {
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ExternalServices:Sms:ReportNotificationsEnabled"] = "true",
+            ["ExternalServices:Sms:Provider"] = "SmsIr",
+            ["ExternalServices:Sms:ApiKey"] = "fixture-only",
+            ["ExternalServices:Sms:ReportNotificationTemplateId"] = "811872",
+            ["ExternalServices:Sms:ReportPublicOrigin"] = "https://mahcsr.ir"
+        }).Build();
+        using var unusedKeycloakHttp = new HttpClient();
+        var sms = new FixtureSmsProvider();
+        var services = new ServiceCollection();
+        services.AddDbContext<MoonDbContext>(options => options.UseNpgsql(_testConnection));
+        services.AddSingleton(store);
+        services.AddScoped<ApprovedReportPublication>();
+        services.AddScoped<ReportNotificationPreparation>();
+        services.AddSingleton(new KeycloakAccountClient(unusedKeycloakHttp, configuration));
+        services.AddSingleton<ISmsProvider>(sms);
+        await using var provider = services.BuildServiceProvider();
+        ReportSmsDispatcher Dispatcher() => new(provider.GetRequiredService<IServiceScopeFactory>(),
+            configuration, NullLogger<ReportSmsDispatcher>.Instance);
+
+        Guid Completion(Guid report) => publicationRows.Single(row =>
+            JsonSerializer.Deserialize<JsonElement>(row.AfterJson!).GetProperty("ReportId").GetGuid() == report).Id;
+        async Task<ReportNotificationPreparationResult> Prepare(Guid completion)
+        {
+            await using var db = Db();
+            return await new ReportNotificationPreparation(db, new ApprovedReportPublication(db, store)).PrepareAsync(completion);
+        }
+
+        var stage = Completion(stageReport);
+        var attempts = await Task.WhenAll(Prepare(stage), Prepare(stage));
+        Assert.Single(attempts, result => result.Code == "prepared" && result.Count == 1);
+        Assert.Single(attempts, result => result.Code == "already_prepared" && result.Count == 1);
+        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(30));
+        var first = Dispatcher().DispatchOneAsync(timeout.Token);
+        try
+        {
+            await sms.FirstCall.Task.WaitAsync(timeout.Token);
+            Assert.False(await Dispatcher().DispatchOneAsync(timeout.Token));
+        }
+        finally
+        {
+            sms.ReleaseFirstCall.TrySetResult();
+        }
+        Assert.True(await first);
+
+        var final = Completion(finalReport);
+        Assert.Equal("prepared", (await Prepare(final)).Code);
+        Assert.True(await Dispatcher().DispatchOneAsync(timeout.Token));
+        Assert.False(await Dispatcher().DispatchOneAsync(timeout.Token));
+        var requests = sms.Requests.ToArray();
+        Assert.Equal(new[] { $"r/{stage:N}", $"r/{final:N}" }, requests.Select(request => request.Tokens["LINK"]));
+        Assert.All(requests, request =>
+        {
+            Assert.Equal(FixtureMobile, request.Mobile);
+            Assert.Equal("811872", request.Template);
+            Assert.Equal("Fixture", request.Tokens["PROJECT"]);
+            Assert.Equal(2, request.Tokens.Count);
+        });
+
+        await using var verify = Db();
+        var messages = await verify.OutboxMessages.AsNoTracking()
+            .Where(row => row.EventType == ReportNotificationNotice.EventType).ToListAsync();
+        Assert.Equal(2, messages.Count);
+        Assert.All(messages, row =>
+        {
+            Assert.Equal(1, row.PublishAttempts);
+            Assert.DoesNotContain(FixtureMobile, row.PayloadJson);
+        });
+        var accepted = Assert.Single(messages, row => row.CorrelationId == stage.ToString("D"));
+        Assert.NotNull(accepted.PublishedAtUtc);
+        Assert.Null(accepted.DeadLetteredAtUtc);
+        var uncertain = Assert.Single(messages, row => row.CorrelationId == final.ToString("D"));
+        Assert.Null(uncertain.PublishedAtUtc);
+        Assert.NotNull(uncertain.DeadLetteredAtUtc);
+        Assert.Equal("sms_delivery_unknown", uncertain.LastError);
+    }
+
+    private static ClaimsPrincipal FinanceCaller(AppUser user, string role) =>
+        new(new ClaimsIdentity([new Claim("sub", user.ExternalSubject), new Claim("roles", role)], "fixture"));
+
+    private sealed class FixtureAccountAdmission : IOfficialAccountAdmission
+    {
+        public Task<OfficialAccountCommandProof?> VerifyAsync(ClaimsPrincipal caller, OfficialAccountCommand command,
+            MoonDbContext db, CancellationToken ct) =>
+            Task.FromResult<OfficialAccountCommandProof?>(new(caller.FindFirstValue("sub")!, "test-account-evidence"));
+    }
+
+    private sealed class FixtureReceiptAdmission(VerifiedDirectReceipt receipt) : IDirectReceiptAdmission
+    {
+        public Task<VerifiedDirectReceipt?> VerifyAsync(ClaimsPrincipal caller, RecordDirectReceiptCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedDirectReceipt?>(receipt);
+    }
+
+    private sealed class FixtureClosureAdmission : IDirectFundingClosureAdmission
+    {
+        public Task<VerifiedFundingClosure?> VerifyAsync(DirectFundingSnapshot snapshot, MoonDbContext db, CancellationToken ct) =>
+            Task.FromResult<VerifiedFundingClosure?>(new(snapshot.ProjectId, snapshot.HistoryDigest,
+                snapshot.PublishedAtUtc, snapshot.PublishedAtUtc.AddDays(30), "test-closure", true, true));
+    }
+
+    private sealed class FixtureSmsProvider : ISmsProvider
+    {
+        public TaskCompletionSource FirstCall { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource ReleaseFirstCall { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public System.Collections.Concurrent.ConcurrentQueue<(string Mobile, string Template, IReadOnlyDictionary<string, string> Tokens)>
+            Requests { get; } = new();
+        private int calls;
+
+        public async Task<SmsSendResult> SendOtpAsync(string destination, string template,
+            IReadOnlyDictionary<string, string> tokens, CancellationToken cancellationToken = default)
+        {
+            var call = Interlocked.Increment(ref calls);
+            Requests.Enqueue((destination, template, tokens));
+            if (call != 1)
+                throw new HttpRequestException("The test provider disconnected before returning an outcome.");
+
+            FirstCall.TrySetResult();
+            await ReleaseFirstCall.Task.WaitAsync(cancellationToken);
+            return new(true, "fixture", null, null);
+        }
     }
 }
