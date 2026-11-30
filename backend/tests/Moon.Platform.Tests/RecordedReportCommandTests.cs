@@ -449,7 +449,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             await using var services = new ServiceCollection()
                 .AddSingleton<IContributionReservationAdmission>(admission)
                 .AddSingleton<IDirectGatewayOrderCreator>(gateway)
-                .AddSingleton<IDirectCheckoutStatusAccess>(new FixtureStatusAccess(contributor, verifier.ExternalSubject))
+                .AddSingleton<IDirectCheckoutStatusAccess, RecordedCheckoutStatusAccess>()
                 .BuildServiceProvider();
             using var unconfigured = new ServiceCollection().BuildServiceProvider();
             var input = new BeginContributionCheckout(command.CommandId, "100000");
@@ -484,6 +484,12 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal("payment_pending", (await AuthorizedStatus()).Code);
             Assert.Equal(404, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
                 await Status(FinanceCaller(moonAdmin, SystemRoles.SystemAdmin))).StatusCode);
+
+            var unauthorizedRetry = await PublicContributionEndpoints.BeginAsync(project.Id, input,
+                FinanceCaller(moonAdmin, SystemRoles.SystemAdmin),
+                new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services }, db, default);
+            Assert.Equal(409, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(unauthorizedRetry).StatusCode);
+            Assert.Single(gateway.Requests);
 
             var ready = await Checkout(input, 200);
             Assert.Equal("checkout_ready", ready.Code);
@@ -622,13 +628,6 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedReservationResolution?>(
             new(command.CommandId, command.ReservationId, command.ReceiptId,
                 caller.FindFirstValue("sub")!, "test-resolution", false));
-    }
-
-    private sealed class FixtureStatusAccess(Guid contributor, string subject) : IDirectCheckoutStatusAccess
-    {
-        public Task<bool> CanReadAsync(ClaimsPrincipal caller, DirectContributionReservation reservation,
-            MoonDbContext db, CancellationToken ct) => Task.FromResult(
-            reservation.ContributorRef == contributor && caller.FindFirstValue("sub") == subject);
     }
 
     private sealed class FixtureCheckoutGateway(string fingerprint) : IDirectGatewayOrderCreator, IDirectGatewayReceiptSource
