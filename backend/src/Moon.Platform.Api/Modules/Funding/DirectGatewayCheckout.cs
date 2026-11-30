@@ -5,7 +5,7 @@ using Moon.Platform.Api.Infrastructure.Persistence;
 namespace Moon.Platform.Api.Modules.Funding;
 
 public sealed record DirectGatewayOrderRequest(Guid ReservationId, Guid OrganizationId, Guid AccountRef,
-    Guid AccountVerificationEventId, long AmountRial, string Currency, string IdempotencyKey);
+    Guid AccountVerificationEventId, long AmountRial, string Currency, string IdempotencyKey, string ReturnPath);
 public sealed record DirectGatewayOrderResponse(string OrderReference, string MerchantReference, Uri RedirectUri);
 public sealed record DirectGatewayCheckoutResult(string Code, Guid? ReservationId = null, Uri? RedirectUri = null);
 
@@ -35,7 +35,8 @@ public sealed class DirectGatewayCheckout(MoonDbContext db, IContributionReserva
             return new("checkout_closed", id);
 
         var response = await gateway.CreateAsync(new(id, reservation.OrganizationId, reservation.AccountRef,
-            reservation.AccountVerificationEventId, reservation.AmountRial, "IRR", $"moon-reservation:{id:N}"), ct);
+            reservation.AccountVerificationEventId, reservation.AmountRial, "IRR", $"moon-reservation:{id:N}",
+            $"/projects/{reservation.ProjectId:D}/payment-status/{id:D}"), ct);
         if (response is null) return new("gateway_order_pending", id);
 
         // Keep the accepted order available for reconciliation even if a redirect cannot be shown.
