@@ -1,7 +1,8 @@
 import {useEffect,useState} from "react";
 import {Link,useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
-import {getValidSession,logout} from "../../../auth/oidc";
+import {getValidSession} from "../../../auth/oidc";
+import {AinehSidebar,errorMessage} from "../AinehShell";
 import "../index.css";
 import "./live-review.css";
 
@@ -19,7 +20,7 @@ async function read<T>(path:string,signal:AbortSignal):Promise<T>{
   const session=await getValidSession();
   if(!session)throw new Error("missing_session");
   const response=await fetch(base+path,{signal,cache:"no-store",headers:{Authorization:"Bearer "+session.accessToken}});
-  if(!response.ok)throw new Error("review_unavailable");
+  if(!response.ok)throw new Error(errorMessage(response.status));
   return response.json() as Promise<T>;
 }
 function amount(row:Row){
@@ -33,9 +34,9 @@ export default function AyenehProjectEvaluations(){
   const pathname=useLocation().pathname;
   const section=pathname===root+"/milestone-evaluations"?"milestone-evaluations":pathname===root+"/reports"?"reports":pathname===root+"/evaluation-history"?"evaluation-history":"project-evaluations";
   const followup = section!=="project-evaluations"||search.get("view") === "followup";
-  return <div className="creative-house-dashboard aineh-live-review" dir="rtl">
+  return <div className="creative-house-dashboard aineh-live-review aineh-workspace" dir="rtl">
     <main data-name="Main Content" className="aineh-review-main">
-      <header><h1>{navigation.find(([path])=>path==="/"+section)?.[1]??"ارزیابی پروژه‌ها"}</h1><p>{followup?"پیگیری وضعیت واقعی و گزارش‌های هر پروژه":"پرونده‌های واقعی ارسال‌شده و نسخه قفل‌شده پروژه"}</p></header>
+      <header className="aineh-page-header"><div><h1>{navigation.find(([path])=>path==="/"+section)?.[1]??"ارزیابی پروژه‌ها"}</h1><p>{followup?"پیگیری وضعیت واقعی و گزارش‌های هر پروژه":"پرونده‌های واقعی ارسال‌شده و نسخه قفل‌شده پروژه"}</p></div></header>
       {projectId
         ? followup
           ? <section className="aineh-review-card"><Link to={listPath+"?view=followup"}>بازگشت به پیگیری پروژه‌ها</Link>
@@ -46,12 +47,7 @@ export default function AyenehProjectEvaluations(){
             <Link to={listPath+"?view=followup"} aria-current={followup ? "page" : undefined}>پیگیری پروژه‌های بررسی‌شده</Link>
           </nav>{followup ? <FollowupQueue /> : <Queue />}</>}
     </main>
-    <aside data-name="colored-sidebar" className="aineh-review-sidebar">
-      <Link to={root} data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/project-evaluations/logo.png" alt="سامانه ماه"/></Link>
-      <div data-name="panel-identity"><p>خانه خلاق و نوآوری آینه</p></div>
-      <nav>{navigation.map(([path,label])=><Link key={path} to={root+path} aria-current={path==="/"+section?"page":undefined}>{label}</Link>)}</nav>
-      <button type="button" onClick={logout}>خروج از سیستم</button>
-    </aside>
+    <AinehSidebar/>
   </div>;
 }
 type FollowupPage = { items: { projectId: string; title: string; startupName: string }[]; hasNextPage: boolean };
@@ -62,7 +58,7 @@ function FollowupQueue() {
   useEffect(() => {
     const controller = new AbortController();
     setResult(undefined);
-    setError(false);
+    setError("");
     void read<FollowupPage>("/api/v1/creative-house/project-followup?page="+page, controller.signal)
       .then(value => { if (!controller.signal.aborted) setResult(value); })
       .catch(() => { if (!controller.signal.aborted) setError(true); });
@@ -87,18 +83,18 @@ function Queue(){
   const [q,setQ]=useState("");
   const [page,setPage]=useState(1);
   const [result,setResult]=useState<Page|null>(null);
-  const [error,setError]=useState(false);
+  const [error,setError]=useState("");
   useEffect(()=>{
     const controller=new AbortController();
     setResult(null);setError(false);
     read<Page>("/api/v1/creative-house/project-review-queue?"+new URLSearchParams({page:String(page),q}),controller.signal)
-      .then(x=>{if(!controller.signal.aborted)setResult(x);}).catch(()=>{if(!controller.signal.aborted)setError(true);});
+      .then(x=>{if(!controller.signal.aborted)setResult(x);}).catch((e:unknown)=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد.");});
     return ()=>controller.abort();
   },[page,q]);
   return <section className="aineh-review-card">
     <form onSubmit={e=>{e.preventDefault();setPage(1);setQ(input.trim());}}><label>جست‌وجوی پروژه یا استارتاپ<input maxLength={200} value={input} onChange={e=>setInput(e.target.value)}/></label><button type="submit">جست‌وجو</button><button type="button" onClick={()=>{setInput("");setQ("");setPage(1);}}>پاک کردن</button></form>
     <h2>پرونده‌های منتظر بررسی: {result?fa.format(result.total):"ناموجود"}</h2>
-    {error?<p role="alert">دریافت اطلاعات انجام نشد. هیچ پرونده نمونه‌ای نمایش داده نمی‌شود.</p>:!result?<p role="status">در حال دریافت…</p>:result.items.length===0?<p>پرونده‌ای در این فهرست یافت نشد.</p>:<div className="overflow-x-auto"><table><thead><tr><th>پروژه</th><th>استارتاپ</th><th>هدف مالی ثبت‌شده</th><th>تاریخ ارسال</th><th>پرونده</th></tr></thead><tbody>{result.items.map(row=><tr key={row.projectId}><td>{row.title}</td><td>{row.startupName}</td><td>{amount(row)}</td><td>{row.submittedAtUtc?new Date(row.submittedAtUtc).toLocaleString("fa-IR"):"ناموجود"}</td><td><Link to={listPath+"/"+row.projectId}>مشاهده</Link></td></tr>)}</tbody></table></div>}
+    {error?<p role="alert">{error}</p>:!result?<p role="status">در حال دریافت…</p>:result.items.length===0?<p>پرونده‌ای در این فهرست یافت نشد.</p>:<div className="overflow-x-auto"><table><thead><tr><th>پروژه</th><th>استارتاپ</th><th>هدف مالی ثبت‌شده</th><th>تاریخ ارسال</th><th>پرونده</th></tr></thead><tbody>{result.items.map(row=><tr key={row.projectId}><td>{row.title}</td><td>{row.startupName}</td><td>{amount(row)}</td><td>{row.submittedAtUtc?new Date(row.submittedAtUtc).toLocaleString("fa-IR"):"ناموجود"}</td><td><Link to={listPath+"/"+row.projectId}>مشاهده</Link></td></tr>)}</tbody></table></div>}
     {result&&<nav aria-label="صفحه‌بندی">{page>1&&<button onClick={()=>setPage(x=>x-1)}>قبلی</button>}{page*result.pageSize<result.total&&<button onClick={()=>setPage(x=>x+1)}>بعدی</button>}</nav>}
   </section>;
 }

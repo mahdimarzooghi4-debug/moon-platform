@@ -1,0 +1,4 @@
+# Aineh operational UI reconciliation
+Owner reported all seven current Aineh tabs unacceptable in production at 63293386e73aafc40d2bab38896c9c79e30d1612. Legacy Figma represents the previous panel structure; only visual assets/colors are references, not authority for current workflows.
+Package 1: shared responsive navigation and identity, dashboard of supported live metrics, startup registration list with page-scoped counts, project-review styling and status-specific failures, real identity/settings. No authorization change, no fabricated data, no production deployment.
+Outstanding: separate milestone, report and decision-history workspaces using authoritative contracts; verify production HTTP status/membership and actual workflow behavior; implement remaining supported metrics, independent desktop/mobile visual QA and human acceptance. No claim of full panel acceptance.
