@@ -4,7 +4,7 @@ import {ContributionStatus} from "./ContributionStatus";
 
 export default function IndividualCheckout(){
  const {projectId}=useParams();
- return <div className="main-container mah-live-project-detail" dir="rtl"><PublicSiteHeader/>
+ return <div className="main-container mah-live-project-detail mah-individual-checkout" dir="rtl"><PublicSiteHeader/>
  <section className="mah-public-project-results"><article className="mah-public-project-card">
  <h1>مشارکت اشخاص حقیقی</h1>
  <p>برای مشارکت نیازی به حساب کاربری نیست. در مسیر فعال پرداخت، تنها شماره موبایل برای اطلاع‌رسانی گزارش پروژه ثبت خواهد شد.</p>
