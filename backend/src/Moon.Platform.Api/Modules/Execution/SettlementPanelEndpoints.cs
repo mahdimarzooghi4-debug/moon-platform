@@ -36,8 +36,11 @@ public static class SettlementPanelEndpoints
         var organizationKey = organizationId.ToString("D");
         var reportProjects = db.AuditEvents.AsNoTracking().Where(x => x.OrganizationId == organizationKey
             && x.Action == DirectFinancialSettlement.ReportAction).Select(x => x.ProjectId);
+        var completedProjects = db.AuditEvents.AsNoTracking().Where(x => x.Action == "execution.operational_closed"
+            && x.SubjectType == "project").Select(x => x.ProjectId);
         var projects = await db.ProjectReceivingOrganizations.AsNoTracking()
-            .Where(x => x.RegisteredOrganizationId == organizationId && reportProjects.Contains(x.ProjectId.ToString()))
+            .Where(x => x.RegisteredOrganizationId == organizationId
+                && (reportProjects.Contains(x.ProjectId.ToString()) || completedProjects.Contains(x.ProjectId.ToString())))
             .OrderBy(x => x.ProjectId).Select(x => x.ProjectId).ToListAsync(ct);
 
         var result = new List<SettlementPanelStatus>(projects.Count);
@@ -71,8 +74,10 @@ public static class SettlementPanelEndpoints
         var admission = Admission(context);
         if (admission is null) return EvidenceUnavailable();
 
-        var result = await new DirectCorrectedSettlement(db, admission).RecordAsync(caller,
-            new(identity.Identity!, input.ReportId, input.ReportDigest, input.CommandId), ct);
+        var command = new RecordSettlementReportCommand(identity.Identity!, input.ReportId, input.ReportDigest, input.CommandId);
+        var result = identity.HasOriginalReport
+            ? await new DirectCorrectedSettlement(db, admission).RecordAsync(caller, command, ct)
+            : await new DirectFinancialSettlement(db, admission).RecordAsync(caller, command, ct);
         return ActionResult(result);
     }
 
@@ -85,12 +90,19 @@ public static class SettlementPanelEndpoints
         var admission = Admission(context);
         if (admission is null) return EvidenceUnavailable();
 
-        var result = await new DirectCorrectedSettlement(db, admission).VerifyAsync(caller,
-            new(identity.Identity!, input.ReportAuditId, input.CommandId), ct);
+        var command = new VerifySettlementReportCommand(identity.Identity!, input.ReportAuditId, input.CommandId);
+        var result = identity.OriginalReportAuditId == input.ReportAuditId
+            ? await new DirectFinancialSettlement(db, admission).VerifyAsync(caller, command, ct)
+            : await new DirectCorrectedSettlement(db, admission).VerifyAsync(caller, command, ct);
         return ActionResult(result);
     }
 
-    private static async Task<(ExecutionPaymentIdentity? Identity, IResult? Error)> AuthorizeActionAsync(
+    private sealed record ActionContext(ExecutionPaymentIdentity? Identity, IResult? Error = null, Guid? OriginalReportAuditId = null)
+    {
+        public bool HasOriginalReport => OriginalReportAuditId.HasValue;
+    }
+
+    private static async Task<ActionContext> AuthorizeActionAsync(
         MoonDbContext db, ClaimsPrincipal caller, Guid projectId, Guid? organizationId, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
@@ -98,20 +110,44 @@ public static class SettlementPanelEndpoints
         var authorized = organizationId is Guid org
             ? await authority.AuthorizeAsync(caller, PrincipalDesignationHistory.OrganizationScope(org), org, "finance.settlement.record", ct)
             : await authority.AuthorizeAsync(caller, "moon", null, "finance.settlement.verify", ct);
-        if (!authorized.Allowed) return (null, Results.Forbid());
+        if (!authorized.Allowed) return new(null, Results.Forbid());
 
         var receiving = await db.ProjectReceivingOrganizations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ProjectId == projectId, ct);
         if (receiving is null || (organizationId.HasValue && organizationId != receiving.RegisteredOrganizationId))
-            return (null, Results.NotFound());
+            return new(null, Results.NotFound());
 
         var reports = await OriginalReportsAsync(db, projectId, ct);
-        var report = reports.Count == 1 ? ParseReport(reports[0].AfterJson) : null;
-        if (report?.Snapshot?.Identity is not { } identity || identity.ProjectId != projectId
-            || identity.OrganizationId != receiving.RegisteredOrganizationId)
-            return (null, Results.Conflict(new { code = "settlement_history_unresolved" }));
+        var identity = reports.Count == 0 && organizationId.HasValue
+            ? await ReadStartIdentityAsync(db, projectId, receiving.RegisteredOrganizationId, ct)
+            : reports.Count == 1 ? ParseReport(reports[0].AfterJson)?.Snapshot?.Identity : null;
+        if (identity is null || identity.ProjectId != projectId || identity.OrganizationId != receiving.RegisteredOrganizationId)
+            return new(null, Results.Conflict(new { code = "settlement_history_unresolved" }));
 
-        return (identity, null);
+        return new(identity, OriginalReportAuditId: reports.Count == 1 ? reports[0].Id : null);
+    }
+
+    private static async Task<ExecutionPaymentIdentity?> ReadStartIdentityAsync(
+        MoonDbContext db, Guid projectId, Guid organizationId, CancellationToken ct)
+    {
+        var key = projectId.ToString("D");
+        var starts = await db.AuditEvents.AsNoTracking().Where(row => row.ProjectId == key && row.SubjectId == key
+            && row.SubjectType == "project" && row.Action == "execution.start.authorized").Take(2).ToListAsync(ct);
+        if (starts.Count != 1) return null;
+        try
+        {
+            using var document = JsonDocument.Parse(starts[0].AfterJson ?? "null");
+            var start = document.RootElement;
+            if (start.GetProperty("RegisteredOrganizationId").GetGuid() != organizationId) return null;
+            var digest = start.GetProperty("PlanDigest").GetString();
+            if (!ApprovedReportingBoundary.ValidDigest(digest)) return null;
+            return new(projectId, start.GetProperty("VersionId").GetGuid(), digest!,
+                start.GetProperty("AssociationId").GetGuid(), organizationId, starts[0].Id);
+        }
+        catch (Exception error) when (error is JsonException or InvalidOperationException or KeyNotFoundException or FormatException)
+        {
+            return null;
+        }
     }
 
     private static IDirectSettlementAdmission? Admission(HttpContext context)
@@ -150,8 +186,18 @@ public static class SettlementPanelEndpoints
     {
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
         var reportRows = await OriginalReportsAsync(db, projectId, ct);
-        if (reportRows.Count != 1)
-            return new(projectId, "", reportRows.Count == 0 ? "not_recorded" : "requires_review");
+        if (reportRows.Count == 0)
+        {
+            var start = await ReadStartIdentityAsync(db, projectId, organizationId, ct);
+            var startVersionId = start?.VersionId ?? Guid.Empty;
+            var initialTitle = await db.ProjectVersions.AsNoTracking().Where(x => x.ProjectId == projectId)
+                .OrderByDescending(x => x.Id == startVersionId)
+                .ThenBy(x => x.VersionNumber).Select(x => x.Title).FirstOrDefaultAsync(ct) ?? "";
+            var canRecord = submissionEnabled && start is not null
+                && await DirectFinancialSettlement.CanRecordAsync(db, start, ct);
+            return new(projectId, initialTitle, "not_recorded", CanSubmitEvidence: canRecord);
+        }
+        if (reportRows.Count != 1) return new(projectId, "", "requires_review");
 
         var baseline = ParseReport(reportRows[0].AfterJson);
         if (baseline?.Snapshot?.Identity is not { } identity
@@ -171,10 +217,11 @@ public static class SettlementPanelEndpoints
             "settlement_not_recorded" when ordinary?.Code == "reported" => "reported",
             _ => "requires_review"
         };
-        var approvalPending = corrected.Code == "reported";
+        var pendingAuditId = corrected.Code == "reported" ? corrected.AuditId
+            : ordinary?.Code == "reported" ? ordinary.AuditId : null;
         var canSubmit = submissionEnabled && status == "requires_review"
             && await DirectCorrectedSettlement.CanRecordAsync(db, identity, ct);
-        return new(projectId, title, status, approvalPending && verificationEnabled ? corrected.AuditId : null,
-            canSubmit, verificationEnabled && approvalPending);
+        return new(projectId, title, status, verificationEnabled ? pendingAuditId : null,
+            canSubmit, verificationEnabled && pendingAuditId.HasValue);
     }
 }
