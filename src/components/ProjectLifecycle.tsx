@@ -374,13 +374,15 @@ function ProjectExecutionForm({ projectId, actions, onComplete }: {
   const [operation, setOperation] = useState<"start" | "stop">(actions.canStart ? "start" : "stop");
   const [officialStartDate, setOfficialStartDate] = useState("");
   const [reason, setReason] = useState("");
+  const [publicNotice, setPublicNotice] = useState("");
+  const [privacyReviewed, setPrivacyReviewed] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (operation === "stop" && !confirmed)) return;
+    if (busy || (operation === "stop" && (!confirmed || !privacyReviewed))) return;
     setBusy(true);
     setMessage("");
     try {
@@ -392,7 +394,7 @@ function ProjectExecutionForm({ projectId, actions, onComplete }: {
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
         body: JSON.stringify({
           versionId: actions.versionId, planDigest: actions.planDigest, associationId: actions.associationId,
-          commandId: crypto.randomUUID(), ...(operation === "start" ? { officialStartDate } : { reason: reason.trim() }),
+          commandId: crypto.randomUUID(), ...(operation === "start" ? { officialStartDate } : { reason: reason.trim(), publicNotice: publicNotice.trim(), privacyReviewed }),
         }),
       });
       if (response.status === 403) throw new Error("access");
@@ -432,10 +434,15 @@ function ProjectExecutionForm({ projectId, actions, onComplete }: {
       <input type="date" required value={officialStartDate} onChange={event => setOfficialStartDate(event.target.value)} />
     </label> : <>
       <label>دلیل توقف<textarea required maxLength={4000} value={reason} onChange={event => setReason(event.target.value)} /></label>
+      <label>متن عمومی اعلام توقف
+        <textarea required maxLength={4000} value={publicNotice} onChange={event => setPublicNotice(event.target.value)} />
+      </label>
+      <label><input type="checkbox" required checked={privacyReviewed}
+        onChange={event => setPrivacyReviewed(event.target.checked)} /> متن عمومی را از نظر حریم خصوصی بازبینی کرده‌ام.</label>
       <label><input type="checkbox" required checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} /> تأیید می‌کنم توقف پروژه قطعی است.</label>
     </>}
-    <button type="submit" disabled={busy || (operation === "stop" && !confirmed)}>
+    <button type="submit" disabled={busy || (operation === "stop" && (!confirmed || !privacyReviewed))}>
       {busy ? "در حال بررسی…" : operation === "start" ? "ثبت مجوز شروع" : "ثبت توقف قطعی"}
     </button>
     {message && <p role="alert">{message}</p>}
