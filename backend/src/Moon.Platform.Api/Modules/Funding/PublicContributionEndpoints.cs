@@ -32,10 +32,7 @@ public static class PublicContributionEndpoints
             || amount % FundingCapacityBoundary.ContributionIncrementRial != 0)
             return Results.BadRequest(new DirectGatewayCheckoutResult("invalid_contribution_amount_or_command"));
 
-        var services = context.RequestServices;
-        var admissions = services?.GetServices<IContributionReservationAdmission>().Take(2).ToArray();
-        var gateways = services?.GetServices<IDirectGatewayOrderCreator>().Take(2).ToArray();
-        if (admissions is not { Length: 1 } || gateways is not { Length: 1 })
+        if (CheckoutSources(context) is not { } sources)
             return Results.Json(new DirectGatewayCheckoutResult("payment_source_unavailable"), statusCode: 503);
 
         ReserveContributionCommand command;
@@ -57,7 +54,7 @@ public static class PublicContributionEndpoints
             command = new(input.CommandId, projectId, snapshot.VersionId, snapshot.AssociationId, verificationId, amount);
         }
 
-        var result = await new DirectGatewayCheckout(db, admissions[0], gateways[0]).CreateAsync(caller, command, ct);
+        var result = await new DirectGatewayCheckout(db, sources.Admission, sources.Gateway).CreateAsync(caller, command, ct);
         return result.Code switch
         {
             "checkout_ready" => Results.Ok(result),
@@ -65,6 +62,13 @@ public static class PublicContributionEndpoints
             "invalid_gateway_redirect" => Results.Json(result, statusCode: 502),
             _ => Results.Conflict(result)
         };
+    }
+
+    private static (IContributionReservationAdmission Admission, IDirectGatewayOrderCreator Gateway)? CheckoutSources(HttpContext context)
+    {
+        var admissions = context.RequestServices?.GetServices<IContributionReservationAdmission>().Take(2).ToArray();
+        var gateways = context.RequestServices?.GetServices<IDirectGatewayOrderCreator>().Take(2).ToArray();
+        return admissions is { Length: 1 } && gateways is { Length: 1 } ? (admissions[0], gateways[0]) : null;
     }
 
     private static string Money(long value)=>value.ToString(CultureInfo.InvariantCulture);
@@ -75,9 +79,9 @@ public static class PublicContributionEndpoints
         await using var tx=await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead,ct);
         var card=(await PublicProjectCatalog.ListAsync(db,projectId,ct)).SingleOrDefault();
         if(card is null)return Results.NotFound();
-        PublicContributionOptions View(string state,long? remaining=null)=>new(projectId,state,
+        PublicContributionOptions View(string state,long? remaining=null,bool canInitiate=false)=>new(projectId,state,
             Money(FundingCapacityBoundary.MinimumContributionRial),Money(FundingCapacityBoundary.ContributionIncrementRial),
-            card.FundingCurrency=="IRR"?card.TargetMinor:null,remaining is long n?Money(n):null,false);
+            card.FundingCurrency=="IRR"?card.TargetMinor:null,remaining is long n?Money(n):null,canInitiate);
         if(card.IsClosed)return Results.Ok(View("funding_closed"));
         var snapshot=await DirectFundingClosure.ReadSnapshotAsync(db,projectId,ct);
         if(snapshot is null)return Results.Ok(View("financial_history_unverified"));
@@ -104,8 +108,10 @@ public static class PublicContributionEndpoints
         if(!account.HasRecordedVerification||!await db.Organizations.AsNoTracking().AnyAsync(x=>x.Id==snapshot.OrganizationId
             &&x.Status=="active"&&(x.Type=="supervisor"||x.Type=="emdad"),ct))
             return Results.Ok(View("official_account_unverified"));
-        // No source is enabled. Never permit payment from this read model.
-        return Results.Ok(View(remaining<FundingCapacityBoundary.MinimumContributionRial?"recorded_capacity_insufficient":
-            "payment_source_unavailable",(long)remaining));
+        if (remaining < FundingCapacityBoundary.MinimumContributionRial)
+            return Results.Ok(View("recorded_capacity_insufficient", (long)remaining));
+        var canInitiate = CheckoutSources(context) is not null;
+        return Results.Ok(View(canInitiate ? "checkout_available" : "payment_source_unavailable",
+            (long)remaining, canInitiate));
     }
 }
