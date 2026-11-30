@@ -846,7 +846,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
 
     private const string FixtureMobile = "09000000000";
 
-    private static async Task<DirectFundingClosureResult> RecordVerifiedFundingAsync(
+    private async Task<DirectFundingClosureResult> RecordVerifiedFundingAsync(
         MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer, bool shortfall, bool stopped)
     {
         await db.Entry(project).ReloadAsync();
@@ -1005,9 +1005,18 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             pendingAdmission.NoPaymentConclusivelyEstablished = true;
             Assert.Equal("resolved", (await new DirectContributionReservationCommands(db, pendingAdmission)
                 .ResolveAsync(organizationCaller, resolve)).Code);
+            await using var services = new ServiceCollection()
+                .AddDbContext<MoonDbContext>(options => options.UseNpgsql(_testConnection))
+                .AddSingleton<IDirectFundingClosureAdmission>(new FixtureClosureAdmission())
+                .AddSingleton<TimeProvider>(new FixedClock(cutoff))
+                .BuildServiceProvider();
+            var worker = new DirectFundingClosureWorker(services.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<DirectFundingClosureWorker>.Instance);
+            await worker.CloseEligibleProjectsAsync(default);
+            await worker.CloseEligibleProjectsAsync(default);
             var shortfallClosure = await atCutoff.CloseAsync(project.Id);
-            Assert.Equal("closed", shortfallClosure.Code);
-            Assert.Equal(shortfallClosure.AuditId, (await atCutoff.CloseAsync(project.Id)).AuditId);
+            Assert.Equal("already_closed", shortfallClosure.Code);
+            Assert.Single(await db.AuditEvents.AsNoTracking().Where(row => row.Action == DirectFundingClosure.Action).ToListAsync());
             return shortfallClosure;
         }
 
