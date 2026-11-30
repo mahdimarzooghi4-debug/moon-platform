@@ -13,7 +13,24 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate production Compose config WITHOUT deploying
-        run: docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml config --quiet
+        run: |
+          docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml config --format json > "$RUNNER_TEMP/moon-compose.json"
+          python3 - "$RUNNER_TEMP/moon-compose.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1]) as source:
+              services = json.load(source)["services"]
+          mounts = [(name, volume) for name, service in services.items()
+                    for volume in service.get("volumes", [])
+                    if volume.get("source") == "moon-private-reports"]
+          assert len(mounts) == 1
+          name, volume = mounts[0]
+          assert name == "api" and volume["type"] == "volume" and volume["target"] == "/var/lib/moon/reports"
+          env = services["api"]["environment"]
+          for flag in ("Reports__ProductionStorageEnabled", "Reports__AutomaticPublicationEnabled",
+                       "Reports__NotificationPreparationEnabled", "ExternalServices__Sms__ReportNotificationsEnabled"):
+              assert env[flag] == "false", flag
+          PY
       - name: Validate private operator scripts and production Keycloak realm
         run: |
           bash -n deploy/production/preflight.sh
