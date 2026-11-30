@@ -144,10 +144,13 @@ builder.Services.AddScoped<ApprovedProjectPublication>();
 builder.Services.AddScoped<IProjectStartAdmission, RecordedFundingStartAdmission>();
 if (builder.Configuration.GetValue<bool>("Funding:AutomaticClosureEnabled"))
     builder.Services.AddHostedService<DirectFundingClosureWorker>();
-// Explicit disposable development configuration only. Never activate local
-// report storage in Production or expose its directory as static content.
-if (builder.Environment.IsDevelopment()
-    && builder.Configuration["Reports:PrivateArtifactRoot"] is { Length: > 0 } reportRoot
+// Production uses the private API-only container volume. Development can use a local test path.
+var productionReports = builder.Environment.IsProduction()
+    && builder.Configuration.GetValue<bool>("Reports:ProductionStorageEnabled");
+var reportRoot = productionReports ? "/var/lib/moon/reports" : builder.Configuration["Reports:PrivateArtifactRoot"];
+if ((builder.Environment.IsDevelopment() || productionReports)
+    && !builder.Configuration.GetValue<bool>("Database:MigrateOnly")
+    && reportRoot is { Length: > 0 }
     && builder.Configuration.GetValue<int?>("Reports:MaxArtifactBytes") is int reportLimit
     && reportLimit > 0)
 {
