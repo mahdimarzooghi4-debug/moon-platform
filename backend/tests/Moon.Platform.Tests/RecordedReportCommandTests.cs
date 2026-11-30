@@ -896,7 +896,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             .SingleAsync(e => e.OrganizationId == recipient.Id && e.Kind == "VERIFIED");
         if (scenario == FundingScenario.NoReceipts)
         {
-            var deadline = project.PublishedAtUtc!.Value.AddDays(30);
+            var deadline = FundingCalendar.ClosesAtUtc(project.PublishedAtUtc!.Value);
             var early = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(deadline.AddTicks(-1)));
             Assert.Equal("funding_window_open", (await early.CloseAsync(project.Id)).Code);
             var due = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(deadline));
@@ -918,7 +918,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             var contact = new RegisteredIndividualContact(project.Id, contributor, mobile, "test-contact");
             var admission = new FixtureContributionAdmission(new(command.CommandId, project.Id, version.Id,
                 association.AssociationId, accountVerification.Id, contributor, "INDIVIDUAL", command.AmountRial,
-                project.PublishedAtUtc!.Value, project.PublishedAtUtc.Value.AddDays(30), true, true, "test-reservation", contact));
+                project.PublishedAtUtc!.Value, FundingCalendar.ClosesAtUtc(project.PublishedAtUtc.Value), true, true, "test-reservation", contact));
             var gateway = new FixtureCheckoutGateway(fingerprint);
             await using var services = new ServiceCollection()
                 .AddSingleton<IContributionReservationAdmission>(admission)
@@ -1000,7 +1000,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         if (scenario == FundingScenario.Shortfall)
         {
             var publishedAt = project.PublishedAtUtc!.Value;
-            var cutoff = publishedAt.AddDays(30);
+            var cutoff = FundingCalendar.ClosesAtUtc(publishedAt);
             var beforeCutoff = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(cutoff.AddTicks(-1)));
             Assert.Equal("funding_window_open", (await beforeCutoff.CloseAsync(project.Id)).Code);
 
@@ -1378,7 +1378,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     {
         public Task<VerifiedFundingClosure?> VerifyAsync(DirectFundingSnapshot snapshot, MoonDbContext db, CancellationToken ct) =>
             Task.FromResult<VerifiedFundingClosure?>(new(snapshot.ProjectId, snapshot.HistoryDigest,
-                snapshot.PublishedAtUtc, snapshot.PublishedAtUtc.AddDays(30), "test-closure", true, true));
+                snapshot.PublishedAtUtc, FundingCalendar.ClosesAtUtc(snapshot.PublishedAtUtc), "test-closure", true, true));
     }
 
     private sealed class FixtureSmsProvider : ISmsProvider
