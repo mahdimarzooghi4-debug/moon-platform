@@ -4,7 +4,6 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
-using Moon.Platform.Api.Common.Messaging;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Funding;
 using Moon.Platform.Api.Modules.Identity;
@@ -32,14 +31,9 @@ public interface IStoppedResidualAdmission
         ResidualFinancialBaseline baseline,MoonDbContext db,CancellationToken ct);
 }
 
-// Internal obligation. Sending requires verified publication, recipient contact and an approved template.
-public sealed record StoppedProjectChoiceSmsObligation(Guid ProjectId, Guid StopAuditId, Guid ReconciliationAuditId,
-    string ContributorRef, string RelativePath);
-
 public sealed class DirectStoppedResidual(MoonDbContext db,IStoppedResidualAdmission admission)
 {
     public const string Action="funding.residual.reconciled";
-    public const string ChoiceSmsEventType = "StoppedProjectChoiceSmsRequested";
 
     public async Task<ResidualReconciliationResult> RecordAsync(ClaimsPrincipal caller,ResidualReconciliationCommand cmd,
         CancellationToken ct=default)
@@ -54,13 +48,6 @@ public sealed class DirectStoppedResidual(MoonDbContext db,IStoppedResidualAdmis
         var baseline=await ReadBaselineAsync(db,cmd.ProjectId,cmd.OrganizationId,cmd.StopAuditId,ct);
         if(baseline is null)return new("residual_financial_history_unverified");
         var existing=await ReadRecordedAsync(db,baseline,ct);
-        if (existing.Code == "already_reconciled" && existing.AuditId is Guid existingId
-            && existing.Record is { } existingRecord)
-        {
-            await EnqueuePublishedChoiceSmsAsync(db, existingRecord, existingId, ct);
-            await tx.CommitAsync(ct);
-            return existing;
-        }
         if(existing.Code!="residual_not_recorded")return existing;
         if(await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.CorrelationId==cmd.CommandId.ToString("D"),ct))
             return new("command_already_recorded");
@@ -75,25 +62,8 @@ public sealed class DirectStoppedResidual(MoonDbContext db,IStoppedResidualAdmis
         var id=await new AuditWriter(db).AppendAsync(new AuditWriteRequest(proof.ActorSubject,Action,"project",key,
             cmd.CommandId.ToString("D"),OrganizationId:cmd.OrganizationId.ToString(),ProjectId:key,
             AfterJson:JsonSerializer.Serialize(record)),ct);
-        await EnqueuePublishedChoiceSmsAsync(db, record, id, ct);
         await tx.CommitAsync(ct);
         return new("reconciled",id,record);
-    }
-
-    internal static async Task EnqueuePublishedChoiceSmsAsync(MoonDbContext db, RecordedResidualReconciliation record,
-        Guid reconciliationId, CancellationToken ct)
-    {
-        if (!await StoppagePublication.HasRecordedPublicationAsync(db, record.ProjectId, record.StopAuditId, ct)) return;
-        var writer = new OutboxWriter(db);
-        var project = record.ProjectId.ToString("D");
-        foreach (var share in record.Shares.Where(share => share.WholeRial is > 0))
-        {
-            var obligation = new StoppedProjectChoiceSmsObligation(record.ProjectId, record.StopAuditId, reconciliationId,
-                share.ContributorRef, $"/projects/{project}/residual-choice");
-            await writer.EnqueueAsync(new(ChoiceSmsEventType, "stopped_project", project,
-                $"{ChoiceSmsEventType}:{record.StopAuditId:D}:{share.ContributorRef}",
-                JsonSerializer.Serialize(obligation), reconciliationId.ToString("D")), ct);
-        }
     }
 
     // Readers must hold the same project lock in a transaction. A later actual
