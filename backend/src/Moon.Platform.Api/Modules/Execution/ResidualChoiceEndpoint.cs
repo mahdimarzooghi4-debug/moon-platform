@@ -8,6 +8,17 @@ public sealed record SubmitResidualChoice(Guid CommandId, string Kind, Guid? Des
 
 public static class ResidualChoiceEndpoint
 {
+    public static async Task<IResult> ViewAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (caller.Identity?.IsAuthenticated != true) return Results.Unauthorized();
+        var providers = context.RequestServices?.GetServices<IResidualChoiceAdmission>().Take(2).ToArray();
+        if (providers is not [RecordedResidualChoiceAdmission source])
+            return Results.Json(new { code = "residual_choice_source_unavailable" }, statusCode: 503);
+        var deadline = await source.RecordViewAsync(caller, projectId, ct);
+        return deadline is null ? Results.NotFound() : Results.Ok(new { decisionDeadlineUtc = deadline });
+    }
+
     public static async Task<IResult> RecordAsync(Guid projectId, SubmitResidualChoice input, ClaimsPrincipal caller,
         HttpContext context, MoonDbContext db, CancellationToken ct)
     {
