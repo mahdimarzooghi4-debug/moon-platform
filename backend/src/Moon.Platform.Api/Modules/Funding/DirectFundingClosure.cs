@@ -55,7 +55,7 @@ public sealed class DirectFundingClosure(MoonDbContext db,IDirectFundingClosureA
             ||proof.PublishedAtUtc!=snapshot.PublishedAtUtc||!proof.CompleteHistory||!proof.InFlightResolved
             ||string.IsNullOrWhiteSpace(proof.EvidenceRef)||proof.EvidenceRef.Length>200
             ||proof.FundingClosesAtUtc.Offset!=TimeSpan.Zero||proof.FundingClosesAtUtc<=snapshot.PublishedAtUtc
-            ||proof.FundingClosesAtUtc-snapshot.PublishedAtUtc>TimeSpan.FromDays(31)
+            ||proof.FundingClosesAtUtc!=FundingCalendar.ClosesAtUtc(snapshot.PublishedAtUtc)
             ||(snapshot.ReservedWindowEndUtc is DateTimeOffset cutoff&&cutoff!=proof.FundingClosesAtUtc))
             return new("closure_evidence_unverified");
         // A late actual payment is preserved by receipt recording, but cannot
