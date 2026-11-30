@@ -1111,7 +1111,20 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             evidence.ObligationsResolved = false;
             Assert.Equal("financial_obligations_unresolved", (await settlement.RecordAsync(organizationCaller, submit)).Code);
             evidence.ObligationsResolved = true;
-            var report = await settlement.RecordAsync(organizationCaller, submit);
+            await using var services = new ServiceCollection().AddSingleton<IDirectSettlementAdmission>(evidence)
+                .BuildServiceProvider();
+            Microsoft.AspNetCore.Http.DefaultHttpContext Context() => new() { RequestServices = services };
+            static T PanelValue<T>(Microsoft.AspNetCore.Http.IResult result) =>
+                Assert.IsAssignableFrom<T>(Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
+
+            var orgRows = PanelValue<IReadOnlyList<SettlementPanelStatus>>(await SettlementPanelEndpoints.OrganizationAsync(
+                identity.OrganizationId, organizationCaller, Context(), db, default));
+            var initial = Assert.Single(orgRows, row => row.ProjectId == identity.ProjectId);
+            Assert.Equal("not_recorded", initial.Status);
+            Assert.True(initial.CanSubmitEvidence);
+            var report = PanelValue<DirectSettlementResult>(await SettlementPanelEndpoints.SubmitAsync(
+                identity.OrganizationId, identity.ProjectId, new(submit.ReportId, submit.ReportDigest, submit.CommandId),
+                organizationCaller, Context(), db, default));
             Assert.Equal("reported", report.Code);
             var reportAuditId = Assert.IsType<Guid>(report.AuditId);
             await using (var tx = await db.Database.BeginTransactionAsync())
@@ -1123,8 +1136,18 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 (await settlement.VerifyAsync(moon, verify with { ReportAuditId = Guid.NewGuid() })).Code);
             Assert.Equal("moon_settlement_verification_required", (await settlement.VerifyAsync(moon, verify)).Code);
             evidence.MoonVerified = true;
-            var verified = await settlement.VerifyAsync(moon, verify);
+            var pending = PanelValue<SettlementPanelStatus>(
+                await SettlementPanelEndpoints.MoonAsync(identity.ProjectId, moon, Context(), db, default));
+            Assert.Equal("reported", pending.Status);
+            Assert.True(pending.CanVerify);
+            Assert.Equal(reportAuditId, pending.ReportAuditId);
+            var verified = PanelValue<DirectSettlementResult>(await SettlementPanelEndpoints.ConfirmAsync(identity.ProjectId,
+                new(reportAuditId, verify.CommandId), moon, Context(), db, default));
             Assert.Equal("verified", verified.Code);
+            var confirmed = PanelValue<SettlementPanelStatus>(
+                await SettlementPanelEndpoints.MoonAsync(identity.ProjectId, moon, Context(), db, default));
+            Assert.Equal("verified", confirmed.Status);
+            Assert.False(confirmed.CanVerify);
             await using (var tx = await db.Database.BeginTransactionAsync())
                 Assert.Equal(verified, await DirectFinancialSettlement.ReadCurrentAsync(db, identity));
 
