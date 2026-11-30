@@ -1,4 +1,7 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text.Json;
+using Moon.Platform.Api.Common.Auditing;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 
@@ -8,14 +11,12 @@ namespace Moon.Platform.Api.Modules.Funding;
 // then verifies the transaction and reads reconciliation evidence server-side.
 public interface IDirectGatewayReceiptSource
 {
-    Task<DirectGatewayReceiptEvidence?> ReadAsync(Guid reservationId, CancellationToken ct);
+    Task<DirectGatewayReceiptEvidence?> ReadAsync(DirectGatewayOrder order, CancellationToken ct);
 }
 
 public sealed record DirectGatewayReceiptEvidence(
     Guid ReservationId,
-    string ExpectedOrderReference,
     string VerifiedOrderReference,
-    string ExpectedMerchantReference,
     string VerifiedMerchantReference,
     Guid ReceivingAccountRef,
     long AmountRial,
@@ -40,18 +41,20 @@ public sealed class DirectGatewayReceiptAdmission(IDirectGatewayReceiptSource so
             && row.OrganizationId == command.OrganizationId, ct);
         if (reservation is null) return null;
 
-        var evidence = await source.ReadAsync(reservation.Id, ct);
-        return Match(reservation, evidence, actor);
+        var order = await DirectGatewayOrderStore.ReadAsync(db, reservation, ct);
+        if (order is null) return null;
+
+        var evidence = await source.ReadAsync(order, ct);
+        return Match(reservation, order, evidence, actor);
     }
 
-    public static VerifiedDirectReceipt? Match(DirectContributionReservation reservation,
+    public static VerifiedDirectReceipt? Match(DirectContributionReservation reservation, DirectGatewayOrder order,
         DirectGatewayReceiptEvidence? evidence, string actor)
     {
         if (evidence is null || !evidence.Verified || evidence.ReservationId != reservation.Id
-            || string.IsNullOrWhiteSpace(evidence.ExpectedOrderReference)
-            || !string.Equals(evidence.ExpectedOrderReference, evidence.VerifiedOrderReference, StringComparison.Ordinal)
-            || string.IsNullOrWhiteSpace(evidence.ExpectedMerchantReference)
-            || !string.Equals(evidence.ExpectedMerchantReference, evidence.VerifiedMerchantReference, StringComparison.Ordinal)
+            || order.ReservationId != reservation.Id || !DirectGatewayOrderStore.Valid(order)
+            || !string.Equals(order.OrderReference, evidence.VerifiedOrderReference, StringComparison.Ordinal)
+            || !string.Equals(order.MerchantReference, evidence.VerifiedMerchantReference, StringComparison.Ordinal)
             || evidence.ReceivingAccountRef != reservation.AccountRef
             || evidence.AmountRial != reservation.AmountRial || evidence.Currency != "IRR"
             || evidence.ReceivedAtUtc.Offset != TimeSpan.Zero || evidence.ReceivedAtUtc < reservation.ReservedAtUtc
@@ -67,5 +70,83 @@ public sealed class DirectGatewayReceiptAdmission(IDirectGatewayReceiptSource so
             evidence.AmountRial, evidence.ReceivedAtUtc, evidence.TransactionFingerprint,
             evidence.VerificationEvidenceRef, evidence.ReconciliationEvidenceRef, actor,
             IndividualReservationId: reservation.ContributorKind == "INDIVIDUAL" ? reservation.Id : null);
+    }
+}
+
+public sealed record DirectGatewayOrder(Guid ReservationId, string OrderReference, string MerchantReference);
+
+// Called only by the server after the provider accepts order creation.
+// A binding cannot be reassigned or replaced by a callback.
+public sealed class DirectGatewayOrderStore(MoonDbContext db)
+{
+    private const string Action = "funding.direct_gateway_order.bound";
+    private const string Actor = "system:moon-direct-gateway";
+    private const string Subject = "direct_gateway_order";
+
+    public async Task<string> RecordAsync(DirectGatewayOrder order, CancellationToken ct = default)
+    {
+        if (!Valid(order)) return "invalid_gateway_order";
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        var reservation = await db.DirectContributionReservations.AsNoTracking()
+            .SingleOrDefaultAsync(row => row.Id == order.ReservationId, ct);
+        if (reservation is null) return "reservation_not_found";
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.projects WHERE \"Id\"={reservation.ProjectId} FOR UPDATE", ct);
+
+        var key = OrderKey(order);
+        var lockKey = "moon.direct-gateway-order:" + key;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({lockKey},0))", ct);
+        var subject = reservation.Id.ToString("D");
+        var bindings = await db.AuditEvents.AsNoTracking().Where(row => row.Action == Action
+            && (row.SubjectId == subject || row.CorrelationId == key)).Take(2).ToListAsync(ct);
+        if (bindings.Count != 0)
+            return bindings.Count == 1 && Decode(bindings[0], reservation) == order
+                ? "already_bound" : "gateway_order_conflict";
+        if (await db.DirectReservationResolutions.AsNoTracking().AnyAsync(row => row.ReservationId == reservation.Id, ct))
+            return "reservation_already_resolved";
+
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(Actor, Action, Subject, subject, key,
+            OrganizationId: reservation.OrganizationId.ToString("D"), ProjectId: reservation.ProjectId.ToString("D"),
+            AfterJson: JsonSerializer.Serialize(order)), ct);
+        await transaction.CommitAsync(ct);
+        return "bound";
+    }
+
+    internal static async Task<DirectGatewayOrder?> ReadAsync(MoonDbContext db,
+        DirectContributionReservation reservation, CancellationToken ct)
+    {
+        var subject = reservation.Id.ToString("D");
+        var rows = await db.AuditEvents.AsNoTracking().Where(row => row.Action == Action && row.SubjectId == subject)
+            .Take(2).ToListAsync(ct);
+        return rows.Count == 1 ? Decode(rows[0], reservation) : null;
+    }
+
+    internal static bool Valid(DirectGatewayOrder order) => order.ReservationId != Guid.Empty
+        && ValidReference(order.OrderReference) && ValidReference(order.MerchantReference);
+
+    private static bool ValidReference(string value) =>
+        !string.IsNullOrWhiteSpace(value) && value.Length <= 200 && value == value.Trim();
+
+    private static string OrderKey(DirectGatewayOrder order) =>
+        Convert.ToHexStringLower(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(
+            new[] { order.MerchantReference, order.OrderReference })));
+
+    private static DirectGatewayOrder? Decode(AuditEvent row, DirectContributionReservation reservation)
+    {
+        if (row.ActorSubject != Actor || row.SubjectType != Subject || row.SubjectId != reservation.Id.ToString("D")
+            || row.ProjectId != reservation.ProjectId.ToString("D")
+            || row.OrganizationId != reservation.OrganizationId.ToString("D")) return null;
+
+        try
+        {
+            var order = JsonSerializer.Deserialize<DirectGatewayOrder>(row.AfterJson ?? "null");
+            return order is not null && order.ReservationId == reservation.Id && Valid(order)
+                && row.CorrelationId == OrderKey(order) ? order : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 }
