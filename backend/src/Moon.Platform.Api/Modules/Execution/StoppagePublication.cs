@@ -104,5 +104,11 @@ public sealed class StoppagePublication(MoonDbContext db, IReportArtifactStore s
         && row.SubjectType == "project" && row.SubjectId == notice.Request.SubjectId
         && row.CorrelationId == notice.Request.CorrelationId && row.OrganizationId == notice.Request.OrganizationId
         && row.OccurredAtUtc >= notice.Request.OccurredAtUtc
-        && row.AfterJson == JsonSerializer.Serialize(notice.Approval);
+        && ReadApproval(row.AfterJson) == notice.Approval;
+
+    private static Publication? ReadApproval(string? json)
+    {
+        try { return JsonSerializer.Deserialize<Publication>(json ?? "null"); }
+        catch (JsonException) { return null; }
+    }
 }
