@@ -89,12 +89,11 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
             || proof.PublishedAtUtc!=p.PublishedAtUtc || proof.ContributorRef==Guid.Empty || proof.AmountRial!=cmd.AmountRial
             || proof.ContributorKind is not ("COMPANY" or "INDIVIDUAL") || !Evidence(proof.EvidenceRef)
             || proof.FundingClosesAtUtc.Offset!=TimeSpan.Zero || proof.FundingClosesAtUtc<=p.PublishedAtUtc.Value
-            || proof.FundingClosesAtUtc-p.PublishedAtUtc.Value>TimeSpan.FromDays(31))
+            || proof.FundingClosesAtUtc!=FundingCalendar.ClosesAtUtc(p.PublishedAtUtc.Value))
             return new("contribution_evidence_unverified");
         if(proof.IndividualContact is { } contact&&(!IndividualReceiptContact.Matches(proof,contact)
             ||!await IndividualReceiptContact.IsConsistentAsync(db,contact,ct)))return new("individual_contact_evidence_mismatch");
-        // 31 days is only an outer safety bound, not the chosen calendar policy.
-        if(now>=proof.FundingClosesAtUtc || now>=FundingCalendar.ClosesAtUtc(p.PublishedAtUtc.Value))
+        if(now>=proof.FundingClosesAtUtc)
             return new("funding_closed");
         RecordedOfficialAccount account;
         try{account=OfficialAccountHistory.Replay(a.RegisteredOrganizationId,await db.OfficialAccountEvents.AsNoTracking()
