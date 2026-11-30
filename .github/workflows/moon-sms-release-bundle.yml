@@ -39,7 +39,14 @@ jobs:
           node-version: '22'
           cache: npm
       - name: Install WebP encoder for the candidate web build
-        run: sudo apt-get update && sudo apt-get install -y webp
+        run: |
+          if command -v cwebp >/dev/null; then exit 0; fi
+          sudo apt-get -o Acquire::Retries=2 update
+          if ! sudo apt-get -o Acquire::Retries=2 install -y webp; then
+            sudo sed -i 's#security\.ubuntu\.com/ubuntu#archive.ubuntu.com/ubuntu#g' /etc/apt/sources.list.d/ubuntu.sources
+            sudo apt-get -o Acquire::Retries=2 update
+            sudo apt-get -o Acquire::Retries=2 install -y webp
+          fi
       - name: Build and verify one exact-SHA candidate bundle
         env:
           RELEASE_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
