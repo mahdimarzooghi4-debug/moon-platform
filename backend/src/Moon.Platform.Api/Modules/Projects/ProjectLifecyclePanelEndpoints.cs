@@ -56,6 +56,10 @@ public static class ProjectLifecyclePanelEndpoints
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}", ReadAinehAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapGet("/api/v1/creative-house/project-followup", ListAinehAsync).RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}/residual-delegations",
+            AinehResidualSelectionEndpoints.ListAsync).RequireAuthorization(ProjectPolicies.Publisher);
+        endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/residual-delegations",
+            AinehResidualSelectionEndpoints.SelectAsync).RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/start", StartAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/stop", StopAsync)
