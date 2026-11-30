@@ -515,9 +515,10 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.NotNull(recorded.ReceiptId);
             Assert.Equal("receipt_command_already_recorded", (await recording.RecordAsync(organizationCaller, receiptCommand)).Code);
 
-            var resolution = await new DirectContributionReservationCommands(db, admission).ResolveAsync(organizationCaller,
-                new(Guid.NewGuid(), reservation.Id, recipient.Id, recorded.ReceiptId));
-            Assert.Equal("resolved", resolution.Code);
+            var resolution = await db.DirectReservationResolutions.AsNoTracking()
+                .SingleAsync(row => row.ReservationId == reservation.Id);
+            Assert.Equal(recorded.ReceiptId, resolution.ReceiptId);
+            Assert.Equal(receiptCommand.CommandId, resolution.CommandId);
             Assert.Equal(new DirectGatewayCheckoutStatus("receipt_recorded", recorded.ReceiptId), await AuthorizedStatus());
             Assert.Null((await Checkout(input, 409)).RedirectUri);
         }
