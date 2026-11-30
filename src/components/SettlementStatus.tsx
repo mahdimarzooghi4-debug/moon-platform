@@ -61,7 +61,7 @@ export function SettlementStatus({ projectId, organizationId }: { projectId?: st
   if (!current) return <p role="status">در حال دریافت وضعیت تسویه…</p>;
   if (current.message) return <div role="status"><p>{current.message}</p>
     <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>;
-  if (!current.rows?.length) return <p>گزارش تسویه‌ای برای این سازمان ثبت نشده است.</p>;
+  if (!current.rows?.length) return <p>پروژه‌ای برای تسویه در این سازمان یافت نشد.</p>;
   return <ul>{current.rows.map(row => <li key={row.projectId}>
     {organizationId && <><strong>{row.title || <bdi>{row.projectId}</bdi>}</strong>{" — "}</>}
     {statuses[row.status] ?? statuses.requires_review}
@@ -71,6 +71,10 @@ export function SettlementStatus({ projectId, organizationId }: { projectId?: st
 }
 
 function SettlementAction({ row, path, onComplete }: { row: Settlement; path: string; onComplete: () => void }) {
+  const corrected = row.status === "requires_review" || row.status === "corrected_reported";
+  const action = row.canVerify
+    ? corrected ? "تأیید تسویهٔ مجدد" : "تأیید تسویه"
+    : corrected ? "ثبت گزارش تسویهٔ مجدد" : "ثبت گزارش تسویه";
   const [reportId, setReportId] = useState("");
   const [digest, setDigest] = useState("");
   const [busy, setBusy] = useState(false);
@@ -105,7 +109,7 @@ function SettlementAction({ row, path, onComplete }: { row: Settlement; path: st
         access: "اختیار مالی برای این اقدام تأیید نشد.",
         evidence: "منبع شواهد مالی در دسترس نیست.",
         settlement_evidence_unverified: "اعتبار شواهد این گزارش تأیید نشد.",
-        settlement_history_unresolved: "سوابق مالی برای تسویهٔ مجدد آماده نیست.",
+        settlement_history_unresolved: "سوابق مالی برای تسویه آماده نیست.",
         moon_settlement_verification_required: "شواهد برای تأیید مستقل ماه کافی نیست.",
         settlement_already_verified: "این گزارش قبلاً تأیید شده است.",
         settlement_report_already_recorded: "گزارش این تسویه قبلاً ثبت شده است.",
@@ -128,7 +132,7 @@ function SettlementAction({ row, path, onComplete }: { row: Settlement; path: st
       </label>
     </>}
     <button type="submit" disabled={busy || (row.canVerify && !row.reportAuditId)}>
-      {busy ? "در حال بررسی…" : row.canVerify ? "تأیید تسویهٔ مجدد" : "ثبت گزارش تسویهٔ مجدد"}
+      {busy ? "در حال بررسی…" : action}
     </button>
     {message && <p role="alert">{message}</p>}
   </form>;
