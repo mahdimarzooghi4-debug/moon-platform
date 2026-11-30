@@ -29,11 +29,12 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(true, true, false)]
-    [InlineData(true, false, true)]
-    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding, bool shortfall, bool stopped)
+    [InlineData(false, false, false, false)]
+    [InlineData(true, false, false, false)]
+    [InlineData(true, true, false, false)]
+    [InlineData(true, false, true, false)]
+    [InlineData(true, false, true, true)]
+    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding, bool shortfall, bool stopped, bool delegated)
     {
         await using var db=Db();
         var owner=new Organization{Name="Startup fixture",Type="startup"};
@@ -67,7 +68,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         {
             Assert.NotNull(closure);
             await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
-            await VerifyStoppedResidualReturnAsync(db, project, version, reviewer, closure, budget => PlanJson(budget));
+            await VerifyStoppedResidualReturnAsync(db, project, version, reviewer, closure, budget => PlanJson(budget), delegated);
             return;
         }
         if (shortfall)
@@ -473,7 +474,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     }
 
     private static async Task VerifyStoppedResidualReturnAsync(MoonDbContext db, Project project, ProjectVersion version,
-        AppUser reviewer, DirectFundingClosureResult closure, Func<string, string> planJson)
+        AppUser reviewer, DirectFundingClosureResult closure, Func<string, string> planJson, bool delegated)
     {
         var funding = Assert.IsType<DirectFundingClosureRecord>(closure.Closure);
         var authority = FinanceCaller(reviewer, SystemRoles.ProductOwner);
@@ -529,12 +530,12 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var otherReceipt = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(item =>
             item.ProjectId == project.Id && item.TransactionFingerprint == new string('b', 64));
         await VerifyStoppedResidualTransferAsync(db, project, reviewer, organization, stopId, reconciliationId,
-            otherReceipt, planJson);
+            otherReceipt, planJson, delegated);
     }
 
     private static async Task VerifyStoppedResidualTransferAsync(MoonDbContext db, Project source, AppUser reviewer,
         ClaimsPrincipal organization, Guid stopId, Guid reconciliationId, DirectFundingReceipt sourceReceipt,
-        Func<string, string> planJson)
+        Func<string, string> planJson, bool delegated)
     {
         async Task<(Project Project, ProjectVersion Version, ProjectReceivingOrganization Association)> Destination(long budget)
         {
@@ -588,13 +589,45 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var choices = new DirectResidualChoices(db, new FixtureResidualChoiceAdmission(contributorRef, true), TimeProvider.System);
         var transfer = new ResidualChoiceCommand(Guid.NewGuid(), source.Id, org, stopId, reconciliationId,
             ResidualInstructionKinds.Transfer, destination.Project.Id);
-        Assert.Equal("destination_capacity_not_verified", (await choices.RecordAsync(contributor,
-            transfer with { DestinationProjectId = insufficient.Project.Id })).Code);
-
-        var choice = await choices.RecordAsync(contributor, transfer);
-        Assert.Equal("recorded", choice.Code);
-        var holdId = Assert.IsType<Guid>(choice.ReservationAuditId);
-        Assert.Equal(holdId, (await choices.RecordAsync(contributor, transfer)).ReservationAuditId);
+        Guid instructionId;
+        Guid? selectionId = null;
+        Guid holdId;
+        if (delegated)
+        {
+            var aineh = FinanceCaller(reviewer, SystemRoles.ProductOwner);
+            var selection = new DelegatedResidualSelectionCommand(Guid.NewGuid(), source.Id, org, stopId,
+                reconciliationId, Guid.NewGuid(), destination.Project.Id);
+            Assert.Equal("verified_delegation_required", (await choices.SelectDelegatedDestinationAsync(aineh, selection)).Code);
+            var delegation = await choices.RecordAsync(contributor, transfer with
+            {
+                Kind = ResidualInstructionKinds.DelegateAineh,
+                DestinationProjectId = null
+            });
+            Assert.Equal("recorded", delegation.Code);
+            Assert.Null(delegation.ReservationAuditId);
+            instructionId = Assert.IsType<Guid>(delegation.AuditId);
+            selection = selection with { DelegationAuditId = instructionId };
+            Assert.Equal("aineh_principal_required", (await choices.SelectDelegatedDestinationAsync(organization, selection)).Code);
+            Assert.Equal("destination_capacity_not_verified", (await choices.SelectDelegatedDestinationAsync(aineh,
+                selection with { DestinationProjectId = insufficient.Project.Id })).Code);
+            var selected = await choices.SelectDelegatedDestinationAsync(aineh, selection);
+            Assert.Equal("recorded", selected.Code);
+            selectionId = Assert.IsType<Guid>(selected.AuditId);
+            holdId = Assert.IsType<Guid>(selected.ReservationAuditId);
+            Assert.Equal(holdId, (await choices.SelectDelegatedDestinationAsync(aineh, selection)).ReservationAuditId);
+            Assert.Equal("delegated_destination_already_selected", (await choices.SelectDelegatedDestinationAsync(aineh,
+                selection with { CommandId = Guid.NewGuid() })).Code);
+        }
+        else
+        {
+            Assert.Equal("destination_capacity_not_verified", (await choices.RecordAsync(contributor,
+                transfer with { DestinationProjectId = insufficient.Project.Id })).Code);
+            var choice = await choices.RecordAsync(contributor, transfer);
+            Assert.Equal("recorded", choice.Code);
+            instructionId = Assert.IsType<Guid>(choice.AuditId);
+            holdId = Assert.IsType<Guid>(choice.ReservationAuditId);
+            Assert.Equal(holdId, (await choices.RecordAsync(contributor, transfer)).ReservationAuditId);
+        }
         var closer = new DirectFundingClosure(db, new FixtureClosureAdmission());
         Assert.Equal("pending_payment_unresolved", (await closer.CloseAsync(destination.Project.Id)).Code);
 
@@ -610,7 +643,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var credit = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(row => row.Id == receipt.ReceiptId);
         var disposition = new DirectResidualDisposition(db, new FixtureResidualTransferAdmission(contributorRef, credit), TimeProvider.System);
         var record = new RecordResidualDispositionCommand(Guid.NewGuid(), source.Id, org, stopId, reconciliationId,
-            Assert.IsType<Guid>(choice.AuditId), null, holdId, destination.Project.Id, Guid.NewGuid());
+            instructionId, selectionId, holdId, destination.Project.Id, Guid.NewGuid());
         var transferred = await disposition.RecordAsync(organization, record);
         Assert.Equal("recorded", transferred.Code);
         Assert.Equal(transferred.AuditId, (await disposition.RecordAsync(organization, record)).AuditId);
