@@ -112,6 +112,9 @@ public sealed class DirectFinancialSettlement(MoonDbContext db,IDirectSettlement
         catch(JsonException){return new("settlement_history_invalid");}
     }
 
+    internal static async Task<bool> CanRecordAsync(MoonDbContext db, ExecutionPaymentIdentity identity, CancellationToken ct) =>
+        db.Database.CurrentTransaction is not null && await SnapshotAsync(db, identity, ct) is not null;
+
     // Bounded initial path: completed execution, all recorded funds disbursed
     // under approved terms and no residual. Stopped projects, refunds, recoveries
     // and corrections need their own reconciled histories before settlement.
