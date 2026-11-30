@@ -6,7 +6,7 @@ type Project = { projectId: string; title: string; status: string; assignedAtUtc
 type Payout = { auditId: string; projectId: string; title: string; amountRial: string; paidAtUtc: string;
   isAdvance: boolean; stageSequence: number | null; correctionStatus: string; canRequestCorrection: boolean };
 type StoppedProject = { projectId: string; title: string; stoppedAtUtc: string; reconciliationStatus: string;
-  shareCount: number | null; recordedReturns: number | null; recordedTransfers: number | null };
+  shareCount: number | null; recordedReturns: number | null; recordedTransfers: number | null; canReconcile?: boolean };
 type ActivityPage = { items: (Project | Payout | StoppedProject)[]; hasNextPage: boolean };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -85,7 +85,10 @@ export function OrganizationProjectActivity({ organizationId, section }: {
           <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
           <td>{date.format(new Date(row.stoppedAtUtc))}</td>
           <td>{row.reconciliationStatus === "reconciled" ? "تطبیق ثبت‌شده"
-            : row.reconciliationStatus === "not_recorded" ? "تطبیق ثبت نشده" : "نیازمند بررسی"}</td>
+            : row.reconciliationStatus === "not_recorded" ? "تطبیق ثبت نشده" : "نیازمند بررسی"}
+            {row.canReconcile && <ResidualReconciliation organizationId={organizationId} projectId={row.projectId}
+              onComplete={() => setAttempt(value => value + 1)} />}
+          </td>
           <td>{row.shareCount !== null && row.recordedReturns !== null && row.recordedTransfers !== null
             ? `${number.format(row.shareCount)} سهم، ${number.format(row.recordedReturns)} بازگشت، ${number.format(row.recordedTransfers)} انتقال`
             : "—"}</td>
@@ -175,4 +178,46 @@ function PayoutEvidenceForm({ organizationId, projectId }: { organizationId: str
       {message && <p role="status">{message}</p>}
     </form>
   </details>;
+}
+
+function ResidualReconciliation({ organizationId, projectId, onComplete }: {
+  organizationId: string; projectId: string; onComplete: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+
+  async function reconcile() {
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) {
+        setMessage("برای ثبت تطبیق دوباره وارد ماه شوید.");
+        return;
+      }
+      const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/stopped-projects/${encodeURIComponent(projectId)}/reconcile`;
+      const response = await fetch(base + path, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify({ commandId: crypto.randomUUID() }),
+      });
+      if (response.ok) onComplete();
+      else if (response.status === 503) setMessage("منبع شواهد مالی در دسترس نیست.");
+      else if (response.status === 403) setMessage("اختیار ثبت تطبیق تأیید نشد.");
+      else setMessage("سابقه مالی یا شواهد مانده هنوز برای تطبیق آماده نیست.");
+    } catch {
+      setMessage("ارتباط برقرار نشد. وضعیت تطبیق را دوباره بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div>
+    <button type="button" disabled={busy} onClick={() => void reconcile()}>
+      {busy ? "در حال بررسی…" : "تطبیق و ثبت مانده"}
+    </button>
+    {message && <p role="status">{message}</p>}
+  </div>;
 }
