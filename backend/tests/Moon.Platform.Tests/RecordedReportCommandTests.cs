@@ -584,9 +584,16 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var receipt = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(row =>
             row.ProjectId == project.Id && row.TransactionFingerprint == new string('a', 64));
         var contributorRef = $"INDIVIDUAL:{receipt.ContributorRef:D}";
-        var contributor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "fixture-residual-contributor")], "fixture"));
+        var contributor = organization;
         await using var choiceServices = new ServiceCollection()
-            .AddSingleton<IResidualChoiceAdmission>(new FixtureResidualChoiceAdmission(contributorRef)).BuildServiceProvider();
+            .AddSingleton<IResidualChoiceAdmission>(new RecordedResidualChoiceAdmission(db, publisher)).BuildServiceProvider();
+        var choiceContext = Context(choiceServices);
+        var view = await ResidualChoiceEndpoint.ViewAsync(project.Id, contributor, choiceContext, default);
+        Assert.Equal(200, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(view).StatusCode);
+        var repeatedView = await ResidualChoiceEndpoint.ViewAsync(project.Id, contributor, choiceContext, default);
+        Assert.Equal(Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(view).Value,
+            Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(repeatedView).Value);
+        Assert.Single(await db.AuditEvents.AsNoTracking().Where(row => row.Action == "funding.residual.notice_viewed").ToListAsync());
         var choiceInput = new SubmitResidualChoice(Guid.NewGuid(), ResidualInstructionKinds.Return, null);
         async Task<Microsoft.AspNetCore.Http.IResult> SubmitChoice(IServiceProvider provider, SubmitResidualChoice input) =>
             await ResidualChoiceEndpoint.RecordAsync(project.Id, input,
@@ -926,6 +933,9 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 .AddSingleton<IDirectCheckoutStatusAccess, RecordedCheckoutStatusAccess>()
                 .BuildServiceProvider();
             using var unconfigured = new ServiceCollection().BuildServiceProvider();
+            var checkoutCaller = stopped && fingerprint[0] == 'b'
+                ? new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "fixture-second-checkout-owner")], "fixture"))
+                : organizationCaller;
             var input = new BeginContributionCheckout(command.CommandId, "100000");
             var unavailable = await PublicContributionEndpoints.BeginAsync(project.Id, input, organizationCaller,
                 new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = unconfigured }, db, default);
@@ -935,7 +945,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             async Task<DirectGatewayCheckoutResult> Checkout(BeginContributionCheckout request, int status)
             {
                 var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
-                var result = await PublicContributionEndpoints.BeginAsync(project.Id, request, organizationCaller, context, db, default);
+                var result = await PublicContributionEndpoints.BeginAsync(project.Id, request, checkoutCaller, context, db, default);
                 Assert.Equal(status, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result).StatusCode);
                 Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
                 return Assert.IsType<DirectGatewayCheckoutResult>(
@@ -948,7 +958,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
 
             async Task<DirectGatewayCheckoutStatus> AuthorizedStatus() =>
                 Assert.IsType<DirectGatewayCheckoutStatus>(
-                    Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(await Status(organizationCaller)).Value);
+                    Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(await Status(checkoutCaller)).Value);
 
             var pending = await Checkout(input, 202);
             Assert.Equal("gateway_order_pending", pending.Code);
