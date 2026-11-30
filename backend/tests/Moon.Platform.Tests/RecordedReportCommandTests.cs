@@ -557,27 +557,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.All(record.Shares, share => Assert.Equal(40_000L, share.WholeRial));
         Assert.Equal(reconciliationId, (await reconcile.RecordAsync(organization, command)).AuditId);
 
-        if (delegated)
-        {
-            Assert.False(await db.OutboxMessages.AnyAsync(row => row.EventType == DirectStoppedResidual.ChoiceSmsEventType));
-            await AssertPublicationAsync();
-        }
-        var pendingNotices = await db.OutboxMessages.AsNoTracking()
-            .Where(row => row.EventType == DirectStoppedResidual.ChoiceSmsEventType).ToListAsync();
-        Assert.Equal(2, pendingNotices.Count);
-        Assert.Equal(2, pendingNotices.Select(row => row.DeduplicationKey).Distinct().Count());
-        var recipients = pendingNotices.Select(row =>
-        {
-            Assert.Null(row.PublishedAtUtc);
-            Assert.DoesNotContain(FixtureMobile, row.PayloadJson);
-            Assert.DoesNotContain("09000000001", row.PayloadJson);
-            var notice = JsonSerializer.Deserialize<StoppedProjectChoiceSmsObligation>(row.PayloadJson)!;
-            Assert.Equal(stopId, notice.StopAuditId);
-            Assert.Equal(reconciliationId, notice.ReconciliationAuditId);
-            Assert.Equal($"/projects/{project.Id:D}/residual-choice", notice.RelativePath);
-            return notice.ContributorRef;
-        }).OrderBy(key => key, StringComparer.Ordinal);
-        Assert.Equal(record.Shares.Select(share => share.ContributorRef).OrderBy(key => key, StringComparer.Ordinal), recipients);
+        if (delegated) await AssertPublicationAsync();
+        Assert.False(await db.OutboxMessages.AnyAsync(row => row.EventType == "StoppedProjectChoiceSmsRequested"));
 
         var receipt = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(row =>
             row.ProjectId == project.Id && row.TransactionFingerprint == new string('a', 64));
@@ -1010,6 +991,13 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 .AddSingleton<IDirectFundingClosureAdmission>(new FixtureClosureAdmission())
                 .AddSingleton<TimeProvider>(new FixedClock(cutoff))
                 .BuildServiceProvider();
+            await using var withoutEvidence = new ServiceCollection()
+                .AddDbContext<MoonDbContext>(options => options.UseNpgsql(_testConnection))
+                .BuildServiceProvider();
+            await new DirectFundingClosureWorker(withoutEvidence.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<DirectFundingClosureWorker>.Instance).CloseEligibleProjectsAsync(default);
+            Assert.False(await db.AuditEvents.AnyAsync(row => row.Action == DirectFundingClosure.Action));
+
             var worker = new DirectFundingClosureWorker(services.GetRequiredService<IServiceScopeFactory>(),
                 NullLogger<DirectFundingClosureWorker>.Instance);
             await worker.CloseEligibleProjectsAsync(default);
@@ -1244,6 +1232,12 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(projects).Value);
             Assert.True(Assert.Single(projectPage.Items, row => row.ProjectId == identity.ProjectId).CanRecordPayout);
             var input = new SubmitOrganizationPayout(payment.EvidenceId, payment.CommandId, payment.AdvanceAuditId, payment.StageSequence);
+            using var unconfigured = new ServiceCollection().BuildServiceProvider();
+            var unavailable = await OrganizationProjectActivityEndpoints.RecordPayoutAsync(identity.OrganizationId, identity.ProjectId,
+                input, organizationCaller, new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = unconfigured }, db, default);
+            Assert.Equal(503, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(unavailable).StatusCode);
+            Assert.False(await db.AuditEvents.AnyAsync(row => row.CorrelationId == payment.CommandId.ToString("D")));
+
             var result = await OrganizationProjectActivityEndpoints.RecordPayoutAsync(identity.OrganizationId, identity.ProjectId,
                 input, organizationCaller, context, db, default);
             Assert.Equal(statusCode, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result).StatusCode);
