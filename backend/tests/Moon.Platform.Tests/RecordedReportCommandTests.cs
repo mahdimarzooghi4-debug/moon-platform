@@ -504,11 +504,16 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var publicationRequest = await db.AuditEvents.AsNoTracking().SingleAsync(row =>
             row.Action == StoppagePublication.RequestedAction && row.ProjectId == key);
         Assert.Null(await publisher.ReadPublicAsync(project.Id));
-        Assert.Equal("published", (await publisher.PublishAsync(publicationRequest.Id)).Code);
-        Assert.Equal("already_published", (await publisher.PublishAsync(publicationRequest.Id)).Code);
-        var published = Assert.IsType<PublishedStoppageNotice>(await publisher.ReadPublicAsync(project.Id));
-        Assert.Equal(publicNotice, published.Text);
-        Assert.Single(await db.AuditEvents.AsNoTracking().Where(row => row.Action == StoppagePublication.CompletedAction).ToListAsync());
+        if (!delegated) await AssertPublicationAsync();
+
+        async Task AssertPublicationAsync()
+        {
+            Assert.Equal("published", (await publisher.PublishAsync(publicationRequest.Id)).Code);
+            Assert.Equal("already_published", (await publisher.PublishAsync(publicationRequest.Id)).Code);
+            var published = Assert.IsType<PublishedStoppageNotice>(await publisher.ReadPublicAsync(project.Id));
+            Assert.Equal(publicNotice, published.Text);
+            Assert.Single(await db.AuditEvents.AsNoTracking().Where(row => row.Action == StoppagePublication.CompletedAction).ToListAsync());
+        }
 
         var evidence = new FixtureResidualAdmission();
         var reconcile = new DirectStoppedResidual(db, evidence);
@@ -552,6 +557,11 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.All(record.Shares, share => Assert.Equal(40_000L, share.WholeRial));
         Assert.Equal(reconciliationId, (await reconcile.RecordAsync(organization, command)).AuditId);
 
+        if (delegated)
+        {
+            Assert.False(await db.OutboxMessages.AnyAsync(row => row.EventType == DirectStoppedResidual.ChoiceSmsEventType));
+            await AssertPublicationAsync();
+        }
         var pendingNotices = await db.OutboxMessages.AsNoTracking()
             .Where(row => row.EventType == DirectStoppedResidual.ChoiceSmsEventType).ToListAsync();
         Assert.Equal(2, pendingNotices.Count);
