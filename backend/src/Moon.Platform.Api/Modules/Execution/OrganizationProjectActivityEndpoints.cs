@@ -15,7 +15,9 @@ public sealed record OrganizationPayoutEntry(Guid AuditId, Guid ProjectId, strin
     DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence, string CorrectionStatus = "none", bool CanRequestCorrection = false);
 public sealed record OrganizationStoppedEntry(Guid ProjectId, string Title, DateTimeOffset StoppedAtUtc,
     string ReconciliationStatus, int? ShareCount, int? RecordedReturns, int? RecordedTransfers,
-    bool CanReconcile = false);
+    bool CanReconcile = false, IReadOnlyList<OrganizationDispositionOption>? DispositionOptions = null);
+public sealed record OrganizationDispositionOption(Guid StopAuditId, Guid ReconciliationAuditId, Guid InstructionAuditId,
+    Guid? SelectionAuditId, Guid? ReservationAuditId, Guid? DestinationProjectId, string AmountRial);
 public sealed record OrganizationActivityPage<T>(IReadOnlyList<T> Items, bool HasNextPage);
 
 public static class OrganizationProjectActivityEndpoints
@@ -194,15 +196,15 @@ public static class OrganizationProjectActivityEndpoints
                 return Results.NotFound();
         }
 
-        var sources = context.RequestServices?.GetServices<IResidualDispositionAdmission>().Take(2).ToArray();
-        if (sources is not { Length: 1 })
+        var admission = DispositionAdmission(context);
+        if (admission is null)
             return Results.Json(new ResidualDispositionResult("residual_disposition_source_unavailable"), statusCode: 503);
 
         var clock = context.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
         var command = new RecordResidualDispositionCommand(input.CommandId, projectId, organizationId,
             input.StopAuditId, input.ReconciliationAuditId, input.InstructionAuditId, input.SelectionAuditId,
             input.ReservationAuditId, input.DestinationProjectId, input.EvidenceId);
-        var result = await new DirectResidualDisposition(db, sources[0], clock).RecordAsync(caller, command, ct);
+        var result = await new DirectResidualDisposition(db, admission, clock).RecordAsync(caller, command, ct);
         return result.Code switch
         {
             "recorded" or "already_recorded" => Results.Ok(result),
@@ -210,6 +212,12 @@ public static class OrganizationProjectActivityEndpoints
             "invalid_residual_disposition" => Results.BadRequest(result),
             _ => Results.Conflict(result)
         };
+    }
+
+    private static IResidualDispositionAdmission? DispositionAdmission(HttpContext context)
+    {
+        var sources = context.RequestServices?.GetServices<IResidualDispositionAdmission>().Take(2).ToArray();
+        return sources is { Length: 1 } ? sources[0] : null;
     }
 
     public sealed record ReconcileStoppedProject(Guid CommandId);
@@ -283,6 +291,9 @@ public static class OrganizationProjectActivityEndpoints
             .Skip(offset).Take(PageSize + 1).ToListAsync(ct);
 
         var reconciliationEnabled = ResidualAdmission(context) is not null;
+        var dispositionEnabled = DispositionAdmission(context) is not null && (await new ScopedCapabilityService(db)
+            .AuthorizeAsync(caller, PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId,
+                "finance.payout.record", ct)).Allowed;
         var items = new List<OrganizationStoppedEntry>();
         foreach (var project in matches.Take(PageSize))
         {
@@ -329,11 +340,71 @@ public static class OrganizationProjectActivityEndpoints
                 if (row.Action == DirectResidualDisposition.ReturnAction) returns++;
                 else transfers++;
             }
+            var options = valid && dispositionEnabled
+                ? await ReadDispositionOptionsAsync(db, reconciled, reconciliationId, contributors, ct) : null;
             items.Add(valid
-                ? new(project.Id, project.Title, project.OccurredAtUtc, "reconciled", reconciled.Shares.Count, returns, transfers)
+                ? new(project.Id, project.Title, project.OccurredAtUtc, "reconciled", reconciled.Shares.Count, returns, transfers,
+                    DispositionOptions: options)
                 : new(project.Id, project.Title, project.OccurredAtUtc, "requires_review", null, null, null));
         }
         return Results.Ok(new OrganizationActivityPage<OrganizationStoppedEntry>(items, matches.Count > PageSize));
+    }
+
+    private sealed record ChosenDisposition(ResidualChoiceCommand Command, RecordedResidualShare Share);
+    private sealed record DelegatedDisposition(DelegatedResidualSelectionCommand Command, RecordedResidualShare Share);
+
+    private static async Task<IReadOnlyList<OrganizationDispositionOption>> ReadDispositionOptionsAsync(
+        MoonDbContext db, RecordedResidualReconciliation residual, Guid reconciliationId,
+        HashSet<string> completed, CancellationToken ct)
+    {
+        var project = residual.ProjectId.ToString("D");
+        var organization = residual.OrganizationId.ToString("D");
+        var rows = await db.AuditEvents.AsNoTracking().Where(row => row.ProjectId == project && row.OrganizationId == organization
+            && (row.Action == DirectResidualChoices.Action || row.Action == DirectResidualChoices.SelectionAction))
+            .OrderBy(row => row.OccurredAtUtc).ThenBy(row => row.Id).ToListAsync(ct);
+        var options = new List<OrganizationDispositionOption>();
+        foreach (var row in rows.Where(row => row.Action == DirectResidualChoices.Action))
+        {
+            var choice = ParseDisposition<ChosenDisposition>(row.AfterJson);
+            if (choice?.Command is not { } command || choice.Share is not { WholeRial: > 0 } share
+                || command.StopAuditId != residual.StopAuditId || command.ReconciliationAuditId != reconciliationId
+                || command.ProjectId != residual.ProjectId || command.OrganizationId != residual.OrganizationId
+                || row.SubjectId != share.ContributorRef || row.SubjectType != "residual_choice"
+                || completed.Contains(share.ContributorRef) || !residual.Shares.Contains(share)) continue;
+
+            Guid? destination = command.DestinationProjectId;
+            Guid? selectionId = null;
+            Guid? holdId = null;
+            if (command.Kind == ResidualInstructionKinds.DelegateAineh)
+            {
+                var selectionRows = rows.Where(item => item.Action == DirectResidualChoices.SelectionAction
+                    && item.SubjectId == row.Id.ToString("D")).Take(2).ToArray();
+                if (selectionRows.Length != 1) continue;
+                var selection = ParseDisposition<DelegatedDisposition>(selectionRows[0].AfterJson);
+                if (selection?.Command is not { } selected || selection.Share != share
+                    || selected.DelegationAuditId != row.Id || selected.ReconciliationAuditId != reconciliationId) continue;
+                selectionId = selectionRows[0].Id;
+                destination = selected.DestinationProjectId;
+            }
+            else if (command.Kind is not (ResidualInstructionKinds.Return or ResidualInstructionKinds.Transfer)) continue;
+
+            if (command.Kind != ResidualInstructionKinds.Return)
+            {
+                var hold = await DirectResidualCapacity.FindByInstructionAsync(db, selectionId ?? row.Id, ct);
+                if (!hold.Valid || !hold.AuditId.HasValue || !destination.HasValue) continue;
+                holdId = hold.AuditId;
+            }
+
+            options.Add(new(residual.StopAuditId, reconciliationId, row.Id, selectionId, holdId,
+                destination, share.WholeRial.Value.ToString(CultureInfo.InvariantCulture)));
+        }
+        return options;
+    }
+
+    private static T? ParseDisposition<T>(string? json) where T : class
+    {
+        try { return JsonSerializer.Deserialize<T>(json ?? "null"); }
+        catch (JsonException) { return null; }
     }
 
     private static RecordedExecutionPayment? ParsePayment(string? json)
