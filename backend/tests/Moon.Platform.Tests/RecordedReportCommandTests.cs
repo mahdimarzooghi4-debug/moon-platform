@@ -494,6 +494,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(command.AmountRial, gateway.Requests[1].AmountRial);
             Assert.Equal(account, gateway.Requests[1].AccountRef);
             Assert.Equal($"moon-reservation:{command.CommandId:N}", gateway.Requests[1].IdempotencyKey);
+            Assert.Equal($"/projects/{project.Id:D}/payment-status/{command.CommandId:D}", gateway.Requests[1].ReturnPath);
 
             var wrongRedirect = await Checkout(input with { AmountRial = "150000" }, 409);
             Assert.Null(wrongRedirect.RedirectUri);
