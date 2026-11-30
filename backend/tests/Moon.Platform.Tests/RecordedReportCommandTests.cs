@@ -74,13 +74,13 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         if (scenario == FundingScenario.NoReceipts)
         {
             Assert.NotNull(closure);
-            var funding = Assert.IsType<DirectFundingClosureRecord>(closure.Closure);
-            Assert.Equal(DirectFundingClosure.Zero, funding.Outcome);
-            Assert.Equal(0L, funding.ReceivedRial);
+            var zeroClosure = Assert.IsType<DirectFundingClosureRecord>(closure.Closure);
+            Assert.Equal(DirectFundingClosure.Zero, zeroClosure.Outcome);
+            Assert.Equal(0L, zeroClosure.ReceivedRial);
             Assert.Empty(await db.DirectFundingReceipts.ToListAsync());
             await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
             var start = new ProjectStartAuthorizationCommand(project.Id, version.Id, digest,
-                funding.AssociationId, new DateOnly(2028, 1, 1), Guid.NewGuid());
+                zeroClosure.AssociationId, new DateOnly(2028, 1, 1), Guid.NewGuid());
             Assert.Equal("start_evidence_not_verified", (await new ProjectStartAuthorizationCommands(db, new RecordedFundingStartAdmission())
                 .ExecuteAsync(FinanceCaller(reviewer, SystemRoles.ProductOwner), start)).Code);
             return;
