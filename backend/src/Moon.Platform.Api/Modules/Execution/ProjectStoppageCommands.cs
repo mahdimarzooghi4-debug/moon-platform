@@ -1,4 +1,6 @@
 using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
 using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
@@ -9,7 +11,7 @@ using Moon.Platform.Api.Modules.Projects;
 namespace Moon.Platform.Api.Modules.Execution;
 
 public sealed record StopProjectCommand(Guid ProjectId, Guid ExpectedVersionId, string ExpectedPlanDigest,
-    Guid ExpectedAssociationId, string Reason, Guid CommandId);
+    Guid ExpectedAssociationId, string Reason, Guid CommandId, string? PublicNotice = null, bool PrivacyReviewed = false);
 public sealed record VerifiedStoppageProof(string ActorSubject, Guid VersionId, string PlanDigest,
     Guid AssociationId, Guid OrganizationId, string EvidenceRef, Guid ApprovedStopReportRef,
     string ApprovedPublicReportDigest);
@@ -17,11 +19,50 @@ public sealed record StopProjectResult(string Code, Guid? StopAuditId = null);
 
 // Trusted server adapter: authenticate the exact Aineh operation and acquire
 // shared authority/execution/funding locks inside this transaction; verify
-// current association and privacy-reviewed stoppage report. No runtime adapter.
+// current association and privacy-reviewed stoppage report.
 public interface IProjectStoppageAdmission
 {
     Task<VerifiedStoppageProof?> VerifyAsync(ClaimsPrincipal caller, StopProjectCommand command,
         MoonDbContext db,CancellationToken ct);
+}
+
+public sealed class StoredStoppageNoticeAdmission(IReportArtifactStore store, ReportArtifactIntakeOptions options)
+    : IProjectStoppageAdmission
+{
+    public async Task<VerifiedStoppageProof?> VerifyAsync(ClaimsPrincipal caller, StopProjectCommand command,
+        MoonDbContext db, CancellationToken ct)
+    {
+        var subject = caller.FindFirstValue("sub");
+        var identity = new ReportIdentity(command.ProjectId, command.ExpectedVersionId, command.ExpectedPlanDigest, null);
+        if (!command.PrivacyReviewed || string.IsNullOrWhiteSpace(command.PublicNotice)
+            || string.IsNullOrWhiteSpace(subject) || options.MaxBytes <= 0
+            || !ApprovedReportingBoundary.ValidIdentity(identity)) return null;
+
+        byte[] bytes;
+        try
+        {
+            var encoding = new UTF8Encoding(false, true);
+            if (encoding.GetByteCount(command.PublicNotice) > options.MaxBytes) return null;
+            bytes = encoding.GetBytes(command.PublicNotice);
+        }
+        catch (EncoderFallbackException) { return null; }
+
+        var association = await db.ProjectReceivingOrganizations.AsNoTracking().SingleOrDefaultAsync(row =>
+            row.ProjectId == command.ProjectId && row.AssociationId == command.ExpectedAssociationId, ct);
+        if (association is null) return null;
+        var digest = Convert.ToHexStringLower(SHA256.HashData(bytes));
+        try
+        {
+            await store.PutAsync(new(identity, command.CommandId, ReportArtifactKind.PublicRepresentation, digest), bytes, ct);
+        }
+        catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException)
+        {
+            return null;
+        }
+
+        return new(subject, identity.ApprovedVersionId, identity.PlanDigest, association.AssociationId,
+            association.RegisteredOrganizationId, $"approved-stoppage-notice:{command.CommandId:D}", command.CommandId, digest);
+    }
 }
 
 public sealed class ProjectStoppageCommands(MoonDbContext db,IProjectStoppageAdmission admission)
