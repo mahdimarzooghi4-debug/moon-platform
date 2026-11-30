@@ -156,6 +156,7 @@ if (builder.Environment.IsDevelopment()
     builder.Services.AddScoped<IRecordedReportAdmission, StoredReportDraftAdmission>();
     builder.Services.AddScoped<ApprovedReportPublication>();
     builder.Services.AddScoped<StoppagePublication>();
+    builder.Services.AddScoped<IResidualChoiceAdmission, RecordedResidualChoiceAdmission>();
     builder.Services.AddScoped<IProjectStoppageAdmission, StoredStoppageNoticeAdmission>();
     if (builder.Configuration.GetValue<bool>("Reports:AutomaticPublicationEnabled"))
         builder.Services.AddHostedService<ApprovedReportPublicationWorker>();
