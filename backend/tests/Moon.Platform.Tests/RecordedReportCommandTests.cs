@@ -46,7 +46,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             SubmittedAtUtc=DateTimeOffset.UtcNow,ApprovedAtUtc=DateTimeOffset.UtcNow,PublishedAtUtc=DateTimeOffset.UtcNow.AddDays(-2),PublishedBySubject=verifiedFunding
                 ? ApprovedProjectPublication.SystemActor : reviewer.ExternalSubject};
         db.Projects.Add(project);
-        static string PlanJson(string budgetToman) => JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
+        static string PlanJson(string budgetToman, string advance = "ندارد") => JsonSerializer.Serialize(new {planSchemaVersion=2,steps=new Dictionary<string,Dictionary<string,string[]>>
         {
             ["1"]=new(){["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
             ["2"]=new(){["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["1"],
@@ -54,10 +54,10 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=[budgetToman],
                 ["پرداخت فاز (تومان)"]=[budgetToman],["زمان و شرایط پرداخت فاز"]=["Terms"],
                 [CompleteProjectPlan.StageEvidenceField]=["Evidence for KPI"]},
-            ["3"]=new(){["بودجه کل پروژه (تومان)"]=[budgetToman],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+            ["3"]=new(){["بودجه کل پروژه (تومان)"]=[budgetToman],["شرایط پیش‌پرداخت پروژه"]=[advance]}
         }});
         var version=new ProjectVersion{ProjectId=project.Id,VersionNumber=1,Title="Fixture",CreatedBySubject=author.ExternalSubject,
-            ProposalDataJson=PlanJson(shortfall ? "30000" : "20000"),FundingTargetMinor=shortfall ? 300_000 : 200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
+            ProposalDataJson=PlanJson(shortfall ? "30000" : "20000", verifiedFunding && !shortfall ? "5000 تومان پس از مجوز خانه خلاق" : "ندارد"),FundingTargetMinor=shortfall ? 300_000 : 200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
         db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
         var digest=ProjectPlanFingerprint.Compute(version);
         var identity=new ReportIdentity(project.Id,version.Id,digest,1);
@@ -111,10 +111,25 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(version.VersionNumber, (await db.Projects.AsNoTracking().SingleAsync()).CurrentVersionNumber);
             return;
         }
-        var closureId = closure?.AuditId;
-        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(reviewer.ExternalSubject,"execution.start.authorized","project",
-            project.Id.ToString(),"fixture-start",OrganizationId:owner.Id.ToString(),ProjectId:project.Id.ToString(),
-            AfterJson:JsonSerializer.Serialize(new {VersionId=version.Id,PlanDigest=digest,FundingClosureAuditId=closureId})));
+        FixtureExecutionPaymentAdmission? paymentAdmission = null;
+        if (closure?.Closure is { } funding)
+        {
+            await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
+            var aineh = FinanceCaller(reviewer, SystemRoles.ProductOwner);
+            var start = await new ProjectStartAuthorizationCommands(db, new RecordedFundingStartAdmission())
+                .ExecuteAsync(aineh, new(project.Id, version.Id, digest, funding.AssociationId,
+                    new DateOnly(2028, 1, 1), Guid.NewGuid()));
+            Assert.Equal("applied", start.Code);
+            paymentAdmission = await FixtureExecutionPaymentAdmission.BeginAsync(db, aineh, owner.Id,
+                new(project.Id, version.Id, digest, funding.AssociationId, funding.OrganizationId,
+                    Assert.IsType<Guid>(start.AuthorizationAuditId)));
+        }
+        else
+        {
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(reviewer.ExternalSubject, "execution.start.authorized", "project",
+                project.Id.ToString(), "fixture-start", OrganizationId:owner.Id.ToString(), ProjectId:project.Id.ToString(),
+                AfterJson:JsonSerializer.Serialize(new { VersionId = version.Id, PlanDigest = digest })));
+        }
         var bytes=System.Text.Encoding.UTF8.GetBytes("actual test report draft");
         var store=new LocalReportArtifactStore(root);
         var actualAdmission=new StoredReportDraftAdmission(store);
@@ -192,7 +207,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.True(actualAdmission.SupportsApproval(null));
         var rejection=submit with {Kind="REJECTED",ExpectedRevision=1,CommandId=Guid.NewGuid(),RejectionReason="Missing evidence",StageEvidence=null};
         Assert.Equal("report_authority_required",(await Run(rejection,reviewer,SystemRoles.ProductOwner,reviewProof)).Code);
-        await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
+        if (closure is null)
+            await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         {
             var services=new Microsoft.Extensions.DependencyInjection.ServiceCollection();
             Microsoft.Extensions.DependencyInjection.ServiceCollectionServiceExtensions.AddSingleton<IReportArtifactStore>(services,store);
@@ -303,6 +319,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             RunActual(approval with {CommandId=Guid.NewGuid()},reviewer,SystemRoles.ProductOwner));
         Assert.Single(results,x=>x.Code=="applied");
         Assert.Single(results,x=>x.Code=="report_revision_changed");
+        if (paymentAdmission is not null)
+            await paymentAdmission.VerifyStagePaymentAsync(db);
         var finalIdentity=identity with {StageSequence=null};
         var finalBytes=System.Text.Encoding.UTF8.GetBytes("actual comprehensive final report");
         final=final with {ReportId=Guid.NewGuid(),ReportDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(finalBytes)),
@@ -750,6 +768,84 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 Merchant, request.AccountRef, request.AmountRial, "IRR", ReceivedAtUtc, true, fingerprint,
                 "test-verification", Reconciled ? "test-reconciliation" : null));
         }
+    }
+
+    private sealed class FixtureExecutionPaymentAdmission(ExecutionPaymentIdentity identity,
+        Guid startupOrganization, OfficialAccountEvent account, ClaimsPrincipal organizationCaller) : IExecutionPaymentAdmission
+    {
+        private const long AdvanceRial = 50_000;
+        private const long StageRial = 150_000;
+        private static readonly string AdvanceFingerprint = new('c', 64);
+        private static readonly string StageFingerprint = new('d', 64);
+        private long amount;
+        private long offset;
+        private string fingerprint = AdvanceFingerprint;
+
+        public static async Task<FixtureExecutionPaymentAdmission> BeginAsync(MoonDbContext db, ClaimsPrincipal aineh,
+            Guid startupOrganization, ExecutionPaymentIdentity identity)
+        {
+            var account = await db.OfficialAccountEvents.AsNoTracking().SingleAsync(row =>
+                row.OrganizationId == identity.OrganizationId && row.Kind == OfficialAccountHistory.Verified);
+            var actor = await db.Users.AsNoTracking().SingleAsync(row => row.ExternalSubject == "fixture-receipt-verifier");
+            var caller = FinanceCaller(actor, SystemRoles.Supervisor);
+            var fixture = new FixtureExecutionPaymentAdmission(identity, startupOrganization, account, caller);
+            var payments = new DirectExecutionPayments(db, fixture);
+            var advance = new AuthorizeAdvanceCommand(identity, Guid.NewGuid(), null, AdvanceRial, Guid.NewGuid());
+
+            Assert.Equal("aineh_authority_required", (await payments.AuthorizeAdvanceAsync(caller, advance)).Code);
+            var authorized = await payments.AuthorizeAdvanceAsync(aineh, advance);
+            Assert.Equal("authorized", authorized.Code);
+            var advanceId = Assert.IsType<Guid>(authorized.AuditId);
+            Assert.Equal("advance_capacity_exceeded",
+                (await payments.AuthorizeAdvanceAsync(aineh, advance with { CommandId = Guid.NewGuid() })).Code);
+
+            var advancePayment = new RecordExecutionPaymentCommand(identity, advanceId, null, Guid.NewGuid(), Guid.NewGuid());
+            fixture.amount = AdvanceRial;
+            Assert.Equal("payout_authority_required", (await payments.RecordAsync(aineh, advancePayment)).Code);
+            Assert.Equal("recorded", (await payments.RecordAsync(caller, advancePayment)).Code);
+            Assert.Equal("command_already_recorded", (await payments.RecordAsync(caller, advancePayment)).Code);
+
+            fixture.amount = StageRial;
+            fixture.offset = AdvanceRial;
+            fixture.fingerprint = StageFingerprint;
+            var stagePayment = new RecordExecutionPaymentCommand(identity, null, 1, Guid.NewGuid(), Guid.NewGuid());
+            Assert.Equal("stage_performance_approval_required", (await payments.RecordAsync(caller, stagePayment)).Code);
+            return fixture;
+        }
+
+        public async Task VerifyStagePaymentAsync(MoonDbContext db)
+        {
+            var payments = new DirectExecutionPayments(db, this);
+            var payment = new RecordExecutionPaymentCommand(identity, null, 1, Guid.NewGuid(), Guid.NewGuid());
+            fingerprint = AdvanceFingerprint;
+            Assert.Equal("bank_transaction_already_recorded", (await payments.RecordAsync(organizationCaller, payment)).Code);
+            fingerprint = StageFingerprint;
+            amount = StageRial + 1;
+            Assert.Equal("stage_payment_capacity_exceeded", (await payments.RecordAsync(organizationCaller, payment)).Code);
+            amount = StageRial;
+            var recorded = await payments.RecordAsync(organizationCaller, payment);
+            Assert.Equal("recorded", recorded.Code);
+
+            var rows = await db.AuditEvents.AsNoTracking().Where(row => row.Action == DirectExecutionPayments.PaymentAction)
+                .ToListAsync();
+            Assert.Equal(2, rows.Count);
+            var stage = JsonSerializer.Deserialize<RecordedExecutionPayment>(
+                Assert.Single(rows, row => row.Id == recorded.AuditId).AfterJson!)!;
+            Assert.Equal(StageRial, stage.AmountRial);
+            Assert.Equal(AdvanceRial, stage.StageOffsetRial);
+            Assert.NotNull(stage.PerformanceApprovalEventId);
+        }
+
+        public Task<VerifiedAdvanceTerms?> VerifyAdvanceAsync(ClaimsPrincipal caller, AuthorizeAdvanceCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedAdvanceTerms?>(new(
+                command.CommandId, identity, command.TermId, command.StageSequence, command.AmountRial,
+                AdvanceRial, new string('e', 64), "fixture-advance-terms", true));
+
+        public Task<VerifiedExecutionPayment?> VerifyPaymentAsync(ClaimsPrincipal caller, RecordExecutionPaymentCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedExecutionPayment?>(new(
+                command.CommandId, command.EvidenceId, identity, command.AdvanceAuditId, command.StageSequence,
+                startupOrganization, amount, offset, account.AccountRef, account.Id, DateTimeOffset.UtcNow,
+                fingerprint, "fixture-bank-payment", "fixture-bank-reconciliation", caller.FindFirstValue("sub")!));
     }
 
     private sealed class FixtureClosureAdmission : IDirectFundingClosureAdmission
