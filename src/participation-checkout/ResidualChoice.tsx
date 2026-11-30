@@ -1,4 +1,4 @@
-import { useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession } from "../auth/oidc";
 import PublicSiteHeader from "../shared/PublicSiteHeader";
@@ -51,12 +51,40 @@ function ChoiceForm({ projectId }: { projectId: string }) {
   const [busy, setBusy] = useState(false);
   const [recorded, setRecorded] = useState(false);
   const [message, setMessage] = useState("");
+  const [deadline, setDeadline] = useState<string>();
+  const [viewError, setViewError] = useState("");
+  const [viewAttempt, setViewAttempt] = useState(0);
   const sending = useRef(false);
+  const path = `${base}/api/v1/public/projects/${encodeURIComponent(projectId)}/residual-choice`;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setViewError("");
+    async function view() {
+      const session = await getValidSession();
+      if (controller.signal.aborted) return;
+      if (!session) {
+        setViewError("برای مشاهده مهلت انتخاب، با همان شماره موبایل وارد ماه شوید.");
+        return;
+      }
+      const response = await fetch(path + "/view", {
+        method: "POST", cache: "no-store", signal: controller.signal,
+        headers: { Accept: "application/json", Authorization: `Bearer ${session.accessToken}` },
+      });
+      if (!response.ok) throw new Error("view");
+      const result = await response.json() as { decisionDeadlineUtc: string };
+      if (!controller.signal.aborted) setDeadline(result.decisionDeadlineUtc);
+    }
+    void view().catch(() => {
+      if (!controller.signal.aborted) setViewError("اعلان یا سهم این مشارکت برای مشاهده در دسترس نیست.");
+    });
+    return () => controller.abort();
+  }, [path, viewAttempt]);
   const previous = useRef<{ key: string; commandId: string } | null>(null);
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (sending.current || recorded || !kind) return;
+    if (sending.current || recorded || !kind || !deadline) return;
     const destinationId = kind === "TRANSFER" ? destinationProjectId(destination) : null;
     if (kind === "TRANSFER" && (!destinationId || destinationId === projectId.toLowerCase())) {
       setMessage("نشانی یا شناسه یک پروژه مقصد دیگر را وارد کنید.");
@@ -105,7 +133,12 @@ function ChoiceForm({ projectId }: { projectId: string }) {
   }
 
   return <form onSubmit={submit}>
-    {!recorded && <fieldset disabled={busy}>
+    {deadline && <p>مهلت انتخاب <time dateTime={deadline}>
+      {new Date(deadline).toLocaleString("fa-IR", { timeZone: "Asia/Tehran" })}
+    </time></p>}
+    {viewError && <p role="alert">{viewError} <button type="button" onClick={() => setViewAttempt(value => value + 1)}>تلاش مجدد</button></p>}
+    {!deadline && !viewError && <p role="status">در حال دریافت مهلت انتخاب…</p>}
+    {!recorded && deadline && <fieldset disabled={busy}>
       <legend>با سهم باقی‌مانده چه کنیم؟</legend>
       <label><input type="radio" name="residual-choice" required checked={kind === "RETURN"}
         onChange={() => setKind("RETURN")} /> استرداد سهم</label>
