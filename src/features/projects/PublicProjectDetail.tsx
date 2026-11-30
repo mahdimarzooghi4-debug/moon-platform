@@ -38,5 +38,6 @@ function PublishedStoppage({ projectId }: { projectId: string }) {
     <h2>اعلام توقف پروژه</h2>
     <time dateTime={notice.publishedAtUtc}>{new Date(notice.publishedAtUtc).toLocaleDateString("fa-IR")}</time>
     <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notice.text}</p>
+    <a href={`/projects/${encodeURIComponent(projectId)}/residual-choice`}>تعیین تکلیف مانده مشارکت</a>
   </section>;
 }
