@@ -29,10 +29,11 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding, bool shortfall)
+    [InlineData(false, false, false)]
+    [InlineData(true, false, false)]
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding, bool shortfall, bool stopped)
     {
         await using var db=Db();
         var owner=new Organization{Name="Startup fixture",Type="startup"};
@@ -57,11 +58,18 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             ["3"]=new(){["بودجه کل پروژه (تومان)"]=[budgetToman],["شرایط پیش‌پرداخت پروژه"]=[advance]}
         }});
         var version=new ProjectVersion{ProjectId=project.Id,VersionNumber=1,Title="Fixture",CreatedBySubject=author.ExternalSubject,
-            ProposalDataJson=PlanJson(shortfall ? "30000" : "20000", verifiedFunding && !shortfall ? "5000 تومان پس از مجوز خانه خلاق" : "ندارد"),FundingTargetMinor=shortfall ? 300_000 : 200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
+            ProposalDataJson=PlanJson(shortfall ? "30000" : "20000", verifiedFunding && !shortfall && !stopped ? "5000 تومان پس از مجوز خانه خلاق" : "ندارد"),FundingTargetMinor=shortfall ? 300_000 : 200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
         db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
         var digest=ProjectPlanFingerprint.Compute(version);
         var identity=new ReportIdentity(project.Id,version.Id,digest,1);
-        var closure = verifiedFunding ? await RecordVerifiedFundingAsync(db, project, version, reviewer, shortfall) : null;
+        var closure = verifiedFunding ? await RecordVerifiedFundingAsync(db, project, version, reviewer, shortfall, stopped) : null;
+        if (stopped)
+        {
+            Assert.NotNull(closure);
+            await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
+            await VerifyStoppedResidualReturnAsync(db, project, version, reviewer, closure);
+            return;
+        }
         if (shortfall)
         {
             Assert.NotNull(closure);
@@ -464,10 +472,109 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             await paymentAdmission.VerifyFinancialSettlementAsync(db);
     }
 
+    private static async Task VerifyStoppedResidualReturnAsync(MoonDbContext db, Project project, ProjectVersion version,
+        AppUser reviewer, DirectFundingClosureResult closure)
+    {
+        var funding = Assert.IsType<DirectFundingClosureRecord>(closure.Closure);
+        var authority = FinanceCaller(reviewer, SystemRoles.ProductOwner);
+        var organizationUser = await db.Users.AsNoTracking().SingleAsync(row => row.ExternalSubject == "fixture-receipt-verifier");
+        var organization = FinanceCaller(organizationUser, SystemRoles.Supervisor);
+        var stop = await new ProjectStoppageCommands(db, new FixtureStoppageAdmission(funding.OrganizationId))
+            .ExecuteAsync(authority, new(project.Id, version.Id, funding.PlanDigest, funding.AssociationId, "Fixture stoppage", Guid.NewGuid()));
+        Assert.Equal("applied", stop.Code);
+        var stopId = Assert.IsType<Guid>(stop.StopAuditId);
+
+        var evidence = new FixtureResidualAdmission();
+        var reconcile = new DirectStoppedResidual(db, evidence);
+        var command = new ResidualReconciliationCommand(project.Id, funding.OrganizationId, stopId, Guid.NewGuid());
+        Assert.Equal("residual_organization_authority_required", (await reconcile.RecordAsync(authority, command)).Code);
+        Assert.Equal("residual_evidence_unverified", (await reconcile.RecordAsync(organization, command)).Code);
+        evidence.ObligationsResolved = true;
+        var residual = await reconcile.RecordAsync(organization, command);
+        Assert.Equal("reconciled", residual.Code);
+        var reconciliationId = Assert.IsType<Guid>(residual.AuditId);
+        var record = Assert.IsType<RecordedResidualReconciliation>(residual.Record);
+        Assert.Equal(200_000L, record.ReceivedRial);
+        Assert.Equal(80_000L, record.DistributableRial);
+        Assert.Equal(2, record.Shares.Count);
+        Assert.All(record.Shares, share => Assert.Equal(40_000L, share.WholeRial));
+        Assert.Equal(reconciliationId, (await reconcile.RecordAsync(organization, command)).AuditId);
+
+        var receipt = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(row =>
+            row.ProjectId == project.Id && row.TransactionFingerprint == new string('a', 64));
+        var contributorRef = $"INDIVIDUAL:{receipt.ContributorRef:D}";
+        var contributor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "fixture-residual-contributor")], "fixture"));
+        var choices = new DirectResidualChoices(db, new FixtureResidualChoiceAdmission(contributorRef), TimeProvider.System);
+        var instruction = await choices.RecordAsync(contributor, new(Guid.NewGuid(), project.Id, funding.OrganizationId,
+            stopId, reconciliationId, ResidualInstructionKinds.Return, null));
+        Assert.Equal("recorded", instruction.Code);
+        Assert.False(await db.AuditEvents.AnyAsync(row => row.Action == DirectResidualDisposition.ReturnAction));
+
+        var returnEvidence = new FixtureResidualReturnAdmission(contributorRef, receipt);
+        var disposition = new DirectResidualDisposition(db, returnEvidence, TimeProvider.System);
+        var refund = new RecordResidualDispositionCommand(Guid.NewGuid(), project.Id, funding.OrganizationId,
+            stopId, reconciliationId, Assert.IsType<Guid>(instruction.AuditId), null, null, null, Guid.NewGuid());
+        Assert.Equal("residual_disposition_evidence_unverified", (await disposition.RecordAsync(organization, refund)).Code);
+        returnEvidence.Reconciled = true;
+        var recorded = await disposition.RecordAsync(organization, refund);
+        Assert.Equal("recorded", recorded.Code);
+        Assert.Equal(recorded.AuditId, (await disposition.RecordAsync(organization, refund)).AuditId);
+        Assert.Equal("residual_disposition_already_recorded",
+            (await disposition.RecordAsync(organization, refund with { CommandId = Guid.NewGuid() })).Code);
+        var row = await db.AuditEvents.AsNoTracking().SingleAsync(item => item.Action == DirectResidualDisposition.ReturnAction);
+        var returned = JsonSerializer.Deserialize<RecordedResidualDisposition>(row.AfterJson!)!;
+        Assert.Equal(40_000L, returned.AmountRial);
+        Assert.Equal(contributorRef, returned.Share.ContributorRef);
+    }
+
+    private sealed class FixtureStoppageAdmission(Guid organizationId) : IProjectStoppageAdmission
+    {
+        public Task<VerifiedStoppageProof?> VerifyAsync(ClaimsPrincipal caller, StopProjectCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedStoppageProof?>(new(
+            caller.FindFirstValue("sub")!, command.ExpectedVersionId, command.ExpectedPlanDigest, command.ExpectedAssociationId,
+            organizationId, "fixture-stop-evidence", Guid.NewGuid(), new string('f', 64)));
+    }
+
+    private sealed class FixtureResidualAdmission : IStoppedResidualAdmission
+    {
+        public bool ObligationsResolved { get; set; }
+
+        public Task<VerifiedResidualReconciliation?> VerifyAsync(ClaimsPrincipal caller, ResidualReconciliationCommand command,
+            ResidualFinancialBaseline baseline, MoonDbContext db, CancellationToken ct) =>
+            Task.FromResult<VerifiedResidualReconciliation?>(new(command.CommandId, command.ProjectId, command.OrganizationId,
+                command.StopAuditId, baseline.HistoryDigest, baseline.ReceivedRial, 80_000, true, ObligationsResolved,
+                caller.FindFirstValue("sub")!, "fixture-residual-reconciliation"));
+    }
+
+    private sealed class FixtureResidualChoiceAdmission(string contributorRef) : IResidualChoiceAdmission
+    {
+        private readonly DateTimeOffset deadline = DateTimeOffset.UtcNow.AddDays(5);
+
+        public Task<VerifiedResidualChoice?> VerifyAsync(ClaimsPrincipal caller, ResidualChoiceCommand command,
+            CancellationToken ct) => Task.FromResult<VerifiedResidualChoice?>(new(
+                command, caller.FindFirstValue("sub")!, contributorRef, "fixture-notification", deadline));
+
+        public Task<bool> IsDestinationEligibleAsync(Guid projectId, MoonDbContext db, CancellationToken ct) =>
+            Task.FromResult(false);
+    }
+
+    private sealed class FixtureResidualReturnAdmission(string contributorRef, DirectFundingReceipt receipt)
+        : IResidualDispositionAdmission
+    {
+        public bool Reconciled { get; set; }
+
+        public Task<VerifiedResidualDisposition?> VerifyAsync(ClaimsPrincipal caller, RecordResidualDispositionCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedResidualDisposition?>(Reconciled
+                ? new(command, caller.FindFirstValue("sub")!, contributorRef, 40_000, receipt.AccountRef,
+                    receipt.AccountVerificationEventId, DateTimeOffset.UtcNow, new string('e', 64), null,
+                    "fixture-bank-return", "fixture-return-reconciliation")
+                : null);
+    }
+
     private const string FixtureMobile = "09000000000";
 
     private static async Task<DirectFundingClosureResult> RecordVerifiedFundingAsync(
-        MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer, bool shortfall)
+        MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer, bool shortfall, bool stopped)
     {
         await db.Entry(project).ReloadAsync();
         var recipient = new Organization { Name = "Receipt fixture", Type = "supervisor" };
@@ -514,9 +621,11 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var contributor = Guid.NewGuid();
         foreach (var fingerprint in new[] { new string('a', 64), new string('b', 64) })
         {
+            if (stopped) contributor = Guid.NewGuid();
             var command = new ReserveContributionCommand(Guid.NewGuid(), project.Id, version.Id,
                 association.AssociationId, accountVerification.Id, 100_000);
-            var contact = new RegisteredIndividualContact(project.Id, contributor, FixtureMobile, "test-contact");
+            var mobile = stopped && fingerprint[0] == 'b' ? "09000000001" : FixtureMobile;
+            var contact = new RegisteredIndividualContact(project.Id, contributor, mobile, "test-contact");
             var admission = new FixtureContributionAdmission(new(command.CommandId, project.Id, version.Id,
                 association.AssociationId, accountVerification.Id, contributor, "INDIVIDUAL", command.AmountRial,
                 project.PublishedAtUtc!.Value, project.PublishedAtUtc.Value.AddDays(30), true, true, "test-reservation", contact));
