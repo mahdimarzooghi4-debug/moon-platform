@@ -491,8 +491,34 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal("residual_organization_authority_required", (await reconcile.RecordAsync(authority, command)).Code);
         Assert.Equal("residual_evidence_unverified", (await reconcile.RecordAsync(organization, command)).Code);
         evidence.ObligationsResolved = true;
+        using var unconfigured = new ServiceCollection().BuildServiceProvider();
+        await using var services = new ServiceCollection().AddSingleton<IStoppedResidualAdmission>(evidence).BuildServiceProvider();
+        Microsoft.AspNetCore.Http.DefaultHttpContext Context(IServiceProvider provider) => new() { RequestServices = provider };
+        async Task<OrganizationStoppedEntry> StoppedStatus(IServiceProvider provider)
+        {
+            var page = await OrganizationProjectActivityEndpoints.ListStoppedAsync(funding.OrganizationId, 1,
+                organization, Context(provider), db, default);
+            var result = Assert.IsType<OrganizationActivityPage<OrganizationStoppedEntry>>(
+                Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(page).Value);
+            return Assert.Single(result.Items, item => item.ProjectId == project.Id);
+        }
+
+        Assert.False((await StoppedStatus(unconfigured)).CanReconcile);
+        Assert.True((await StoppedStatus(services)).CanReconcile);
+        async Task<Microsoft.AspNetCore.Http.IResult> ReconcilePanel(IServiceProvider provider) =>
+            await OrganizationProjectActivityEndpoints.ReconcileStoppedAsync(funding.OrganizationId, project.Id,
+                new(command.CommandId), organization, Context(provider), db, default);
+        Assert.Equal(503, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
+            await ReconcilePanel(unconfigured)).StatusCode);
+
+        var response = await ReconcilePanel(services);
+        Assert.Equal(200, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(response).StatusCode);
+        var panelRow = await StoppedStatus(services);
+        Assert.Equal("reconciled", panelRow.ReconciliationStatus);
+        Assert.False(panelRow.CanReconcile);
+        Assert.Equal(2, panelRow.ShareCount);
         var residual = await reconcile.RecordAsync(organization, command);
-        Assert.Equal("reconciled", residual.Code);
+        Assert.Equal("already_reconciled", residual.Code);
         var reconciliationId = Assert.IsType<Guid>(residual.AuditId);
         var record = Assert.IsType<RecordedResidualReconciliation>(residual.Record);
         Assert.Equal(200_000L, record.ReceivedRial);
