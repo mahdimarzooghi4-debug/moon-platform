@@ -22,6 +22,8 @@ public static class PublicContributionEndpoints
         endpoints.MapPost("/api/v1/public/projects/{projectId:guid}/contribution-checkout", BeginAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/contribution-checkout/{reservationId:guid}",
             DirectGatewayCheckoutStatusEndpoint.ReadAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/public/projects/{projectId:guid}/residual-choice/view", ResidualChoiceEndpoint.ViewAsync)
+            .RequireAuthorization();
         endpoints.MapPost("/api/v1/public/projects/{projectId:guid}/residual-choice", ResidualChoiceEndpoint.RecordAsync)
             .RequireAuthorization();
     }
