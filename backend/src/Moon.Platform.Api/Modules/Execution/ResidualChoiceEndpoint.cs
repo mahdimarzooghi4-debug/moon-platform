@@ -43,7 +43,7 @@ public static class ResidualChoiceEndpoint
             command = new(input.CommandId, projectId, organizationId, stops[0], reconciliationId, input.Kind, input.DestinationProjectId);
         }
 
-        var clock = context.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
+        var clock = context.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
         var result = await new DirectResidualChoices(db, providers[0], clock).RecordAsync(caller, command, ct);
         return result.Code switch
         {
