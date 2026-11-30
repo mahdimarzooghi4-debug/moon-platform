@@ -446,15 +446,34 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 association.AssociationId, accountVerification.Id, contributor, "INDIVIDUAL", command.AmountRial,
                 project.PublishedAtUtc!.Value, project.PublishedAtUtc.Value.AddDays(30), true, true, "test-reservation", contact));
             var gateway = new FixtureCheckoutGateway(fingerprint);
-            var checkout = new DirectGatewayCheckout(db, admission, gateway);
+            await using var services = new ServiceCollection()
+                .AddSingleton<IContributionReservationAdmission>(admission)
+                .AddSingleton<IDirectGatewayOrderCreator>(gateway)
+                .BuildServiceProvider();
+            using var unconfigured = new ServiceCollection().BuildServiceProvider();
+            var input = new BeginContributionCheckout(command.CommandId, "100000");
+            var unavailable = await PublicContributionEndpoints.BeginAsync(project.Id, input, organizationCaller,
+                new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = unconfigured }, db, default);
+            Assert.Equal(503, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(unavailable).StatusCode);
+            Assert.Empty(gateway.Requests);
 
-            var pending = await checkout.CreateAsync(organizationCaller, command);
+            async Task<DirectGatewayCheckoutResult> Checkout(BeginContributionCheckout request, int status)
+            {
+                var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+                var result = await PublicContributionEndpoints.BeginAsync(project.Id, request, organizationCaller, context, db, default);
+                Assert.Equal(status, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(result).StatusCode);
+                Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+                return Assert.IsType<DirectGatewayCheckoutResult>(
+                    Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
+            }
+
+            var pending = await Checkout(input, 202);
             Assert.Equal("gateway_order_pending", pending.Code);
             Assert.Null(pending.RedirectUri);
             var reservation = await db.DirectContributionReservations.AsNoTracking().SingleAsync(row => row.Id == command.CommandId);
             gateway.ReceivedAtUtc = reservation.ReservedAtUtc;
 
-            var ready = await checkout.CreateAsync(organizationCaller, command);
+            var ready = await Checkout(input, 200);
             Assert.Equal("checkout_ready", ready.Code);
             Assert.Equal(gateway.ExpectedRedirect, ready.RedirectUri);
             Assert.Equal(command.CommandId, ready.ReservationId);
@@ -464,7 +483,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(account, gateway.Requests[1].AccountRef);
             Assert.Equal($"moon-reservation:{command.CommandId:N}", gateway.Requests[1].IdempotencyKey);
 
-            var wrongRedirect = await checkout.CreateAsync(organizationCaller, command with { AmountRial = 150_000 });
+            var wrongRedirect = await Checkout(input with { AmountRial = "150000" }, 409);
             Assert.Null(wrongRedirect.RedirectUri);
             Assert.Equal(2, gateway.Requests.Count);
             var recording = new DirectFundingReceiptCommands(db, new DirectGatewayReceiptAdmission(gateway));
@@ -480,7 +499,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             var resolution = await new DirectContributionReservationCommands(db, admission).ResolveAsync(organizationCaller,
                 new(Guid.NewGuid(), reservation.Id, recipient.Id, recorded.ReceiptId));
             Assert.Equal("resolved", resolution.Code);
-            Assert.Null((await checkout.CreateAsync(organizationCaller, command)).RedirectUri);
+            Assert.Null((await Checkout(input, 409)).RedirectUri);
         }
         Assert.Equal(2, await db.DirectFundingReceipts.CountAsync());
         var closure = await new DirectFundingClosure(db, new FixtureClosureAdmission()).CloseAsync(project.Id);
