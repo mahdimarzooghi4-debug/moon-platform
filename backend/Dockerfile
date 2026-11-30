@@ -15,6 +15,8 @@ COPY --from=build /app/publish .
 
 ENV ASPNETCORE_URLS=http://+:8080
 EXPOSE 8080
+RUN install -d -o app -g app -m 0700 /var/lib/moon/reports \
+    && install -o app -g app -m 0600 /dev/null /var/lib/moon/reports/.volume-initialized
 USER app
 
 ENTRYPOINT ["dotnet", "Moon.Platform.Api.dll"]
