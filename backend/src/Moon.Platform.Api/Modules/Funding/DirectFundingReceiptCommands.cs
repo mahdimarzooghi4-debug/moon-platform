@@ -13,7 +13,7 @@ public sealed record RecordDirectReceiptCommand(Guid ProjectId,Guid Organization
 public sealed record VerifiedDirectReceipt(Guid EvidenceId,Guid ProjectId,Guid OrganizationId,Guid ProjectVersionId,
     Guid AssociationId,Guid AccountRef,Guid AccountVerificationEventId,Guid ContributorRef,string ContributorKind,
     long AmountRial,DateTimeOffset ReceivedAtUtc,string TransactionFingerprint,string EvidenceRef,
-    string ReconciliationEvidenceRef,string ActorSubject,RegisteredIndividualContact? IndividualContact=null,Guid? IndividualReservationId=null);
+    string ReconciliationEvidenceRef,string ActorSubject,RegisteredIndividualContact? IndividualContact=null,Guid? IndividualReservationId=null, Guid? GatewayReservationId=null);
 public sealed record RecordDirectReceiptResult(string Code,Guid? ReceiptId=null);
 
 // Must resolve authoritative bank evidence and reconciliation, actual contributor
@@ -114,6 +114,25 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
             EvidenceRef=proof.EvidenceRef,ReconciliationEvidenceRef=proof.ReconciliationEvidenceRef,
             ActorSubject=actor,CommandId=cmd.CommandId,RecordedAtUtc=DateTimeOffset.UtcNow
         };
+        if (proof.GatewayReservationId is Guid gatewayReservationId)
+        {
+            var reservation = await db.DirectContributionReservations.AsNoTracking()
+                .SingleOrDefaultAsync(row => row.Id == gatewayReservationId, ct);
+            if (reservation is null || proof.EvidenceId != reservation.Id || reservation.ProjectId != receipt.ProjectId
+                || reservation.ProjectVersionId != receipt.ProjectVersionId || reservation.AssociationId != receipt.AssociationId
+                || reservation.OrganizationId != receipt.OrganizationId || reservation.AccountRef != receipt.AccountRef
+                || reservation.AccountVerificationEventId != receipt.AccountVerificationEventId
+                || reservation.ContributorKind != receipt.ContributorKind || reservation.ContributorRef != receipt.ContributorRef
+                || reservation.AmountRial != receipt.AmountRial || receipt.ReceivedAtUtc < reservation.ReservedAtUtc
+                || await DirectGatewayOrderStore.ReadAsync(db, reservation, ct) is null)
+                return new("gateway_reservation_mismatch");
+
+            await db.Database.ExecuteSqlInterpolatedAsync(
+                $"SELECT pg_advisory_xact_lock(hashtextextended({"moon.direct-resolution-command:" + cmd.CommandId.ToString("D")},0))", ct);
+            if (await db.DirectReservationResolutions.AsNoTracking().AnyAsync(row =>
+                row.ReservationId == reservation.Id || row.CommandId == cmd.CommandId, ct))
+                return new("reservation_already_resolved");
+        }
         // Never round actual receipts or discard an actual excess. Initiation
         // denomination/capacity gates are separate. Corrections/refunds require
         // a separate approved append-only workflow.
@@ -134,6 +153,23 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
             await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor, CompanyReceiptEndpoints.AttributionAction,
                 "direct_receipt", receipt.Id.ToString("D"), cmd.CommandId.ToString("D"),
                 OrganizationId: companyId.ToString("D"), ProjectId: key, AfterJson: JsonSerializer.Serialize(attribution)), ct);
+        }
+        if (proof.GatewayReservationId is Guid resolvedReservation)
+        {
+            db.DirectReservationResolutions.Add(new DirectReservationResolution
+            {
+                ReservationId = resolvedReservation,
+                CommandId = cmd.CommandId,
+                ReceiptId = receipt.Id,
+                EvidenceRef = proof.ReconciliationEvidenceRef,
+                ActorSubject = actor,
+                ResolvedAtUtc = DateTimeOffset.UtcNow
+            });
+            await db.SaveChangesAsync(ct);
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor, "funding.direct_reservation.resolved",
+                "direct_reservation", resolvedReservation.ToString("D"), cmd.CommandId.ToString("D"),
+                OrganizationId: cmd.OrganizationId.ToString("D"), ProjectId: key,
+                AfterJson: JsonSerializer.Serialize(new { ReceiptId = receipt.Id, NoPaymentConclusivelyEstablished = false })), ct);
         }
         await tx.CommitAsync(ct);
         return new("recorded",receipt.Id);
