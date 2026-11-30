@@ -449,6 +449,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             await using var services = new ServiceCollection()
                 .AddSingleton<IContributionReservationAdmission>(admission)
                 .AddSingleton<IDirectGatewayOrderCreator>(gateway)
+                .AddSingleton<IDirectCheckoutStatusAccess>(new FixtureStatusAccess(contributor, verifier.ExternalSubject))
                 .BuildServiceProvider();
             using var unconfigured = new ServiceCollection().BuildServiceProvider();
             var input = new BeginContributionCheckout(command.CommandId, "100000");
@@ -467,11 +468,22 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                     Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
             }
 
+            async Task<Microsoft.AspNetCore.Http.IResult> Status(ClaimsPrincipal caller) =>
+                await DirectGatewayCheckoutStatusEndpoint.ReadAsync(project.Id, command.CommandId, caller,
+                    new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services }, db, default);
+
+            async Task<DirectGatewayCheckoutStatus> AuthorizedStatus() =>
+                Assert.IsType<DirectGatewayCheckoutStatus>(
+                    Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(await Status(organizationCaller)).Value);
+
             var pending = await Checkout(input, 202);
             Assert.Equal("gateway_order_pending", pending.Code);
             Assert.Null(pending.RedirectUri);
             var reservation = await db.DirectContributionReservations.AsNoTracking().SingleAsync(row => row.Id == command.CommandId);
             gateway.ReceivedAtUtc = reservation.ReservedAtUtc;
+            Assert.Equal("payment_pending", (await AuthorizedStatus()).Code);
+            Assert.Equal(404, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
+                await Status(FinanceCaller(moonAdmin, SystemRoles.SystemAdmin))).StatusCode);
 
             var ready = await Checkout(input, 200);
             Assert.Equal("checkout_ready", ready.Code);
@@ -499,6 +511,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             var resolution = await new DirectContributionReservationCommands(db, admission).ResolveAsync(organizationCaller,
                 new(Guid.NewGuid(), reservation.Id, recipient.Id, recorded.ReceiptId));
             Assert.Equal("resolved", resolution.Code);
+            Assert.Equal(new DirectGatewayCheckoutStatus("receipt_recorded", recorded.ReceiptId), await AuthorizedStatus());
             Assert.Null((await Checkout(input, 409)).RedirectUri);
         }
         Assert.Equal(2, await db.DirectFundingReceipts.CountAsync());
@@ -608,6 +621,13 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedReservationResolution?>(
             new(command.CommandId, command.ReservationId, command.ReceiptId,
                 caller.FindFirstValue("sub")!, "test-resolution", false));
+    }
+
+    private sealed class FixtureStatusAccess(Guid contributor, string subject) : IDirectCheckoutStatusAccess
+    {
+        public Task<bool> CanReadAsync(ClaimsPrincipal caller, DirectContributionReservation reservation,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult(
+            reservation.ContributorRef == contributor && caller.FindFirstValue("sub") == subject);
     }
 
     private sealed class FixtureCheckoutGateway(string fingerprint) : IDirectGatewayOrderCreator, IDirectGatewayReceiptSource
