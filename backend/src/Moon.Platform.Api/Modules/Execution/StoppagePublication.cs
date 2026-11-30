@@ -30,15 +30,38 @@ public sealed class StoppagePublication(MoonDbContext db, IReportArtifactStore s
         if (notice is null || notice.Request.Id != requestId) return new("stoppage_publication_unverified");
 
         var completions = await CompletionsAsync(projectId, ct);
-        if (completions.Count != 0)
-            return new(completions.Count == 1 && Matches(completions[0], notice)
-                ? "already_published" : "stoppage_publication_unverified");
+        if (completions.Count != 0 && (completions.Count != 1 || !Matches(completions[0], notice)))
+            return new("stoppage_publication_unverified");
 
-        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(Actor, CompletedAction, "project",
-            request.SubjectId, request.CorrelationId, request.OrganizationId, request.ProjectId,
-            AfterJson: JsonSerializer.Serialize(notice.Approval)), ct);
+        if (completions.Count == 0)
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(Actor, CompletedAction, "project",
+                request.SubjectId, request.CorrelationId, request.OrganizationId, request.ProjectId,
+                AfterJson: JsonSerializer.Serialize(notice.Approval)), ct);
+
+        var receivingOrganization = await db.ProjectReceivingOrganizations.AsNoTracking()
+            .Where(row => row.ProjectId == projectId).Select(row => (Guid?)row.RegisteredOrganizationId).SingleOrDefaultAsync(ct);
+        if (receivingOrganization is Guid organizationId)
+        {
+            var residual = await DirectStoppedResidual.ReadCurrentAsync(db, projectId, organizationId, notice.Approval.StopAuditId, ct);
+            if (residual.Code == "already_reconciled" && residual.AuditId is Guid reconciliationId && residual.Record is { } record)
+                await DirectStoppedResidual.EnqueuePublishedChoiceSmsAsync(db, record, reconciliationId, ct);
+        }
         await tx.CommitAsync(ct);
-        return new("published");
+        return new(completions.Count == 0 ? "published" : "already_published");
+    }
+
+    internal static async Task<bool> HasRecordedPublicationAsync(MoonDbContext db, Guid projectId, Guid stopId, CancellationToken ct)
+    {
+        var key = projectId.ToString("D");
+        var rows = await db.AuditEvents.AsNoTracking().Where(row => row.ProjectId == key
+            && (row.Action == RequestedAction || row.Action == CompletedAction)).Take(3).ToListAsync(ct);
+        if (rows.Count != 2) return false;
+        var requests = rows.Where(row => row.Action == RequestedAction).ToArray();
+        var completions = rows.Where(row => row.Action == CompletedAction).ToArray();
+        if (requests.Length != 1 || completions.Length != 1
+            || ReadApproval(requests[0].AfterJson) is not { } approval || approval.StopAuditId != stopId)
+            return false;
+        return Matches(completions[0], new(requests[0], approval, ""));
     }
 
     public async Task<PublishedStoppageNotice?> ReadPublicAsync(Guid projectId, CancellationToken ct = default)
