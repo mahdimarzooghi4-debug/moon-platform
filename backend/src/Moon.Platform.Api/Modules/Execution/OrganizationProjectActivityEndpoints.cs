@@ -9,7 +9,8 @@ using Moon.Platform.Api.Modules.Projects;
 
 namespace Moon.Platform.Api.Modules.Execution;
 
-public sealed record OrganizationProjectEntry(Guid ProjectId, string Title, string Status, DateTimeOffset AssignedAtUtc);
+public sealed record OrganizationProjectEntry(Guid ProjectId, string Title, string Status, DateTimeOffset AssignedAtUtc, bool CanRecordPayout = false);
+public sealed record SubmitOrganizationPayout(Guid EvidenceId, Guid CommandId, Guid? AdvanceAuditId, int? StageSequence);
 public sealed record OrganizationPayoutEntry(Guid AuditId, Guid ProjectId, string Title, string AmountRial,
     DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence, string CorrectionStatus = "none", bool CanRequestCorrection = false);
 public sealed record OrganizationStoppedEntry(Guid ProjectId, string Title, DateTimeOffset StoppedAtUtc,
@@ -27,6 +28,7 @@ public static class OrganizationProjectActivityEndpoints
     {
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects", ListProjectsAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/payouts", ListPayoutsAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/projects/{projectId:guid}/payouts", RecordPayoutAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/stopped-projects", ListStoppedAsync).RequireAuthorization();
     }
 
@@ -39,9 +41,10 @@ public static class OrganizationProjectActivityEndpoints
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         var auth = new ScopedCapabilityService(db);
         var scope = PrincipalDesignationHistory.OrganizationScope(organizationId);
-        if (!(await auth.AuthorizeAsync(caller, scope, organizationId, "finance.receipt.verify", ct)).Allowed
-            && !(await auth.AuthorizeAsync(caller, scope, organizationId, "finance.payout.record", ct)).Allowed)
+        var payoutAuthority = await auth.AuthorizeAsync(caller, scope, organizationId, "finance.payout.record", ct);
+        if (!payoutAuthority.Allowed && !(await auth.AuthorizeAsync(caller, scope, organizationId, "finance.receipt.verify", ct)).Allowed)
             return Results.Forbid();
+        var payoutEnabled = payoutAuthority.Allowed && PaymentAdmission(context) is not null;
 
         var projects = await (
             from assignment in db.ProjectReceivingOrganizations.AsNoTracking()
@@ -68,9 +71,46 @@ public static class OrganizationProjectActivityEndpoints
             var status = actions.Contains(Stopped) ? "stopped"
                 : actions.Contains(OperationallyClosed) ? "operationally_closed"
                 : actions.Contains(Started) ? "started" : project.Status;
-            return new OrganizationProjectEntry(project.Id, project.Title, status, project.SelectedAtUtc);
+            return new OrganizationProjectEntry(project.Id, project.Title, status, project.SelectedAtUtc, payoutEnabled && status == "started");
         }).ToArray();
         return Results.Ok(new OrganizationActivityPage<OrganizationProjectEntry>(items, projects.Count > PageSize));
+    }
+
+    public static async Task<IResult> RecordPayoutAsync(Guid organizationId, Guid projectId, SubmitOrganizationPayout input,
+        ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        ExecutionPaymentIdentity? identity;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            var auth = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+                PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.payout.record", ct);
+            if (!auth.Allowed) return Results.Forbid();
+            if (!await db.ProjectReceivingOrganizations.AsNoTracking().AnyAsync(row =>
+                row.ProjectId == projectId && row.RegisteredOrganizationId == organizationId, ct))
+                return Results.NotFound();
+            identity = await ExecutionStartIdentity.ReadAsync(db, projectId, organizationId, ct);
+        }
+        if (identity is null) return Results.Conflict(new ExecutionPaymentResult("execution_baseline_unverified"));
+        var admission = PaymentAdmission(context);
+        if (admission is null)
+            return Results.Json(new ExecutionPaymentResult("payout_evidence_source_unavailable"), statusCode: 503);
+
+        var result = await new DirectExecutionPayments(db, admission).RecordAsync(caller,
+            new(identity, input.AdvanceAuditId, input.StageSequence, input.EvidenceId, input.CommandId), ct);
+        return result.Code switch
+        {
+            "recorded" => Results.Ok(result),
+            "invalid_payment_command" => Results.BadRequest(result),
+            "payout_authority_required" => Results.Forbid(),
+            _ => Results.Conflict(result)
+        };
+    }
+
+    private static IExecutionPaymentAdmission? PaymentAdmission(HttpContext context)
+    {
+        var providers = context.RequestServices?.GetServices<IExecutionPaymentAdmission>().Take(2).ToArray();
+        return providers is { Length: 1 } ? providers[0] : null;
     }
 
     public static async Task<IResult> ListPayoutsAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
