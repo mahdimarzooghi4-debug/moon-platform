@@ -57,7 +57,7 @@ export function syncIdentity(session: AuthSession) {
 }
 
 export function getCurrentIdentity(session: AuthSession) {
-  return identityRequest("/api/v1/me", session);
+  return identityRequest("/api/v1/me", session, { cache: "no-store" });
 }
 
 const GLOBAL_PANEL_ROLES = new Set([

@@ -10,6 +10,7 @@ import {
   submitStartupProject,
 } from "../projects/api";
 import type { ProjectDraftInput } from "../projects/api";
+import { ApiError } from "../../../lib/api/client";
 import "../index.css";
 import "./index.css";
 
@@ -59,11 +60,11 @@ function ProjectStepper({ activeStep, onNavigate }: { activeStep: number; onNavi
   );
 }
 
-function Field({ label, placeholder }: { label: string; placeholder: string }) {
+function Field({ label, placeholder, displayLabel }: { label: string; placeholder: string; displayLabel?: string }) {
   return (
     <label className="startup-create-field">
-      <span>{label}</span>
-      <input type="text" name={label} placeholder={placeholder} />
+      <span>{displayLabel ?? label}</span>
+      <input type="text" name={label} placeholder={placeholder} inputMode={displayLabel ? "numeric" : undefined} />
     </label>
   );
 }
@@ -113,7 +114,7 @@ function StepOne() {
       <div className="startup-create-card-heading">
         <div>
           <h2>اطلاعات پایه پروژه</h2>
-          <p>مرحله اول از تدوین پروژه؛ اطلاعات مسئله، جامعه هدف و موقعیت اجرای پروژه را مشخص کنید.</p>
+          <p>طرح کامل و هماهنگ‌شده با آینه را ثبت کنید؛ این فرم محل طراحی یا مذاکره طرح نیست.</p>
         </div>
         <span className="startup-create-stage-badge">مرحله ۱ از ۴</span>
       </div>
@@ -193,20 +194,28 @@ function StepTwo() {
 
       <div className="startup-create-section-title">
         <h3>برنامه زمان‌بندی پروژه</h3>
-        <p>پروژه را به فازهای اجرایی با تاریخ شروع و پایان مشخص تقسیم کنید.</p>
+        <p>فازهای طرح، زمان‌بندی پیشنهادی، خروجی و شرایط پرداخت هر فاز را ثبت کنید.</p>
       </div>
 
       <div className="startup-create-phase-grid">
         <Field label="عنوان فاز" placeholder="عنوان فاز اجرایی" />
-        <Field label="تاریخ شروع" placeholder="۱۴۰۵/۰۷/۰۱" />
-        <Field label="تاریخ پایان" placeholder="۱۴۰۵/۰۸/۳۰" />
+        <Field label="تاریخ شروع" displayLabel="روز شروع فاز از آغاز رسمی پروژه" placeholder="عدد روز؛ مثلاً ۱" />
+        <Field label="تاریخ پایان" displayLabel="روز پایان فاز از آغاز رسمی پروژه" placeholder="عدد روز؛ مثلاً ۳۰" />
+        <Field label="خروجی قابل تحویل فاز" placeholder="تعهد قابل تحویل این فاز" />
+        <Field label="شاخص فاز" placeholder="شاخص قابل سنجش فاز" />
+        <Field label="هدف و واحد شاخص فاز" placeholder="هدف و واحد اندازه‌گیری" />
+        <Field label="روش سنجش فاز" placeholder="روش سنجش تعهد" />
+        <Field label="شواهد و مستندات موردنیاز فاز" placeholder="مستندات مشخص برای اثبات خروجی و شاخص همین فاز" />
+        <Field label="بودجه فاز (تومان)" placeholder="بودجه پیشنهادی" />
+        <Field label="پرداخت فاز (تومان)" placeholder="مبلغ پرداخت طبق طرح" />
+        <Field label="زمان و شرایط پرداخت فاز" placeholder="زمان و شروط پرداخت پیشنهادی" />
         <div className="startup-create-phase-number">فاز ۱</div>
       </div>
 
       <button className="startup-create-outline-action" type="button">افزودن فاز</button>
 
       <div className="startup-create-notice startup-create-notice-compact">
-        <span>هر فاز باید زمان شروع و پایان مشخص داشته باشد و با راهکار اجرایی پروژه هم‌راستا باشد.</span>
+        <span>زمان‌های ثبت‌شده پیشنهادی‌اند؛ تاریخ رسمی شروع فقط پس از تأمین کامل منابع تأییدشده و مجوز آینه تعیین می‌شود.</span>
       </div>
     </>
   );
@@ -244,6 +253,7 @@ function StepThree() {
       <div className="startup-create-budget-summary">
         <Field label="بودجه کل پروژه (تومان)" placeholder="مبلغ کل موردنیاز پروژه" />
         <Field label="توضیح بودجه" placeholder="مبنای برآورد هزینه‌ها" />
+        <Field label="شرایط پیش‌پرداخت پروژه" placeholder="شرایط پیشنهادی طرح؛ اگر ندارد صریحاً بنویسید ندارد" />
       </div>
 
       <div className="startup-create-data-row startup-create-cost-row">
@@ -254,7 +264,7 @@ function StepThree() {
       </div>
 
       <div className="startup-create-notice startup-create-notice-compact">
-        <span>بودجه و KPIها باید با فازهای اجرایی پروژه هم‌خوان باشند؛ آزادسازی وجه هر مرحله پس از تأیید ارزیابی انجام می‌شود. کارمزد تأمین مالی بر اساس مبلغ کل پروژه محاسبه می‌شود.</span>
+        <span>بودجه، تعهدات و پرداخت‌های پیشنهادی باید با طرح هماهنگ باشند. تأیید آینه به معنی پرداخت نیست؛ پرداخت واقعی توسط سازمان انجام می‌شود.</span>
       </div>
     </>
   );
@@ -301,7 +311,7 @@ function StepFour() {
 
       <div className="startup-create-final-review">
         <strong>آماده ارسال برای ارزیابی</strong>
-        <p>با ارسال پروژه، اطلاعات برای ارزیابی خانه خلاق و نوآوری آینه ثبت می‌شود. اجرای پروژه پس از تأیید پروژه وارد مراحل اجرایی خواهد شد.</p>
+        <p>ارسال فقط برای بررسی آینه است؛ تأیید طرح به‌تنهایی مجوز اجرا یا پرداخت نیست. تأمین کامل منابع و مجوز صریح شروع با تاریخ رسمی لازم است.</p>
       </div>
     </>
   );
@@ -432,13 +442,15 @@ export default function StartupProjectCreate() {
       if (arabic >= 0) return String(arabic);
       return "";
     });
-    const toman = Number(rawBudget);
+    const toman = /^\d+$/.test(rawBudget) ? Number(rawBudget) : NaN;
+    const rial = toman * 10;
+    const validBudget = Number.isSafeInteger(rial) && rial > 0;
     return {
       title,
       description,
-      fundingTargetMinor: Number.isFinite(toman) && toman > 0 ? Math.round(toman * 10) : null,
-      fundingTargetCurrency: Number.isFinite(toman) && toman > 0 ? "IRR" : null,
-      proposalData: { steps: allSteps },
+      fundingTargetMinor: validBudget ? rial : null,
+      fundingTargetCurrency: validBudget ? "IRR" : null,
+      proposalData: { planSchemaVersion: 2, steps: allSteps },
     };
   };
 
@@ -451,7 +463,7 @@ export default function StartupProjectCreate() {
       : await createStartupProject(organizationId, input, accessToken);
     setProjectId(project.projectId);
     sessionStorage.setItem(storageKey, JSON.stringify({ projectId: project.projectId, steps: allSteps }));
-    return project.projectId;
+    return project;
   };
 
   const handleSave = async () => {
@@ -473,12 +485,18 @@ export default function StartupProjectCreate() {
     const allSteps = storeCurrentStep();
     setBusy(true);
     try {
-      const id = await persistDraft(allSteps);
-      await submitStartupProject(id, accessToken);
+      const saved = await persistDraft(allSteps);
+      const version = saved.versions.find(x => x.versionNumber === saved.currentVersionNumber);
+      if (!version) throw new Error("missing_saved_version");
+      await submitStartupProject(saved.projectId, version.versionId, accessToken);
       sessionStorage.removeItem(storageKey);
       navigate("/panel/startup/projects/submitted");
     } catch (error) {
-      setErrorMessage(error instanceof Error && error.message === "required_project_fields"
+      setErrorMessage(error instanceof ApiError && error.code === "project_plan_incomplete"
+        ? "پیش‌نویس ذخیره شد؛ ثبت نهایی انجام نشد. " + error.message
+        : error instanceof ApiError && error.code === "project_version_changed"
+        ? "نسخه پروژه تغییر کرده است؛ نسخه جاری را دوباره بررسی کنید."
+        : error instanceof Error && error.message === "required_project_fields"
         ? "عنوان پروژه و شرح مسئله یا راهکار را کامل کنید؛ سپس پروژه را ارسال کنید."
         : "ارسال پروژه انجام نشد. اگر پروژه قبلاً ارسال شده، از فهرست پروژه‌ها وضعیت آن را ببینید.");
     } finally { setBusy(false); }

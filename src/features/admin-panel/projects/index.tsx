@@ -1,142 +1,34 @@
-import { useEffect, useMemo, useState } from "react";
-import { Link } from "react-router-dom";
-import { AdminSidebar } from "../components/AdminSidebar";
-import { downloadCsv } from "../export-csv";
-import { listAdminManagedProjects } from "../management-api";
-import {
-  ADMIN_PROJECT_STORE_CHANGED,
-  readAdminProjects,
-  type AdminProjectRecord,
-} from "../project-store";
+import {useEffect,useState} from "react";
+import {Link,useLocation,useParams} from "react-router-dom";
+import {getValidSession} from "../../../auth/oidc";
+import {AdminSidebar} from "../components/AdminSidebar";
+import {AdminProjectFinance} from "../../../components/AdminProjectFinance";
+import {FinancialCorrections} from "../../../components/FinancialCorrections";
+import {SettlementStatus} from "../../../components/SettlementStatus";
 import "../index.css";
 import "../users-flow.css";
 import "../list-flow.css";
-
-const ASSET_ROOT = "/assets/admin-panel";
-const numberFa = new Intl.NumberFormat("fa-IR");
-const isDevelopment = Boolean(import.meta.env.DEV);
-
-function toProjectRecord(item: Awaited<ReturnType<typeof listAdminManagedProjects>>[number]): AdminProjectRecord {
-  return {
-    id: item.id,
-    name: item.name,
-    province: item.province,
-    track: item.track,
-    fundingPercent: item.fundingPercent,
-    fundingTarget: item.fundingTarget,
-    status: item.status,
-    stage: item.stage,
-  };
+type Row={projectId:string;startupId:string;startupName:string;status:string;currentVersionNumber:number;versionId:string|null;title:string|null;isLocked:boolean|null;fundingTargetMinor:string|null;fundingTargetCurrency:string|null;createdAtUtc:string};
+type Page={items:Row[];page:number;total:number;pageSize:number};
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+const root="/panel/admin/projects";
+const fa=new Intl.NumberFormat("fa-IR");
+const labels=new Map([["draft","پیش‌نویس"],["submitted","ارسال‌شده"],["approved","تأییدشده"],["rejected","ردشده"],["published","منتشرشده"]]);
+function target(row:Row){return row.fundingTargetMinor&&/^\d+$/.test(row.fundingTargetMinor)&&row.fundingTargetCurrency?fa.format(BigInt(row.fundingTargetMinor))+" "+(row.fundingTargetCurrency==="IRR"?"ریال":row.fundingTargetCurrency+" (واحد ثبت‌شده)"):"ناموجود";}
+async function read<T>(suffix:string,signal:AbortSignal){
+ const session=await getValidSession();if(!session)throw Error("missing_session");
+ const res=await fetch(base+"/api/v1/admin/management/projects"+suffix,{signal,cache:"no-store",headers:{Authorization:"Bearer "+session.accessToken}});
+ if(!res.ok)throw Error("project_oversight_unavailable");return await res.json() as T;
 }
-
-export default function AdminProjects() {
-  const [projects, setProjects] = useState<AdminProjectRecord[]>(() => readAdminProjects());
-  const [query, setQuery] = useState("");
-  const [province, setProvince] = useState("");
-  const [status, setStatus] = useState("");
-  const [sourceMessage, setSourceMessage] = useState("");
-
-  useEffect(() => {
-    let active = true;
-    const refreshFallback = () => {
-      if (active && isDevelopment) setProjects(readAdminProjects());
-    };
-
-    listAdminManagedProjects()
-      .then((items) => {
-        if (!active) return;
-        setProjects(items.map(toProjectRecord));
-        setSourceMessage("");
-      })
-      .catch(() => {
-        if (!active) return;
-        if (isDevelopment) {
-          setProjects(readAdminProjects());
-          setSourceMessage("Backend در دسترس نیست؛ داده نمونه توسعه نمایش داده می‌شود.");
-        } else {
-          setProjects([]);
-          setSourceMessage("دریافت پروژه‌ها از سرور انجام نشد.");
-        }
-      });
-
-    window.addEventListener(ADMIN_PROJECT_STORE_CHANGED, refreshFallback);
-    window.addEventListener("storage", refreshFallback);
-    return () => {
-      active = false;
-      window.removeEventListener(ADMIN_PROJECT_STORE_CHANGED, refreshFallback);
-      window.removeEventListener("storage", refreshFallback);
-    };
-  }, []);
-
-  const provinces = useMemo(() => Array.from(new Set(projects.map((item) => item.province))), [projects]);
-  const filtered = useMemo(() => {
-    const normalized = query.trim().toLocaleLowerCase("fa");
-    return projects.filter((item) => {
-      const matchesQuery = !normalized || item.name.toLocaleLowerCase("fa").includes(normalized) || item.track.toLocaleLowerCase("fa").includes(normalized);
-      const matchesProvince = !province || item.province === province;
-      const matchesStatus = !status || item.status === status;
-      return matchesQuery && matchesProvince && matchesStatus;
-    });
-  }, [projects, province, query, status]);
-
-  const activeCount = projects.filter((item) => item.status === "فعال").length;
-  const averageFunding = projects.length ? Math.round(projects.reduce((sum, item) => sum + item.fundingPercent, 0) / projects.length) : 0;
-
-  const exportProjects = () => {
-    downloadCsv("admin-projects", [
-      { label: "نام پروژه", value: (item) => item.name },
-      { label: "حوزه", value: (item) => item.track },
-      { label: "استان", value: (item) => item.province },
-      { label: "وضعیت", value: (item) => item.status },
-      { label: "تأمین مالی (%)", value: (item) => item.fundingPercent },
-      { label: "هدف تأمین", value: (item) => item.fundingTarget },
-      { label: "مرحله", value: (item) => item.stage },
-    ], filtered);
-  };
-
-  return (
-    <div className="admin-panel-shell" data-node-id="2252:185">
-      <main className="admin-users-main" dir="rtl">
-        <header className="admin-users-header">
-          <div className="admin-users-heading"><h1>پروژه‌ها</h1><p>پایش و مدیریت اطلاعات پروژه‌ها، تأمین مالی و روند اجرای طرح‌ها</p></div>
-          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportProjects}>خروجی پروژه‌ها</button></div>
-        </header>
-
-        <section className="admin-users-kpis" aria-label="شاخص‌های پروژه‌ها">
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-active.svg`} alt="" /><span>پروژه‌های فعال</span><strong>{numberFa.format(activeCount)}</strong><small>وضعیت فعال در فهرست مدیریتی</small></article>
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-roles.svg`} alt="" /><span>کل پروژه‌ها</span><strong>{numberFa.format(projects.length)}</strong><small>قابل مشاهده و ویرایش توسط مدیر</small></article>
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-review.svg`} alt="" /><span>استان‌ها</span><strong>{numberFa.format(provinces.length)}</strong><small>پراکندگی جغرافیایی پروژه‌ها</small></article>
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-blocked.svg`} alt="" /><span>میانگین تأمین</span><strong>{numberFa.format(averageFunding)}٪</strong><small>میانگین پیشرفت تأمین مالی</small></article>
-        </section>
-
-        <section className="admin-users-toolbar">
-          <input className="admin-users-control" value={query} onChange={(event) => setQuery(event.target.value)} placeholder="جستجو در نام پروژه یا حوزه" />
-          <select className="admin-users-control" value={province} onChange={(event) => setProvince(event.target.value)}><option value="">همه استان‌ها</option>{provinces.map((item) => <option key={item} value={item}>{item}</option>)}</select>
-          <select className="admin-users-control" value={status} onChange={(event) => setStatus(event.target.value)}><option value="">همه وضعیت‌ها</option><option value="فعال">فعال</option><option value="در انتظار گزارش">در انتظار گزارش</option><option value="متوقف">متوقف</option></select>
-          <div className="admin-users-count">{numberFa.format(filtered.length)} پروژه</div>
-        </section>
-
-        <section className="admin-users-table-card admin-list-table-compact">
-          <h2>فهرست پروژه‌ها</h2><p>مدیر می‌تواند پروژه را باز کند، اطلاعات مدیریتی را تغییر دهد و از نتیجه فیلترشده خروجی بگیرد.</p>
-          {sourceMessage ? <p className="admin-form-actions-note">{sourceMessage}</p> : null}
-          <div className="admin-users-table">
-            <div className="admin-users-row admin-users-table-head"><span>پروژه / حوزه</span><span>استان</span><span>وضعیت</span><span>تأمین مالی</span><span>مرحله</span><span>اقدام</span></div>
-            {filtered.map((project) => (
-              <div className="admin-users-row" key={project.id}>
-                <div className="admin-user-cell"><strong>{project.name}</strong><small>حوزه: {project.track}</small></div>
-                <span>{project.province}</span>
-                <span className={`admin-status-pill ${project.status === "فعال" ? "admin-status-active" : "admin-status-review"}`}>{project.status}</span>
-                <span>{numberFa.format(project.fundingPercent)}٪</span>
-                <span className="admin-access-pill admin-access-full">{project.stage}</span>
-                <Link className="admin-user-action" to={`/panel/admin/projects/${project.id}`}>مشاهده / ویرایش</Link>
-              </div>
-            ))}
-            <div className="admin-pagination"><span>نمایش {numberFa.format(filtered.length)} پروژه</span><div className="admin-pagination-controls"><button className="admin-page-control" type="button" disabled>‹</button><span className="admin-page-number">۱</span><button className="admin-page-control" type="button" disabled>›</button></div></div>
-          </div>
-        </section>
-        <aside className="admin-info-note">اطلاعات مدیریتی پروژه از API پنل مدیر خوانده و ذخیره می‌شود؛ ارزیابی تخصصی و تصمیم فنی همچنان در نقش خانه خلاق انجام می‌شود.</aside>
-      </main>
-      <AdminSidebar active="projects" />
-    </div>
-  );
+export default function AdminProjects(){
+ const {projectId}=useParams();const financial=useLocation().pathname==="/panel/admin/funding";return <Workspace key={(financial?"funding:":"project:")+(projectId??"list")} id={projectId} financial={financial}/>;
+}
+function Workspace({id,financial}:{id?:string;financial:boolean}){
+ const [data,setData]=useState<Page|null>(null);const [row,setRow]=useState<Row|null>(null);const [error,setError]=useState(false);const [input,setInput]=useState("");const [q,setQ]=useState("");const [page,setPage]=useState(1);const [financeRevision,setFinanceRevision]=useState(0);
+ useEffect(()=>{const c=new AbortController();setData(null);setRow(null);setError(false);
+ (async()=>{if(id){const x=await read<Row>("/"+encodeURIComponent(id),c.signal);if(x.projectId!==id)throw Error("scope");if(!c.signal.aborted)setRow(x);}else{const x=await read<Page>("?"+new URLSearchParams({page:String(page),q}),c.signal);if(!c.signal.aborted)setData(x);}})().catch(()=>{if(!c.signal.aborted)setError(true);});return()=>c.abort();},[id,page,q]);
+ return <div className="admin-panel-shell"><main className="admin-users-main" dir="rtl"><header className="admin-users-header"><div className="admin-users-heading"><h1>{id?"پرونده پروژه":financial?"پایش تأمین مالی":"پایش پروژه‌ها"}</h1><p>پایش پروژه‌های ثبت‌شده؛ بررسی مالی مستقل از تصمیم و تأیید آینه</p></div>{id&&<Link to={root}>بازگشت</Link>}</header>
+ {!id&&<form className="admin-form-card" onSubmit={e=>{e.preventDefault();setPage(1);setQ(input.trim());}}><label>عنوان یا استارتاپ<input className="admin-users-control" value={input} onChange={e=>setInput(e.target.value)} maxLength={200}/></label><button type="submit" className="admin-users-button">جست‌وجو</button></form>}
+ {error?<p role="alert">اطلاعات معتبر دریافت نشد.</p>:id?row?<><section className="admin-form-card"><h2>{row.title??"نسخه جاری ناموجود"}</h2><p>استارتاپ: {row.startupName}</p><p>وضعیت ثبت‌شده: {labels.get(row.status)??row.status}</p><p>نسخه: {fa.format(row.currentVersionNumber)}؛ {row.isLocked===null?"ناموجود":row.isLocked?"قفل‌شده":"قفل‌نشده"}</p><p>هدف مالی ثبت‌شده: {target(row)}</p><p>وضعیت بالا از نسخه جاری پروژه خوانده می‌شود و به معنی تأیید عملکرد یا تسویه نیست.</p></section><section className="admin-form-card"><h2>سوابق مالی پروژه</h2><AdminProjectFinance projectId={row.projectId} key={financeRevision}/></section><section className="admin-form-card"><h2>درخواست‌های اصلاح مالی</h2><FinancialCorrections projectId={row.projectId} onChanged={()=>setFinanceRevision(x=>x+1)}/></section><section className="admin-form-card"><h2>وضعیت تسویه مالی</h2><SettlementStatus projectId={row.projectId} key={financeRevision}/></section></>:<p role="status">در حال دریافت…</p>:data?<section className="admin-form-card"><h2>{fa.format(data.total)} پروژه ثبت‌شده</h2>{data.items.length===0?<p>پروژه‌ای یافت نشد.</p>:data.items.map(x=><article key={x.projectId} style={{padding:"12px 0",borderBottom:"1px solid #e4ebf1"}}><Link to={root+"/"+x.projectId}>{x.title??"نسخه جاری ناموجود"}</Link><p>{x.startupName} — {labels.get(x.status)??x.status}</p><p>{target(x)}</p></article>)}<nav>{page>1&&<button type="button" onClick={()=>setPage(x=>x-1)}>قبلی</button>}{page*data.pageSize<data.total&&<button type="button" onClick={()=>setPage(x=>x+1)}>بعدی</button>}</nav></section>:<p role="status">در حال دریافت…</p>}
+ </main><AdminSidebar active={financial?"funding":"projects"}/></div>;
 }

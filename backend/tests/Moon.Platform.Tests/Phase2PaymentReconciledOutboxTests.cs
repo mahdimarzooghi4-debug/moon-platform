@@ -14,20 +14,18 @@ namespace Moon.Platform.Tests;
 
 public sealed class Phase2PaymentReconciledOutboxTests : IAsyncLifetime
 {
-    private readonly string _connectionString = Environment.GetEnvironmentVariable("TEST_POSTGRES")
-        ?? "Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-local-only";
+    private readonly string _connectionString = TestPostgresDatabase.CreateConnectionString();
 
     public async Task InitializeAsync()
     {
         await using var db = CreateDbContext();
-        await db.Database.EnsureDeletedAsync();
         await db.Database.MigrateAsync();
     }
 
     public async Task DisposeAsync()
     {
         await using var db = CreateDbContext();
-        await db.Database.EnsureDeletedAsync();
+        await TestPostgresDatabase.DeleteAsync(db);
     }
 
     [Fact]
