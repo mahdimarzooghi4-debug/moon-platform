@@ -54,19 +54,19 @@ type FollowupPage = { items: { projectId: string; title: string; startupName: st
 function FollowupQueue() {
   const [page, setPage] = useState(1);
   const [result, setResult] = useState<FollowupPage>();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
     setResult(undefined);
     setError("");
     void read<FollowupPage>("/api/v1/creative-house/project-followup?page="+page, controller.signal)
       .then(value => { if (!controller.signal.aborted) setResult(value); })
-      .catch(() => { if (!controller.signal.aborted) setError(true); });
+      .catch((e:unknown) => { if (!controller.signal.aborted) setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد."); });
     return () => controller.abort();
   }, [page]);
   return <section className="aineh-review-card">
     <h2>پیگیری پروژه‌های بررسی‌شده</h2>
-    {error ? <p role="alert">دریافت فهرست پروژه‌ها انجام نشد.</p>
+    {error ? <p role="alert">{error}</p>
       : !result ? <p role="status">در حال دریافت پروژه‌ها…</p>
       : !result.items.length ? <p>پروژه‌ای در این فهرست وجود ندارد.</p>
       : <ul>{result.items.map(row => <li key={row.projectId}>
@@ -86,7 +86,7 @@ function Queue(){
   const [error,setError]=useState("");
   useEffect(()=>{
     const controller=new AbortController();
-    setResult(null);setError(false);
+    setResult(null);setError("");
     read<Page>("/api/v1/creative-house/project-review-queue?"+new URLSearchParams({page:String(page),q}),controller.signal)
       .then(x=>{if(!controller.signal.aborted)setResult(x);}).catch((e:unknown)=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد.");});
     return ()=>controller.abort();

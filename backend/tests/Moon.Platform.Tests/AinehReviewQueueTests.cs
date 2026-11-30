@@ -60,8 +60,23 @@ public sealed class AinehReviewQueueTests : IAsyncLifetime
         Assert.Equal(1,Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read("Startup",project.Id)).Value).Total);
         Assert.Empty(Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read(page:2)).Value).Items);
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(role:SystemRoles.SystemAdmin));
+        async Task<IResult> History(string role=SystemRoles.ProductOwner)
+        {
+            var principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("sub",user.ExternalSubject),new Claim("roles",role)},"fixture"));
+            return await AinehEvaluationHistoryEndpoints.ListAsync(1,principal,new DefaultHttpContext(),db,CancellationToken.None);
+        }
+        Assert.Empty(Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History()).Value).Items);
+        db.AuditEvents.AddRange(
+            new Moon.Platform.Api.Common.Auditing.AuditEvent { Action="project.initial_approval",SubjectType="project",SubjectId=project.Id.ToString(),ProjectId=project.Id.ToString(),OrganizationId=owner.Id.ToString(),ActorSubject="fixture",CorrelationId=Guid.NewGuid().ToString() },
+            new Moon.Platform.Api.Common.Auditing.AuditEvent { Action="project.publication_requested",SubjectType="project",SubjectId=project.Id.ToString(),ProjectId=project.Id.ToString(),OrganizationId=owner.Id.ToString(),ActorSubject="fixture",CorrelationId=Guid.NewGuid().ToString() });
+        await db.SaveChangesAsync();
+        var history=Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History()).Value);
+        Assert.Equal("APPROVE",Assert.Single(history.Items).Decision);
+        Assert.Equal(project.Id,Assert.Single(history.Items).ProjectId);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await History(SystemRoles.SystemAdmin));
         membership.IsActive=false; await db.SaveChangesAsync();
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Dashboard());
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read());
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await History());
     }
 }

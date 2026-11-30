@@ -105,6 +105,9 @@ const CreativeHouseDashboardPage = lazy(() => import("../panels/creative-house")
 const CreativeHouseStartupEvaluationsPage = lazy(() => import("../panels/creative-house/startup-evaluations/LiveStartupEvaluations"));
 const CreativeHouseProjectEvaluationsPage = lazy(() => import("../panels/creative-house/project-evaluations"));
 const CreativeHouseProjectEvaluationDetailPage = CreativeHouseProjectEvaluationsPage;
+const AinehMilestoneWorkspacePage = lazy(() => import("../panels/creative-house/ProjectWorkspaces").then(m=>({default:m.AinehMilestoneWorkspace})));
+const AinehReportsWorkspacePage = lazy(() => import("../panels/creative-house/ProjectWorkspaces").then(m=>({default:m.AinehReportsWorkspace})));
+const AinehHistoryWorkspacePage = lazy(() => import("../panels/creative-house/ProjectWorkspaces").then(m=>({default:m.AinehHistoryWorkspace})));
 const CreativeHouseSettingsPage = lazy(() => import("../panels/creative-house/settings"));
 const AinehDelegationPage = lazy(() => import("../panels/creative-house/delegation"));
 
@@ -287,10 +290,10 @@ export function AppRouter() {
         <Route path="/panel/creative-house/project-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
         <Route path="/panel/creative-house/project-evaluations/detail" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
         <Route path="/panel/creative-house/project-evaluations/:projectId" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
-        <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
+        <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(AinehMilestoneWorkspacePage)} />
         <Route path="/panel/creative-house/milestone-evaluations/detail" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/creative-house/reports" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
-        <Route path="/panel/creative-house/evaluation-history" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
+        <Route path="/panel/creative-house/reports" element={lazyElement(AinehReportsWorkspacePage)} />
+        <Route path="/panel/creative-house/evaluation-history" element={lazyElement(AinehHistoryWorkspacePage)} />
         <Route path="/panel/creative-house/settings" element={lazyElement(CreativeHouseSettingsPage)} />
         <Route path="/panel/creative-house/delegation" element={lazyElement(AinehDelegationPage)} />
         <Route path="/panel/creative-house/reports/detail" element={lazyElement(OperationalUnavailablePage)} />

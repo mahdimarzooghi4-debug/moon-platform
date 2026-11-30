@@ -63,7 +63,7 @@ const reports: Record<string, string> = {
   PUBLISHED: "منتشرشده",
 };
 
-export function ProjectLifecycle({ projectId, panel }: { projectId: string; panel: "startup" | "aineh" }) {
+export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId: string; panel: "startup" | "aineh"; view?: "all" | "stages" | "reports" }) {
   const path = panel === "startup" ? `/api/v1/startup-panel/projects/${encodeURIComponent(projectId)}/lifecycle`
     : `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}`;
   const [attempt, setAttempt] = useState(0);
@@ -96,9 +96,10 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
     <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>;
   const data = current.data;
   if (!data) return null;
+  const visibleReports = view === "stages" ? data.reports.filter(report => report.stage !== null) : view === "reports" ? data.reports.filter(report => report.reportId != null) : data.reports;
   return <>
     {panel === "aineh" && <h2>{data.title}</h2>}
-    {panel === "aineh" && data.status === "stopped" && <ResidualDestinationForm key={projectId} projectId={projectId} />}
+    {view !== "reports" && panel === "aineh" && data.status === "stopped" && <ResidualDestinationForm key={projectId} projectId={projectId} />}
     <dl>
       <dt>وضعیت پروژه</dt><dd>{stages[data.status] ?? "نیازمند بررسی"}</dd>
       <dt>انتشار</dt><dd>{publication[data.publicationStatus] ?? "نیازمند بررسی"}
@@ -109,12 +110,13 @@ export function ProjectLifecycle({ projectId, panel }: { projectId: string; pane
       {data.stoppedAtUtc && <><dt>تاریخ توقف</dt><dd>{date.format(new Date(data.stoppedAtUtc))}</dd></>}
       {data.completedAtUtc && <><dt>تاریخ پایان اجرا</dt><dd>{date.format(new Date(data.completedAtUtc))}</dd></>}
     </dl>
-    {data.fundingStatus === "SHORTFALL_REDESIGN_REQUIRED" && <ShortfallPlan key={path} projectId={projectId} panel={panel}
+    {view !== "reports" && data.fundingStatus === "SHORTFALL_REDESIGN_REQUIRED" && <ShortfallPlan key={path} projectId={projectId} panel={panel}
       onComplete={() => setAttempt(value => value + 1)} />}
-    {data.executionActions && <ProjectExecutionForm projectId={projectId} actions={data.executionActions}
+    {view !== "reports" && data.executionActions && <ProjectExecutionForm projectId={projectId} actions={data.executionActions}
       onComplete={() => setAttempt(value => value + 1)} />}
-    {data.reports.length > 0 && <><h3>گزارش‌های مراحل و گزارش نهایی</h3><ul>
-      {data.reports.map(report => <li key={report.stage ?? "final"}>
+    {view !== "all" && visibleReports.length === 0 && <p>در این بخش رکوردی ثبت نشده است.</p>}
+    {visibleReports.length > 0 && <><h3>{view === "stages" ? "مراحل مصوب و ارزیابی عملکرد" : view === "reports" ? "گزارش‌های ثبت‌شده" : "گزارش‌های مراحل و گزارش نهایی"}</h3><ul>
+      {visibleReports.map(report => <li key={report.stage ?? "final"}>
         {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
         {report.stageTerms && <dl><dt>تعهد</dt><dd>{report.stageTerms.deliverable}</dd>
           <dt>شاخص و هدف مصوب</dt><dd>{report.stageTerms.indicator} · {report.stageTerms.targetAndUnit}</dd>

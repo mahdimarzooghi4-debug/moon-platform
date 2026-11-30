@@ -13,7 +13,7 @@ test("legacy financial and stage success routes cannot mount old demo pages",()=
  assert.ok(retired.length>=30);
  for(const line of retired){
   if(line.includes('path="/panel/admin/revenues"')||line.includes('path="/panel/admin/fund"'))assert.match(line,/lazyElement\(MoonOwnFinancePage\)/,line);
-  else {const live={"/panel/startup/stages":"StartupExecutionWorkspacePage","/panel/startup/reports":"StartupExecutionWorkspacePage","/panel/startup/projects/:projectId/stages":"StartupExecutionWorkspacePage","/panel/admin/funding":"AdminProjectsPage","/panel/creative-house/milestone-evaluations":"CreativeHouseProjectEvaluationsPage","/panel/creative-house/reports":"CreativeHouseProjectEvaluationsPage","/panel/creative-house/evaluation-history":"CreativeHouseProjectEvaluationsPage"};const path=line.match(/path="([^"]+)"/)?.[1];if(live[path])assert.ok(line.includes("lazyElement("+live[path]+")"),line);else assert.match(line,/lazyElement\(OperationalUnavailablePage\)/,line);}
+  else {const live={"/panel/startup/stages":"StartupExecutionWorkspacePage","/panel/startup/reports":"StartupExecutionWorkspacePage","/panel/startup/projects/:projectId/stages":"StartupExecutionWorkspacePage","/panel/admin/funding":"AdminProjectsPage","/panel/creative-house/milestone-evaluations":"AinehMilestoneWorkspacePage","/panel/creative-house/reports":"AinehReportsWorkspacePage","/panel/creative-house/evaluation-history":"AinehHistoryWorkspacePage"};const path=line.match(/path="([^"]+)"/)?.[1];if(live[path])assert.ok(line.includes("lazyElement("+live[path]+")"),line);else assert.match(line,/lazyElement\(OperationalUnavailablePage\)/,line);}
  }
  assert.doesNotMatch(read("src/App.tsx"),/FundManager|FUND_MANAGER/);
  assert.doesNotMatch(read("src/main.tsx"),/import "\.\/app\/(?:creative-house-release-flow|fund-release-request-flow|fund-project-payment-flow)"|import "\.\/panels\/fund-manager\//);
@@ -50,4 +50,12 @@ test("payment return reads only the authenticated reservation status", () => {
  assert.ok(status.includes("/contribution-checkout/"));
  assert.ok(status.includes('code === "receipt_recorded"'));
  assert.doesNotMatch(status, /useSearchParams|location\.search|URLSearchParams/);
+});
+
+test("Aineh workspaces read real lifecycle and allowlisted history rather than legacy demos",()=>{
+ const s=read("src/panels/creative-house/ProjectWorkspaces.tsx");
+ assert.match(s,/view=\{mode\}/);
+ assert.match(s,/\/api\/v1\/creative-house\/evaluation-history/);
+ assert.match(s,/\/api\/v1\/creative-house\/project-followup/);
+ assert.match(read("src/panels/creative-house/AinehShell.tsx"),/logout\(\)/);
 });
