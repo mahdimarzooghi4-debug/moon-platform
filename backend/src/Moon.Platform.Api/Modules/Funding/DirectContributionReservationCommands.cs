@@ -160,6 +160,8 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
         var reservation=await db.DirectContributionReservations.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==cmd.ReservationId,ct);
         if(reservation is null||reservation.OrganizationId!=cmd.OrganizationId) return new("reservation_not_found");
         await LockProject(reservation.ProjectId,ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({"moon.direct-resolution-command:" + cmd.CommandId.ToString("D")},0))", ct);
         if(await db.DirectReservationResolutions.AsNoTracking().AnyAsync(x=>x.ReservationId==reservation.Id
             || x.CommandId==cmd.CommandId,ct)) return new("reservation_already_resolved");
         var proof=await admission.ResolveAsync(caller,cmd,db,ct);
