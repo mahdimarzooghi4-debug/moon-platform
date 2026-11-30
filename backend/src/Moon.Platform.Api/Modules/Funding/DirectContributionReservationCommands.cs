@@ -94,7 +94,8 @@ public sealed class DirectContributionReservationCommands(MoonDbContext db,ICont
         if(proof.IndividualContact is { } contact&&(!IndividualReceiptContact.Matches(proof,contact)
             ||!await IndividualReceiptContact.IsConsistentAsync(db,contact,ct)))return new("individual_contact_evidence_mismatch");
         // 31 days is only an outer safety bound, not the chosen calendar policy.
-        if(now>=proof.FundingClosesAtUtc) return new("funding_closed");
+        if(now>=proof.FundingClosesAtUtc || now>=FundingCalendar.ClosesAtUtc(p.PublishedAtUtc.Value))
+            return new("funding_closed");
         RecordedOfficialAccount account;
         try{account=OfficialAccountHistory.Replay(a.RegisteredOrganizationId,await db.OfficialAccountEvents.AsNoTracking()
             .Where(x=>x.OrganizationId==a.RegisteredOrganizationId).OrderBy(x=>x.Revision).ToListAsync(ct));}
