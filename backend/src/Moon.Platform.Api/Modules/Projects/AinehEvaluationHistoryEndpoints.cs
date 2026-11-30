@@ -29,6 +29,7 @@ public static class AinehEvaluationHistoryEndpoints
                 on new { ProjectId = project.Id, VersionNumber = project.CurrentVersionNumber }
                 equals new { version.ProjectId, version.VersionNumber }
             where audit.SubjectType == "project" && audit.SubjectId == audit.ProjectId
+                && audit.OrganizationId == project.OrganizationId.ToString()
                 && startup.Type == "startup"
                 && (audit.Action == "project.initial_approval" || audit.Action == "project.initial_rejection")
             orderby audit.OccurredAtUtc descending, audit.Id descending
