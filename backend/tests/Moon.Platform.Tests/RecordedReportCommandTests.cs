@@ -50,13 +50,13 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             ["1"]=new(){["عنوان پروژه"]=["Fixture"],["مسئله مشخص"]=["Problem"],["جامعه هدف"]=["Group"]},
             ["2"]=new(){["راهکار اجرایی"]=["Solution"],["عنوان فاز"]=["Stage"],["تاریخ شروع"]=["1"],
                 ["تاریخ پایان"]=["30"],["خروجی قابل تحویل فاز"]=["Output"],["شاخص فاز"]=["KPI"],
-                ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["100"],
-                ["پرداخت فاز (تومان)"]=["100"],["زمان و شرایط پرداخت فاز"]=["Terms"],
+                ["هدف و واحد شاخص فاز"]=["1 unit"],["روش سنجش فاز"]=["Method"],["بودجه فاز (تومان)"]=["20000"],
+                ["پرداخت فاز (تومان)"]=["20000"],["زمان و شرایط پرداخت فاز"]=["Terms"],
                 [CompleteProjectPlan.StageEvidenceField]=["Evidence for KPI"]},
-            ["3"]=new(){["بودجه کل پروژه (تومان)"]=["100"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
+            ["3"]=new(){["بودجه کل پروژه (تومان)"]=["20000"],["شرایط پیش‌پرداخت پروژه"]=["ندارد"]}
         }});
         var version=new ProjectVersion{ProjectId=project.Id,VersionNumber=1,Title="Fixture",CreatedBySubject=author.ExternalSubject,
-            ProposalDataJson=json,FundingTargetMinor=1000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
+            ProposalDataJson=json,FundingTargetMinor=200_000,FundingTargetCurrency="IRR",IsLocked=true,LockedAtUtc=DateTimeOffset.UtcNow};
         db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
         var digest=ProjectPlanFingerprint.Compute(version);
         var identity=new ReportIdentity(project.Id,version.Id,digest,1);
@@ -439,15 +439,50 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var contributor = Guid.NewGuid();
         foreach (var fingerprint in new[] { new string('a', 64), new string('b', 64) })
         {
-            var evidence = new VerifiedDirectReceipt(Guid.NewGuid(), project.Id, recipient.Id, version.Id,
-                association.AssociationId, account, accountVerification.Id, contributor, "INDIVIDUAL",
-                500, accountVerification.OccurredAtUtc, fingerprint, "test-receipt", "test-reconciliation",
-                verifier.ExternalSubject, new(project.Id, contributor, FixtureMobile, "test-contact"));
-            var record = await new DirectFundingReceiptCommands(db, new FixtureReceiptAdmission(evidence))
-                .RecordAsync(organizationCaller, new(project.Id, recipient.Id, version.Id,
-                    association.AssociationId, evidence.EvidenceId, Guid.NewGuid()));
-            Assert.Equal("recorded", record.Code);
+            var command = new ReserveContributionCommand(Guid.NewGuid(), project.Id, version.Id,
+                association.AssociationId, accountVerification.Id, 100_000);
+            var contact = new RegisteredIndividualContact(project.Id, contributor, FixtureMobile, "test-contact");
+            var admission = new FixtureContributionAdmission(new(command.CommandId, project.Id, version.Id,
+                association.AssociationId, accountVerification.Id, contributor, "INDIVIDUAL", command.AmountRial,
+                project.PublishedAtUtc!.Value, project.PublishedAtUtc.Value.AddDays(30), true, true, "test-reservation", contact));
+            var gateway = new FixtureCheckoutGateway(fingerprint);
+            var checkout = new DirectGatewayCheckout(db, admission, gateway);
+
+            var pending = await checkout.CreateAsync(organizationCaller, command);
+            Assert.Equal("gateway_order_pending", pending.Code);
+            Assert.Null(pending.RedirectUri);
+            var reservation = await db.DirectContributionReservations.AsNoTracking().SingleAsync(row => row.Id == command.CommandId);
+            gateway.ReceivedAtUtc = reservation.ReservedAtUtc;
+
+            var ready = await checkout.CreateAsync(organizationCaller, command);
+            Assert.Equal("checkout_ready", ready.Code);
+            Assert.Equal(gateway.ExpectedRedirect, ready.RedirectUri);
+            Assert.Equal(command.CommandId, ready.ReservationId);
+            Assert.Equal(2, gateway.Requests.Count);
+            Assert.Equal(gateway.Requests[0], gateway.Requests[1]);
+            Assert.Equal(command.AmountRial, gateway.Requests[1].AmountRial);
+            Assert.Equal(account, gateway.Requests[1].AccountRef);
+            Assert.Equal($"moon-reservation:{command.CommandId:N}", gateway.Requests[1].IdempotencyKey);
+
+            var wrongRedirect = await checkout.CreateAsync(organizationCaller, command with { AmountRial = 150_000 });
+            Assert.Null(wrongRedirect.RedirectUri);
+            Assert.Equal(2, gateway.Requests.Count);
+            var recording = new DirectFundingReceiptCommands(db, new DirectGatewayReceiptAdmission(gateway));
+            var receiptCommand = new RecordDirectReceiptCommand(project.Id, recipient.Id, version.Id,
+                association.AssociationId, reservation.Id, Guid.NewGuid());
+            Assert.Equal("receipt_evidence_unverified", (await recording.RecordAsync(organizationCaller, receiptCommand)).Code);
+            gateway.Reconciled = true;
+            var recorded = await recording.RecordAsync(organizationCaller, receiptCommand);
+            Assert.Equal("recorded", recorded.Code);
+            Assert.NotNull(recorded.ReceiptId);
+            Assert.Equal("receipt_command_already_recorded", (await recording.RecordAsync(organizationCaller, receiptCommand)).Code);
+
+            var resolution = await new DirectContributionReservationCommands(db, admission).ResolveAsync(organizationCaller,
+                new(Guid.NewGuid(), reservation.Id, recipient.Id, recorded.ReceiptId));
+            Assert.Equal("resolved", resolution.Code);
+            Assert.Null((await checkout.CreateAsync(organizationCaller, command)).RedirectUri);
         }
+        Assert.Equal(2, await db.DirectFundingReceipts.CountAsync());
         var closure = await new DirectFundingClosure(db, new FixtureClosureAdmission()).CloseAsync(project.Id);
         Assert.Equal("closed", closure.Code);
         Assert.Equal(DirectFundingClosure.Full, closure.Closure?.Outcome);
@@ -545,10 +580,46 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Task.FromResult<OfficialAccountCommandProof?>(new(caller.FindFirstValue("sub")!, "test-account-evidence"));
     }
 
-    private sealed class FixtureReceiptAdmission(VerifiedDirectReceipt receipt) : IDirectReceiptAdmission
+    private sealed class FixtureContributionAdmission(VerifiedContributionAdmission proof) : IContributionReservationAdmission
     {
-        public Task<VerifiedDirectReceipt?> VerifyAsync(ClaimsPrincipal caller, RecordDirectReceiptCommand command,
-            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedDirectReceipt?>(receipt);
+        public Task<VerifiedContributionAdmission?> VerifyAsync(ClaimsPrincipal caller, ReserveContributionCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedContributionAdmission?>(proof);
+
+        public Task<VerifiedReservationResolution?> ResolveAsync(ClaimsPrincipal caller, ResolveContributionReservationCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedReservationResolution?>(
+            new(command.CommandId, command.ReservationId, command.ReceiptId,
+                caller.FindFirstValue("sub")!, "test-resolution", false));
+    }
+
+    private sealed class FixtureCheckoutGateway(string fingerprint) : IDirectGatewayOrderCreator, IDirectGatewayReceiptSource
+    {
+        private const string Merchant = "fixture-merchant";
+        private string? orderReference;
+        public Uri PaymentOrigin { get; } = new("https://checkout.example.invalid");
+        public Uri ExpectedRedirect => new(PaymentOrigin, $"/pay/{orderReference}");
+        public List<DirectGatewayOrderRequest> Requests { get; } = [];
+        public DateTimeOffset ReceivedAtUtc { get; set; }
+        public bool Reconciled { get; set; }
+
+        public Task<DirectGatewayOrderResponse?> CreateAsync(DirectGatewayOrderRequest request, CancellationToken ct)
+        {
+            Requests.Add(request);
+            orderReference ??= $"order-{request.ReservationId:N}";
+            // Simulate acceptance followed by a lost response, then idempotent recovery.
+            return Task.FromResult<DirectGatewayOrderResponse?>(Requests.Count == 1
+                ? null : new(orderReference, Merchant, ExpectedRedirect));
+        }
+
+        public Task<DirectGatewayReceiptEvidence?> ReadAsync(DirectGatewayOrder binding, CancellationToken ct)
+        {
+            Assert.Equal(orderReference, binding.OrderReference);
+            Assert.Equal(Merchant, binding.MerchantReference);
+            var request = Requests[0];
+            Assert.Equal(request.ReservationId, binding.ReservationId);
+            return Task.FromResult<DirectGatewayReceiptEvidence?>(new(binding.ReservationId, binding.OrderReference,
+                Merchant, request.AccountRef, request.AmountRial, "IRR", ReceivedAtUtc, true, fingerprint,
+                "test-verification", Reconciled ? "test-reconciliation" : null));
+        }
     }
 
     private sealed class FixtureClosureAdmission : IDirectFundingClosureAdmission
