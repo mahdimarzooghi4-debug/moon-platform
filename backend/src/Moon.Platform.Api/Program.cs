@@ -259,6 +259,7 @@ builder.Services.AddScoped<ISmsProvider>(services =>
         ? services.GetRequiredService<SmsIrProvider>()
         : new DisabledSmsProvider());
 builder.Services.AddSingleton<StartupMobileVerification>();
+builder.Services.AddScoped<IDirectCheckoutStatusAccess, RecordedCheckoutStatusAccess>();
 builder.Services.AddHttpClient<KeycloakAccountClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<IPaymentGateway, DisabledPaymentGateway>();
 
