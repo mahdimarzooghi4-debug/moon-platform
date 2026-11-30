@@ -21,6 +21,9 @@ public sealed class RecordedResidualChoiceAdmission(MoonDbContext db, StoppagePu
             where reservation.ProjectId == projectId && receipt.ProjectId == projectId
                 && receipt.ContributorRef == reservation.ContributorRef && receipt.ContributorKind == reservation.ContributorKind
                 && receipt.OrganizationId == reservation.OrganizationId && receipt.AmountRial == reservation.AmountRial
+                && receipt.ProjectVersionId == reservation.ProjectVersionId && receipt.AssociationId == reservation.AssociationId
+                && receipt.AccountRef == reservation.AccountRef && receipt.AccountVerificationEventId == reservation.AccountVerificationEventId
+                && receipt.ReceivedAtUtc >= reservation.ReservedAtUtc
             select reservation).ToListAsync(ct);
         var owned = new HashSet<string>(StringComparer.Ordinal);
         var access = new RecordedCheckoutStatusAccess();
@@ -34,14 +37,17 @@ public sealed class RecordedResidualChoiceAdmission(MoonDbContext db, StoppagePu
     {
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+        var subject = RecordedCheckoutStatusAccess.ReadSubject(caller);
+        if (subject is null) return null;
         var contributor = await FindContributorAsync(caller, projectId, ct);
         if (contributor is null || await publication.ReadPublicAsync(projectId, ct) is null) return null;
 
         var views = await ReadViewsAsync(projectId, contributor, ct);
-        if (views.Count != 0) return views.Count == 1 ? views[0].OccurredAtUtc.AddDays(5) : null;
+        if (views.Count != 0)
+            return views.Count == 1 && views[0].ActorSubject == subject ? views[0].OccurredAtUtc.AddDays(5) : null;
         var key = projectId.ToString("D");
         var id = await new AuditWriter(db).AppendAsync(new AuditWriteRequest(
-            RecordedCheckoutStatusAccess.ReadSubject(caller)!, Viewed, "residual_notice", contributor,
+            subject, Viewed, "residual_notice", contributor,
             Guid.NewGuid().ToString("D"), ProjectId: key), ct);
         var viewedAt = await db.AuditEvents.AsNoTracking().Where(row => row.Id == id).Select(row => row.OccurredAtUtc).SingleAsync(ct);
         await tx.CommitAsync(ct);
