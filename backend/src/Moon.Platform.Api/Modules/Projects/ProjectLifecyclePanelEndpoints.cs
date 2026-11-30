@@ -32,7 +32,8 @@ public sealed record StageFindingsReceipt(ReportIdentity Identity, Guid ReportId
     bool EvidenceComplete, bool ObligationsFulfilled, bool KpisAchieved,
     string EvidenceFinding, string ObligationFinding, string KpiFinding);
 public sealed record StartProjectFromPanel(Guid VersionId, string PlanDigest, Guid AssociationId, DateOnly OfficialStartDate, Guid CommandId);
-public sealed record StopProjectFromPanel(Guid VersionId, string PlanDigest, Guid AssociationId, string Reason, Guid CommandId);
+public sealed record StopProjectFromPanel(Guid VersionId, string PlanDigest, Guid AssociationId, string Reason, Guid CommandId,
+    string? PublicNotice = null, bool PrivacyReviewed = false);
 public sealed record ProjectExecutionActions(Guid VersionId, string PlanDigest, Guid AssociationId, bool CanStart, bool CanStop);
 public sealed record ProjectLifecycleView(Guid ProjectId, string Title, string Status, string FundingStatus, string? ReceivingOrganization,
     DateTimeOffset? StartedAtUtc, DateTimeOffset? StoppedAtUtc, DateTimeOffset? CompletedAtUtc,
@@ -113,7 +114,8 @@ public static class ProjectLifecyclePanelEndpoints
         var admission = Admission<IProjectStoppageAdmission>(context);
         if (admission is null) return EvidenceUnavailable("stoppage_evidence_unavailable");
         var result = await new ProjectStoppageCommands(db, admission).ExecuteAsync(caller,
-            new(projectId, input.VersionId, input.PlanDigest, input.AssociationId, input.Reason, input.CommandId), ct);
+            new(projectId, input.VersionId, input.PlanDigest, input.AssociationId, input.Reason, input.CommandId,
+                input.PublicNotice, input.PrivacyReviewed), ct);
         return ExecutionResult(result.Code, "invalid_stop_command");
     }
 
