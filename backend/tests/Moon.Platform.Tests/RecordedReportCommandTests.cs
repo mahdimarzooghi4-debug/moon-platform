@@ -482,19 +482,27 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var organizationUser = await db.Users.AsNoTracking().SingleAsync(row => row.ExternalSubject == "fixture-receipt-verifier");
         var organization = FinanceCaller(organizationUser, SystemRoles.Supervisor);
         const string publicNotice = "Fixture public stoppage notice";
-        var artifactId = Guid.NewGuid();
-        var bytes = System.Text.Encoding.UTF8.GetBytes(publicNotice);
-        var digest = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(bytes));
-        var stop = await new ProjectStoppageCommands(db, new FixtureStoppageAdmission(funding.OrganizationId, artifactId, digest))
-            .ExecuteAsync(authority, new(project.Id, version.Id, funding.PlanDigest, funding.AssociationId, "Fixture stoppage", Guid.NewGuid()));
-        Assert.Equal("applied", stop.Code);
-        var stopId = Assert.IsType<Guid>(stop.StopAuditId);
+        await using var noticeServices = new ServiceCollection()
+            .AddSingleton(store)
+            .AddSingleton(new ReportArtifactIntakeOptions(4096))
+            .AddScoped<IProjectStoppageAdmission, StoredStoppageNoticeAdmission>()
+            .BuildServiceProvider();
+        await using var noticeScope = noticeServices.CreateAsyncScope();
+        var noticeContext = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = noticeScope.ServiceProvider };
+        var stopCommand = new StopProjectFromPanel(version.Id, funding.PlanDigest, funding.AssociationId,
+            "Private fixture stoppage reason", Guid.NewGuid(), publicNotice);
+        var rejected = await ProjectLifecyclePanelEndpoints.StopAsync(project.Id, stopCommand, authority, noticeContext, db, default);
+        Assert.Equal(409, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(rejected).StatusCode);
+
+        var stop = await ProjectLifecyclePanelEndpoints.StopAsync(project.Id, stopCommand with { PrivacyReviewed = true },
+            authority, noticeContext, db, default);
+        Assert.Equal(200, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(stop).StatusCode);
+        var key = project.Id.ToString("D");
+        var stopId = await db.AuditEvents.AsNoTracking().Where(row => row.ProjectId == key
+            && row.Action == "execution.project.stopped").Select(row => row.Id).SingleAsync();
         var publisher = new StoppagePublication(db, store);
         var publicationRequest = await db.AuditEvents.AsNoTracking().SingleAsync(row =>
-            row.Action == StoppagePublication.RequestedAction && row.ProjectId == project.Id.ToString("D"));
-        Assert.Equal("stoppage_publication_unverified", (await publisher.PublishAsync(publicationRequest.Id)).Code);
-        await store.PutAsync(new(new ReportIdentity(project.Id, version.Id, funding.PlanDigest, null),
-            artifactId, ReportArtifactKind.PublicRepresentation, digest), bytes);
+            row.Action == StoppagePublication.RequestedAction && row.ProjectId == key);
         Assert.Null(await publisher.ReadPublicAsync(project.Id));
         Assert.Equal("published", (await publisher.PublishAsync(publicationRequest.Id)).Code);
         Assert.Equal("already_published", (await publisher.PublishAsync(publicationRequest.Id)).Code);
@@ -773,14 +781,6 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 command, caller.FindFirstValue("sub")!, contributorRef, credit.AmountRial, credit.AccountRef,
                 credit.AccountVerificationEventId, credit.ReceivedAtUtc, credit.TransactionFingerprint, credit.Id,
                 "fixture-transfer-evidence", "fixture-transfer-reconciliation"));
-    }
-
-    private sealed class FixtureStoppageAdmission(Guid organizationId, Guid artifactId, string digest) : IProjectStoppageAdmission
-    {
-        public Task<VerifiedStoppageProof?> VerifyAsync(ClaimsPrincipal caller, StopProjectCommand command,
-            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedStoppageProof?>(new(
-            caller.FindFirstValue("sub")!, command.ExpectedVersionId, command.ExpectedPlanDigest, command.ExpectedAssociationId,
-            organizationId, "fixture-stop-evidence", artifactId, digest));
     }
 
     private sealed class FixtureResidualAdmission : IStoppedResidualAdmission
