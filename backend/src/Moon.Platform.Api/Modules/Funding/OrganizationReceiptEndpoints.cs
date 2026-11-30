@@ -47,13 +47,23 @@ public static class OrganizationReceiptEndpoints
         if(!await AuthorizedAsync(db,caller,organizationId,ct))return Results.Forbid();
         if(input.ProjectId==Guid.Empty||input.ExpectedVersionId==Guid.Empty||input.ExpectedAssociationId==Guid.Empty
             ||input.EvidenceId==Guid.Empty||input.CommandId==Guid.Empty)return Results.BadRequest(new{code="invalid_receipt_command"});
-        var adapters=context.RequestServices?.GetServices<IDirectReceiptAdmission>().Take(2).ToArray();
-        if(adapters is not {Length:1})return Results.Json(new{code="receipt_evidence_source_unavailable"},statusCode:503);
-        var result=await new DirectFundingReceiptCommands(db,adapters[0]).RecordAsync(caller,
+        var admission = ReceiptAdmission(context.RequestServices);
+        if (admission is null)
+            return Results.Json(new { code = "receipt_evidence_source_unavailable" }, statusCode: 503);
+        var result=await new DirectFundingReceiptCommands(db,admission).RecordAsync(caller,
             new(input.ProjectId,organizationId,input.ExpectedVersionId,input.ExpectedAssociationId,input.EvidenceId,input.CommandId),ct);
         if(result.Code=="recorded")return Results.Ok(result);
         if(result.Code=="receipt_authority_required")return Results.Forbid();
         return Results.Conflict(new{code=result.Code});
+    }
+
+    private static IDirectReceiptAdmission? ReceiptAdmission(IServiceProvider? services)
+    {
+        if (services is null) return null;
+        var adapters = services.GetServices<IDirectReceiptAdmission>().Take(2).ToArray();
+        var gatewaySources = services.GetServices<IDirectGatewayReceiptSource>().Take(2).ToArray();
+        if (adapters.Length + gatewaySources.Length != 1) return null;
+        return adapters.Length == 1 ? adapters[0] : new DirectGatewayReceiptAdmission(gatewaySources[0]);
     }
 
     public static async Task<IResult> ResolveAsync(Guid organizationId,Guid reservationId,ResolveOrganizationReservation input,
