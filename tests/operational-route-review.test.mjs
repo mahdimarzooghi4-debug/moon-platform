@@ -41,3 +41,13 @@ test("public checkout never mounts simulated payment results or browser-only par
  assert.match(status,/response\.status === 200 && result\.code === "checkout_ready"/);
  assert.match(status,/response\.status === 202 && result\.code === "gateway_order_pending"/);
 });
+
+test("payment return reads only the authenticated reservation status", () => {
+ const router = read("src/app/router.tsx");
+ assert.ok(router.includes('path="/projects/:projectId/payment-status/:reservationId" element={lazyElement(ParticipationPaymentStatusPage)}'));
+ const status = read("src/participation-checkout/PaymentStatus.tsx");
+ assert.ok(status.includes("getValidSession()"));
+ assert.ok(status.includes("/contribution-checkout/"));
+ assert.ok(status.includes('code === "receipt_recorded"'));
+ assert.doesNotMatch(status, /useSearchParams|location\.search|URLSearchParams/);
+});
