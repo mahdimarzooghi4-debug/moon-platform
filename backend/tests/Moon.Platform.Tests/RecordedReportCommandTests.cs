@@ -700,8 +700,23 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal("aineh_principal_required", (await choices.SelectDelegatedDestinationAsync(organization, selection)).Code);
             Assert.Equal("destination_capacity_not_verified", (await choices.SelectDelegatedDestinationAsync(aineh,
                 selection with { DestinationProjectId = insufficient.Project.Id })).Code);
-            var selected = await choices.SelectDelegatedDestinationAsync(aineh, selection);
+            await using var services = new ServiceCollection()
+                .AddSingleton<IResidualChoiceAdmission>(new FixtureResidualChoiceAdmission(contributorRef, true))
+                .BuildServiceProvider();
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = services };
+            async Task<IReadOnlyList<AinehResidualDelegation>> ReadDelegations()
+            {
+                var result = await AinehResidualSelectionEndpoints.ListAsync(source.Id, aineh, context, db, default);
+                return Assert.IsAssignableFrom<IReadOnlyList<AinehResidualDelegation>>(
+                    Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
+            }
+            Assert.Equal(instructionId, Assert.Single(await ReadDelegations()).DelegationAuditId);
+            var panelResult = await AinehResidualSelectionEndpoints.SelectAsync(source.Id,
+                new(selection.CommandId, instructionId, destination.Project.Id), aineh, context, db, default);
+            var selected = Assert.IsType<ResidualChoiceResult>(
+                Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(panelResult).Value);
             Assert.Equal("recorded", selected.Code);
+            Assert.Empty(await ReadDelegations());
             selectionId = Assert.IsType<Guid>(selected.AuditId);
             holdId = Assert.IsType<Guid>(selected.ReservationAuditId);
             Assert.Equal(holdId, (await choices.SelectDelegatedDestinationAsync(aineh, selection)).ReservationAuditId);
