@@ -142,6 +142,8 @@ builder.Services.AddScoped<IOrganizationAccessService, OrganizationAccessService
 builder.Services.AddScoped<IProjectService, ProjectService>();
 builder.Services.AddScoped<ApprovedProjectPublication>();
 builder.Services.AddScoped<IProjectStartAdmission, RecordedFundingStartAdmission>();
+if (builder.Configuration.GetValue<bool>("Funding:AutomaticClosureEnabled"))
+    builder.Services.AddHostedService<DirectFundingClosureWorker>();
 // Explicit disposable development configuration only. Never activate local
 // report storage in Production or expose its directory as static content.
 if (builder.Environment.IsDevelopment()
