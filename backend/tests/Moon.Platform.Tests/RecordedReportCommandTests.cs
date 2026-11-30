@@ -67,7 +67,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         {
             Assert.NotNull(closure);
             await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
-            await VerifyStoppedResidualReturnAsync(db, project, version, reviewer, closure);
+            await VerifyStoppedResidualReturnAsync(db, project, version, reviewer, closure, budget => PlanJson(budget));
             return;
         }
         if (shortfall)
@@ -473,7 +473,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     }
 
     private static async Task VerifyStoppedResidualReturnAsync(MoonDbContext db, Project project, ProjectVersion version,
-        AppUser reviewer, DirectFundingClosureResult closure)
+        AppUser reviewer, DirectFundingClosureResult closure, Func<string, string> planJson)
     {
         var funding = Assert.IsType<DirectFundingClosureRecord>(closure.Closure);
         var authority = FinanceCaller(reviewer, SystemRoles.ProductOwner);
@@ -525,6 +525,115 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         var returned = JsonSerializer.Deserialize<RecordedResidualDisposition>(row.AfterJson!)!;
         Assert.Equal(40_000L, returned.AmountRial);
         Assert.Equal(contributorRef, returned.Share.ContributorRef);
+
+        var otherReceipt = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(item =>
+            item.ProjectId == project.Id && item.TransactionFingerprint == new string('b', 64));
+        await VerifyStoppedResidualTransferAsync(db, project, reviewer, organization, stopId, reconciliationId,
+            otherReceipt, planJson);
+    }
+
+    private static async Task VerifyStoppedResidualTransferAsync(MoonDbContext db, Project source, AppUser reviewer,
+        ClaimsPrincipal organization, Guid stopId, Guid reconciliationId, DirectFundingReceipt sourceReceipt,
+        Func<string, string> planJson)
+    {
+        async Task<(Project Project, ProjectVersion Version, ProjectReceivingOrganization Association)> Destination(long budget)
+        {
+            var destination = new Project
+            {
+                OrganizationId = source.OrganizationId,
+                CreatedBySubject = source.CreatedBySubject,
+                Status = ProjectStatuses.Published,
+                SubmittedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-3),
+                ApprovedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-2),
+                PublishedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
+                PublishedBySubject = ApprovedProjectPublication.SystemActor
+            };
+            var version = new ProjectVersion
+            {
+                ProjectId = destination.Id, VersionNumber = 1, Title = "Fixture destination", CreatedBySubject = source.CreatedBySubject,
+                ProposalDataJson = planJson((budget / 10).ToString(System.Globalization.CultureInfo.InvariantCulture)),
+                FundingTargetMinor = budget, FundingTargetCurrency = "IRR", IsLocked = true, LockedAtUtc = DateTimeOffset.UtcNow
+            };
+            db.Projects.Add(destination);
+            db.ProjectVersions.Add(version);
+            await db.SaveChangesAsync();
+            await db.Entry(destination).ReloadAsync();
+            await db.Entry(version).ReloadAsync();
+
+            var association = new ProjectReceivingOrganization
+            {
+                ProjectId = destination.Id, RegisteredOrganizationId = sourceReceipt.OrganizationId,
+                ReviewedVersionNumber = version.VersionNumber, SelectedBySubject = reviewer.ExternalSubject,
+                CorrelationId = Guid.NewGuid().ToString("D"), SelectedAtUtc = destination.PublishedAtUtc!.Value
+            };
+            db.ProjectReceivingOrganizations.Add(association);
+            await db.SaveChangesAsync();
+            var key = destination.Id.ToString("D");
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(ApprovedProjectPublication.SystemActor,
+                ApprovedProjectPublication.CompletedAction, "project", key, association.CorrelationId,
+                OrganizationId: destination.OrganizationId.ToString("D"), ProjectId: key,
+                AfterJson: JsonSerializer.Serialize(new
+                {
+                    destination.Status, VersionId = version.Id, PlanDigest = CompleteProjectPlan.BuildReview(version).PlanDigest,
+                    association.AssociationId, destination.PublishedAtUtc
+                })));
+            return (destination, version, association);
+        }
+
+        var insufficient = await Destination(30_000);
+        var destination = await Destination(40_000);
+        var org = sourceReceipt.OrganizationId;
+        var contributorRef = $"INDIVIDUAL:{sourceReceipt.ContributorRef:D}";
+        var contributor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "fixture-transfer-contributor")], "fixture"));
+        var choices = new DirectResidualChoices(db, new FixtureResidualChoiceAdmission(contributorRef, true), TimeProvider.System);
+        var transfer = new ResidualChoiceCommand(Guid.NewGuid(), source.Id, org, stopId, reconciliationId,
+            ResidualInstructionKinds.Transfer, destination.Project.Id);
+        Assert.Equal("destination_capacity_not_verified", (await choices.RecordAsync(contributor,
+            transfer with { DestinationProjectId = insufficient.Project.Id })).Code);
+
+        var choice = await choices.RecordAsync(contributor, transfer);
+        Assert.Equal("recorded", choice.Code);
+        var holdId = Assert.IsType<Guid>(choice.ReservationAuditId);
+        Assert.Equal(holdId, (await choices.RecordAsync(contributor, transfer)).ReservationAuditId);
+        var closer = new DirectFundingClosure(db, new FixtureClosureAdmission());
+        Assert.Equal("pending_payment_unresolved", (await closer.CloseAsync(destination.Project.Id)).Code);
+
+        var proof = new VerifiedDirectReceipt(Guid.NewGuid(), destination.Project.Id, org, destination.Version.Id,
+            destination.Association.AssociationId, sourceReceipt.AccountRef, sourceReceipt.AccountVerificationEventId,
+            sourceReceipt.ContributorRef, sourceReceipt.ContributorKind, 40_000, DateTimeOffset.UtcNow, new string('f', 64),
+            "fixture-destination-credit", "fixture-destination-reconciliation", organization.FindFirstValue("sub")!);
+        var receipt = await new DirectFundingReceiptCommands(db, new FixtureTransferReceiptAdmission(proof)).RecordAsync(organization,
+            new(destination.Project.Id, org, destination.Version.Id, destination.Association.AssociationId, proof.EvidenceId, Guid.NewGuid()));
+        Assert.Equal("recorded", receipt.Code);
+        Assert.Equal("pending_payment_unresolved", (await closer.CloseAsync(destination.Project.Id)).Code);
+
+        var credit = await db.DirectFundingReceipts.AsNoTracking().SingleAsync(row => row.Id == receipt.ReceiptId);
+        var disposition = new DirectResidualDisposition(db, new FixtureResidualTransferAdmission(contributorRef, credit), TimeProvider.System);
+        var record = new RecordResidualDispositionCommand(Guid.NewGuid(), source.Id, org, stopId, reconciliationId,
+            Assert.IsType<Guid>(choice.AuditId), null, holdId, destination.Project.Id, Guid.NewGuid());
+        var transferred = await disposition.RecordAsync(organization, record);
+        Assert.Equal("recorded", transferred.Code);
+        Assert.Equal(transferred.AuditId, (await disposition.RecordAsync(organization, record)).AuditId);
+        Assert.Equal(1, await db.AuditEvents.CountAsync(row => row.Action == DirectResidualDisposition.TransferReceiptAction));
+        var closed = await closer.CloseAsync(destination.Project.Id);
+        Assert.Equal("closed", closed.Code);
+        Assert.Equal(40_000L, closed.Closure?.ReceivedRial);
+    }
+
+    private sealed class FixtureTransferReceiptAdmission(VerifiedDirectReceipt proof) : IDirectReceiptAdmission
+    {
+        public Task<VerifiedDirectReceipt?> VerifyAsync(ClaimsPrincipal caller, RecordDirectReceiptCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedDirectReceipt?>(proof);
+    }
+
+    private sealed class FixtureResidualTransferAdmission(string contributorRef, DirectFundingReceipt credit)
+        : IResidualDispositionAdmission
+    {
+        public Task<VerifiedResidualDisposition?> VerifyAsync(ClaimsPrincipal caller, RecordResidualDispositionCommand command,
+            MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedResidualDisposition?>(new(
+                command, caller.FindFirstValue("sub")!, contributorRef, credit.AmountRial, credit.AccountRef,
+                credit.AccountVerificationEventId, credit.ReceivedAtUtc, credit.TransactionFingerprint, credit.Id,
+                "fixture-transfer-evidence", "fixture-transfer-reconciliation"));
     }
 
     private sealed class FixtureStoppageAdmission(Guid organizationId) : IProjectStoppageAdmission
@@ -546,7 +655,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 caller.FindFirstValue("sub")!, "fixture-residual-reconciliation"));
     }
 
-    private sealed class FixtureResidualChoiceAdmission(string contributorRef) : IResidualChoiceAdmission
+    private sealed class FixtureResidualChoiceAdmission(string contributorRef, bool destinationEligible = false) : IResidualChoiceAdmission
     {
         private readonly DateTimeOffset deadline = DateTimeOffset.UtcNow.AddDays(5);
 
@@ -555,7 +664,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 command, caller.FindFirstValue("sub")!, contributorRef, "fixture-notification", deadline));
 
         public Task<bool> IsDestinationEligibleAsync(Guid projectId, MoonDbContext db, CancellationToken ct) =>
-            Task.FromResult(false);
+            Task.FromResult(destinationEligible);
     }
 
     private sealed class FixtureResidualReturnAdmission(string contributorRef, DirectFundingReceipt receipt)
