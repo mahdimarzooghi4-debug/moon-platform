@@ -531,16 +531,28 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             row.ProjectId == project.Id && row.TransactionFingerprint == new string('a', 64));
         var contributorRef = $"INDIVIDUAL:{receipt.ContributorRef:D}";
         var contributor = new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "fixture-residual-contributor")], "fixture"));
-        var choices = new DirectResidualChoices(db, new FixtureResidualChoiceAdmission(contributorRef), TimeProvider.System);
-        var instruction = await choices.RecordAsync(contributor, new(Guid.NewGuid(), project.Id, funding.OrganizationId,
-            stopId, reconciliationId, ResidualInstructionKinds.Return, null));
-        Assert.Equal("recorded", instruction.Code);
+        await using var choiceServices = new ServiceCollection()
+            .AddSingleton<IResidualChoiceAdmission>(new FixtureResidualChoiceAdmission(contributorRef)).BuildServiceProvider();
+        var choiceInput = new SubmitResidualChoice(Guid.NewGuid(), ResidualInstructionKinds.Return, null);
+        async Task<Microsoft.AspNetCore.Http.IResult> SubmitChoice(IServiceProvider provider, SubmitResidualChoice input) =>
+            await ResidualChoiceEndpoint.RecordAsync(project.Id, input,
+                contributor, Context(provider), db, default);
+        Assert.Equal(503, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
+            await SubmitChoice(unconfigured, choiceInput)).StatusCode);
+        Assert.Equal(400, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
+            await SubmitChoice(choiceServices, choiceInput with { DestinationProjectId = Guid.NewGuid() })).StatusCode);
+        Assert.Equal(200, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
+            await SubmitChoice(choiceServices, choiceInput)).StatusCode);
+        Assert.Equal(200, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(
+            await SubmitChoice(choiceServices, choiceInput)).StatusCode);
+        var instruction = await db.AuditEvents.AsNoTracking().SingleAsync(row => row.Action == DirectResidualChoices.Action
+            && row.CorrelationId == choiceInput.CommandId.ToString("D"));
         Assert.False(await db.AuditEvents.AnyAsync(row => row.Action == DirectResidualDisposition.ReturnAction));
 
         var returnEvidence = new FixtureResidualReturnAdmission(contributorRef, receipt);
         var disposition = new DirectResidualDisposition(db, returnEvidence, TimeProvider.System);
         var refund = new RecordResidualDispositionCommand(Guid.NewGuid(), project.Id, funding.OrganizationId,
-            stopId, reconciliationId, Assert.IsType<Guid>(instruction.AuditId), null, null, null, Guid.NewGuid());
+            stopId, reconciliationId, instruction.Id, null, null, null, Guid.NewGuid());
         Assert.Equal("residual_disposition_evidence_unverified", (await disposition.RecordAsync(organization, refund)).Code);
         returnEvidence.Reconciled = true;
         var recorded = await disposition.RecordAsync(organization, refund);
