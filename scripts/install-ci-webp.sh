@@ -20,7 +20,7 @@ printf '%s  %s\n' e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c45
 tar -xzf "$archive"
 cd "libwebp-$version"
 ./configure --disable-shared --disable-gl --disable-sdl
-make -j "$(nproc)" -C examples cwebp
+make -j "$(nproc)"
 install -Dm755 examples/cwebp "$RUNNER_TEMP/moon-webp-bin/cwebp"
 "$RUNNER_TEMP/moon-webp-bin/cwebp" -version
 printf '%s\n' "$RUNNER_TEMP/moon-webp-bin" >> "$GITHUB_PATH"
