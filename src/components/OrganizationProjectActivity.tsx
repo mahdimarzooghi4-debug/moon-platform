@@ -1,8 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
 import { CorrectionRequest, correctionLabel } from "./FinancialCorrections";
 
-type Project = { projectId: string; title: string; status: string; assignedAtUtc: string };
+type Project = { projectId: string; title: string; status: string; assignedAtUtc: string; canRecordPayout?: boolean };
 type Payout = { auditId: string; projectId: string; title: string; amountRial: string; paidAtUtc: string;
   isAdvance: boolean; stageSequence: number | null; correctionStatus: string; canRequestCorrection: boolean };
 type StoppedProject = { projectId: string; title: string; stoppedAtUtc: string; reconciliationStatus: string;
@@ -92,7 +92,9 @@ export function OrganizationProjectActivity({ organizationId, section }: {
         </tr> : <tr key={row.projectId}>
           <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
           <td>{date.format(new Date(row.assignedAtUtc))}</td>
-          <td>{status[row.status] ?? "نیازمند بررسی"}</td>
+          <td>{status[row.status] ?? "نیازمند بررسی"}
+            {row.canRecordPayout && <PayoutEvidenceForm organizationId={organizationId} projectId={row.projectId} />}
+          </td>
         </tr>)}</tbody>
       </table>
     </div> : <p>{payouts ? "پرداختی برای نمایش ثبت نشده است." : stopped ? "پروژهٔ متوقف‌شده‌ای برای این سازمان ثبت نشده است." : "پروژه‌ای به این سازمان منتسب نشده است."}</p>}
@@ -102,4 +104,75 @@ export function OrganizationProjectActivity({ organizationId, section }: {
       <button type="button" disabled={!data?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>
     </nav>}
   </>;
+}
+
+function PayoutEvidenceForm({ organizationId, projectId }: { organizationId: string; projectId: string }) {
+  const [isAdvance, setIsAdvance] = useState(false);
+  const [evidenceId, setEvidenceId] = useState("");
+  const [advanceAuditId, setAdvanceAuditId] = useState("");
+  const [stage, setStage] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState("");
+  const guidPattern = "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy) return;
+    setBusy(true);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) {
+        setMessage("برای ثبت پرداخت دوباره وارد ماه شوید.");
+        return;
+      }
+      const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/projects/${encodeURIComponent(projectId)}/payouts`;
+      const response = await fetch(base + path, {
+        method: "POST",
+        cache: "no-store",
+        headers: { "Content-Type": "application/json", Authorization: `Bearer ${session.accessToken}` },
+        body: JSON.stringify({
+          evidenceId, commandId: crypto.randomUUID(),
+          advanceAuditId: isAdvance ? advanceAuditId : null,
+          stageSequence: stage ? Number(stage) : null,
+        }),
+      });
+      if (response.ok) {
+        setEvidenceId("");
+        setMessage("پرداخت در سوابق سازمان ثبت شد.");
+      } else if (response.status === 503) setMessage("منبع شواهد بانکی در دسترس نیست.");
+      else if (response.status === 403) setMessage("اختیار ثبت پرداخت برای این سازمان تأیید نشد.");
+      else setMessage("پرداخت ثبت نشد. شناسه مدرک، مجوز و مرحله را بررسی کنید.");
+    } catch {
+      setMessage("ارتباط برقرار نشد. وضعیت پرداخت را در سوابق سازمان بررسی کنید.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <details>
+    <summary>ثبت پرداخت انجام‌شده</summary>
+    <form onSubmit={submit}>
+      <label>نوع پرداخت
+        <select value={isAdvance ? "advance" : "stage"} onChange={event => {
+          setIsAdvance(event.target.value === "advance");
+          setStage("");
+        }}>
+          <option value="stage">پرداخت مرحله‌ای</option>
+          <option value="advance">پیش‌پرداخت</option>
+        </select>
+      </label>
+      <label>شناسه مدرک بانکی
+        <input dir="ltr" required pattern={guidPattern} value={evidenceId} onChange={event => setEvidenceId(event.target.value)} />
+      </label>
+      {isAdvance && <label>شناسه مجوز پیش‌پرداخت
+        <input dir="ltr" required pattern={guidPattern} value={advanceAuditId} onChange={event => setAdvanceAuditId(event.target.value)} />
+      </label>}
+      <label>{isAdvance ? "شماره مرحله، در صورت قید در مجوز" : "شماره مرحله"}
+        <input type="number" min={1} max={2147483647} required={!isAdvance} value={stage} onChange={event => setStage(event.target.value)} />
+      </label>
+      <button type="submit" disabled={busy}>{busy ? "در حال بررسی…" : "ثبت پرداخت"}</button>
+      {message && <p role="status">{message}</p>}
+    </form>
+  </details>;
 }
