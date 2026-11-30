@@ -321,7 +321,10 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Single(results,x=>x.Code=="applied");
         Assert.Single(results,x=>x.Code=="report_revision_changed");
         if (paymentAdmission is not null)
+        {
             await paymentAdmission.VerifyStagePaymentAsync(db);
+            await paymentAdmission.AssertSettlementBlockedBeforeCompletionAsync(db);
+        }
         var finalIdentity=identity with {StageSequence=null};
         var finalBytes=System.Text.Encoding.UTF8.GetBytes("actual comprehensive final report");
         final=final with {ReportId=Guid.NewGuid(),ReportDigest=Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(finalBytes)),
@@ -457,6 +460,8 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Empty(await db.Set<ExecutionImpactReport>().ToListAsync());
         if (verifiedFunding)
             await VerifySmsDispatchAsync(store, publicationRows, correction.ReportId, final.ReportId);
+        if (paymentAdmission is not null)
+            await paymentAdmission.VerifyFinancialSettlementAsync(db);
     }
 
     private const string FixtureMobile = "09000000000";
@@ -837,6 +842,49 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.NotNull(stage.PerformanceApprovalEventId);
         }
 
+        public async Task AssertSettlementBlockedBeforeCompletionAsync(MoonDbContext db)
+        {
+            var settlement = new DirectFinancialSettlement(db, new FixtureSettlementAdmission());
+            var command = new RecordSettlementReportCommand(identity, Guid.NewGuid(), new string('f', 64), Guid.NewGuid());
+            Assert.Equal("settlement_history_unresolved", (await settlement.RecordAsync(organizationCaller, command)).Code);
+        }
+
+        public async Task VerifyFinancialSettlementAsync(MoonDbContext db)
+        {
+            var moonUser = await db.Users.AsNoTracking().SingleAsync(row => row.ExternalSubject == "fixture-account-verifier");
+            var moon = FinanceCaller(moonUser, SystemRoles.SystemAdmin);
+            var evidence = new FixtureSettlementAdmission();
+            var settlement = new DirectFinancialSettlement(db, evidence);
+            var submit = new RecordSettlementReportCommand(identity, Guid.NewGuid(), new string('f', 64), Guid.NewGuid());
+            Assert.Equal("organization_settlement_authority_required", (await settlement.RecordAsync(moon, submit)).Code);
+            evidence.ObligationsResolved = false;
+            Assert.Equal("financial_obligations_unresolved", (await settlement.RecordAsync(organizationCaller, submit)).Code);
+            evidence.ObligationsResolved = true;
+            var report = await settlement.RecordAsync(organizationCaller, submit);
+            Assert.Equal("reported", report.Code);
+            var reportAuditId = Assert.IsType<Guid>(report.AuditId);
+            await using (var tx = await db.Database.BeginTransactionAsync())
+                Assert.Equal(report, await DirectFinancialSettlement.ReadCurrentAsync(db, identity));
+
+            var verify = new VerifySettlementReportCommand(identity, reportAuditId, Guid.NewGuid());
+            Assert.Equal("moon_settlement_authority_required", (await settlement.VerifyAsync(organizationCaller, verify)).Code);
+            Assert.Equal("settlement_report_changed",
+                (await settlement.VerifyAsync(moon, verify with { ReportAuditId = Guid.NewGuid() })).Code);
+            Assert.Equal("moon_settlement_verification_required", (await settlement.VerifyAsync(moon, verify)).Code);
+            evidence.MoonVerified = true;
+            var verified = await settlement.VerifyAsync(moon, verify);
+            Assert.Equal("verified", verified.Code);
+            await using (var tx = await db.Database.BeginTransactionAsync())
+                Assert.Equal(verified, await DirectFinancialSettlement.ReadCurrentAsync(db, identity));
+
+            var verificationRow = await db.AuditEvents.AsNoTracking().SingleAsync(row =>
+                row.Id == verified.AuditId && row.Action == DirectFinancialSettlement.VerifiedAction);
+            var approval = JsonSerializer.Deserialize<DirectSettlementVerification>(verificationRow.AfterJson!)!;
+            Assert.Equal(reportAuditId, approval.ReportAuditId);
+            Assert.Equal(200_000L, approval.Snapshot.ReceivedRial);
+            Assert.Equal(200_000L, approval.Snapshot.PaidRial);
+        }
+
         public Task<VerifiedAdvanceTerms?> VerifyAdvanceAsync(ClaimsPrincipal caller, AuthorizeAdvanceCommand command,
             MoonDbContext db, CancellationToken ct) => Task.FromResult<VerifiedAdvanceTerms?>(new(
                 command.CommandId, identity, command.TermId, command.StageSequence, command.AmountRial,
@@ -847,6 +895,21 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
                 command.CommandId, command.EvidenceId, identity, command.AdvanceAuditId, command.StageSequence,
                 startupOrganization, amount, offset, account.AccountRef, account.Id, DateTimeOffset.UtcNow,
                 fingerprint, "fixture-bank-payment", "fixture-bank-reconciliation", caller.FindFirstValue("sub")!));
+    }
+
+    private sealed class FixtureSettlementAdmission : IDirectSettlementAdmission
+    {
+        public bool ObligationsResolved { get; set; } = true;
+        public bool MoonVerified { get; set; }
+
+        public Task<VerifiedSettlementEvidence?> VerifyAsync(ClaimsPrincipal caller, DirectSettlementSnapshot snapshot,
+            Guid reportId, string reportDigest, MoonDbContext db, CancellationToken ct) =>
+            Task.FromResult<VerifiedSettlementEvidence?>(new(snapshot.Identity, reportId, reportDigest,
+                snapshot.HistoryDigest, caller.FindFirstValue("sub")!, "fixture-settlement-evidence",
+                new(HistoryComplete: true, AllFinancialObligationsResolved: ObligationsResolved,
+                    ApprovedStartupClaimsPaid: true, AdvancesResolved: true, ReceiptsReconciled: true,
+                    PayoutsReconciled: true, DiscrepanciesResolved: true, ResidualFundsResolved: true,
+                    OrganizationApprovedReport: true, MoonVerifiedReport: MoonVerified)));
     }
 
     private sealed class FixtureClosureAdmission : IDirectFundingClosureAdmission
