@@ -328,10 +328,47 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.Equal("receipt_authority_required",(await Record(receiptCommand,receiptProof,SystemRoles.SystemAdmin)).Code);
             Assert.Equal("receipt_evidence_unverified",(await Record(receiptCommand,null)).Code);
             Assert.Equal("receipt_account_unverified",(await Record(receiptCommand,receiptProof with {AccountRef=Guid.NewGuid()})).Code);
-            var receipts=await Task.WhenAll(Record(receiptCommand,receiptProof),
-                Record(receiptCommand with {CommandId=Guid.NewGuid()},receiptProof));
-            Assert.Single(receipts,x=>x.Code=="recorded");
-            Assert.Single(receipts,x=>x.Code=="bank_transaction_already_recorded");
+            var guest=new RegisteredIndividualContact(project.Id,receiptProof.ContributorRef,"09000000000","fixture-guest-source");
+            var guestProof=receiptProof with {IndividualContact=guest};
+            var receiptInput=new RegisterOrganizationReceipt(project.Id,version.Id,association.AssociationId,
+                receiptCommand.EvidenceId,receiptCommand.CommandId);
+            var receiptCaller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",officer.ExternalSubject),
+                new Claim("roles",SystemRoles.Supervisor)],"fixture"));
+            using var noReceiptSource=new ServiceCollection().BuildServiceProvider();
+            using var receiptSource=new ServiceCollection().AddSingleton<IDirectReceiptAdmission>(new ReceiptFixture(guestProof)).BuildServiceProvider();
+            await using(var writer=Db())
+            {
+                var disabled=new DefaultHttpContext{RequestServices=noReceiptSource};
+                Assert.Equal(503,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await OrganizationReceiptEndpoints.RecordAsync(
+                    association.RegisteredOrganizationId,receiptInput,receiptCaller,disabled,writer,default)).StatusCode);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await OrganizationReceiptEndpoints.RecordAsync(
+                    association.RegisteredOrganizationId,receiptInput,principalCaller,disabled,writer,default));
+                Assert.Empty(await writer.DirectFundingReceipts.ToListAsync());
+            }
+            Assert.Equal("individual_contact_evidence_mismatch",(await Record(receiptCommand,
+                guestProof with {IndividualContact=guest with {ProjectId=Guid.NewGuid()}})).Code);
+            async Task<string> RecordThroughPanel()
+            {
+                await using var writer=Db();
+                var response=await OrganizationReceiptEndpoints.RecordAsync(association.RegisteredOrganizationId,receiptInput,
+                    receiptCaller,new DefaultHttpContext{RequestServices=receiptSource},writer,default);
+                if(Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode==200)
+                    return Assert.IsType<RecordDirectReceiptResult>(Assert.IsAssignableFrom<IValueHttpResult>(response).Value).Code;
+                return JsonSerializer.Serialize(Assert.IsAssignableFrom<IValueHttpResult>(response).Value).Contains("bank_transaction_already_recorded",StringComparison.Ordinal)
+                    ?"bank_transaction_already_recorded":"unexpected";
+            }
+            var receipts=await Task.WhenAll(RecordThroughPanel(),Task.Run(async()=> (await Record(
+                receiptCommand with {CommandId=Guid.NewGuid()},guestProof)).Code));
+            Assert.Single(receipts,x=>x=="recorded");
+            Assert.Single(receipts,x=>x=="bank_transaction_already_recorded");
+            await using(var reader=Db())
+            {
+                await using var tx=await reader.Database.BeginTransactionAsync();
+                Assert.Equal(guest.Mobile,await IndividualReceiptContact.ResolveAsync(reader,project.Id,guest.ContributorRef));
+                Assert.Null(await IndividualReceiptContact.ResolveAsync(reader,Guid.NewGuid(),guest.ContributorRef));
+                Assert.Null(await IndividualReceiptContact.ResolveAsync(reader,project.Id,Guid.NewGuid()));
+            }
+            Assert.DoesNotContain(guest.Mobile,JsonSerializer.Serialize(await db.AuditEvents.AsNoTracking().ToListAsync()));
             var receipt=await db.DirectFundingReceipts.AsNoTracking().SingleAsync();
             Assert.Equal(100_001L,receipt.AmountRial);
             Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action=="funding.direct_receipt.reconciled"));
@@ -625,7 +662,26 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     .ResolveAsync(caller,input);
             }
             Assert.Equal("payment_outcome_unresolved",(await Resolve(resolve,resolution)).Code);
-            Assert.Equal("resolved",(await Resolve(resolve,resolution with {NoPaymentConclusivelyEstablished=true})).Code);
+            using(var resolver=new ServiceCollection().AddSingleton<IContributionReservationAdmission>(
+                new ReservationFixture(null,resolution with {NoPaymentConclusivelyEstablished=true})).BuildServiceProvider())
+            await using(var writer=Db())
+            {
+                var ctx=new DefaultHttpContext{RequestServices=resolver};
+                var before=await OrganizationReceiptEndpoints.PendingAsync(association.RegisteredOrganizationId,1,receiptCaller,ctx,writer,default);
+                Assert.Equal(pending.Id,Assert.Single(Assert.IsType<OrganizationPendingReservationPage>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(before).Value).Items).ReservationId);
+                var denied=await OrganizationReceiptEndpoints.ResolveAsync(association.RegisteredOrganizationId,pending.Id,
+                    new(null,resolve.CommandId),principalCaller,ctx,writer,default);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(denied);
+                var blocked=await OrganizationReceiptEndpoints.ResolveAsync(association.RegisteredOrganizationId,pending.Id,
+                    new(null,resolve.CommandId),receiptCaller,new DefaultHttpContext{RequestServices=noReceiptSource},writer,default);
+                Assert.Equal(503,Assert.IsAssignableFrom<IStatusCodeHttpResult>(blocked).StatusCode);
+                var response=await OrganizationReceiptEndpoints.ResolveAsync(association.RegisteredOrganizationId,pending.Id,
+                    new(null,resolve.CommandId),receiptCaller,ctx,writer,default);
+                Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(response).StatusCode);
+                var after=await OrganizationReceiptEndpoints.PendingAsync(association.RegisteredOrganizationId,1,receiptCaller,ctx,writer,default);
+                Assert.Empty(Assert.IsType<OrganizationPendingReservationPage>(Assert.IsAssignableFrom<IValueHttpResult>(after).Value).Items);
+            }
             Assert.Equal("reservation_already_resolved",(await Resolve(resolve,resolution with {NoPaymentConclusivelyEstablished=true})).Code);
             var nextReserve=reserve with {CommandId=Guid.NewGuid()};
             Assert.Equal("funding_window_changed",(await Reserve(nextReserve,reservationProof with
