@@ -22,15 +22,18 @@ public sealed class ApprovedReportPublicationWorker(IServiceScopeFactory scopes,
 
     public async Task DispatchPendingAsync(CancellationToken ct)
     {
-        Guid[] requests;
+        (Guid Id, string Action)[] requests;
         await using(var scope=scopes.CreateAsyncScope())
         {
             var db=scope.ServiceProvider.GetRequiredService<MoonDbContext>();
-            requests=await db.AuditEvents.AsNoTracking().Where(a=>a.Action==ApprovedReportPublication.RequestedAction
-                && !db.AuditEvents.Any(c=>c.Action==ApprovedReportPublication.CompletedAction
-                    && c.SubjectType==a.SubjectType&&c.SubjectId==a.SubjectId&&c.ProjectId==a.ProjectId
-                    && c.CorrelationId==a.CorrelationId))
-                .OrderBy(a=>a.OccurredAtUtc).ThenBy(a=>a.Id).Select(a=>a.Id).ToArrayAsync(ct);
+            var pending = await db.AuditEvents.AsNoTracking()
+                .Where(a => (a.Action == ApprovedReportPublication.RequestedAction || a.Action == StoppagePublication.RequestedAction)
+                    && !db.AuditEvents.Any(c => c.Action == (a.Action == StoppagePublication.RequestedAction
+                        ? StoppagePublication.CompletedAction : ApprovedReportPublication.CompletedAction)
+                        && c.SubjectType == a.SubjectType && c.SubjectId == a.SubjectId && c.ProjectId == a.ProjectId
+                        && c.CorrelationId == a.CorrelationId))
+                .OrderBy(a => a.OccurredAtUtc).ThenBy(a => a.Id).Select(a => new { a.Id, a.Action }).ToArrayAsync(ct);
+            requests = pending.Select(a => (a.Id, a.Action)).ToArray();
         }
         foreach(var request in requests)
         {
@@ -38,12 +41,14 @@ public sealed class ApprovedReportPublicationWorker(IServiceScopeFactory scopes,
             try
             {
                 await using var scope=scopes.CreateAsyncScope();
-                var result=await scope.ServiceProvider.GetRequiredService<ApprovedReportPublication>().PublishAsync(request,ct);
+                var result = request.Action == StoppagePublication.RequestedAction
+                    ? await scope.ServiceProvider.GetRequiredService<StoppagePublication>().PublishAsync(request.Id, ct)
+                    : await scope.ServiceProvider.GetRequiredService<ApprovedReportPublication>().PublishAsync(request.Id, ct);
                 if(result.Code is not ("published" or "already_published"))
-                    logger.LogWarning("Report publication blocked for intent {RequestId}: {Code}",request,result.Code);
+                    logger.LogWarning("Report publication blocked for intent {RequestId}: {Code}",request.Id,result.Code);
             }
             catch(OperationCanceledException) when(ct.IsCancellationRequested) { throw; }
-            catch(Exception ex) { logger.LogError(ex,"Report publication failed for intent {RequestId}",request); }
+            catch(Exception ex) { logger.LogError(ex,"Report publication failed for intent {RequestId}",request.Id); }
         }
     }
 }
@@ -54,6 +59,17 @@ public static class ApprovedReportPublicEndpoints
     {
         endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/approved-reports",ReadAsync).AllowAnonymous();
         endpoints.MapGet("/api/v1/public/reports/{code}",ReadLinkedAsync).AllowAnonymous();
+        endpoints.MapGet("/api/v1/public/projects/{projectId:guid}/stoppage-notice", ReadStoppageAsync).AllowAnonymous();
+    }
+
+    public static async Task<IResult> ReadStoppageAsync(Guid projectId, HttpContext context, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+        var service = context.RequestServices.GetService<StoppagePublication>();
+        if (service is null) return Results.Json(new { code = "report_publication_unavailable" }, statusCode: 503);
+        var report = await service.ReadPublicAsync(projectId, ct);
+        return report is null ? Results.NotFound() : Results.Ok(report);
     }
 
     public static async Task<IResult> ReadLinkedAsync(string code,HttpContext context,CancellationToken ct)
