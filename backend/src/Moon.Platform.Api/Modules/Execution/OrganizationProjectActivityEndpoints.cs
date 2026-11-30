@@ -14,7 +14,8 @@ public sealed record SubmitOrganizationPayout(Guid EvidenceId, Guid CommandId, G
 public sealed record OrganizationPayoutEntry(Guid AuditId, Guid ProjectId, string Title, string AmountRial,
     DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence, string CorrectionStatus = "none", bool CanRequestCorrection = false);
 public sealed record OrganizationStoppedEntry(Guid ProjectId, string Title, DateTimeOffset StoppedAtUtc,
-    string ReconciliationStatus, int? ShareCount, int? RecordedReturns, int? RecordedTransfers);
+    string ReconciliationStatus, int? ShareCount, int? RecordedReturns, int? RecordedTransfers,
+    bool CanReconcile = false);
 public sealed record OrganizationActivityPage<T>(IReadOnlyList<T> Items, bool HasNextPage);
 
 public static class OrganizationProjectActivityEndpoints
@@ -30,6 +31,8 @@ public static class OrganizationProjectActivityEndpoints
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/payouts", ListPayoutsAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/projects/{projectId:guid}/payouts", RecordPayoutAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/stopped-projects", ListStoppedAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/stopped-projects/{projectId:guid}/reconcile",
+            ReconcileStoppedAsync).RequireAuthorization();
     }
 
     public static async Task<IResult> ListProjectsAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
@@ -172,6 +175,50 @@ public static class OrganizationProjectActivityEndpoints
         return Results.Ok(new OrganizationActivityPage<OrganizationPayoutEntry>(items, rows.Count > PageSize));
     }
 
+    public sealed record ReconcileStoppedProject(Guid CommandId);
+
+    public static async Task<IResult> ReconcileStoppedAsync(Guid organizationId, Guid projectId, ReconcileStoppedProject input,
+        ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        Guid stopId;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            var auth = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+                PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.settlement.record", ct);
+            if (!auth.Allowed) return Results.Forbid();
+            if (!await db.ProjectReceivingOrganizations.AsNoTracking().AnyAsync(row =>
+                row.ProjectId == projectId && row.RegisteredOrganizationId == organizationId, ct))
+                return Results.NotFound();
+            if (input.CommandId == Guid.Empty)
+                return Results.BadRequest(new { code = "invalid_residual_command" });
+
+            var key = projectId.ToString("D");
+            var stops = await db.AuditEvents.AsNoTracking().Where(row => row.ProjectId == key && row.SubjectId == key
+                && row.SubjectType == "project" && row.Action == Stopped).Select(row => row.Id).Take(2).ToListAsync(ct);
+            if (stops.Count != 1) return Results.Conflict(new { code = "residual_financial_history_unverified" });
+            stopId = stops[0];
+        }
+        var admission = ResidualAdmission(context);
+        if (admission is null)
+            return Results.Json(new { code = "residual_evidence_source_unavailable" }, statusCode: 503);
+
+        var result = await new DirectStoppedResidual(db, admission).RecordAsync(caller,
+            new(projectId, organizationId, stopId, input.CommandId), ct);
+        return result.Code switch
+        {
+            "reconciled" or "already_reconciled" => Results.Ok(new { result.Code, result.AuditId }),
+            "residual_organization_authority_required" => Results.Forbid(),
+            _ => Results.Conflict(new { result.Code })
+        };
+    }
+
+    private static IStoppedResidualAdmission? ResidualAdmission(HttpContext context)
+    {
+        var providers = context.RequestServices?.GetServices<IStoppedResidualAdmission>().Take(2).ToArray();
+        return providers is { Length: 1 } ? providers[0] : null;
+    }
+
     public static async Task<IResult> ListStoppedAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
         HttpContext context, MoonDbContext db, CancellationToken ct)
     {
@@ -198,6 +245,7 @@ public static class OrganizationProjectActivityEndpoints
             select new { project.Id, version.Title, StopId = stop.Id, stop.OccurredAtUtc })
             .Skip(offset).Take(PageSize + 1).ToListAsync(ct);
 
+        var reconciliationEnabled = ResidualAdmission(context) is not null;
         var items = new List<OrganizationStoppedEntry>();
         foreach (var project in matches.Take(PageSize))
         {
@@ -208,7 +256,8 @@ public static class OrganizationProjectActivityEndpoints
             if (residual.Code != "already_reconciled" || reconciled is null || residual.AuditId is not Guid reconciliationId)
             {
                 items.Add(new(project.Id, project.Title, project.OccurredAtUtc,
-                    residual.Code == "residual_not_recorded" ? "not_recorded" : "requires_review", null, null, null));
+                    residual.Code == "residual_not_recorded" ? "not_recorded" : "requires_review", null, null, null,
+                    CanReconcile: reconciliationEnabled && residual.Code == "residual_not_recorded"));
                 continue;
             }
 
