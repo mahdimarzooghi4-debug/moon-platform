@@ -216,11 +216,26 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal("report_authority_required",(await Run(submit,reviewer,SystemRoles.Startup,
             authorProof with {ActorSubject=reviewer.ExternalSubject})).Code);
         Assert.Equal("report_evidence_not_verified",(await Run(submit,author,SystemRoles.Startup,null)).Code);
-        async Task<RecordedReportResult> RunActual(RecordReportCommand c,AppUser u,string role)
+        await using var reportServices = new ServiceCollection()
+            .AddSingleton<IRecordedReportAdmission>(actualAdmission).BuildServiceProvider();
+        async Task<RecordedReportResult> RunActual(RecordReportCommand command, AppUser user, string role)
         {
-            await using var writer=Db();
-            var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",u.ExternalSubject),new Claim("roles",role)],"fixture"));
-            return await new RecordedReportCommands(writer,actualAdmission).ExecuteAsync(caller,c);
+            await using var writer = Db();
+            var caller = FinanceCaller(user, role);
+            var context = new Microsoft.AspNetCore.Http.DefaultHttpContext { RequestServices = reportServices };
+            var id = command.Identity;
+            var response = command.Kind == ApprovedReportingBoundary.Submitted
+                ? await ProjectLifecyclePanelEndpoints.SubmitReportAsync(id.ProjectId, new(id.ApprovedVersionId, id.PlanDigest,
+                    id.StageSequence, command.ReportId, command.ReportDigest, command.ExpectedRevision, command.CommandId,
+                    command.StageEvidence, command.FinalReportEvidence), caller, context, writer, default)
+                : await ProjectLifecyclePanelEndpoints.ReviewReportAsync(id.ProjectId, new(id.ApprovedVersionId, id.PlanDigest,
+                    id.StageSequence, command.ReportId, command.ReportDigest, command.ExpectedRevision, command.CommandId,
+                    command.Kind == ApprovedReportingBoundary.Approved, command.RejectionReason, command.StageApproval,
+                    command.FinalApproval), caller, context, writer, default);
+            Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+            var value = Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(response).Value;
+            var code = JsonSerializer.SerializeToElement(value).GetProperty("Code").GetString();
+            return new(code!);
         }
         Assert.Equal("report_evidence_not_verified",(await RunActual(submit with {ReportDigest=new string('f',64)},author,SystemRoles.Startup)).Code);
         Assert.Equal("report_evidence_not_verified",(await RunActual(submit with {StageEvidence=null},author,SystemRoles.Startup)).Code);
@@ -457,7 +472,17 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         Assert.Equal(1,stagePublic.Stage);
         Assert.Equal(correction.ReportId,stagePublic.ReportId);
         Assert.Equal("Reviewed public text",stagePublic.Text);
-        Assert.Equal("published",(await Publish(finalRequest.Id)).Code);
+        await using (var publicationServices = new ServiceCollection()
+            .AddDbContext<MoonDbContext>(options => options.UseNpgsql(_testConnection))
+            .AddSingleton<IReportArtifactStore>(store)
+            .AddScoped<ApprovedReportPublication>()
+            .BuildServiceProvider())
+        {
+            var publicationWorker = new ApprovedReportPublicationWorker(
+                publicationServices.GetRequiredService<IServiceScopeFactory>(),
+                NullLogger<ApprovedReportPublicationWorker>.Instance);
+            await publicationWorker.DispatchPendingAsync(default);
+        }
         Assert.Equal("already_published",(await Publish(finalRequest.Id)).Code);
         var publicReports=(await publisher.ReadPublicAsync(project.Id))!;
         Assert.Equal(2,publicReports.Count);
