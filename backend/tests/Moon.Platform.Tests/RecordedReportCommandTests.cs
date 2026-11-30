@@ -28,14 +28,21 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         public Task<VerifiedReportProof?> VerifyAsync(ClaimsPrincipal caller,RecordReportCommand command,MoonDbContext db,CancellationToken ct)=>Task.FromResult(proof);
     }
 
+    public enum FundingScenario { Legacy, Full, Shortfall, Stopped, StoppedWithDelegation, NoReceipts }
+
     [Theory]
-    [InlineData(false, false, false, false)]
-    [InlineData(true, false, false, false)]
-    [InlineData(true, true, false, false)]
-    [InlineData(true, false, true, false)]
-    [InlineData(true, false, true, true)]
-    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(bool verifiedFunding, bool shortfall, bool stopped, bool delegated)
+    [InlineData(FundingScenario.Legacy)]
+    [InlineData(FundingScenario.Full)]
+    [InlineData(FundingScenario.Shortfall)]
+    [InlineData(FundingScenario.Stopped)]
+    [InlineData(FundingScenario.StoppedWithDelegation)]
+    [InlineData(FundingScenario.NoReceipts)]
+    public async Task ReportReviewAndPublicationRespectVerifiedFundingHistory(FundingScenario scenario)
     {
+        var verifiedFunding = scenario != FundingScenario.Legacy;
+        var shortfall = scenario == FundingScenario.Shortfall;
+        var stopped = scenario is FundingScenario.Stopped or FundingScenario.StoppedWithDelegation;
+        var delegated = scenario == FundingScenario.StoppedWithDelegation;
         await using var db=Db();
         var owner=new Organization{Name="Startup fixture",Type="startup"};
         var house=new Organization{Name="Aineh fixture",Type="creative_house"};
@@ -63,7 +70,21 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
         db.ProjectVersions.Add(version);await db.SaveChangesAsync();await db.Entry(version).ReloadAsync();
         var digest=ProjectPlanFingerprint.Compute(version);
         var identity=new ReportIdentity(project.Id,version.Id,digest,1);
-        var closure = verifiedFunding ? await RecordVerifiedFundingAsync(db, project, version, reviewer, shortfall, stopped) : null;
+        var closure = verifiedFunding ? await RecordVerifiedFundingAsync(db, project, version, reviewer, scenario) : null;
+        if (scenario == FundingScenario.NoReceipts)
+        {
+            Assert.NotNull(closure);
+            var funding = Assert.IsType<DirectFundingClosureRecord>(closure.Closure);
+            Assert.Equal(DirectFundingClosure.Zero, funding.Outcome);
+            Assert.Equal(0L, funding.ReceivedRial);
+            Assert.Empty(await db.DirectFundingReceipts.ToListAsync());
+            await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, reviewer);
+            var start = new ProjectStartAuthorizationCommand(project.Id, version.Id, digest,
+                funding.AssociationId, new DateOnly(2028, 1, 1), Guid.NewGuid());
+            Assert.Equal("start_evidence_not_verified", (await new ProjectStartAuthorizationCommands(db, new RecordedFundingStartAdmission())
+                .ExecuteAsync(FinanceCaller(reviewer, SystemRoles.ProductOwner), start)).Code);
+            return;
+        }
         if (stopped)
         {
             Assert.NotNull(closure);
@@ -828,8 +849,9 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
     private const string FixtureMobile = "09000000000";
 
     private async Task<DirectFundingClosureResult> RecordVerifiedFundingAsync(
-        MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer, bool shortfall, bool stopped)
+        MoonDbContext db, Project project, ProjectVersion version, AppUser reviewer, FundingScenario scenario)
     {
+        var stopped = scenario is FundingScenario.Stopped or FundingScenario.StoppedWithDelegation;
         await db.Entry(project).ReloadAsync();
         var recipient = new Organization { Name = "Receipt fixture", Type = "supervisor" };
         var verifier = new AppUser { ExternalSubject = "fixture-receipt-verifier" };
@@ -872,6 +894,20 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             new(recipient.Id, account, "VERIFIED", 1, Guid.NewGuid()))).Code);
         var accountVerification = await db.OfficialAccountEvents.AsNoTracking()
             .SingleAsync(e => e.OrganizationId == recipient.Id && e.Kind == "VERIFIED");
+        if (scenario == FundingScenario.NoReceipts)
+        {
+            var deadline = project.PublishedAtUtc!.Value.AddDays(30);
+            var early = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(deadline.AddTicks(-1)));
+            Assert.Equal("funding_window_open", (await early.CloseAsync(project.Id)).Code);
+            var due = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(deadline));
+            var closed = await due.CloseAsync(project.Id);
+            Assert.Equal("closed", closed.Code);
+            Assert.NotNull(closed.AuditId);
+            Assert.Equal(new DirectFundingClosureResult("already_closed", closed.AuditId, closed.Closure),
+                await due.CloseAsync(project.Id));
+            return closed;
+        }
+
         var contributor = Guid.NewGuid();
         foreach (var fingerprint in new[] { new string('a', 64), new string('b', 64) })
         {
@@ -961,11 +997,11 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Null((await Checkout(input, 409)).RedirectUri);
         }
         Assert.Equal(2, await db.DirectFundingReceipts.CountAsync());
-        if (shortfall)
+        if (scenario == FundingScenario.Shortfall)
         {
             var publishedAt = project.PublishedAtUtc!.Value;
             var cutoff = publishedAt.AddDays(30);
-            var beforeCutoff = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(cutoff.AddSeconds(-1)));
+            var beforeCutoff = new DirectFundingClosure(db, new FixtureClosureAdmission(), new FixedClock(cutoff.AddTicks(-1)));
             Assert.Equal("funding_window_open", (await beforeCutoff.CloseAsync(project.Id)).Code);
 
             var pending = new ReserveContributionCommand(Guid.NewGuid(), project.Id, version.Id,
