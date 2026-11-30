@@ -5,6 +5,11 @@ if command -v cwebp >/dev/null; then
   exit 0
 fi
 
+if ! pkg-config --exists libpng libjpeg; then
+  sudo apt-get -o Acquire::Retries=2 update
+  sudo apt-get -o Acquire::Retries=2 install -y --no-install-recommends libpng-dev libjpeg-dev
+fi
+
 version=1.6.0
 archive="libwebp-$version.tar.gz"
 work_dir="$(mktemp -d)"
@@ -19,7 +24,9 @@ printf '%s  %s\n' e4ab7009bf0629fd11982d4c2aa83964cf244cffba7347ecd39019a9e38c45
   | sha256sum --check --strict
 tar -xzf "$archive"
 cd "libwebp-$version"
-./configure --disable-shared --disable-gl --disable-sdl
+./configure --disable-shared --disable-gl --disable-sdl | tee "$work_dir/configure.log"
+grep -Eq 'PNG[[:space:]]*:[[:space:]]*yes' "$work_dir/configure.log"
+grep -Eq 'JPEG[[:space:]]*:[[:space:]]*yes' "$work_dir/configure.log"
 make -j "$(nproc)"
 install -Dm755 examples/cwebp "$RUNNER_TEMP/moon-webp-bin/cwebp"
 "$RUNNER_TEMP/moon-webp-bin/cwebp" -version
