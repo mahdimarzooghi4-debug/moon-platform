@@ -56,8 +56,12 @@ public sealed class OfficialAccountFoundationTests : IAsyncLifetime
         var register=Cmd("REGISTERED",a,0);
         Assert.Equal("account_authority_required",(await Run(register,user,SystemRoles.Supervisor)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,PrincipalDesignationHistory.OrganizationScope(org.Id),org.Id,user);
-        Assert.Equal("account_authority_required",(await Run(Cmd("VERIFIED",a,1),admin,SystemRoles.SystemAdmin)).Code);
-        await PrincipalAcceptanceFixture.AcceptAsync(db,"moon",null,admin);
+        // A central admin is authorized without designation, but cannot verify
+        // a nonexistent registration or bypass the version/evidence checks.
+        Assert.Equal("account_revision_changed",(await Run(Cmd("VERIFIED",a,1),admin,SystemRoles.SystemAdmin)).Code);
+        Assert.Equal("account_authority_required",(await Run(Cmd("VERIFIED",a,1),admin,SystemRoles.Company)).Code);
+        Assert.Empty(await db.OfficialAccountEvents.ToListAsync());
+        Assert.False(await db.PrincipalDesignationEvents.AnyAsync(x=>x.ScopeKey=="moon"));
         Assert.Equal("account_evidence_not_verified",(await Run(register,user,SystemRoles.Supervisor,false)).Code);
         Assert.Equal("account_authority_required",(await Run(register with {OrganizationId=other.Id},user,SystemRoles.Supervisor)).Code);
         Assert.Equal("registered_organization_required",(await Run(register with {OrganizationId=company.Id},user,SystemRoles.Supervisor)).Code);
