@@ -1537,6 +1537,10 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ActivatedAtUtc").HasColumnType("timestamp with time zone");
                     b.Property<Guid?>("ActivationUserId").HasColumnType("uuid");
                     b.Property<Guid?>("ApprovalCommandId").HasColumnType("uuid");
+                    b.Property<Guid?>("ApprovalAcceptanceEventId").HasColumnType("uuid");
+                    b.Property<string>("FirstName").HasMaxLength(99).HasColumnType("character varying(99)");
+                    b.Property<string>("LastName").HasMaxLength(99).HasColumnType("character varying(99)");
+                    b.Property<string>("InitialOperationsJson").HasColumnType("text");
                     b.Property<DateTimeOffset?>("ApprovedAtUtc").HasColumnType("timestamp with time zone");
                     b.Property<string>("ApprovedBy").HasMaxLength(200).HasColumnType("character varying(200)");
                     b.Property<DateTimeOffset>("DefinedAtUtc").HasColumnType("timestamp with time zone");

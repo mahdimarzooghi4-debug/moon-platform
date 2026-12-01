@@ -104,6 +104,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             b.Property(x => x.Id).ValueGeneratedNever();
             b.Property(x => x.Panel).HasMaxLength(20).IsRequired();
             b.Property(x => x.Mobile).HasMaxLength(11).IsRequired();
+            b.Property(x => x.FirstName).HasMaxLength(99);
+            b.Property(x => x.LastName).HasMaxLength(99);
             b.Property(x => x.DefinedBy).HasMaxLength(200).IsRequired();
             b.Property(x => x.ApprovedBy).HasMaxLength(200);
             b.HasIndex(x => x.Mobile).IsUnique();

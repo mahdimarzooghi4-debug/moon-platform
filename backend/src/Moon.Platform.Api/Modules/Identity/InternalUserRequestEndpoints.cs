@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Moon.Platform.Api.Common.Auditing;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
@@ -10,6 +12,10 @@ public sealed class InternalUserRequest
     public string Panel { get; init; } = "";
     public Guid? OrganizationId { get; init; }
     public string Mobile { get; init; } = "";
+    public string? FirstName { get; init; }
+    public string? LastName { get; init; }
+    public string? InitialOperationsJson { get; init; }
+    public Guid? ApprovalAcceptanceEventId { get; init; }
     public string DefinedBy { get; init; } = "";
     public DateTimeOffset DefinedAtUtc { get; init; }
     public Guid? ApprovalCommandId { get; private set; }
@@ -32,14 +38,20 @@ public sealed class InternalUserRequest
 }
 
 public sealed record DefineInternalUser(Guid CommandId, string? Mobile);
+public sealed record DefineUnifiedAinehUser(Guid CommandId,string? Mobile,string? FirstName,string? LastName,string[]? Operations);
 public sealed record ApproveInternalUser(Guid CommandId);
 public sealed record InternalUserRequestView(Guid Id, string Mobile, string State,
-    DateTimeOffset DefinedAtUtc, DateTimeOffset? ApprovedAtUtc);
+    DateTimeOffset DefinedAtUtc, DateTimeOffset? ApprovedAtUtc,
+    string? FirstName=null,string? LastName=null,Guid? UserId=null);
 
 public interface IInternalUserAccountCreation
 {
     Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct);
     Task<bool> IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct);
+    Task<Guid?> CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,CancellationToken ct)
+        => Task.FromResult<Guid?>(null);
+    Task<bool> IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,CancellationToken ct)
+        => Task.FromResult(false);
     Task<bool> ActivateInternalUserAsync(Guid subject, string mobile, AccountApprovalTarget target, CancellationToken ct);
 }
 
@@ -50,6 +62,10 @@ public static class InternalUserRequestEndpoints
         var group = app.MapGroup("/api/v1/panel-access/{panel}/internal-user-requests").RequireAuthorization();
         group.MapGet("/", ListAsync);
         group.MapPost("/", DefineAsync);
+        group.MapPost("/unified",
+            (string panel,Guid? organizationId,DefineUnifiedAinehUser input,ClaimsPrincipal caller,HttpContext http,
+                MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)=>
+                CreateUnifiedAsync(panel,organizationId,input,caller,http,db,keycloak,ct));
         group.MapPost("/{id:guid}/approve", ApproveAsync);
         group.MapPost("/{id:guid}/provision-disabled",
             (string panel, Guid? organizationId, Guid id, ClaimsPrincipal caller, HttpContext http,
@@ -91,7 +107,8 @@ public static class InternalUserRequestEndpoints
             "SELECT pg_advisory_xact_lock(hashtextextended('moon.internal-user-request.write', 0))", ct);
 
     private static InternalUserRequestView View(InternalUserRequest row) =>
-        new(row.Id, row.Mobile, State(row), row.DefinedAtUtc, row.ApprovedAtUtc);
+        new(row.Id, row.Mobile, State(row), row.DefinedAtUtc, row.ApprovedAtUtc,row.FirstName,row.LastName,
+            row.ActivatedAtUtc is null?null:row.ActivationUserId);
 
     private static string State(InternalUserRequest row)
     {
@@ -150,6 +167,104 @@ public static class InternalUserRequestEndpoints
         return Results.Ok(View(row));
     }
 
+    // Only the operations with mapped staged-worker project workspaces are
+    // currently admitted by this onboarding contract. No manager-only grants.
+    public static IReadOnlyList<string> UnifiedAinehOperations { get; }=Array.AsReadOnly(new[]{
+        "project.approve_assign","project.reject","project.start.authorize","project.stop",
+        "stage.performance.approve","stage.report.review","project.final_report.approve","project.revise"});
+    private static string? Name(string? value)
+    {
+        var trimmed=value?.Trim();
+        return trimmed is { Length: >0 and <=99 }&&!trimmed.Any(char.IsControl)?trimmed:null;
+    }
+    private static string? CanonicalOperations(string[]? operations)
+    {
+        if(operations is null||operations.Length>UnifiedAinehOperations.Count||
+            operations.Any(x=>!UnifiedAinehOperations.Contains(x,StringComparer.Ordinal))||
+            operations.Distinct(StringComparer.Ordinal).Count()!=operations.Length)return null;
+        return JsonSerializer.Serialize(operations.OrderBy(x=>x,StringComparer.Ordinal).ToArray());
+    }
+    private static bool HasUnifiedMetadata(InternalUserRequest row)=>
+        row.FirstName is not null||row.LastName is not null||row.InitialOperationsJson is not null||row.ApprovalAcceptanceEventId is not null;
+
+    // Called only inside the authority-locked transaction.
+    private static async Task<Guid?> CurrentAcceptance(MoonDbContext db,Guid org,string actor,CancellationToken ct)
+    {
+        var history=await db.PrincipalDesignationEvents.AsNoTracking().Where(e=>e.ScopeKey=="aineh")
+            .OrderBy(e=>e.Revision).ToListAsync(ct);
+        try
+        {
+            var state=PrincipalDesignationHistory.Replay("aineh",org,history);
+            return state.State==PrincipalDesignationHistory.Accepted&&state.RecordedSubject==actor?state.LastEventId:null;
+        }
+        catch(InvalidOperationException){return null;}
+        catch(OverflowException){return null;}
+    }
+    private static async Task<string[]?> UnifiedOperationsAsync(InternalUserRequest row,string actor,MoonDbContext db,CancellationToken ct)
+    {
+        if(!HasUnifiedMetadata(row))return [];
+        if(row.Panel!="aineh"||row.OrganizationId is not Guid org||
+            row.FirstName is null||row.LastName is null||Name(row.FirstName)!=row.FirstName||Name(row.LastName)!=row.LastName||
+            row.InitialOperationsJson is null||row.ApprovalAcceptanceEventId is not Guid acceptance||
+            await CurrentAcceptance(db,org,actor,ct)!=acceptance)return null;
+        try
+        {
+            var operations=JsonSerializer.Deserialize<string[]>(row.InitialOperationsJson);
+            return operations is not null&&CanonicalOperations(operations)==row.InitialOperationsJson?operations:null;
+        }
+        catch(JsonException){return null;}
+    }
+    public static async Task<IResult> DefineUnifiedAsync(string panel,Guid? organizationId,DefineUnifiedAinehUser input,
+        ClaimsPrincipal caller,HttpContext http,MoonDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="no-store";
+        var first=Name(input.FirstName);var last=Name(input.LastName);
+        var mobile=KeycloakAccountClient.NormalizeMobile(input.Mobile);
+        var operations=CanonicalOperations(input.Operations);
+        if(panel!="aineh"||organizationId is not Guid org||org==Guid.Empty||input.CommandId==Guid.Empty||
+            first is null||last is null||mobile is null||operations is null)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await ManagerAsync(panel,org,caller,db,ct) is not string actor)return Results.Forbid();
+        await LockWritesAsync(db,ct);
+        if(await CurrentAcceptance(db,org,actor,ct) is not Guid acceptance)return Results.Forbid();
+        var existing=await db.InternalUserRequests.AsNoTracking().SingleOrDefaultAsync(r=>r.Id==input.CommandId,ct);
+        if(existing is not null)
+        {
+            if(existing.Panel!=panel||existing.OrganizationId!=org||existing.DefinedBy!=actor||
+                existing.ApprovedBy!=actor||existing.ApprovalAcceptanceEventId!=acceptance||
+                existing.Mobile!=mobile||existing.FirstName!=first||existing.LastName!=last||
+                existing.InitialOperationsJson!=operations||existing.ApprovalCommandId!=input.CommandId)return Results.Conflict();
+            return Results.Ok(View(existing));
+        }
+        if(await db.InternalUserRequests.AnyAsync(r=>r.Mobile==mobile||r.ApprovalCommandId==input.CommandId,ct))
+            return Results.Conflict();
+        var now=DateTimeOffset.UtcNow;
+        var row=new InternalUserRequest{Id=input.CommandId,Panel=panel,OrganizationId=org,Mobile=mobile,
+            FirstName=first,LastName=last,InitialOperationsJson=operations,ApprovalAcceptanceEventId=acceptance,
+            DefinedBy=actor,DefinedAtUtc=now};
+        row.Approve(input.CommandId,actor,now);
+        db.InternalUserRequests.Add(row);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(View(row));
+    }
+    public static async Task<IResult> CreateUnifiedAsync(string panel,Guid? organizationId,DefineUnifiedAinehUser input,
+        ClaimsPrincipal caller,HttpContext http,MoonDbContext db,IInternalUserAccountCreation provider,CancellationToken ct)
+    {
+        var defined=await DefineUnifiedAsync(panel,organizationId,input,caller,http,db,ct);
+        if(defined is not IValueHttpResult { Value: InternalUserRequestView row }||
+            defined is not IStatusCodeHttpResult { StatusCode: 200 })return defined;
+        if(row.State=="active")return defined;
+        db.ChangeTracker.Clear();
+        if(row.State is not ("disabled_account_verified" or "activation_pending"))
+        {
+            var prepared=await ProvisionDisabledAsync(panel,organizationId,row.Id,caller,http,db,provider,ct);
+            if(prepared is not IStatusCodeHttpResult { StatusCode: 200 })return prepared;
+            db.ChangeTracker.Clear();
+        }
+        return await ActivateAsync(panel,organizationId,row.Id,caller,http,db,provider,ct);
+    }
+
     public static async Task<IResult> ApproveAsync(string panel, Guid? organizationId, Guid id, ApproveInternalUser input,
         ClaimsPrincipal caller, HttpContext http, MoonDbContext db, CancellationToken ct)
     {
@@ -186,7 +301,8 @@ public static class InternalUserRequestEndpoints
             await LockWritesAsync(db, ct);
             var current = await InScope(db, panel, organizationId).SingleOrDefaultAsync(r => r.Id == id, ct);
             if (current is null) return Results.NotFound();
-            if (current.ApprovalCommandId is null || current.ApprovedBy != manager) return Results.Conflict();
+            if (current.ApprovalCommandId is null || current.ApprovedBy != manager||
+                await UnifiedOperationsAsync(current,manager,db,ct) is null) return Results.Conflict();
 
             if (current.ActivationUserId is not null) return Results.Conflict(View(current));
             row = current;
@@ -203,7 +319,9 @@ public static class InternalUserRequestEndpoints
         {
             if (startCreation)
             {
-                var created = await provider.CreateDisabledInternalUserAsync(row.Mobile, ct);
+                var created = HasUnifiedMetadata(row)
+                    ? await provider.CreateNamedDisabledInternalUserAsync(row.Mobile,row.FirstName!,row.LastName!,ct)
+                    : await provider.CreateDisabledInternalUserAsync(row.Mobile, ct);
                 if (created is null || created == Guid.Empty) return Results.Conflict(View(row));
 
                 // Keep the exact creation receipt even if the request was cancelled
@@ -212,7 +330,9 @@ public static class InternalUserRequestEndpoints
                 await db.SaveChangesAsync(CancellationToken.None);
             }
             if (row.KeycloakSubject is not Guid subject) return Results.Conflict(View(row));
-            if (!await provider.IsDisabledInternalUserAsync(subject, row.Mobile, ct))
+            if (!(HasUnifiedMetadata(row)
+                ? await provider.IsNamedDisabledInternalUserAsync(subject,row.Mobile,row.FirstName!,row.LastName!,ct)
+                : await provider.IsDisabledInternalUserAsync(subject, row.Mobile, ct)))
                 return Results.Conflict(View(row));
 
             row.DisabledAccountVerifiedAtUtc ??= DateTimeOffset.UtcNow;
@@ -243,7 +363,8 @@ public static class InternalUserRequestEndpoints
             var row = await InScope(db, panel, organizationId).SingleOrDefaultAsync(r => r.Id == id, ct);
             if (row is null) return Results.NotFound();
             if (row.ApprovedBy != manager || row.DisabledAccountVerifiedAtUtc is null ||
-                row.KeycloakSubject is not Guid subject) return Results.Conflict(View(row));
+                row.KeycloakSubject is not Guid subject||
+                await UnifiedOperationsAsync(row,manager,db,ct) is null) return Results.Conflict(View(row));
             if (row.ActivatedAtUtc is not null) return Results.Ok(View(row));
 
             var externalSubject = subject.ToString("D");
@@ -251,7 +372,8 @@ public static class InternalUserRequestEndpoints
             if (row.ActivationUserId is null)
             {
                 if (user is not null) return Results.Conflict(View(row));
-                user = new AppUser { ExternalSubject = externalSubject, IsActive = false };
+                user = new AppUser { ExternalSubject = externalSubject, IsActive = false,
+                    DisplayName=HasUnifiedMetadata(row)?row.FirstName+" "+row.LastName:null };
                 db.Users.Add(user);
                 row.ActivationUserId = user.Id;
                 await db.SaveChangesAsync(ct);
@@ -288,6 +410,8 @@ public static class InternalUserRequestEndpoints
         var current = await InScope(db, panel, organizationId).SingleOrDefaultAsync(r => r.Id == id, ct);
         if (current is null || current.ApprovedBy != approver || current.ActivationUserId != userId ||
             current.KeycloakSubject != providerSubject || current.Mobile != mobile) return Results.Conflict();
+        var initial=await UnifiedOperationsAsync(current,approver,db,ct);
+        if(initial is null)return Results.Conflict(View(current));
         if (current.ActivatedAtUtc is not null) return Results.Ok(View(current));
 
         var pending = await db.Users.SingleOrDefaultAsync(u => u.Id == userId &&
@@ -307,9 +431,29 @@ public static class InternalUserRequestEndpoints
         if (organizationId is Guid org)
             db.Memberships.Add(new Membership { UserId = userId, OrganizationId = org, RoleId = roleId });
 
+        var activatedAt=DateTimeOffset.UtcNow;
+        var grants=new List<DelegatedCapabilityEvent>();
+        if(HasUnifiedMetadata(current))
+        {
+            if(current.OrganizationId is not Guid house||current.ApprovalAcceptanceEventId is not Guid accepted||
+                pending.DisplayName!=current.FirstName+" "+current.LastName||
+                await db.DelegatedCapabilityEvents.AnyAsync(e=>e.TargetUserId==userId,ct))
+                return Results.Conflict(View(current));
+            foreach(var operation in initial)
+            {
+                var e=new DelegatedCapabilityEvent{ScopeKey="aineh",OrganizationId=house,TargetUserId=userId,
+                    TargetSubject=pending.ExternalSubject,Operation=operation,Revision=1,Kind=DelegatedCapabilityHistory.Grant,
+                    ActorAcceptanceEventId=accepted,ActorSubject=approver,CorrelationId=current.Id.ToString("D")+":"+operation,
+                    OccurredAtUtc=activatedAt};
+                db.DelegatedCapabilityEvents.Add(e);grants.Add(e);
+            }
+        }
         pending.IsActive = true;
-        current.ActivatedAtUtc = DateTimeOffset.UtcNow;
+        current.ActivatedAtUtc = activatedAt;
         await db.SaveChangesAsync(ct);
+        foreach(var grant in grants)
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(approver,"identity.delegation.recorded","delegated_capability",
+                grant.Id.ToString(),grant.CorrelationId,OrganizationId:organizationId?.ToString(),AfterJson:JsonSerializer.Serialize(grant)),ct);
         await final.CommitAsync(ct);
         return Results.Ok(View(current));
     }

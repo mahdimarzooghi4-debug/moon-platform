@@ -56,13 +56,19 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             ? subject : throw new InvalidOperationException("Keycloak did not return the new user ID.");
     }
 
-    async Task<Guid?> IInternalUserAccountCreation.CreateDisabledInternalUserAsync(string mobile, CancellationToken ct)
+    Task<Guid?> IInternalUserAccountCreation.CreateDisabledInternalUserAsync(string mobile,CancellationToken ct)
+        => CreateInternalUserAsync(mobile,null,null,ct);
+    Task<Guid?> IInternalUserAccountCreation.CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,CancellationToken ct)
+        => CreateInternalUserAsync(mobile,firstName,lastName,ct);
+    private async Task<Guid?> CreateInternalUserAsync(string mobile,string? firstName,string? lastName,CancellationToken ct)
     {
         if (NormalizeMobile(mobile) != mobile) return null;
         var (usersUrl, token) = await AuthenticateAsync(ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, usersUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Content = JsonContent.Create(new { username = mobile, enabled = false, requiredActions = Array.Empty<string>() });
+        request.Content = firstName is null||lastName is null
+            ? JsonContent.Create(new { username = mobile, enabled = false, requiredActions = Array.Empty<string>() })
+            : JsonContent.Create(new { username = mobile, firstName,lastName,enabled = false, requiredActions = Array.Empty<string>() });
         using var response = await client.SendAsync(request, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.Conflict) return null;
         response.EnsureSuccessStatusCode();
@@ -74,7 +80,11 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         return id;
     }
 
-    async Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct)
+    Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject,string mobile,CancellationToken ct)
+        => ReadDisabledInternalUserAsync(subject,mobile,null,null,ct);
+    Task<bool> IInternalUserAccountCreation.IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,CancellationToken ct)
+        => ReadDisabledInternalUserAsync(subject,mobile,firstName,lastName,ct);
+    private async Task<bool> ReadDisabledInternalUserAsync(Guid subject,string mobile,string? firstName,string? lastName,CancellationToken ct)
     {
         if (subject == Guid.Empty || NormalizeMobile(mobile) != mobile) return false;
         var (usersUrl, token) = await AuthenticateAsync(ct);
@@ -89,6 +99,8 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             && Guid.TryParseExact(id.GetString(), "D", out var observed) && observed == subject
             && user.TryGetProperty("username", out var username) && username.ValueKind == JsonValueKind.String
             && username.GetString() == mobile
+            && (firstName is null||(user.TryGetProperty("firstName",out var first)&&first.ValueKind==JsonValueKind.String&&first.GetString()==firstName))
+            && (lastName is null||(user.TryGetProperty("lastName",out var last)&&last.ValueKind==JsonValueKind.String&&last.GetString()==lastName))
             && user.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.False
             && user.TryGetProperty("requiredActions", out var actions) && actions.ValueKind == JsonValueKind.Array
             && actions.GetArrayLength() == 0;
