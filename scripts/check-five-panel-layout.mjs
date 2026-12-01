@@ -172,7 +172,7 @@ try {
     assert.equal(approvalPosts,1);
     await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
     await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
-    await aineh.getByText("تأیید و فعال شده",{exact:true}).waitFor({state:"visible"});
+    await aineh.getByRole("table").getByText("تأیید و فعال شده",{exact:true}).waitFor({state:"visible"});
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
     for(const width of [1440,1024,390]){
       await aineh.setViewportSize({width,height:900});
