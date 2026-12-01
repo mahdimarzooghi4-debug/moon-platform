@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import pathlib
 import secrets
 import ssl
@@ -149,6 +150,20 @@ def payload(token):
 
 def accept(page, verifier, state, nonce, code, user):
     submit(page, code)
+    if user.get("newInternalAccount"):
+        # A fresh realm may require the user to complete their profile after
+        # OTP. Exercise that browser step without disabling the realm check.
+        page.wait_for_function("""() => location.pathname === '/callback' ||
+            !!document.querySelector('input[name="firstName"]') ||
+            !!document.querySelector('[role="alert"]')""")
+        first_name = page.locator('input[name="firstName"]')
+        if first_name.is_visible():
+            first_name.fill("CI")
+            page.locator('input[name="lastName"]').fill("Internal")
+            page.locator('input[name="email"]').fill(user["username"] + "@example.invalid")
+            first_name.locator("xpath=ancestor::form").locator('[type="submit"]').first.click()
+        elif not page.url.startswith(CALLBACK):
+            raise AssertionError("New internal account did not pass OTP or reach the profile step")
     page.wait_for_url(CALLBACK + "**")
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(page.url).query)
     assert query.get("state") == [state] and "error" not in query
@@ -165,10 +180,29 @@ def accept(page, verifier, state, nonce, code, user):
     assert claims["iss"] == ROOT + "/identity/realms/moon"
     audience = claims["aud"] if isinstance(claims["aud"], list) else [claims["aud"]]
     assert "moon-api" in audience
+    assert claims.get("azp") == "moon-web"
+    # Keycloak 26.6+ uses opaque random strings rather than UUID session IDs.
+    # Compare signed sid to the actual token response without logging either.
+    session_id = claims.get("sid")
+    assert isinstance(session_id, str) and session_id and not any(c.isspace() for c in session_id)
+    assert session_id == tokens["session_state"]
+    proof = claims["moon_sms_proof"].split(":")
+    assert len(proof) == 4 and proof[0] == "v1"
+    assert 0 <= int(time.time()*1000) - int(proof[1]) < 120000
+    assert len(proof[2]) == 36
+    assert proof[3] == hashlib.sha256((user["id"]+"\n"+user["username"]).encode()).hexdigest()
+    assert "moon_sms_proof" not in payload(tokens["id_token"])
+    # Refresh may carry the original proof but must never manufacture a new OTP.
+    refreshed = req(AUTH + "/token", urllib.parse.urlencode(dict(
+        grant_type="refresh_token", client_id="moon-web",
+        refresh_token=tokens["refresh_token"])).encode())
+    assert payload(refreshed["access_token"])["moon_sms_proof"] == claims["moon_sms_proof"]
+    assert payload(refreshed["access_token"])["sid"] == session_id
+    return refreshed["access_token"]
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    for user in realm["users"][:7]:
+    for user in (u for u in realm["users"] if u["enabled"] and not u.get("requiredActions")):
         reset()
         ctx,page,verifier,state,nonce = begin(browser,user["username"])
         code = otp()
@@ -257,5 +291,20 @@ with sync_playwright() as p:
     sources = subprocess.check_output(["docker","exec","moon-ci-pg","psql","-U","moonci",
         "-d","otp","-Atc","SELECT count(*) || ':' || count(DISTINCT source_key) FROM moon_login_otp_send"]).decode().strip()
     assert sources == "5:1", "unexpected source budget fragmentation"
+    if os.environ.get("MOON_CI_INTERNAL_USER_API") == "1":
+        from internal_user_rehearsal import run as internal_user_rehearsal
+
+        def login(test_browser, user):
+            reset()
+            context, page, verifier, state, nonce = begin(test_browser, user["username"])
+            try:
+                return accept(page, verifier, state, nonce, otp(), user)
+            finally:
+                context.close()
+
+        internal_user_rehearsal(browser, login, {
+            role: user for user in realm["users"] if user["enabled"] and not user.get("requiredActions")
+            for role in user["realmRoles"]
+        })
     browser.close()
 print("Real Caddy/Keycloak/Chromium/PostgreSQL OTP scenarios passed; SMS delivery is simulated.")

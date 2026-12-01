@@ -3,6 +3,7 @@ using System.Security.Claims;
 using System.Security.Cryptography;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Integrations.Sms;
 using Moon.Platform.Api.Modules.Identity;
 
@@ -27,10 +28,11 @@ public sealed class StartupApplication
     public byte[]? IdentityDocument { get; init; }
     [MaxLength(32)] public string Status { get; set; } = "pending_review";
     [MaxLength(36)] public string? ActivationSubject { get; set; }
+    public Guid? ActivatedOrganizationId { get; set; }
     public DateTimeOffset SubmittedAtUtc { get; init; } = DateTimeOffset.UtcNow;
 }
 
-public sealed record ApproveStartupApplicationRequest(string? TemporaryPassword);
+public sealed record ApproveStartupApplicationRequest(bool ConfirmReview);
 
 internal sealed record StartupMobileRequest(string? Mobile, string? Code);
 internal sealed record TrackStartupApplicationRequest(string? TrackingCode, string? Mobile, string? MobileVerification);
@@ -207,18 +209,22 @@ public static class StartupRegistrationEndpoints
 
         endpoints.MapGet("/api/v1/creative-house/startup-applications", async Task<IResult> (
             ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db,
-            int? page, CancellationToken ct) =>
+            int? page, Guid? applicationId, HttpContext http, CancellationToken ct) =>
         {
-            var current = await identity.GetCurrentAsync(principal, ct);
-            if (current is not { IsActive: true }
-                || !current.Memberships.Any(membership =>
-                    membership.OrganizationType == "creative_house"
-                    && membership.RoleCode is SystemRoles.ProductOwner or SystemRoles.Evaluator))
+            http.Response.Headers.CacheControl = "no-store";
+            await using var read = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+            if (!await AinehWorkspaceAdmission.CanReadApplicationsAsync(db, principal, ct))
                 return Results.Forbid();
 
             const int pageSize = 50;
             var pageIndex = Math.Clamp(page ?? 1, 1, int.MaxValue / pageSize) - 1;
-            var applications = await db.StartupApplications.AsNoTracking()
+            var query = db.StartupApplications.AsNoTracking();
+            if (applicationId.HasValue)
+            {
+                query = query.Where(application => application.Id == applicationId.Value);
+                pageIndex = 0;
+            }
+            var applications = await query
                 .OrderByDescending(application => application.SubmittedAtUtc)
                 .ThenBy(application => application.Id)
                 .Skip(pageIndex * pageSize)
@@ -248,11 +254,8 @@ public static class StartupRegistrationEndpoints
         endpoints.MapGet("/api/v1/creative-house/startup-applications/{id:guid}/pitch-deck", async Task<IResult> (
             Guid id, ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db, CancellationToken ct) =>
         {
-            var current = await identity.GetCurrentAsync(principal, ct);
-            if (current is not { IsActive: true }
-                || !current.Memberships.Any(membership =>
-                    membership.OrganizationType == "creative_house"
-                    && membership.RoleCode is SystemRoles.ProductOwner or SystemRoles.Evaluator))
+            await using var read = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+            if (!await AinehWorkspaceAdmission.CanReadApplicationsAsync(db, principal, ct))
                 return Results.Forbid();
 
             var content = await db.StartupApplications.AsNoTracking()
@@ -265,11 +268,8 @@ public static class StartupRegistrationEndpoints
         endpoints.MapGet("/api/v1/creative-house/startup-applications/{id:guid}/attachments/{kind}", async Task<IResult> (
             Guid id, string kind, ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db, CancellationToken ct) =>
         {
-            var current = await identity.GetCurrentAsync(principal, ct);
-            if (current is not { IsActive: true }
-                || !current.Memberships.Any(membership =>
-                    membership.OrganizationType == "creative_house"
-                    && membership.RoleCode is SystemRoles.ProductOwner or SystemRoles.Evaluator))
+            await using var read = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+            if (!await AinehWorkspaceAdmission.CanReadApplicationsAsync(db, principal, ct))
                 return Results.Forbid();
 
             var application = db.StartupApplications.AsNoTracking().Where(item => item.Id == id);
@@ -289,76 +289,117 @@ public static class StartupRegistrationEndpoints
             return Results.File(content, "application/octet-stream", $"{kind}.{extension}");
         }).RequireAuthorization();
 
-        endpoints.MapPost("/api/v1/creative-house/startup-applications/{id:guid}/approve", async Task<IResult> (
-            Guid id, ApproveStartupApplicationRequest request, ClaimsPrincipal principal,
-            IIdentitySyncService identity, MoonDbContext db, KeycloakAccountClient keycloak, CancellationToken ct) =>
-        {
-            var current = await identity.GetCurrentAsync(principal, ct);
-            if (current is not { IsActive: true }
-                || !current.Memberships.Any(membership =>
-                    membership.OrganizationType == "creative_house" && membership.RoleCode == SystemRoles.ProductOwner))
-                return Results.Forbid();
+        endpoints.MapPost("/api/v1/creative-house/startup-applications/{id:guid}/approve", ApproveAsync)
+            .RequireAuthorization();
+    }
 
-            await using var transaction = await db.Database.BeginTransactionAsync(ct);
+    public static async Task<IResult> ApproveAsync(Guid id, ApproveStartupApplicationRequest request,
+        ClaimsPrincipal principal, HttpContext context, IIdentitySyncService identity, MoonDbContext db,
+        IAuditWriter audit, KeycloakAccountClient keycloak, CancellationToken ct)
+    {
+        var actor = await identity.GetCurrentAsync(principal, ct);
+        var expectedRole = AinehWorkspaceAdmission.UsesStagedRole(principal)
+            ? AccountRoleContract.CreativeHouseManager : SystemRoles.ProductOwner;
+        if (actor is not { IsActive: true } || actor.ExternalSubject != principal.FindFirstValue("sub")
+            || !AinehWorkspaceAdmission.HasProjectRole(principal)
+            || !actor.IdentityRoles.Contains(expectedRole, StringComparer.Ordinal)
+            || !actor.Memberships.Any(m => m.OrganizationType == "creative_house" && m.RoleCode == expectedRole))
+            return Results.Forbid();
+
+        if (!request.ConfirmReview)
+            return Results.BadRequest(new { code = "explicit_review_required" });
+
+        string activationSubject;
+        Guid organizationId;
+        await using (var transaction = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+                AccountApprovalTarget.StartupRepresentative, null, ct)).Allowed)
+                return Results.Forbid();
             var application = (await db.StartupApplications
                 .FromSqlInterpolated($"SELECT * FROM moon.startup_applications WHERE \"Id\" = {id} FOR UPDATE")
                 .ToListAsync(ct)).SingleOrDefault();
             if (application is null) return Results.NotFound();
             if (application.Status == "approved") return Results.NoContent();
-            if (application.ActivationSubject is { } pendingSubject)
+            if (application.Status == "pending_activation")
             {
-                await keycloak.EnableAsync(pendingSubject, ct);
-                application.Status = "approved";
-                db.OutboxMessages.Add(RegistrationSmsNotice.Create(application.Id, RegistrationSmsNotice.Approved));
-                await db.SaveChangesAsync(ct);
-                await transaction.CommitAsync(ct);
-                return Results.NoContent();
+                if (application.ActivationSubject is not { } subject || application.ActivatedOrganizationId is not { } orgId)
+                    return Results.Conflict(new { code = "activation_lineage_conflict" });
+                activationSubject = subject;
+                organizationId = orgId;
             }
-            if (application.Status != "pending_review") return Results.Conflict();
-
-            if (request.TemporaryPassword is not { Length: >= 12 and <= 128 })
-                return Results.BadRequest(new { code = "invalid_temporary_password" });
-
-            var role = await db.Roles.SingleAsync(item => item.Code == SystemRoles.Startup, ct);
-            var names = application.ContactName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            if (names.Length != 2) return Results.BadRequest(new { code = "full_name_required" });
-            var subject = await keycloak.CreateDisabledAsync(application.Mobile, names[0], names[1],
-                application.Email, request.TemporaryPassword, ct);
-            if (subject is null) return Results.Conflict(new { code = "account_exists_or_pending" });
-
-            var organization = new Organization { Name = application.Name, Type = "startup" };
-            var user = new AppUser { ExternalSubject = subject, DisplayName = application.ContactName };
-            db.Organizations.Add(organization);
-            db.Users.Add(user);
-            db.Memberships.Add(new Membership
+            else
             {
-                OrganizationId = organization.Id,
-                UserId = user.Id,
-                RoleId = role.Id
-            });
-            application.ActivationSubject = subject;
-            application.Status = "pending_activation";
-            await db.SaveChangesAsync(ct);
+                if (application.Status != "pending_review" || application.ActivationSubject is not null
+                    || application.ActivatedOrganizationId is not null) return Results.Conflict();
+                var role = await db.Roles.SingleAsync(item => item.Id == SystemRoles.StartupId && item.Code == SystemRoles.Startup, ct);
+                var names = application.ContactName.Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
+                if (names.Length != 2) return Results.BadRequest(new { code = "full_name_required" });
+                var createdSubject = await keycloak.CreateSmsOnlyDisabledAsync(application.Mobile, names[0], names[1],
+                    application.Email, ct);
+                if (createdSubject is null) return Results.Conflict(new { code = "account_exists_or_pending" });
+                var organization = new Organization { Name = application.Name, Type = "startup", Status = "pending_activation" };
+                var user = new AppUser { ExternalSubject = createdSubject, DisplayName = application.ContactName, IsActive = false };
+                db.Organizations.Add(organization);
+                db.Users.Add(user);
+                db.Memberships.Add(new Membership
+                {
+                    OrganizationId = organization.Id, UserId = user.Id, RoleId = role.Id, IsActive = false
+                });
+                application.ActivationSubject = activationSubject = createdSubject;
+                application.ActivatedOrganizationId = organizationId = organization.Id;
+                application.Status = "pending_activation";
+                await audit.AppendAsync(new AuditWriteRequest(actor.ExternalSubject, "startup_application.approval_requested",
+                    "startup_application", id.ToString("D"), context.TraceIdentifier, OrganizationId: organizationId.ToString("D")), ct);
+                await db.SaveChangesAsync(ct);
+            }
             await transaction.CommitAsync(ct);
-            await transaction.DisposeAsync();
+        }
 
-            await keycloak.EnableAsync(subject, ct);
-            db.ChangeTracker.Clear();
-            await using var finalTransaction = await db.Database.BeginTransactionAsync(ct);
-            var finalApplication = (await db.StartupApplications
-                .FromSqlInterpolated($"SELECT * FROM moon.startup_applications WHERE \"Id\" = {id} FOR UPDATE")
-                .ToListAsync(ct)).SingleOrDefault();
-            if (finalApplication is null || finalApplication.ActivationSubject != subject)
-                return Results.Conflict();
-            if (finalApplication.Status == "approved") return Results.NoContent();
-            if (finalApplication.Status != "pending_activation") return Results.Conflict();
-            finalApplication.Status = "approved";
-            db.OutboxMessages.Add(RegistrationSmsNotice.Create(finalApplication.Id, RegistrationSmsNotice.Approved));
-            await db.SaveChangesAsync(ct);
-            await finalTransaction.CommitAsync(ct);
-            return Results.NoContent();
-        }).RequireAuthorization();
+        // Even when Keycloak enable succeeds but acknowledgement is lost, the
+        // persisted Moon user, membership and organization stay disabled.
+        db.ChangeTracker.Clear();
+        await using var finish = await db.Database.BeginTransactionAsync(ct);
+        // Re-authorize after the durable pending-activation boundary, including retries.
+        if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+            AccountApprovalTarget.StartupRepresentative, null, ct)).Allowed)
+            return Results.Forbid();
+        var current = (await db.StartupApplications
+            .FromSqlInterpolated($"SELECT * FROM moon.startup_applications WHERE \"Id\" = {id} FOR UPDATE")
+            .ToListAsync(ct)).SingleOrDefault();
+        if (current is null || current.ActivationSubject != activationSubject || current.ActivatedOrganizationId != organizationId)
+            return Results.Conflict(new { code = "activation_lineage_conflict" });
+        if (current.Status == "approved") return Results.NoContent();
+        if (current.Status != "pending_activation") return Results.Conflict();
+        var pendingUser = (await db.Users.FromSqlInterpolated(
+            $"SELECT * FROM moon.users WHERE \"ExternalSubject\" = {activationSubject} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
+        var pendingOrganization = (await db.Organizations.FromSqlInterpolated(
+            $"SELECT * FROM moon.organizations WHERE \"Id\" = {organizationId} FOR UPDATE").ToListAsync(ct)).SingleOrDefault();
+        if (pendingUser is null || pendingUser.IsActive || pendingOrganization is null
+            || pendingOrganization.Type != "startup" || pendingOrganization.Status != "pending_activation")
+            return Results.Conflict(new { code = "activation_lineage_conflict" });
+        var membership = (await db.Memberships.FromSqlInterpolated(
+            $"SELECT * FROM moon.memberships WHERE \"UserId\" = {pendingUser.Id} AND \"OrganizationId\" = {organizationId} AND \"RoleId\" = {SystemRoles.StartupId} FOR UPDATE")
+            .ToListAsync(ct)).SingleOrDefault();
+        if (membership is null || membership.IsActive || await db.Memberships.AsNoTracking().AnyAsync(x =>
+            x.OrganizationId == organizationId && x.Id != membership.Id && x.IsActive, ct))
+            return Results.Conflict(new { code = "activation_lineage_conflict" });
+
+        if (!await keycloak.ActivateRepresentativeAsync(activationSubject, current.Mobile,
+            AccountApprovalTarget.StartupRepresentative, ct))
+            return Results.Conflict(new { code = "activation_role_verification_failed" });
+        pendingUser.IsActive = true;
+        pendingOrganization.Status = "active";
+        membership.IsActive = true;
+        current.Status = "approved";
+        db.OutboxMessages.Add(RegistrationSmsNotice.Create(id, RegistrationSmsNotice.Approved));
+        await audit.AppendAsync(new AuditWriteRequest(actor.ExternalSubject, "startup_application.account_activated",
+            "startup_application", id.ToString("D"), context.TraceIdentifier, OrganizationId: organizationId.ToString("D")), ct);
+        await db.SaveChangesAsync(ct);
+        await finish.CommitAsync(ct);
+        return Results.NoContent();
     }
+
     private static async Task<byte[]?> ReadFileAsync(IFormFile? file, CancellationToken ct)
     {
         if (file is null) return null;

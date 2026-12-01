@@ -56,11 +56,20 @@ services:
       ExternalServices__Sms__RegistrationNotificationsEnabled: ${MOON_SMS_REGISTRATION_NOTIFICATIONS_ENABLED:-false}
       ExternalServices__Sms__RegistrationSubmittedTemplateId: ${MOON_SMS_REGISTRATION_SUBMITTED_TEMPLATE_ID:-411055}
       ExternalServices__Sms__RegistrationApprovedTemplateId: ${MOON_SMS_REGISTRATION_APPROVED_TEMPLATE_ID:-833279}
+      Reports__ProductionStorageEnabled: ${MOON_REPORT_STORAGE_ENABLED:-false}
+      Reports__MaxArtifactBytes: ${MOON_REPORT_MAX_ARTIFACT_BYTES:-1048576}
+      Reports__AutomaticPublicationEnabled: ${MOON_REPORT_PUBLICATION_ENABLED:-false}
+      Reports__NotificationPreparationEnabled: ${MOON_REPORT_NOTIFICATION_PREPARATION_ENABLED:-false}
+      ExternalServices__Sms__ReportNotificationsEnabled: ${MOON_REPORT_SMS_ENABLED:-false}
+      ExternalServices__Sms__ReportNotificationTemplateId: "811872"
+      ExternalServices__Sms__ReportPublicOrigin: https://${MOON_PUBLIC_DOMAIN:?set public host}
       CompanyRegistration__Enabled: ${MOON_COMPANY_REGISTRATION_ENABLED:-false}
       CompanyRegistration__ReviewEnabled: ${MOON_COMPANY_REVIEW_ENABLED:-false}
       CompanyRegistration__ApprovalEnabled: ${MOON_COMPANY_APPROVAL_ENABLED:-false}
       ExternalServices__Payment__Provider: Disabled
       MehradSso__Enabled: "false"
+    volumes:
+      - moon-private-reports:/var/lib/moon/reports
     expose:
       - "8080"
     # Reach the public, HTTPS Keycloak issuer through the local TLS gateway.
@@ -165,3 +174,4 @@ volumes:
   moon-keycloak-postgres:
   moon-caddy-data:
   moon-caddy-config:
+  moon-private-reports:
