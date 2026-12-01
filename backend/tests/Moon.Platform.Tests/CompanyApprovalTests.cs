@@ -46,13 +46,16 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
     public async Task UncertainEnableLeavesAllMoonAccessInactiveAndRetryApprovesOnce()
     {
         var application = Application();
+        var adminUser = new AppUser { ExternalSubject = "fixture-admin" };
+        var successorUser = new AppUser { ExternalSubject = "fixture-successor" };
         await using (var seed = Db())
         {
             seed.CompanyApplications.Add(application);
+            seed.Users.AddRange(adminUser, successorUser);
             await seed.SaveChangesAsync();
         }
         var subject = Guid.NewGuid().ToString("D");
-        var admin = new CurrentIdentity(Guid.NewGuid(), "fixture-admin", null, true, [SystemRoles.SystemAdmin], []);
+        var admin = new CurrentIdentity(adminUser.Id, adminUser.ExternalSubject, null, true, [SystemRoles.SystemAdmin], []);
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
         {
             ["CompanyRegistration:ReviewEnabled"] = "true",
@@ -67,30 +70,32 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         {
             await using var db = Db();
             return await CompanyApplicationReviewEndpoints.ApproveAsync(application.Id, new(confirm),
-                new ClaimsPrincipal(), new DefaultHttpContext(), new FixedIdentity(actor), config, db,
+                Caller(actor), new DefaultHttpContext(), new FixedIdentity(actor), config, db,
                 new AuditWriter(db), keycloak, CancellationToken.None);
         }
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
             await Approve(true, admin with { IdentityRoles = [SystemRoles.ProductOwner] }));
         Assert.Equal(400, ((IStatusCodeHttpResult)await Approve(false, admin)).StatusCode);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await Approve(true, admin with { ExternalSubject = "unpersisted-admin" }));
         Assert.Equal(0, handler.Creates);
         await Assert.ThrowsAsync<HttpRequestException>(() => Approve(true, admin));
         await using (var pending = Db())
         {
             Assert.Equal("pending_activation", (await pending.CompanyApplications.SingleAsync()).Status);
-            Assert.False((await pending.Users.SingleAsync()).IsActive);
+            Assert.False((await pending.Users.SingleAsync(x => x.ExternalSubject == subject)).IsActive);
             Assert.False((await pending.Memberships.SingleAsync()).IsActive);
             Assert.Equal("pending_activation", (await pending.Organizations.SingleAsync()).Status);
             Assert.Empty(await pending.OutboxMessages.ToListAsync());
         }
-        var successor = admin with { UserId = Guid.NewGuid(), ExternalSubject = "fixture-successor" };
+        var successor = admin with { UserId = successorUser.Id, ExternalSubject = successorUser.ExternalSubject };
         Assert.Equal(204, ((IStatusCodeHttpResult)await Approve(true, successor)).StatusCode);
         Assert.Equal(204, ((IStatusCodeHttpResult)await Approve(true, admin)).StatusCode);
         await using var verify = Db();
         var approved = await verify.CompanyApplications.SingleAsync();
         Assert.Equal("approved", approved.Status);
         Assert.Equal(subject, approved.ActivationSubject);
-        Assert.True((await verify.Users.SingleAsync()).IsActive);
+        Assert.True((await verify.Users.SingleAsync(x => x.ExternalSubject == subject)).IsActive);
         Assert.True((await verify.Memberships.SingleAsync()).IsActive);
         Assert.Equal("active", (await verify.Organizations.SingleAsync()).Status);
         var notice = await verify.OutboxMessages.SingleAsync();
@@ -146,11 +151,25 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
     {
         var application = new StartupApplication { TrackingCode="startup-fixture", Name="Fixture startup", ContactName="Fixture Person",
             Mobile="09000000000", Email="startup@example.invalid", Description="Fixture" };
-        await using(var seed=Db()){seed.StartupApplications.Add(application);await seed.SaveChangesAsync();}
+        var manager = new AppUser { ExternalSubject = "aineh-fixture" };
+        var internalUser = new AppUser { ExternalSubject = "aineh-internal" };
+        var house = new Organization { Name = "Aineh", Type = "creative_house", Status = "active" };
+        var membership = new Membership { UserId = manager.Id, OrganizationId = house.Id, RoleId = SystemRoles.ProductOwnerId };
+        var internalMembership = new Membership { UserId = internalUser.Id, OrganizationId = house.Id, RoleId = SystemRoles.ProductOwnerId };
+        await using(var seed=Db())
+        {
+            seed.StartupApplications.Add(application);
+            seed.Users.AddRange(manager, internalUser);
+            seed.Organizations.Add(house);
+            seed.Memberships.AddRange(membership, internalMembership);
+            await seed.SaveChangesAsync();
+            await PrincipalAcceptanceFixture.AcceptAsync(seed, "aineh", house.Id, manager);
+        }
         var subject=Guid.NewGuid().ToString("D");
-        var house=Guid.NewGuid();
-        var actor=new CurrentIdentity(Guid.NewGuid(),"aineh-fixture",null,true,[SystemRoles.ProductOwner],
-            [new CurrentMembership(Guid.NewGuid(),house,"Aineh","creative_house",SystemRoles.ProductOwner,"Owner")]);
+        var actor=new CurrentIdentity(manager.Id,manager.ExternalSubject,null,true,[SystemRoles.ProductOwner],
+            [new CurrentMembership(membership.Id,house.Id,"Aineh","creative_house",SystemRoles.ProductOwner,"Legacy")]);
+        var subordinate=new CurrentIdentity(internalUser.Id,internalUser.ExternalSubject,null,true,[SystemRoles.ProductOwner],
+            [new CurrentMembership(internalMembership.Id,house.Id,"Aineh","creative_house",SystemRoles.ProductOwner,"Legacy")]);
         var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
         {
             ["KeycloakProvisioning:Authority"]="https://fixture.invalid/realms/moon",
@@ -162,35 +181,44 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         async Task<IResult> Approve(CurrentIdentity who,bool confirm)
         {
             await using var db=Db();
-            return await StartupRegistrationEndpoints.ApproveAsync(application.Id,new(confirm),new ClaimsPrincipal(),new DefaultHttpContext(),
+            return await StartupRegistrationEndpoints.ApproveAsync(application.Id,new(confirm),Caller(who),new DefaultHttpContext(),
                 new FixedIdentity(who),db,new AuditWriter(db),keycloak,CancellationToken.None);
         }
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
             await Approve(actor with { IdentityRoles=[SystemRoles.SystemAdmin] },true));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Approve(actor with { Memberships=[] },true));
         Assert.Equal(400,((IStatusCodeHttpResult)await Approve(actor,false)).StatusCode);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Approve(subordinate,true));
         Assert.Equal(0,handler.Creates);
         await Assert.ThrowsAsync<HttpRequestException>(()=>Approve(actor,true));
         await using(var pending=Db())
         {
             var row=await pending.StartupApplications.SingleAsync();
             Assert.Equal("pending_activation",row.Status);
-            Assert.Equal((await pending.Organizations.SingleAsync()).Id,row.ActivatedOrganizationId);
-            Assert.Equal("pending_activation",(await pending.Organizations.SingleAsync()).Status);
-            Assert.False((await pending.Users.SingleAsync()).IsActive);
-            Assert.False((await pending.Memberships.SingleAsync()).IsActive);
+            var startup = await pending.Organizations.SingleAsync(x => x.Type == "startup");
+            Assert.Equal(startup.Id,row.ActivatedOrganizationId);
+            Assert.Equal("pending_activation",startup.Status);
+            Assert.False((await pending.Users.SingleAsync(x => x.ExternalSubject == subject)).IsActive);
+            Assert.False((await pending.Memberships.SingleAsync(x => x.OrganizationId == startup.Id)).IsActive);
             Assert.Empty(await pending.OutboxMessages.ToListAsync());
         }
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Approve(subordinate,true));
+        Assert.Equal(1,handler.Enables);
         Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,true)).StatusCode);
         Assert.Equal(204,((IStatusCodeHttpResult)await Approve(actor,true)).StatusCode);
         await using var verify=Db();
         Assert.Equal("approved",(await verify.StartupApplications.SingleAsync()).Status);
-        Assert.True((await verify.Users.SingleAsync()).IsActive);
-        Assert.True((await verify.Memberships.SingleAsync()).IsActive);
-        Assert.Equal("active",(await verify.Organizations.SingleAsync()).Status);
+        Assert.True((await verify.Users.SingleAsync(x => x.ExternalSubject == subject)).IsActive);
+        var activeStartup = await verify.Organizations.SingleAsync(x => x.Type == "startup");
+        Assert.True((await verify.Memberships.SingleAsync(x => x.OrganizationId == activeStartup.Id)).IsActive);
+        Assert.Equal("active",activeStartup.Status);
         Assert.Single(await verify.OutboxMessages.ToListAsync());
         Assert.Equal(1,handler.Creates);Assert.Equal(2,handler.Enables);
     }
+
+    private static ClaimsPrincipal Caller(CurrentIdentity identity) =>
+        new(new ClaimsIdentity(new[] { new Claim("sub", identity.ExternalSubject) }
+            .Concat(identity.IdentityRoles.Select(role => new Claim("roles", role))), "fixture", "name", "roles"));
 
     private sealed class FixedIdentity(CurrentIdentity identity) : IIdentitySyncService
     {

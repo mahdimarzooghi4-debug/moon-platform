@@ -117,6 +117,9 @@ public static class CompanyApplicationReviewEndpoints
                 return Results.BadRequest(new { code = "explicit_review_required" });
 
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+                AccountApprovalTarget.CompanyRepresentative, null, ct)).Allowed)
+                return Results.Forbid();
             // Serialize this operation across company applications, including duplicate
             // national identifiers. No automatic merger into existing organizations.
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(27112026, 324)", ct);
@@ -174,6 +177,9 @@ public static class CompanyApplicationReviewEndpoints
             // A retry can resume a committed pending activation. Recheck the
             // organization, membership and exact user before enabling the account.
             await using var finish = await db.Database.BeginTransactionAsync(ct);
+            if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+                AccountApprovalTarget.CompanyRepresentative, null, ct)).Allowed)
+                return Results.Forbid();
             var current = (await db.CompanyApplications
                 .FromSqlInterpolated($"SELECT * FROM moon.company_applications WHERE \"Id\" = {id} FOR UPDATE")
                 .ToListAsync(ct)).SingleOrDefault();

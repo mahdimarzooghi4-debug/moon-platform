@@ -319,6 +319,9 @@ public static class StartupRegistrationEndpoints
         Guid organizationId;
         await using (var transaction = await db.Database.BeginTransactionAsync(ct))
         {
+            if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+                AccountApprovalTarget.StartupRepresentative, null, ct)).Allowed)
+                return Results.Forbid();
             var application = (await db.StartupApplications
                 .FromSqlInterpolated($"SELECT * FROM moon.startup_applications WHERE \"Id\" = {id} FOR UPDATE")
                 .ToListAsync(ct)).SingleOrDefault();
@@ -363,6 +366,10 @@ public static class StartupRegistrationEndpoints
         // persisted Moon user, membership and organization stay disabled.
         db.ChangeTracker.Clear();
         await using var finish = await db.Database.BeginTransactionAsync(ct);
+        // Re-authorize after the durable pending-activation boundary, including retries.
+        if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+            AccountApprovalTarget.StartupRepresentative, null, ct)).Allowed)
+            return Results.Forbid();
         var current = (await db.StartupApplications
             .FromSqlInterpolated($"SELECT * FROM moon.startup_applications WHERE \"Id\" = {id} FOR UPDATE")
             .ToListAsync(ct)).SingleOrDefault();
