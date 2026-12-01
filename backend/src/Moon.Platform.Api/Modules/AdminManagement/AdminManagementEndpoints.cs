@@ -14,7 +14,8 @@ public static class AdminManagementEndpoints
     {
         var admin = endpoints
             .MapGroup("/api/v1/admin/management")
-            .RequireAuthorization(AdminAccessPolicies.SystemAdmin);
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
+            .AddEndpointFilter<ActiveMoonAdminFilter>();
 
         admin.MapPost("/users", async Task<IResult> (
             ProvisionAdminUser request,
@@ -28,15 +29,8 @@ public static class AdminManagementEndpoints
             if (organization is null)
                 return Results.BadRequest(new { code = "active_organization_required" });
 
-            var allowed = request.RoleCode switch
-            {
-                SystemRoles.ProductOwner or SystemRoles.Evaluator => organization.Type == "creative_house",
-                SystemRoles.Supervisor => organization.Type is "emdad" or "supervisor",
-                SystemRoles.Finance => organization.Type is "fund" or "fund_manager",
-                SystemRoles.Company => organization.Type == "company",
-                SystemRoles.Startup => organization.Type == "startup",
-                _ => false
-            };
+            // Generic provisioning is not a registration or replacement workflow.
+            var allowed = PanelMembershipAdmission.AllowsGenericRoleCode(organization.Type, request.RoleCode);
 
             if (!allowed)
                 return Results.BadRequest(new { code = "role_organization_mismatch" });
@@ -51,6 +45,8 @@ public static class AdminManagementEndpoints
                 return Results.BadRequest(new { code = "invalid_account_details" });
 
             var role = await database.Roles.SingleAsync(item => item.Code == request.RoleCode, cancellationToken);
+            if (!PanelMembershipAdmission.AllowsGenericGrant(organization.Type, role.Id, role.Code))
+                return Results.BadRequest(new { code = "role_organization_mismatch" });
             var names = request.DisplayName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
             if (names.Length != 2)
                 return Results.BadRequest(new { code = "full_name_required" });
@@ -114,44 +110,10 @@ public static class AdminManagementEndpoints
             }
         });
 
-        admin.MapGet("/projects", async Task<IResult> (
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-            Results.Ok(await service.ListProjectsAsync(cancellationToken)));
-
-        admin.MapGet("/projects/{id}", async Task<IResult> (
-            string id,
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-        {
-            var item = await service.GetProjectAsync(id, cancellationToken);
-            return item is null ? Results.NotFound() : Results.Ok(item);
-        });
-
-        admin.MapPut("/projects/{id}", async Task<IResult> (
-            string id,
-            SaveAdminManagedProjectRequest request,
-            ClaimsPrincipal principal,
-            HttpContext context,
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-        {
-            try
-            {
-                var item = await service.SaveProjectAsync(
-                    id,
-                    request,
-                    RequireActor(principal),
-                    context.TraceIdentifier,
-                    context.Connection.RemoteIpAddress?.ToString(),
-                    cancellationToken);
-                return item is null ? Results.NotFound() : Results.Ok(item);
-            }
-            catch (ArgumentException exception)
-            {
-                return Results.BadRequest(new { code = "invalid_admin_project", message = exception.Message });
-            }
-        });
+        // Central oversight is read-only; legacy shadow rows are not authoritative.
+        admin.MapGet("/projects", AdminProjectOversightEndpoints.ListAsync);
+        admin.MapGet("/projects/{id}", AdminProjectOversightEndpoints.DetailAsync);
+        admin.MapPut("/projects/{id}", AdminProjectOversightEndpoints.RejectMutation);
 
         admin.MapGet("/content/news", async Task<IResult> (
             IAdminManagementService service,

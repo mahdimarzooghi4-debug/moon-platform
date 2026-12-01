@@ -1,0 +1,36 @@
+.internal-user-requests {
+  background: #fff;
+  border: 1px solid #dce5ef;
+  border-radius: 16px;
+  color: #172f49;
+  margin-block: 16px;
+  padding: clamp(14px, 3vw, 24px);
+}
+.internal-user-requests h2 { margin: 0 0 14px; font-size: 1.15rem; }
+.internal-user-form, .internal-user-list li, .internal-user-confirm, .internal-user-requests nav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  gap: 10px 16px;
+}
+.internal-user-form label { display: grid; gap: 5px; max-width: 100%; }
+.internal-user-form input {
+  border: 1px solid #aebed0;
+  border-radius: 8px;
+  padding: 8px 12px;
+  width: min(220px, 100%);
+}
+.internal-user-requests button {
+  background: #173c66;
+  border: 1px solid #173c66;
+  border-radius: 8px;
+  color: #fff;
+  padding: 7px 12px;
+}
+.internal-user-requests button:disabled { opacity: .55; cursor: default; }
+.internal-user-requests [role="alert"] { color: #912826; }
+.internal-user-list { margin: 14px 0; padding: 0; list-style: none; }
+.internal-user-list li { align-items: center; padding: 10px 0; border-top: 1px solid #e8edf5; }
+.internal-user-list li span { flex: 1 1 150px; }
+.internal-user-confirm { align-items: center; margin: 12px 0; }
+.internal-user-confirm p { flex: 1 1 220px; margin: 0; }
