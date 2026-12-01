@@ -42,7 +42,8 @@ public sealed record DefineUnifiedAinehUser(Guid CommandId,string? Mobile,string
 public sealed record ApproveInternalUser(Guid CommandId);
 public sealed record InternalUserRequestView(Guid Id, string Mobile, string State,
     DateTimeOffset DefinedAtUtc, DateTimeOffset? ApprovedAtUtc,
-    string? FirstName=null,string? LastName=null,Guid? UserId=null);
+    string? FirstName=null,string? LastName=null,Guid? UserId=null,
+    string[]? InitialOperations=null,string? DisplayName=null);
 
 public interface IInternalUserAccountCreation
 {
@@ -131,6 +132,42 @@ public static class InternalUserRequestEndpoints
         var rows = await InScope(db, panel, organizationId).AsNoTracking()
             .OrderByDescending(r => r.DefinedAtUtc).ThenBy(r => r.Id)
             .Skip(((page ?? 1) - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct);
+        if(panel=="aineh"&&organizationId is Guid house)
+        {
+            var items=new List<InternalUserRequestView>();
+            foreach(var row in rows.Take(pageSize))
+            {
+                var view=View(row);
+                string[]? initial=null;
+                if(row.InitialOperationsJson is not null)
+                {
+                    try
+                    {
+                        var parsed=JsonSerializer.Deserialize<string[]>(row.InitialOperationsJson);
+                        if(CanonicalOperations(parsed)==row.InitialOperationsJson)initial=parsed;
+                    }
+                    catch(JsonException){}
+                }
+                view=view with{InitialOperations=initial};
+                if(row.ActivatedAtUtc is not null)
+                {
+                    var account=await db.Users.AsNoTracking().SingleOrDefaultAsync(u=>u.Id==row.ActivationUserId,ct);
+                    var memberships=await (from m in db.Memberships.AsNoTracking()
+                        join r in db.Roles.AsNoTracking() on m.RoleId equals r.Id
+                        where m.UserId==row.ActivationUserId&&m.IsActive
+                        select new{m.OrganizationId,m.RoleId,r.Code}).Take(2).ToListAsync(ct);
+                    var exact=account is not null&&account.ExternalSubject==row.KeycloakSubject?.ToString("D")&&
+                        memberships.Count==1&&memberships[0].OrganizationId==house&&
+                        memberships[0].RoleId==SystemRoles.CreativeHouseUserId&&
+                        memberships[0].Code==AccountRoleContract.CreativeHouseUser;
+                    view=view with{State=exact&&account!.IsActive?"active":"inactive",
+                        UserId=exact&&account!.IsActive?account.Id:null,DisplayName=account?.DisplayName};
+                }
+                items.Add(view);
+            }
+            await tx.CommitAsync(ct);
+            return Results.Ok(new{items,hasNextPage=rows.Count>pageSize,operations=UnifiedAinehOperations});
+        }
         await tx.CommitAsync(ct);
         return Results.Ok(new { items = rows.Take(pageSize).Select(View).ToArray(), hasNextPage = rows.Count > pageSize });
     }

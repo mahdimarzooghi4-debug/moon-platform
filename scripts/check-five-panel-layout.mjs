@@ -301,6 +301,9 @@ try {
       let state;
       let denied = false;
       const posts = [];
+      const workerId="00000000-0000-4000-8000-000000000912";
+      const operations=["project.stop","project.reject"];
+      let unifiedId,recordedGrant=true,revision=1;
       const identity = {
         userId: "fixture-manager", externalSubject: "fixture-manager", isActive: true, identityRoles: [role],
         memberships: organizationType ? [{
@@ -319,14 +322,32 @@ try {
         if (url.pathname === "/api/v1/organization-panel/contexts") {
           return route.fulfill({ json: [{ organizationId: org, name: "Fixture organization" }] });
         }
+        if(panel==="aineh"&&url.pathname==="/api/v1/panel-access/principal-acceptance/aineh")return route.fulfill({json:{organizationId:org,revision:2,state:"ACCEPTED_RECORD",displayName:"مدیر آزمایشی",managementStartedAtUtc:"2026-12-01T10:00:00Z"}});
+        if(panel==="aineh"&&url.pathname==="/api/v1/panel-access/aineh/delegation/permission"){
+          if(route.request().method()==="GET"){
+            const operation=url.searchParams.get("operation");
+            assert.equal(url.searchParams.get("targetUserId"),workerId);
+            return route.fulfill({json:{userId:workerId,operation,revision:operation==="project.stop"?revision:0,recordedGrant:operation==="project.stop"&&recordedGrant}});
+          }
+          const body=route.request().postDataJSON();assert.equal(body.targetUserId,workerId);assert.equal(body.operation,"project.stop");assert.equal(body.expectedRevision,revision);assert.equal(body.grant,false);
+          recordedGrant=false;revision++;return route.fulfill({json:{code:"applied",revision}});
+        }
         if (url.pathname.startsWith(api)) {
           assert.equal(url.searchParams.get("organizationId"), organizationType ? org : null);
           if (denied) return route.fulfill({ status: 403, body: "" });
           if (route.request().method() === "GET") {
+            if(panel==="aineh")return route.fulfill({json:{items:state?[{id:unifiedId,mobile,state,userId:workerId,firstName:"نام",lastName:"خانوادگی",initialOperations:["project.stop"]}]:[],hasNextPage:false,operations}});
             return route.fulfill({ json: { items: state ? [{ id, mobile, state }] : [], hasNextPage: false } });
           }
           const end = url.pathname.slice(api.length);
           posts.push(end);
+          if(panel==="aineh"){
+            assert.equal(end,"/unified");const body=route.request().postDataJSON();
+            assert.equal(body.mobile,mobile);assert.equal(body.firstName,"نام");assert.equal(body.lastName,"خانوادگی");
+            assert.deepEqual(body.operations,["project.stop"]);assert.match(body.commandId,/^[0-9a-f-]{36}$/);
+            unifiedId=body.commandId;state="active";
+            return route.fulfill({json:{id:unifiedId,mobile,state,userId:workerId,firstName:body.firstName,lastName:body.lastName}});
+          }
           if (end === "/") {
             assert.equal(route.request().postDataJSON().mobile, mobile);
             assert.match(route.request().postDataJSON().commandId, /^[0-9a-f-]{36}$/);
@@ -349,6 +370,26 @@ try {
       });
       await page.goto(base + path, { waitUntil: "domcontentloaded" });
       const users = page.getByRole("region", { name: "کاربران داخلی", exact: true });
+      if(panel==="aineh"){
+        await page.getByText("مدیر آزمایشی",{exact:true}).waitFor({state:"visible"});
+        await users.getByLabel("نام",{exact:true}).fill("نام");
+        await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
+        await users.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
+        await users.getByRole("checkbox",{name:"توقف پروژه",exact:true}).check();
+        await users.getByRole("button",{name:"افزودن کاربر",exact:true}).click();
+        await users.getByText("نام خانوادگی",{exact:true}).waitFor({state:"visible"});
+        assert.deepEqual(posts,["/unified"]);
+        await users.getByRole("button",{name:"ویرایش اختیارات"}).click();
+        const editor=users.locator(".aineh-user-editor");
+        await editor.getByRole("checkbox",{name:"توقف پروژه",exact:true}).uncheck();
+        await users.getByText("اختیار به‌روزرسانی شد.",{exact:true}).waitFor({state:"visible"});
+        assert.equal(recordedGrant,false);
+        denied=true;await page.reload({waitUntil:"domcontentloaded"});
+        await users.getByRole("alert").waitFor({state:"visible"});
+        assert.equal(await users.getByRole("button",{name:"افزودن کاربر",exact:true}).count(),0);
+        console.log("Unified Aineh user creation and permission editing");
+        continue;
+      }
       await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
       await users.getByRole("button", { name: "ثبت درخواست" }).click();
       await users.getByRole("button", { name: "تأیید درخواست" }).click();
