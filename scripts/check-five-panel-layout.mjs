@@ -381,9 +381,17 @@ try {
         assert.deepEqual(posts,["/unified"]);
         await users.getByRole("button",{name:"ویرایش اختیارات"}).click();
         const editor=users.locator(".aineh-user-editor");
-        await editor.getByRole("checkbox",{name:"توقف پروژه",exact:true}).uncheck();
+        // Controlled checkbox reflects authoritative readback, not an optimistic
+        // change at click time. Verify the initial grant, exact POST (above),
+        // then the reloaded unchecked state.
+        const stop=editor.getByRole("checkbox",{name:"توقف پروژه",exact:true});
+        await stop.waitFor({state:"visible"});
+        assert.equal(await stop.isChecked(),true);
+        await stop.click();
         await users.getByText("اختیار به‌روزرسانی شد.",{exact:true}).waitFor({state:"visible"});
+        await editor.getByRole("checkbox",{name:"توقف پروژه",exact:true,checked:false}).waitFor({state:"visible"});
         assert.equal(recordedGrant,false);
+        assert.equal(revision,2);
         denied=true;await page.reload({waitUntil:"domcontentloaded"});
         await users.getByRole("alert").waitFor({state:"visible"});
         assert.equal(await users.getByRole("button",{name:"افزودن کاربر",exact:true}).count(),0);
