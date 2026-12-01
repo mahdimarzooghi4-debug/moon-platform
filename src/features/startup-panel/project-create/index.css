@@ -551,3 +551,9 @@
     min-width: 930px;
   }
 }
+
+/* Complete-plan fields remain inside each phase row so saved arrays stay aligned. */
+.startup-create-phase-grid {grid-template-columns: repeat(2,minmax(0,1fr)); height:auto; min-height:0; align-items:start; gap:12px;}
+.startup-create-phase-grid .startup-create-phase-number {grid-column:1/-1;grid-row:1;}
+.startup-create-budget-summary {grid-template-columns:repeat(2,minmax(0,1fr));height:auto;}
+@media(max-width:720px){.startup-create-phase-grid,.startup-create-budget-summary{grid-template-columns:minmax(0,1fr);}}

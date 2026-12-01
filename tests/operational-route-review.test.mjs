@@ -1,0 +1,72 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {test} from "node:test";
+import ts from "typescript";
+const read=path=>readFileSync(new URL("../"+path,import.meta.url),"utf8");
+const source=read("src/features/operational-unavailable/model.ts");
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {operationalArea}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+test("legacy financial and stage success routes cannot mount old demo pages",()=>{
+ const router=read("src/app/router.tsx");
+ const routes=router.split("\n").filter(l=>l.includes('<Route path='));
+ const retired=routes.filter(l=>/path="\/panel\/(fund-manager(?:[/" ])|admin\/(?:funding|revenues|reports|fund)(?:[/" ])|creative-house\/(?:milestone-evaluations|reports|evaluation-history)(?:[/" ])|startup\/(?:stages|reports|financing-fee)(?:[/" ])|startup\/projects\/:projectId\/stages)/.test(l));
+ assert.ok(retired.length>=30);
+ for(const line of retired){
+  if(line.includes('path="/panel/admin/revenues"')||line.includes('path="/panel/admin/fund"'))assert.match(line,/lazyElement\(MoonOwnFinancePage\)/,line);
+  else {const live={"/panel/startup/stages":"StartupExecutionWorkspacePage","/panel/startup/reports":"StartupExecutionWorkspacePage","/panel/startup/projects/:projectId/stages":"StartupExecutionWorkspacePage","/panel/admin/funding":"AdminProjectsPage","/panel/creative-house/milestone-evaluations":"AinehMilestoneWorkspacePage","/panel/creative-house/reports":"AinehReportsWorkspacePage","/panel/creative-house/evaluation-history":"AinehHistoryWorkspacePage"};const path=line.match(/path="([^"]+)"/)?.[1];if(live[path])assert.ok(line.includes("lazyElement("+live[path]+")"),line);else assert.match(line,/lazyElement\(OperationalUnavailablePage\)/,line);}
+ }
+ assert.doesNotMatch(read("src/App.tsx"),/FundManager|FUND_MANAGER/);
+ assert.doesNotMatch(read("src/main.tsx"),/import "\.\/app\/(?:creative-house-release-flow|fund-release-request-flow|fund-project-payment-flow)"|import "\.\/panels\/fund-manager\//);
+});
+test("retired fund cannot gain admin scope; old success paths are nontransactional",()=>{
+ assert.equal(operationalArea("/panel/fund-manager/investments/detail"),"retired-fund");
+ assert.equal(operationalArea("/panel/admin/fund"),"admin-fund");
+ assert.equal(operationalArea("/panel/startup/projects/x/stages/y/report/fund-released"),"startup-stages");
+ assert.equal(operationalArea("/panel/creative-house/milestone-evaluations/detail"),"aineh-stages");
+ assert.equal(operationalArea("/panel/admin/reports/individual-participations"),"admin-individual-participations");
+ assert.equal(operationalArea("/"),"unknown");
+});
+
+test("public checkout never mounts simulated payment results or browser-only participant proof",()=>{
+ const router=read("src/app/router.tsx");
+ for(const line of router.split("\n").filter(l=>/<Route path="\/(?:payment\/result\/|participation\/checkout\/|projects\/:projectId\/participate\/|participation\/modal")/.test(l))){
+  assert.match(line,/lazyElement\(ParticipationUnavailablePage\)/,line);
+ }
+ const checkout=read("src/participation-checkout/IndividualCheckout.tsx");
+ assert.doesNotMatch(checkout,/createIndividualParticipation|localStorage|ParticipantInfoCard|parseAmount|verified|redirecting/);
+ assert.match(checkout,/ContributionStatus/);
+ const status=read("src/participation-checkout/ContributionStatus.tsx");
+ assert.match(status,/data\.canInitiate && <ContributionOrderForm/);
+ assert.match(status,/contribution-checkout/);
+ assert.match(status,/response\.status === 200 && result\.code === "checkout_ready"/);
+ assert.match(status,/response\.status === 202 && result\.code === "gateway_order_pending"/);
+});
+
+test("payment return reads only the authenticated reservation status", () => {
+ const router = read("src/app/router.tsx");
+ assert.ok(router.includes('path="/projects/:projectId/payment-status/:reservationId" element={lazyElement(ParticipationPaymentStatusPage)}'));
+ const status = read("src/participation-checkout/PaymentStatus.tsx");
+ assert.ok(status.includes("getValidSession()"));
+ assert.ok(status.includes("/contribution-checkout/"));
+ assert.ok(status.includes('code === "receipt_recorded"'));
+ assert.doesNotMatch(status, /useSearchParams|location\.search|URLSearchParams/);
+});
+
+test("Aineh workspaces read real lifecycle and allowlisted history rather than legacy demos",()=>{
+ const s=read("src/panels/creative-house/ProjectWorkspaces.tsx");
+ assert.match(s,/view=\{mode\}/);
+ assert.match(s,/\/api\/v1\/creative-house\/evaluation-history/);
+ assert.match(s,/\/api\/v1\/creative-house\/project-followup/);
+ assert.match(read("src/panels/creative-house/AinehShell.tsx"),/logout\(\)/);
+});
+
+test("startup approval is explicit and passwordless in the active frontend and API contract",()=>{
+ const page=read("src/panels/creative-house/startup-evaluations/LiveStartupEvaluations.tsx");
+ const api=read("src/features/startup-registration/api.ts");
+ const backend=read("backend/src/Moon.Platform.Api/Modules/StartupRegistration/StartupRegistrationEndpoints.cs");
+ assert.doesNotMatch(page,/temporaryPassword|type="password"/);
+ assert.match(page,/name="confirmReview"/);
+ assert.match(api,/JSON.stringify\(\{ confirmReview \}\)/);
+ assert.match(backend,/CreateSmsOnlyDisabledAsync/);
+ assert.doesNotMatch(backend,/TemporaryPassword|CreateDisabledAsync/);
+});

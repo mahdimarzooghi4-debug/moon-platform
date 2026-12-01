@@ -322,16 +322,30 @@ export function logout() {
   window.location.replace(`${authority}/protocol/openid-connect/logout?${params.toString()}`);
 }
 
+export const CREATIVE_HOUSE_MANAGER_ROLE = "creative_house_manager";
+export const ORGANIZATION_MANAGER_ROLE = "organization_manager";
+
 const PANEL_RULES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/panel/startup", roles: ["startup"] },
   { prefix: "/panel/company", roles: ["company"] },
   { prefix: "/panel/admin", roles: ["system_admin"] },
-  { prefix: "/panel/creative-house", roles: ["product_owner", "evaluator"] },
+  { prefix: "/panel/creative-house", roles: [CREATIVE_HOUSE_MANAGER_ROLE, "product_owner", "evaluator"] },
   { prefix: "/panel/fund-manager", roles: ["finance"] },
   { prefix: "/panel/emdad", roles: ["supervisor"] },
+  { prefix: "/panel/organization", roles: [ORGANIZATION_MANAGER_ROLE, "supervisor"] },
 ];
 
+export function currentPanelRoles(): string[] {
+  return readStoredSession()?.panelRoles??[];
+}
+
 export function canAccessPanelPath(roles: string[], pathname: string) {
+  if(roles.includes("creative_house_user")){
+    if(roles.length!==1)return false;
+    const root="/panel/creative-house";
+    return ["/settings","/project-evaluations","/milestone-evaluations","/reports"].some(
+      suffix=>pathname===root+suffix || pathname.startsWith(root+suffix+"/"));
+  }
   const rule = PANEL_RULES.find((item) => pathname === item.prefix || pathname.startsWith(`${item.prefix}/`));
   return Boolean(rule?.roles.some((role) => roles.includes(role)));
 }
@@ -353,9 +367,11 @@ export function safePanelReturnTo(value?: string): string | undefined {
 }
 
 export function defaultPanelForRoles(roles: string[]) {
+  if(roles.includes("creative_house_user"))return roles.length===1?"/panel/creative-house/settings":null;
   if (roles.includes("system_admin")) return "/panel/admin";
-  if (roles.includes("product_owner") || roles.includes("evaluator")) return "/panel/creative-house";
+  if (canAccessPanelPath(roles, "/panel/creative-house")) return "/panel/creative-house";
   if (roles.includes("finance")) return "/panel/fund-manager";
+  if (roles.includes(ORGANIZATION_MANAGER_ROLE)) return "/panel/organization/access";
   if (roles.includes("supervisor")) return "/panel/emdad";
   if (roles.includes("company")) return "/panel/company";
   if (roles.includes("startup")) return "/panel/startup";
