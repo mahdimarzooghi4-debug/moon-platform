@@ -10,11 +10,11 @@ const labels:Record<string,string>={
  "project.stop":"توقف پروژه","stage.performance.approve":"تأیید عملکرد مرحله","stage.report.review":"بررسی گزارش مرحله",
  "project.final_report.approve":"تأیید گزارش نهایی","project.revise":"بررسی اصلاح طرح"
 };
-const states:Record<string,string>={active:"فعال",inactive:"غیرفعال",defined:"ثبت قدیمی ناقص",
+const states:Record<string,string>={active:"فعال",inactive:"غیرفعال",membership_unavailable:"عضویت نیازمند بررسی",defined:"ثبت قدیمی ناقص",
  approved_pending_provisioning:"در انتظار ساخت حساب",creation_unconfirmed:"نیازمند بررسی نتیجه ساخت حساب",
  disabled_account_pending_verification:"در انتظار بررسی حساب",disabled_account_verified:"در انتظار فعال‌سازی",
  activation_pending:"فعال‌سازی تکمیل نشده"};
-type Row={id:string;mobile:string;state:string;firstName?:string|null;lastName?:string|null;userId?:string|null;displayName?:string|null;initialOperations?:string[]|null};
+type Row={id:string;mobile:string|null;state:string;firstName?:string|null;lastName?:string|null;userId?:string|null;displayName?:string|null;initialOperations?:string[]|null;canDeactivate?:boolean};
 type Page={items:Row[];hasNextPage:boolean;operations:string[]};
 type Input={commandId:string;mobile:string;firstName:string;lastName:string;operations:string[]};
 type Permission={userId:string;operation:string;revision:number;recordedGrant:boolean};
@@ -30,7 +30,7 @@ async function request<T>(path:string,signal?:AbortSignal,body?:object):Promise<
 function message(error:unknown){return error instanceof ApiError&&error.status===403?"اختیار مدیریت کاربران تأیید نشد.":
  error instanceof ApiError&&error.status===409?"ثبت تکراری، تغییر اطلاعات یا وضعیت ناسازگار؛ فهرست را بررسی کنید.":
  "نتیجه عملیات تأیید نشد؛ وضعیت ثبت‌شده را بررسی کنید.";}
-function canResume(row:Row){return !!row.firstName&&!!row.lastName&&Array.isArray(row.initialOperations)&&
+function canResume(row:Row):row is Row&{mobile:string;firstName:string;lastName:string;initialOperations:string[]}{return !!row.mobile&&!!row.firstName&&!!row.lastName&&Array.isArray(row.initialOperations)&&
  ["approved_pending_provisioning","disabled_account_pending_verification","disabled_account_verified","activation_pending"].includes(row.state);}
 export function UnifiedAinehUsers(){
  const [scope,setScope]=useState<string>(),[data,setData]=useState<Page>(),[page,setPage]=useState(1),[refresh,setRefresh]=useState(0);
@@ -38,6 +38,8 @@ export function UnifiedAinehUsers(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[loadError,setLoadError]=useState(""),[notice,setNotice]=useState("");
  const [editing,setEditing]=useState<string>(),[permissions,setPermissions]=useState<Permission[]>();
  const [permissionError,setPermissionError]=useState("");
+ const [confirming,setConfirming]=useState<string>();
+ const deactivationCommands=useRef(new Map<string,string>());
  const lock=useRef(false),retry=useRef<{fingerprint:string;input:Input}|undefined>(undefined);
  useEffect(()=>{const c=new AbortController();setScope(undefined);setLoadError("");
   void (async()=>{const session=await getValidSession();if(!session)throw new ApiError(401);
@@ -47,7 +49,7 @@ export function UnifiedAinehUsers(){
   })().catch(e=>{if(!c.signal.aborted)setLoadError(message(e));});return()=>c.abort();
  },[]);
  useEffect(()=>{if(!scope)return;const c=new AbortController();setData(undefined);setLoadError("");
-  void request<Page>(prefix+"/?"+new URLSearchParams({organizationId:scope,page:String(page)}),c.signal)
+  void request<Page>(prefix+"/workspace?"+new URLSearchParams({organizationId:scope,page:String(page)}),c.signal)
    .then(value=>{if(!Array.isArray(value.items)||!Array.isArray(value.operations)||value.operations.some(x=>!labels[x]))throw Error("catalog");
     if(!c.signal.aborted)setData(value);})
    .catch(e=>{if(!c.signal.aborted)setLoadError(message(e));});return()=>c.abort();
@@ -82,6 +84,20 @@ export function UnifiedAinehUsers(){
  }
  function resume(row:Row){if(!canResume(row))return;
   void perform(()=>create({commandId:row.id,mobile:row.mobile,firstName:row.firstName!,lastName:row.lastName!,operations:row.initialOperations!}));}
+ function deactivate(row:Row){
+  if(!row.userId||row.canDeactivate!==true||row.state!=="active")return;
+  const target=row.userId;
+  const commandId=deactivationCommands.current.get(target)??crypto.randomUUID();
+  deactivationCommands.current.set(target,commandId);
+  void perform(async()=>{
+   const result=await request<{code:string;userId:string;active:boolean}>(
+    prefix+"/users/"+encodeURIComponent(target)+"/deactivate?"+new URLSearchParams({organizationId:scope??""}),
+    undefined,{commandId});
+   if(result.userId!==target||result.active!==false||!["applied","already_applied"].includes(result.code))throw Error("deactivation");
+   deactivationCommands.current.delete(target);setConfirming(undefined);setEditing(undefined);
+   setNotice("دسترسی این کاربر به آینه غیرفعال شد؛ حساب مرکزی حذف نشده است.");
+  });
+ }
  function toggle(p:Permission){if(!editRow||p.userId!==editRow.userId)return;
   void perform(async()=>{await request(delegation,undefined,{targetUserId:p.userId,operation:p.operation,grant:!p.recordedGrant,expectedRevision:p.revision,commandId:crypto.randomUUID()});
    setNotice("اختیار به‌روزرسانی شد.");});
@@ -102,9 +118,14 @@ export function UnifiedAinehUsers(){
    </form>
    <div className="aineh-users-heading"><h2>فهرست کاربران</h2><button type="button" disabled={busy} onClick={()=>setRefresh(x=>x+1)}>به‌روزرسانی</button></div>
    {!data.items.length?<p>هنوز کاربری تعریف نشده است.</p>:<div className="aineh-users-table"><table><thead><tr><th>نام و نام خانوادگی</th><th>شماره موبایل</th><th>وضعیت</th><th>مدیریت</th></tr></thead><tbody>
-    {data.items.map(row=><tr key={row.id}><td>{row.firstName&&row.lastName?row.firstName+" "+row.lastName:row.displayName||"ثبت نشده"}</td><td><bdi dir="ltr">{toPersianLoginDigits(row.mobile)}</bdi></td><td>{states[row.state]??"نامشخص"}</td><td>
-     {row.state==="active"&&row.userId?<button type="button" disabled={busy} onClick={()=>setEditing(editing===row.userId?undefined:row.userId!)}>ویرایش اختیارات</button>:
-      canResume(row)?<button type="button" disabled={busy} onClick={()=>resume(row)}>تکمیل فعال‌سازی</button>:null}
+    {data.items.map(row=><tr key={row.id}><td>{row.firstName&&row.lastName?row.firstName+" "+row.lastName:row.displayName||"ثبت نشده"}</td><td><bdi dir="ltr">{row.mobile?toPersianLoginDigits(row.mobile):"—"}</bdi></td><td>{states[row.state]??"نامشخص"}</td><td>
+     {row.state==="active"&&row.userId&&<div className="aineh-user-row-actions">
+       <button type="button" disabled={busy} onClick={()=>setEditing(editing===row.userId?undefined:row.userId!)}>ویرایش اختیارات</button>
+       {row.canDeactivate===true&&(confirming===row.userId?
+        <><button type="button" disabled={busy} onClick={()=>deactivate(row)}>تأیید غیرفعال‌سازی</button>
+         <button type="button" disabled={busy} onClick={()=>setConfirming(undefined)}>انصراف</button></>:
+        <button type="button" disabled={busy} onClick={()=>setConfirming(row.userId!)}>غیرفعال‌سازی دسترسی آینه</button>)}
+      </div>:canResume(row)?<button type="button" disabled={busy} onClick={()=>resume(row)}>تکمیل فعال‌سازی</button>:null}
     </td></tr>)}</tbody></table></div>}
    {editRow&&<div className="aineh-user-editor"><div className="aineh-users-heading"><h3>اختیارات {editRow.firstName&&editRow.lastName?editRow.firstName+" "+editRow.lastName:editRow.displayName||"کاربر"}</h3><button type="button" onClick={()=>setEditing(undefined)} disabled={busy}>بستن</button></div>
     {permissionError?<p role="alert">{permissionError}</p>:!permissions?<p role="status">در حال دریافت اختیارات…</p>:<div className="aineh-user-checks">{permissions.map(p=><label key={p.operation}><input type="checkbox" checked={p.recordedGrant} disabled={busy} onChange={()=>toggle(p)}/>{labels[p.operation]}</label>)}</div>}

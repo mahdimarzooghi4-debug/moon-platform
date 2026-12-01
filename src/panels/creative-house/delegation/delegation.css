@@ -50,3 +50,6 @@
 .aineh-users-table th,.aineh-users-table td{padding:12px;vertical-align:middle;border-bottom:1px solid #e6edf5}
 .aineh-users-table th{background:#f4f8fc;white-space:nowrap;color:#385778}
 @media(max-width:700px){.aineh-user-fields,.aineh-user-checks{grid-template-columns:1fr}.aineh-unified-form,.aineh-user-editor{padding:12px}}
+
+.aineh-user-row-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.aineh-user-row-actions button:last-child{border-color:#d6a5a5;color:#963838}

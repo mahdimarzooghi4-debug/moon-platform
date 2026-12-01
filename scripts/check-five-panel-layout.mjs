@@ -302,6 +302,8 @@ try {
       let denied = false;
       const posts = [];
       const workerId="00000000-0000-4000-8000-000000000912";
+      const legacyId="00000000-0000-4000-8000-000000000913";
+      let legacyState="active";
       const operations=["project.stop","project.reject"];
       let unifiedId,recordedGrant=true,revision=1;
       const identity = {
@@ -336,17 +338,27 @@ try {
           assert.equal(url.searchParams.get("organizationId"), organizationType ? org : null);
           if (denied) return route.fulfill({ status: 403, body: "" });
           if (route.request().method() === "GET") {
-            if(panel==="aineh")return route.fulfill({json:{items:state?[{id:unifiedId,mobile,state,userId:workerId,firstName:"نام",lastName:"خانوادگی",initialOperations:["project.stop"]}]:[],hasNextPage:false,operations}});
+            if(panel==="aineh"&&url.pathname===api+"/workspace")return route.fulfill({json:{items:[
+              ...(state?[{id:unifiedId,mobile,state,userId:workerId,firstName:"نام",lastName:"خانوادگی",initialOperations:["project.stop"],canDeactivate:true}]:[]),
+              {id:legacyId,mobile:"09123456788",state:legacyState,userId:legacyId,displayName:"کاربر قدیمی",canDeactivate:legacyState==="active"}
+            ],hasNextPage:false,operations}});
             return route.fulfill({ json: { items: state ? [{ id, mobile, state }] : [], hasNextPage: false } });
           }
           const end = url.pathname.slice(api.length);
           posts.push(end);
           if(panel==="aineh"){
-            assert.equal(end,"/unified");const body=route.request().postDataJSON();
-            assert.equal(body.mobile,mobile);assert.equal(body.firstName,"نام");assert.equal(body.lastName,"خانوادگی");
-            assert.deepEqual(body.operations,["project.stop"]);assert.match(body.commandId,/^[0-9a-f-]{36}$/);
-            unifiedId=body.commandId;state="active";
-            return route.fulfill({json:{id:unifiedId,mobile,state,userId:workerId,firstName:body.firstName,lastName:body.lastName}});
+            if(end==="/unified"){
+              const body=route.request().postDataJSON();
+              assert.equal(body.mobile,mobile);assert.equal(body.firstName,"نام");assert.equal(body.lastName,"خانوادگی");
+              assert.deepEqual(body.operations,["project.stop"]);assert.match(body.commandId,/^[0-9a-f-]{36}$/);
+              unifiedId=body.commandId;state="active";
+              return route.fulfill({json:{id:unifiedId,mobile,state,userId:workerId,firstName:body.firstName,lastName:body.lastName}});
+            }
+            const match=end.match(/^\/users\/([^/]+)\/deactivate$/);
+            assert.ok(match);assert.equal(match[1],legacyId);
+            assert.match(route.request().postDataJSON().commandId,/^[0-9a-f-]{36}$/);
+            legacyState="inactive";
+            return route.fulfill({json:{code:"applied",userId:legacyId,active:false}});
           }
           if (end === "/") {
             assert.equal(route.request().postDataJSON().mobile, mobile);
@@ -392,6 +404,12 @@ try {
         await editor.getByRole("checkbox",{name:"توقف پروژه",exact:true,checked:false}).waitFor({state:"visible"});
         assert.equal(recordedGrant,false);
         assert.equal(revision,2);
+        const legacyRow=users.getByRole("row").filter({hasText:"کاربر قدیمی"});
+        await legacyRow.getByRole("button",{name:"غیرفعال‌سازی دسترسی آینه"}).click();
+        await legacyRow.getByRole("button",{name:"تأیید غیرفعال‌سازی"}).click();
+        await legacyRow.getByText("غیرفعال",{exact:true}).waitFor({state:"visible"});
+        assert.equal(legacyState,"inactive");
+        assert.deepEqual(posts,["/unified","/users/"+legacyId+"/deactivate"]);
         denied=true;await page.reload({waitUntil:"domcontentloaded"});
         await users.getByRole("alert").waitFor({state:"visible"});
         assert.equal(await users.getByRole("button",{name:"افزودن کاربر",exact:true}).count(),0);
