@@ -68,6 +68,7 @@ try {
       await ainehPage.goto(base+"/panel/creative-house"+suffix,{waitUntil:"domcontentloaded"});
       const side=ainehPage.locator(".aineh-sidebar");
       await side.waitFor({state:"visible"});
+      await ainehPage.locator(".aineh-page-header h1").waitFor({state:"visible"});
       await ainehPage.evaluate(()=>document.fonts.ready);
       const geometry=await side.boundingBox();
       if(!baseline)baseline=geometry;
