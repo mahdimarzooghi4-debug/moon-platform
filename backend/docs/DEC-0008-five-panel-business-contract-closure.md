@@ -7,6 +7,16 @@ Related: [DEC-0004](DEC-0004-approval-and-certificate-authority.md), [DEC-0005](
 
 The owner approved authenticated `system_admin` plus active matching app identity as central authority, without independent owner appointment/acceptance. This supersedes central-only parts of decisions 1–7. Central per-operation delegation is no longer an authorization mechanism for that role; historical records remain, and no new grants are implied. Other panels retain their principal and delegated authority rules, including mobile acceptance. See [amendment](releases/moon-central-admin-role-authority-amendment.md).
 
+## 2026-12-01 amendment — Aineh manager and internal users
+
+Owner clarified during live Aineh acceptance: there is no business role named Product Owner (مدیر محصول) in Aineh. The correct role is Creative House Manager (مدیر خانه خلاق). In the Aineh panel, this manager can approve startups and projects, and define and approve internal Creative House users (کاربران داخلی خانه خلاق).
+
+This clarifies and extends Aineh-specific implementation of decisions 2–6 and DEC-0007; the five-panel structure and independent mobile-based accounts remain unchanged. Internal user definition and approval are within the manager's own Aineh context. The existing approved principal appointment/acceptance, revocation and nondelegable subordinate-access management boundaries are retained; this amendment does not auto-designate an existing account as the effective manager, transfer central appointment authority, change other panels, or give internal users unrestricted approval authority. Existing operation-level delegation remains governed by the approved catalog and domain checks.
+
+The legacy technical `product_owner` identity/membership code and display label must be reconciled with the actual Aineh role model across Keycloak, persisted role/membership data, signed claims, policies, principal eligibility, delegated capabilities, frontend and historical audit compatibility. Do not assign the legacy missing Keycloak role simply to make the current UI accessible. A migration/compatibility design and actual authorized account reconciliation must precede activation; no inferred manager, implicit grant or direct SQL role mutation. The exact new technical identifier and migration mechanism are not owner decisions in this amendment. Existing historical identity and decision lineage must be preserved.
+
+Implementation admission: inspect current provisioning and delegation APIs; design manager-only Aineh-scoped internal account creation, explicit approval/activation and independent SMS login with fail-closed lineage, duplicate/conflict handling, audit and session safety. Existing internal-user permission grants remain explicit; creating an account must not implicitly grant manager privileges. No unapproved onboarding fields, extra approval parties, or automatic account activation are inferred. This business amendment is not production authorization.
+
 ## 01–08 — Principal designation and delegated access (original decisions; central-only amendment above takes precedence)
 
 1. Initial Moon principal: controlled bootstrap at launch using the mobile number explicitly designated by the product owner. No inference from first registration, role, existing membership or seeded identity. Actual number not supplied in this decision.
