@@ -84,10 +84,10 @@ public sealed class AinehReviewQueueTests : IAsyncLifetime
         Assert.Equal(1,Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read("Startup",project.Id)).Value).Total);
         Assert.Empty(Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read(page:2)).Value).Items);
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read(role:SystemRoles.SystemAdmin));
-        async Task<IResult> History(string role=SystemRoles.ProductOwner)
+        async Task<IResult> History(string role=SystemRoles.ProductOwner,string? category=null,string? decision=null)
         {
             var principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("sub",user.ExternalSubject),new Claim("roles",role)},"fixture"));
-            return await AinehEvaluationHistoryEndpoints.ListAsync(1,principal,new DefaultHttpContext(),db,CancellationToken.None);
+            return await AinehEvaluationHistoryEndpoints.ListAsync(1,principal,new DefaultHttpContext(),db,CancellationToken.None,category,decision);
         }
         Assert.Empty(Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History()).Value).Items);
         db.AuditEvents.AddRange(
@@ -97,10 +97,38 @@ public sealed class AinehReviewQueueTests : IAsyncLifetime
         var history=Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History()).Value);
         Assert.Equal("APPROVE",Assert.Single(history.Items).Decision);
         Assert.Equal(project.Id,Assert.Single(history.Items).ProjectId);
+        Assert.Null(Assert.Single(history.Items).ReviewedVersionNumber);
+        Assert.Empty(Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History(category:"FINAL")).Value).Items);
+        Assert.Empty(Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History(decision:"REJECT")).Value).Items);
+        var identity=new Moon.Platform.Api.Modules.Execution.ReportIdentity(project.Id,locked.Id,new string('a',64),1);
+        var reportId=Guid.NewGuid();
+        var submission=new Moon.Platform.Api.Modules.Execution.ApprovedReportEvent(Guid.NewGuid(),identity,1,null,"SUBMITTED",reportId,new string('b',64),"fixture","fixture-proof");
+        var rejection=new Moon.Platform.Api.Modules.Execution.ApprovedReportEvent(Guid.NewGuid(),identity,2,submission.EventId,"REJECTED",reportId,new string('b',64),"fixture","fixture-proof","fixture reason");
+        foreach(var entry in new[]{submission,rejection})
+            db.AuditEvents.Add(new Moon.Platform.Api.Common.Auditing.AuditEvent { Action="execution.report.recorded",SubjectType="approved_report",SubjectId=project.Id.ToString()+":1",ProjectId=project.Id.ToString(),OrganizationId=owner.Id.ToString(),ActorSubject="fixture",CorrelationId=Guid.NewGuid().ToString(),AfterJson=System.Text.Json.JsonSerializer.Serialize(entry) });
+        await db.SaveChangesAsync();
+        var stageHistory=Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History(category:"STAGE",decision:"REJECT")).Value);
+        var stageRow=Assert.Single(stageHistory.Items);
+        Assert.Equal("STAGE",stageRow.Category);
+        Assert.Equal(1,stageRow.StageSequence);
+        Assert.Equal(2,stageRow.Revision);
+        Assert.Equal(2,stageRow.ReviewedVersionNumber);
+        Assert.Equal("Current dossier",stageRow.ReviewedTitle);
+        Assert.Equal(2,Assert.IsType<AinehEvaluationHistoryPage>(((IValueHttpResult)await History()).Value).Items.Count);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await History(SystemRoles.Evaluator));
+        async Task<AinehProjectAccess> Access(string role)
+        {
+            var principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("sub",user.ExternalSubject),new Claim("roles",role)},"fixture","name","roles"));
+            var result=await AinehProjectAccessEndpoints.ReadAsync(principal,new DefaultHttpContext(),db,CancellationToken.None);
+            return Assert.IsType<AinehProjectAccess>(((IValueHttpResult)result).Value);
+        }
+        Assert.True((await Access(SystemRoles.ProductOwner)).CanReadProjectWorkspaces);
+        Assert.False((await Access(SystemRoles.Evaluator)).CanReadProjectWorkspaces);
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await History(SystemRoles.SystemAdmin));
         membership.IsActive=false; await db.SaveChangesAsync();
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Dashboard());
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Read());
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await History());
+        Assert.False((await Access(SystemRoles.ProductOwner)).ActiveAinehProductOwnerMembership);
     }
 }

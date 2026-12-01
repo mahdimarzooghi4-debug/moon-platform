@@ -174,6 +174,23 @@ try {
     await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
     await aineh.getByRole("table").getByText("تأیید و فعال شده",{exact:true}).waitFor({state:"visible"});
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
+    // History filters use server query parameters; denied access remains distinct from empty data.
+    await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
+      const q=new URL(route.request().url()).searchParams;
+      return route.fulfill({json:{items:q.get("category")==="FINAL"?[]:[{id:caseId,projectId,projectTitle:"Current title",startupName:"Fixture startup",decision:"REJECT",category:"STAGE",stageSequence:2,revision:3,reviewedVersionNumber:1,reviewedTitle:"Locked title",occurredAtUtc:"2026-11-30T12:00:00Z"}],hasNextPage:false}});
+    });
+    await aineh.goto(base+root+"/evaluation-history",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("table").getByText("Locked title",{exact:true}).waitFor({state:"visible"});
+    await aineh.getByLabel("نوع ارزیابی").selectOption("FINAL");
+    await aineh.getByText("تصمیم اولیه‌ای در این فهرست ثبت نشده است.",{exact:true}).waitFor({state:"visible"});
+    await aineh.unroute("**/api/v1/creative-house/evaluation-history**");
+    await aineh.route("**/api/v1/creative-house/project-followup?*",route=>route.fulfill({status:403,body:""}));
+    await aineh.route("**/api/v1/creative-house/project-access?*",route=>route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:true,canReadProjectWorkspaces:false}}));
+    await aineh.goto(base+root+"/reports",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("alert").getByText("نقش مدیر محصول در نشست ورود تأیید نشده است.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await aineh.getByRole("link",{name:"بررسی اطلاعات حساب"}).count(),1);
+    await aineh.unroute("**/api/v1/creative-house/project-followup?*");
+    await aineh.unroute("**/api/v1/creative-house/project-access?*");
     for(const width of [1440,1024,390]){
       await aineh.setViewportSize({width,height:900});
       await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
