@@ -322,11 +322,13 @@ export function logout() {
   window.location.replace(`${authority}/protocol/openid-connect/logout?${params.toString()}`);
 }
 
+export const CREATIVE_HOUSE_MANAGER_ROLE = "creative_house_manager";
+
 const PANEL_RULES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/panel/startup", roles: ["startup"] },
   { prefix: "/panel/company", roles: ["company"] },
   { prefix: "/panel/admin", roles: ["system_admin"] },
-  { prefix: "/panel/creative-house", roles: ["product_owner", "evaluator"] },
+  { prefix: "/panel/creative-house", roles: [CREATIVE_HOUSE_MANAGER_ROLE, "product_owner", "evaluator"] },
   { prefix: "/panel/fund-manager", roles: ["finance"] },
   { prefix: "/panel/emdad", roles: ["supervisor"] },
   { prefix: "/panel/organization", roles: ["supervisor"] },
@@ -355,7 +357,7 @@ export function safePanelReturnTo(value?: string): string | undefined {
 
 export function defaultPanelForRoles(roles: string[]) {
   if (roles.includes("system_admin")) return "/panel/admin";
-  if (roles.includes("product_owner") || roles.includes("evaluator")) return "/panel/creative-house";
+  if (canAccessPanelPath(roles, "/panel/creative-house")) return "/panel/creative-house";
   if (roles.includes("finance")) return "/panel/fund-manager";
   if (roles.includes("supervisor")) return "/panel/emdad";
   if (roles.includes("company")) return "/panel/company";

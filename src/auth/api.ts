@@ -1,4 +1,4 @@
-import type { AuthSession } from "./oidc";
+import { CREATIVE_HOUSE_MANAGER_ROLE, type AuthSession } from "./oidc";
 
 export type CurrentMembership = {
   membershipId: string;
@@ -68,16 +68,44 @@ const GLOBAL_PANEL_ROLES = new Set([
   "supervisor",
 ]);
 
+const governedPanelRoles = new Set([
+  CREATIVE_HOUSE_MANAGER_ROLE,
+  "creative_house_user",
+  "organization_manager",
+  "organization_user",
+  "moon_internal_user",
+]);
+const conflictingManagerRoles = new Set([...governedPanelRoles, ...GLOBAL_PANEL_ROLES, "auditor", "company", "startup"]);
+
 export function panelRolesFromIdentity(identity: CurrentIdentity) {
+  if (!identity.isActive) return [];
+
   const roles = new Set<string>();
+  const hasGovernedIdentity = identity.identityRoles.some(role => governedPanelRoles.has(role))
+    || identity.memberships.some(membership => governedPanelRoles.has(membership.roleCode));
+  const ainehMemberships = identity.memberships.filter(membership => membership.organizationType === "creative_house");
 
   for (const membership of identity.memberships) {
-    if (membership.roleCode.toLowerCase() !== "auditor") roles.add(membership.roleCode);
+    if (membership.roleCode.toLowerCase() !== "auditor" && !governedPanelRoles.has(membership.roleCode)) {
+      roles.add(membership.roleCode);
+    }
   }
 
   for (const role of identity.identityRoles) {
     if (GLOBAL_PANEL_ROLES.has(role)) {
       roles.add(role);
+    }
+  }
+
+  if (hasGovernedIdentity) {
+    roles.delete("product_owner");
+    roles.delete("evaluator");
+    const hasConflictingRole = identity.identityRoles.some(role =>
+      role !== CREATIVE_HOUSE_MANAGER_ROLE && conflictingManagerRoles.has(role));
+    if (!hasConflictingRole && identity.identityRoles.includes(CREATIVE_HOUSE_MANAGER_ROLE)
+      && ainehMemberships.length === 1 && ainehMemberships[0].roleCode === CREATIVE_HOUSE_MANAGER_ROLE) {
+      // Project APIs independently check the accepted designation and operation authority.
+      roles.add(CREATIVE_HOUSE_MANAGER_ROLE);
     }
   }
 

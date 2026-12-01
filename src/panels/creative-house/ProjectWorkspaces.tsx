@@ -8,7 +8,7 @@ type ProjectRow={projectId:string;title:string;startupName:string};
 type ProjectPage={items:ProjectRow[];hasNextPage:boolean};
 type HistoryRow={id:string;projectId:string;projectTitle:string;startupName:string;decision:string;occurredAtUtc:string;category?:"INITIAL"|"STAGE"|"FINAL";stageSequence?:number|null;revision?:number|null;reviewedVersionNumber?:number|null;reviewedTitle?:string|null};
 type HistoryPage={items:HistoryRow[];hasNextPage:boolean};
-type Access={productOwnerRole:boolean;activeAinehProductOwnerMembership:boolean;canReadProjectWorkspaces:boolean};
+type Access={creativeHouseManagerRole?:boolean;canReadProjectWorkspaces:boolean};
 const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
 const fa=new Intl.NumberFormat("fa-IR");
 function usePage<T>(path:string,page:number,query="",enabled=true){
@@ -30,7 +30,7 @@ export function AccessIssue({retry}:{retry:()=>void}){
  return <div className="aineh-workspace-state" role="alert">
  <span className="aineh-state-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z"/><path d="M12 8v5m0 3h.01"/></svg></span>
  <h3>دسترسی به اطلاعات پروژه تأیید نشده است</h3>
- <p>{result?result.canReadProjectWorkspaces?"شرایط پایه حساب برقرار است؛ پاسخ سرویس پروژه هنوز دسترسی را تأیید نکرده است.":!result.productOwnerRole&&!result.activeAinehProductOwnerMembership?"نقش مدیر محصول در نشست و عضویت فعال متناظر آینه تأیید نشده‌اند.":!result.productOwnerRole?"نقش مدیر محصول در نشست ورود تأیید نشده است.":"عضویت فعال مدیر محصول در آینه تأیید نشده است.":error?"علت دقیق دسترسی از سرویس هویت دریافت نشد.":"در حال بررسی شرایط دسترسی حساب…"}</p>
+ <p>{result?result.canReadProjectWorkspaces?"شرایط پایه حساب برقرار است؛ پاسخ سرویس پروژه هنوز دسترسی را تأیید نکرده است.":result.creativeHouseManagerRole?"اختیار فعال مدیر خانه خلاق برای مشاهده پروژه‌ها تأیید نشده است.":"دسترسی حساب به فضای پروژه‌های آینه تأیید نشده است.":error?"علت دقیق دسترسی از سرویس هویت دریافت نشد.":"در حال بررسی شرایط دسترسی حساب…"}</p>
  <div className="aineh-state-actions"><Link className="aineh-action" to={ainehRoot+"/settings"}>بررسی اطلاعات حساب</Link><button type="button" onClick={()=>{retryAccess();retry();}}>تلاش مجدد</button></div>
  </div>;
 }
