@@ -32,27 +32,32 @@ public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleV
         if(panel is null || (!PrincipalCapabilityBoundary.IsDelegable(panel,operation)
             && operation!=PrincipalCapabilityBoundary.ManageSubordinateAccess))
             return new("operation_not_supported");
+        var worker=IsAinehWorker(caller,panel);
+        // Worker claims never admit principal-only account management.
+        if(worker&&operation==PrincipalCapabilityBoundary.ManageSubordinateAccess)
+            return new("authority_required");
         var subject=Subject(caller,panel);
         if(subject is null) return new("authority_required");
         await LockScope(scope,ct);
         if(!await ContextReady(scope,org,ct)) return new("scope_unavailable");
         var user=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.ExternalSubject==subject,ct);
         if(user is null || !await ActiveUser(user.Id,subject,ct)) return new("authority_required");
-        // A staged manager requires the exact new persisted role and an
-        // accepted designation; mixed old/new membership cannot fall back
-        // to the old token path. No new internal role is admitted here yet.
+        // Separate exact manager and worker identities; never fall back to
+        // legacy role admission for a staged account.
         var stagedManager = StagedManager(caller, panel);
-        if (stagedManager is null && await HasStagedMembership(user.Id, ct))
+        if (!worker && stagedManager is null && await HasStagedMembership(user.Id, ct))
             return new("role_reconciliation_required");
         // Owner-approved DEC-0008 amendment: no synthetic appointment or grant.
         if(panel=="moon") return new("allowed");
-        var member=stagedManager is null
-            ? await MembershipId(panel,org,user.Id,ct)
-            : await StagedManagerMembership(panel,org,user.Id,ct);
+        var member=worker
+            ? await AinehWorkerMembership(org,user.Id,ct)
+            : stagedManager is null
+                ? await MembershipId(panel,org,user.Id,ct)
+                : await StagedManagerMembership(panel,org,user.Id,ct);
         if(panel!="moon" && member is null) return new("scope_membership_required");
         var current=await ReadPrincipal(scope,org,ct);
         if(current is null) return new("principal_history_invalid");
-        if(current.State==PrincipalDesignationHistory.Accepted && current.RecordedUserId==user.Id
+        if(!worker && current.State==PrincipalDesignationHistory.Accepted && current.RecordedUserId==user.Id
             && current.RecordedSubject==subject && current.LastEventId is Guid acceptance)
         {
             var accepted=await db.PrincipalDesignationEvents.AsNoTracking().SingleAsync(x=>x.Id==acceptance,ct);
@@ -136,7 +141,7 @@ public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleV
             || principal.RecordedUserId==target.Id || principal.RecordedSubject is not string actor)
             return new("target_not_eligible");
         if(cmd.Grant && (!await ActiveUser(target.Id,target.ExternalSubject,ct)
-            || (panel!="moon" && await MembershipId(panel,cmd.OrganizationId,target.Id,ct) is null)
+            || (panel!="moon" && !await EligibleGrantMember(panel,cmd.OrganizationId,target.Id,ct))
             || (panel=="moon" && (moonRoleVerifier is null || !await moonRoleVerifier.IsActiveMoonAdminAsync(target.ExternalSubject,ct)))))
             return new("target_not_eligible");
         var correlation=cmd.CommandId.ToString("D");
@@ -145,6 +150,7 @@ public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleV
         if(await db.DelegatedCapabilityEvents.AsNoTracking().AnyAsync(e=>e.CorrelationId==correlation,ct))
             return new("command_already_recorded");
         var history=await ReadGrants(cmd.ScopeKey,target.Id,cmd.Operation,ct);
+        if(history.Any(e=>e.TargetSubject!=target.ExternalSubject))return new("delegation_identity_mismatch");
         DelegatedCapabilityState state;
         try{state=DelegatedCapabilityHistory.Replay(cmd.ScopeKey,cmd.OrganizationId,target.Id,cmd.Operation,history);}
         catch(InvalidOperationException){return new("delegation_history_invalid");}
@@ -172,7 +178,7 @@ public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleV
         var role=panel switch{"moon"=>SystemRoles.SystemAdmin,"aineh"=>SystemRoles.ProductOwner,_=>SystemRoles.Supervisor};
         var roles=caller.FindAll("roles").Select(x=>x.Value).ToArray();
         var permitted=roles.Any(AccountRoleContract.IsStagedRole)
-            ? StagedManager(caller,panel) is not null
+            ? StagedManager(caller,panel) is not null || IsAinehWorker(caller,panel)
             : caller.HasClaim("roles",role);
         var subjects=caller.FindAll("sub").Select(x=>x.Value).ToArray();
         return permitted && subjects.Length==1 && !string.IsNullOrWhiteSpace(subjects[0])
@@ -190,6 +196,33 @@ public sealed class ScopedCapabilityService(MoonDbContext db, IMoonInternalRoleV
         return kind is GovernedAccountKind value &&
             AccountRoleContract.MatchesBusinessRole(value,caller.FindAll("roles").Select(x=>x.Value))
             ? value : null;
+    }
+
+    private static bool IsAinehWorker(ClaimsPrincipal caller,string panel) =>
+        panel=="aineh"&&AccountRoleContract.MatchesBusinessRole(
+            GovernedAccountKind.InternalCreativeHouseUser,caller.FindAll("roles").Select(x=>x.Value));
+
+    private async Task<Guid?> AinehWorkerMembership(Guid? org,Guid user,CancellationToken ct)
+    {
+        if(org is null)return null;
+        // Exact single active membership across the whole account, not merely
+        // one matching row hidden among conflicting active memberships.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.memberships WHERE \"UserId\"={user} FOR UPDATE",ct);
+        var rows=await (from m in db.Memberships.AsNoTracking()
+            join r in db.Roles.AsNoTracking() on m.RoleId equals r.Id
+            where m.UserId==user&&m.IsActive
+            select new {m.Id,m.OrganizationId,m.RoleId,r.Code}).Take(2).ToListAsync(ct);
+        return rows.Count==1&&rows[0].OrganizationId==org
+            &&rows[0].RoleId==SystemRoles.CreativeHouseUserId
+            &&rows[0].Code==AccountRoleContract.CreativeHouseUser?rows[0].Id:null;
+    }
+
+    private async Task<bool> EligibleGrantMember(string panel,Guid? org,Guid user,CancellationToken ct)
+    {
+        if(panel=="aineh"&&await HasStagedMembership(user,ct))
+            return await AinehWorkerMembership(org,user,ct) is not null;
+        return await MembershipId(panel,org,user,ct) is not null;
     }
 
     private Task<bool> HasStagedMembership(Guid user,CancellationToken ct) =>

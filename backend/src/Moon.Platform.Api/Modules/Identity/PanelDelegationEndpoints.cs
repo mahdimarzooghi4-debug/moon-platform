@@ -39,7 +39,14 @@ public static class PanelDelegationEndpoints
         =>from user in db.Users.AsNoTracking()
           join membership in db.Memberships.AsNoTracking() on user.Id equals membership.UserId
           join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
-          where membership.OrganizationId==scope.Org&&role.Id==scope.RoleId&&role.Code==scope.RoleCode
+          where membership.OrganizationId==scope.Org&&
+              ((role.Id==scope.RoleId&&role.Code==scope.RoleCode&&
+                 (scope.Key!="aineh"||!db.Memberships.Any(m=>m.UserId==user.Id&&m.IsActive&&
+                    (m.RoleId==SystemRoles.CreativeHouseManagerId||m.RoleId==SystemRoles.CreativeHouseUserId||
+                     m.RoleId==SystemRoles.OrganizationManagerId||m.RoleId==SystemRoles.OrganizationUserId||
+                     m.RoleId==SystemRoles.MoonInternalUserId))))||
+               (scope.Key=="aineh"&&role.Id==SystemRoles.CreativeHouseUserId&&role.Code==AccountRoleContract.CreativeHouseUser&&
+                !db.Memberships.Any(m=>m.UserId==user.Id&&m.IsActive&&m.Id!=membership.Id)))
               &&(!exclude.HasValue||user.Id!=exclude.Value)&&(!target.HasValue||user.Id==target.Value)
           orderby user.DisplayName,user.Id
           select new PanelDelegationMember(user.Id,user.DisplayName,user.IsActive&&membership.IsActive);
