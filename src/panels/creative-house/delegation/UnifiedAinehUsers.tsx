@@ -119,7 +119,7 @@ export function UnifiedAinehUsers(){
    <div className="aineh-users-heading"><h2>فهرست کاربران</h2><button type="button" disabled={busy} onClick={()=>setRefresh(x=>x+1)}>به‌روزرسانی</button></div>
    {!data.items.length?<p>هنوز کاربری تعریف نشده است.</p>:<div className="aineh-users-table"><table><thead><tr><th>نام و نام خانوادگی</th><th>شماره موبایل</th><th>وضعیت</th><th>مدیریت</th></tr></thead><tbody>
     {data.items.map(row=><tr key={row.id}><td>{row.firstName&&row.lastName?row.firstName+" "+row.lastName:row.displayName||"ثبت نشده"}</td><td><bdi dir="ltr">{row.mobile?toPersianLoginDigits(row.mobile):"—"}</bdi></td><td>{states[row.state]??"نامشخص"}</td><td>
-     {row.state==="active"&&row.userId&&<div className="aineh-user-row-actions">
+     {row.state==="active"&&row.userId?<div className="aineh-user-row-actions">
        <button type="button" disabled={busy} onClick={()=>setEditing(editing===row.userId?undefined:row.userId!)}>ویرایش اختیارات</button>
        {row.canDeactivate===true&&(confirming===row.userId?
         <><button type="button" disabled={busy} onClick={()=>deactivate(row)}>تأیید غیرفعال‌سازی</button>

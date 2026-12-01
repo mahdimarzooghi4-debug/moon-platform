@@ -391,7 +391,8 @@ try {
         await users.getByRole("button",{name:"افزودن کاربر",exact:true}).click();
         await users.getByRole("cell",{name:"نام خانوادگی",exact:true}).waitFor({state:"visible"});
         assert.deepEqual(posts,["/unified"]);
-        await users.getByRole("button",{name:"ویرایش اختیارات"}).click();
+        const createdRow=users.getByRole("row").filter({hasText:"نام خانوادگی"});
+        await createdRow.getByRole("button",{name:"ویرایش اختیارات"}).click();
         const editor=users.locator(".aineh-user-editor");
         // Controlled checkbox reflects authoritative readback, not an optimistic
         // change at click time. Verify the initial grant, exact POST (above),
