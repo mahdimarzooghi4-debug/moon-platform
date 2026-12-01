@@ -1,5 +1,5 @@
 import type { ReactNode } from "react";
-import { useEffect, useState } from "react";
+import { createContext, useEffect, useLayoutEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
 import {
   getCurrentIdentity,
@@ -18,6 +18,10 @@ import {
 } from "./oidc";
 
 const DEV_PANEL_PREVIEW_KEY = "moon.auth.dev-panel-preview";
+
+// Only the already-admitted Aineh frame survives route revalidation; its outlet stays closed.
+export const AinehRouteAdmission = createContext(true);
+const isAinehPath = (path: string) => path === "/panel/creative-house" || path.startsWith("/panel/creative-house/");
 
 function rolesForAccountType(roles: string[], accountType: AccountType) {
   if (accountType === "company") {
@@ -115,8 +119,12 @@ function CallbackScreen() {
 }
 
 function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathname: string }) {
-  const [allowed, setAllowed] = useState(false);
+  const [approvedPath, setApprovedPath] = useState<string | null>(null);
+  const [admitted, setAdmitted] = useState(false);
+  const aineh = isAinehPath(pathname);
 
+  // Reset before paint, including a fast back/forward navigation to a previously approved path.
+  useLayoutEffect(() => { setApprovedPath(null); }, [pathname]);
   useEffect(() => {
     let active = true;
     getValidSession()
@@ -140,7 +148,8 @@ function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathn
           return;
         }
 
-        setAllowed(true);
+        setApprovedPath(pathname);
+        setAdmitted(true);
       })
       .catch(() => {
         if (!active) return;
@@ -154,6 +163,10 @@ function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathn
     };
   }, [pathname]);
 
+  const allowed = approvedPath === pathname;
+  if (aineh && admitted) {
+    return <AinehRouteAdmission.Provider value={allowed}>{children}</AinehRouteAdmission.Provider>;
+  }
   return allowed ? <>{children}</> : <LoadingScreen />;
 }
 
@@ -172,5 +185,5 @@ export function AuthGate({ children }: { children: ReactNode }) {
     return <>{children}</>;
   }
 
-  return <ProtectedPanelGate key={pathname} pathname={pathname}>{children}</ProtectedPanelGate>;
+  return <ProtectedPanelGate key={isAinehPath(pathname) ? "aineh" : pathname} pathname={pathname}>{children}</ProtectedPanelGate>;
 }

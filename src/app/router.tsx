@@ -6,6 +6,7 @@ const MoonOwnFinancePage = lazy(() => import("../features/admin-panel/own-financ
 const CompanyRegistrationPage = lazy(() => import("../features/company-registration/LiveRegistration"));
 import StartupRegistrationPage from "../features/startup-registration";
 import AuthEntryPage from "../page";
+import { AinehLayout } from "../panels/creative-house/AinehShell";
 
 const StartupRegistrationStep2Page = lazy(() => import("../features/startup-registration/states/step2"));
 const StartupRegistrationStep3Page = lazy(() => import("../features/startup-registration/states/step3"));
@@ -284,19 +285,21 @@ export function AppRouter() {
         <Route path="/panel/admin/settings/principal-appointments" element={lazyElement(PrincipalAppointmentsPage)} />
         <Route path="/panel/admin/settings" element={lazyElement(AdminSettingsPage)} />
 
-        <Route path="/panel/creative-house" element={lazyElement(CreativeHouseDashboardPage)} />
-        <Route path="/panel/creative-house/startup-evaluations" element={lazyElement(CreativeHouseStartupEvaluationsPage)} />
-        <Route path="/panel/creative-house/startup-evaluations/detail" element={<Navigate to="/panel/creative-house/startup-evaluations" replace />} />
-        <Route path="/panel/creative-house/project-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
-        <Route path="/panel/creative-house/project-evaluations/detail" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
-        <Route path="/panel/creative-house/project-evaluations/:projectId" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
-        <Route path="/panel/creative-house/milestone-evaluations" element={lazyElement(AinehMilestoneWorkspacePage)} />
-        <Route path="/panel/creative-house/milestone-evaluations/detail" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/creative-house/reports" element={lazyElement(AinehReportsWorkspacePage)} />
-        <Route path="/panel/creative-house/evaluation-history" element={lazyElement(AinehHistoryWorkspacePage)} />
-        <Route path="/panel/creative-house/settings" element={lazyElement(CreativeHouseSettingsPage)} />
-        <Route path="/panel/creative-house/delegation" element={lazyElement(AinehDelegationPage)} />
-        <Route path="/panel/creative-house/reports/detail" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/creative-house" element={<AinehLayout />}>
+          <Route index element={lazyElement(CreativeHouseDashboardPage)} />
+          <Route path="startup-evaluations" element={lazyElement(CreativeHouseStartupEvaluationsPage)} />
+          <Route path="startup-evaluations/detail" element={<Navigate to="/panel/creative-house/startup-evaluations" replace />} />
+          <Route path="project-evaluations" element={lazyElement(CreativeHouseProjectEvaluationsPage)} />
+          <Route path="project-evaluations/detail" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
+          <Route path="project-evaluations/:projectId" element={lazyElement(CreativeHouseProjectEvaluationDetailPage)} />
+          <Route path="milestone-evaluations" element={lazyElement(AinehMilestoneWorkspacePage)} />
+          <Route path="milestone-evaluations/detail" element={lazyElement(OperationalUnavailablePage)} />
+          <Route path="reports" element={lazyElement(AinehReportsWorkspacePage)} />
+          <Route path="evaluation-history" element={lazyElement(AinehHistoryWorkspacePage)} />
+          <Route path="settings" element={lazyElement(CreativeHouseSettingsPage)} />
+          <Route path="delegation" element={lazyElement(AinehDelegationPage)} />
+          <Route path="reports/detail" element={lazyElement(OperationalUnavailablePage)} />
+        </Route>
 
         <Route path="/panel/fund-manager" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/fund-manager/*" element={lazyElement(OperationalUnavailablePage)} />

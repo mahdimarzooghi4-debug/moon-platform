@@ -1,5 +1,6 @@
-import {useEffect,useState,type ReactNode} from "react";
-import {Link,useLocation} from "react-router-dom";
+import {useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
+import {Link,Outlet,useLocation} from "react-router-dom";
+import {AinehRouteAdmission} from "../../auth/AuthGate";
 import {logout,currentPanelRoles,getValidSession} from "../../auth/oidc";
 import "./index.css";
 import "./project-evaluations/live-review.css";
@@ -14,10 +15,11 @@ const nav=[
 ] as const;
 export function AinehSidebar(){
  const {pathname}=useLocation();
+ const admitted=useContext(AinehRouteAdmission);
  const worker=currentPanelRoles().includes("creative_house_user");
  const [access,setAccess]=useState<{canReadProjectReview?:boolean;canReadProjectFollowup?:boolean}>();
  useEffect(()=>{
-   if(!worker)return;
+   if(!worker||!admitted){setAccess(undefined);return;}
    const controller=new AbortController();setAccess(undefined);
    void (async()=>{
      const session=await getValidSession();if(!session)return;
@@ -26,7 +28,7 @@ export function AinehSidebar(){
      if(response.ok){const value=await response.json();if(!controller.signal.aborted)setAccess(value);}
    })().catch(()=>{});
    return ()=>controller.abort();
- },[worker,pathname]);
+ },[worker,pathname,admitted]);
  const visible=worker?nav.filter(([path])=>path==="/settings"||
    path==="/project-evaluations"&&(access?.canReadProjectReview===true||access?.canReadProjectFollowup===true)||
    (path==="/milestone-evaluations"||path==="/reports")&&access?.canReadProjectFollowup===true):nav;
@@ -38,10 +40,21 @@ export function AinehSidebar(){
  return <Link key={path} to={ainehRoot+path+(worker&&path==="/project-evaluations"&&access?.canReadProjectReview!==true?"?view=followup":"")} data-name={marker} aria-current={active?"page":undefined}><img src={assets+"/nav-"+icon+".svg"} alt=""/><span>{label}</span></Link>;
  })}</nav><button type="button" onClick={()=>void logout()} data-name="logout-nav"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5m5 5H3m12-8h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/></svg>خروج از سیستم</button></aside>;
 }
+// One persistent frame per Aineh panel; lazy page changes and identity checks only replace the outlet.
+export function AinehLayout(){
+ const admitted=useContext(AinehRouteAdmission);
+ const {pathname}=useLocation();
+ const main=useRef<HTMLElement>(null);
+ useLayoutEffect(()=>{if(main.current)main.current.scrollTop=0;},[pathname]);
+ return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace">
+  <main ref={main} data-name="Main Content" className="aineh-review-main" aria-busy={!admitted}>
+   {admitted?<Outlet/>:<p role="status" className="aineh-route-loading">در حال بررسی دسترسی امن این بخش…</p>}
+  </main>
+  <AinehSidebar/>
+ </div>;
+}
 export function AinehShell({title,subtitle,actions,children}:{title:string;subtitle:string;actions?:ReactNode;children:ReactNode}){
- return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace"><main data-name="Main Content" className="aineh-review-main">
- <header className="aineh-page-header"><div><p className="aineh-eyebrow">خانه خلاق و نوآوری آینه</p><h1>{title}</h1><p>{subtitle}</p></div>{actions&&<div className="aineh-header-actions">{actions}</div>}</header>{children}
- </main><AinehSidebar/></div>;
+ return <><header className="aineh-page-header"><div><p className="aineh-eyebrow">خانه خلاق و نوآوری آینه</p><h1>{title}</h1><p>{subtitle}</p></div>{actions&&<div className="aineh-header-actions">{actions}</div>}</header>{children}</>;
 }
 export function Metric({label,value,icon,tone="blue",to,linkLabel="مشاهده فهرست",restricted=false,loading=false}:{label:string;value:number|null;icon:string;tone?:string;to?:string;linkLabel?:string;restricted?:boolean;loading?:boolean}){
  return <article className={"aineh-metric tone-"+tone} data-metric>

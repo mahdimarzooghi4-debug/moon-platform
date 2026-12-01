@@ -141,12 +141,13 @@ try {
       sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-token",expiresAt:Date.now()+600000,roles:["creative_house_manager"]}));
     });
     let denyDashboard=false;
+    let holdIdentity=null;
     const projectId="00000000-0000-4000-8000-000000000123";
     const identity={userId:"fixture-user",externalSubject:"fixture",displayName:"Fixture Aineh",isActive:true,identityRoles:["creative_house_manager"],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-house",organizationName:"Fixture house",organizationType:"creative_house",roleCode:"creative_house_manager",roleName:"مدیر خانه خلاق"}]};
-    await aineh.route("**/*",route=>{
+    await aineh.route("**/*",async route=>{
       const url=new URL(route.request().url()), path=url.pathname;
       if(url.origin!==base)return route.abort();
-      if(path==="/api/v1/me")return route.fulfill({json:identity});
+      if(path==="/api/v1/me"){if(holdIdentity)await holdIdentity;return route.fulfill({json:identity});}
       if(path==="/api/v1/creative-house/project-access")return route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:false,creativeHouseManagerRole:true,effectiveCreativeHouseManager:true,canReadProjectWorkspaces:true,canApproveStartupRepresentative:true}});
       if(path==="/api/v1/creative-house/dashboard")return denyDashboard?route.fulfill({status:403,body:""}):route.fulfill({json:{activeRegisteredStartups:7,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:3,publishedProjects:4,accessScope:"full",asOfUtc:"2026-11-30T12:00:00Z"}});
       if(path==="/api/v1/creative-house/startup-applications")return route.fulfill({json:[]});
@@ -184,6 +185,44 @@ try {
     await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").last().waitFor({state:"visible"});
     assert.equal(await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").count(),3);
     assert.equal(await aineh.getByRole("link",{name:/مدیریت اختیارات و پذیرش انتصاب/}).getAttribute("href"),root+"/delegation");
+    // Real protected navigation (not dev bypass): keep the very same sidebar DOM node
+    // and geometry while the next route is blocked on authoritative identity.
+    for(const viewport of [{width:1440,height:900},{width:1366,height:768}]){
+      await aineh.setViewportSize(viewport);
+      const side=aineh.locator(".aineh-sidebar");
+      await aineh.evaluate(()=>document.fonts.ready);
+      const node=await side.elementHandle();
+      assert.ok(node,"persistent sidebar node exists");
+      const baseline=await side.boundingBox();
+      const sameSidebar=async()=>{
+        assert.equal(await node.evaluate(el=>el===document.querySelector(".aineh-sidebar")),true,"sidebar must not remount");
+        const rect=await side.boundingBox();
+        assert.ok(rect&&baseline);
+        for(const key of ["x","y","width","height"])assert.ok(Math.abs(rect[key]-baseline[key])<=1,"sidebar geometry during client navigation: "+key);
+      };
+      let releaseIdentity;
+      holdIdentity=new Promise(resolve=>{releaseIdentity=resolve;});
+      try{
+        await side.locator('a[href="'+root+'"]').click();
+        await aineh.locator(".aineh-route-loading").waitFor({state:"visible"});
+        assert.equal(await aineh.getByRole("heading",{name:cases[0][1],exact:true}).count(),0,"new protected content stays closed during identity check");
+        await sameSidebar();
+      }finally{holdIdentity=null;releaseIdentity();}
+      await aineh.getByRole("heading",{name:cases[0][1],exact:true}).waitFor({state:"visible"});
+      await sameSidebar();
+      for(const [suffix,heading] of cases.slice(1)){
+        await side.locator('a[href="'+root+suffix+'"]').click();
+        await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
+        await sameSidebar();
+      }
+      await aineh.getByRole("link",{name:/مدیریت اختیارات و پذیرش انتصاب/}).click();
+      await aineh.getByRole("heading",{name:"مدیریت کاربران آینه",exact:true}).waitFor({state:"visible"});
+      await sameSidebar();
+      await side.locator('a[href="'+root+'/settings"]').click();
+      await aineh.getByRole("heading",{name:"تنظیمات حساب",exact:true}).waitFor({state:"visible"});
+      await sameSidebar();
+      await node.dispose();
+    }
     // Real component / mocked API: separate dossier, explicit OTP approval, persisted readback.
     const caseId="00000000-0000-4000-8000-000000000456";
     let caseStatus="pending_review", approvalPosts=0;

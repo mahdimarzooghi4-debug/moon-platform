@@ -87,3 +87,23 @@
   #app .creative-house-dashboard.aineh-workspace>[data-name="colored-sidebar"]{position:relative!important;top:auto;height:100%!important;min-height:0!important;overflow-y:auto;scrollbar-gutter:stable;flex-shrink:0!important}
 }
 .aineh-operation-arrow{direction:ltr;transform:none!important;flex:0 0 18px}
+
+/* Desktop frame geometry is independent of route content and document scrollbars. */
+@media(min-width:901px){
+  html:has(#app .aineh-workspace),body:has(#app .aineh-workspace){overflow:hidden}
+  #app:has(.aineh-workspace){height:100dvh;box-sizing:border-box;overflow:hidden}
+  #app .creative-house-dashboard.aineh-workspace{
+    display:grid!important;grid-template-columns:252px minmax(0,1fr);
+    grid-template-rows:minmax(0,1fr);box-sizing:border-box;
+  }
+  #app .creative-house-dashboard.aineh-workspace>[data-name="colored-sidebar"]{
+    grid-column:1;grid-row:1;box-sizing:border-box;
+    min-width:252px!important;max-width:252px!important;width:252px!important;
+    overflow-x:hidden;transition:none!important
+  }
+  #app .creative-house-dashboard.aineh-workspace>[data-name="Main Content"]{
+    grid-column:2;grid-row:1;min-width:0!important;min-height:0!important;
+    box-sizing:border-box
+  }
+}
+.aineh-route-loading{padding:24px;color:#536a84;font-size:14px}

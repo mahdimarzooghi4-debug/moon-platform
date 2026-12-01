@@ -39,7 +39,7 @@ export default function OperationalUnavailablePage(){
  }
  if(area.startsWith("aineh-")){
  const root="/panel/creative-house";
- return <div className="creative-house-dashboard aineh-live-review" dir="rtl"><main data-name="Main Content" className="aineh-review-main">{card}<Link to={root}>بازگشت به داشبورد</Link></main><aside data-name="colored-sidebar" className="aineh-review-sidebar"><Link to={root} data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/dashboard/logo.png" alt="سامانه ماه"/></Link><strong>خانه خلاق و نوآوری آینه</strong><nav>{[["","داشبورد"],["/startup-evaluations","ارزیابی استارتاپ‌ها"],["/project-evaluations","ارزیابی پروژه‌ها"],["/milestone-evaluations","ارزیابی مراحل پروژه"],["/reports","گزارش‌ها"],["/evaluation-history","سوابق ارزیابی"],["/settings","تنظیمات"]].map(([path,label])=><Link key={path} to={root+path}>{label}</Link>)}</nav><button type="button" onClick={logout}>خروج از سیستم</button></aside></div>;
+ return <>{card}<Link to={root}>بازگشت به داشبورد</Link></>;
  }
  return <main dir="rtl" className="moon-operation-retired">{card}<button type="button" onClick={logout}>خروج از سیستم</button></main>;
 }
