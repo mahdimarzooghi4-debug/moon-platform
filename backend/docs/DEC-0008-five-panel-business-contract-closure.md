@@ -17,6 +17,24 @@ The legacy technical `product_owner` identity/membership code and display label 
 
 Implementation admission: inspect current provisioning and delegation APIs; design manager-only Aineh-scoped internal account creation, explicit approval/activation and independent SMS login with fail-closed lineage, duplicate/conflict handling, audit and session safety. Existing internal-user permission grants remain explicit; creating an account must not implicitly grant manager privileges. No unapproved onboarding fields, extra approval parties, or automatic account activation are inferred. This business amendment is not production authorization.
 
+## 2026-12-01 supplement — common user management and account approval authority
+
+Owner clarified that the internal-user definition and approval model applies to all three multi-user panels: Moon, Aineh and each organization. The explicit account approval authority matrix is:
+
+| Account | Approving authority |
+|---|---|
+| Creative House Manager | Moon Manager |
+| Organization Manager | Moon Manager |
+| Company Representative | Moon Manager |
+| Startup Representative | Creative House Manager |
+| Internal Moon user | Moon Manager |
+| Internal Creative House user | Creative House Manager |
+| Internal organization user | Manager of that same organization |
+
+Only Moon, Aineh and organizations are multi-user panels. Each company and each startup remains single-user. Each authorized manager defines and approves their own internal users, with independent mobile/OTP authentication and scoped permission management. Account approval is distinct from operational permissions, principal appointment acceptance and approval of domain transactions. No cross-organization user management, shared credentials, automatic manager designation, subordinate authority to appoint managers or implicit full manager role upon account activation. Existing nondelegable user-access administration, audit, revocation, appointment/acceptance rules and legal/financial boundaries remain applicable; the 2026-11-30 central-only amendment remains in force. This supplement does not introduce a second approver or authorize changing production accounts.
+
+Technical direction: implement a common governed user-management capability reused by the three panels, with separate server-enforced contexts and role-specific approval admission. Preserve immutable historical identity and decision lineage. Reconcile legacy technical role names against actual business roles, including Creative House Manager rather than Product Owner; do not infer new role identifiers or migrate live accounts without a verified compatibility design. Review existing registration and provisioning paths before changing their behavior. The owner has not supplied new onboarding fields, permission defaults, or a new appointment lifecycle in this supplement. This is a Business decision, not completed implementation or release authorization.
+
 ## 01–08 — Principal designation and delegated access (original decisions; central-only amendment above takes precedence)
 
 1. Initial Moon principal: controlled bootstrap at launch using the mobile number explicitly designated by the product owner. No inference from first registration, role, existing membership or seeded identity. Actual number not supplied in this decision.
