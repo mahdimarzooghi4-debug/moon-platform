@@ -40,6 +40,10 @@ public sealed class InternalUserRequest
 public sealed record DefineInternalUser(Guid CommandId, string? Mobile);
 public sealed record DefineUnifiedAinehUser(Guid CommandId,string? Mobile,string? FirstName,string? LastName,string[]? Operations);
 public sealed record ApproveInternalUser(Guid CommandId);
+public sealed record DeactivateAinehUser(Guid CommandId);
+public sealed record AinehManagedUser(string Id,Guid? UserId,string? FirstName,string? LastName,
+    string? DisplayName,string? Mobile,string State,bool CanDeactivate,string[]? InitialOperations);
+public sealed record AinehManagedUserPage(IReadOnlyList<AinehManagedUser> Items,bool HasNextPage,IReadOnlyList<string> Operations);
 public sealed record InternalUserRequestView(Guid Id, string Mobile, string State,
     DateTimeOffset DefinedAtUtc, DateTimeOffset? ApprovedAtUtc,
     string? FirstName=null,string? LastName=null,Guid? UserId=null,
@@ -62,6 +66,8 @@ public static class InternalUserRequestEndpoints
     {
         var group = app.MapGroup("/api/v1/panel-access/{panel}/internal-user-requests").RequireAuthorization();
         group.MapGet("/", ListAsync);
+        group.MapGet("/workspace", AinehWorkspaceAsync);
+        group.MapPost("/users/{userId:guid}/deactivate", DeactivateAinehUserAsync);
         group.MapPost("/", DefineAsync);
         group.MapPost("/unified",
             (string panel,Guid? organizationId,DefineUnifiedAinehUser input,ClaimsPrincipal caller,HttpContext http,
@@ -170,6 +176,165 @@ public static class InternalUserRequestEndpoints
         }
         await tx.CommitAsync(ct);
         return Results.Ok(new { items = rows.Take(pageSize).Select(View).ToArray(), hasNextPage = rows.Count > pageSize });
+    }
+
+    public static async Task<IResult> AinehWorkspaceAsync(string panel,Guid? organizationId,int? page,
+        ClaimsPrincipal caller,HttpContext http,MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="no-store";
+        if(panel!="aineh"||organizationId is not Guid org||org==Guid.Empty||page is <1 or >10000)return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await ManagerAsync(panel,org,caller,db,ct) is not string actor)return Results.Forbid();
+        await LockWritesAsync(db,ct);
+        var principal=await db.Users.AsNoTracking().Where(u=>u.ExternalSubject==actor).Select(u=>u.Id).SingleAsync(ct);
+        var requests=InScope(db,panel,org).AsNoTracking();
+        var members=PanelDelegationEndpoints.AinehWorkers(org,principal,db);
+        const int pageSize=30;
+        var requestKeys=requests.Select(r=>new{Id=r.Id,IsRequest=true});
+        var memberKeys=members.Where(m=>!requests.Any(r=>r.ActivationUserId==m.UserId))
+            .Select(m=>new{Id=m.UserId,IsRequest=false});
+        var keys=await requestKeys.Concat(memberKeys).OrderByDescending(k=>k.IsRequest).ThenBy(k=>k.Id)
+            .Skip(((page??1)-1)*pageSize).Take(pageSize+1).ToListAsync(ct);
+        var pageKeys=keys.Take(pageSize).ToArray();
+        var requestIds=pageKeys.Where(k=>k.IsRequest).Select(k=>k.Id).ToArray();
+        var recorded=await requests.Where(r=>requestIds.Contains(r.Id)).ToDictionaryAsync(r=>r.Id,ct);
+        var userIds=pageKeys.Where(k=>!k.IsRequest).Select(k=>k.Id)
+            .Concat(recorded.Values.Where(r=>r.ActivatedAtUtc is not null&&r.ActivationUserId.HasValue)
+                .Select(r=>r.ActivationUserId!.Value)).Distinct().ToArray();
+        var eligible=await members.Where(m=>userIds.Contains(m.UserId)).ToListAsync(ct);
+        if(eligible.GroupBy(m=>m.UserId).Any(g=>g.Count()!=1))return Results.Conflict();
+        var byMember=eligible.ToDictionary(m=>m.UserId);
+        var subjectRows=await db.Users.AsNoTracking().Where(u=>userIds.Contains(u.Id))
+            .Select(u=>new{u.Id,u.ExternalSubject}).ToListAsync(ct);
+        var subjects=subjectRows.ToDictionary(u=>u.Id,u=>u.ExternalSubject);
+        await tx.CommitAsync(ct);
+
+        // Keycloak enrichment is read-only and optional. A missing provider
+        // response leaves the phone unknown; it never hides a persisted member.
+        var mobiles=await keycloak.GetRegisteredMobilesAsync(subjects.Values,ct);
+        var items=new List<AinehManagedUser>();
+        foreach(var key in pageKeys)
+        {
+            if(key.IsRequest)
+            {
+                var row=recorded[key.Id];
+                if(row.ActivatedAtUtc is null)
+                {
+                    string[]? initial=null;
+                    if(HasUnifiedMetadata(row)&&row.DefinedBy==actor&&row.ApprovedBy==actor)
+                        initial=await UnifiedOperationsAsync(row,actor,db,ct);
+                    items.Add(new(row.Id.ToString("D"),null,row.FirstName,row.LastName,null,row.Mobile,
+                        State(row),false,initial));
+                    continue;
+                }
+                var userId=row.ActivationUserId;
+                if(userId is Guid id&&byMember.TryGetValue(id,out var member)
+                    &&subjects.TryGetValue(id,out var subject)&&row.KeycloakSubject?.ToString("D")==subject)
+                    items.Add(new(row.Id.ToString("D"),id,row.FirstName,row.LastName,member.DisplayName,row.Mobile,
+                        member.Active?"active":"inactive",member.Active,null));
+                else
+                    items.Add(new(row.Id.ToString("D"),null,row.FirstName,row.LastName,null,row.Mobile,
+                        "membership_unavailable",false,null));
+                continue;
+            }
+            var legacyId=key.Id;
+            if(!byMember.TryGetValue(legacyId,out var legacy)||!subjects.TryGetValue(legacyId,out var legacySubject))
+                return Results.Conflict();
+            items.Add(new(legacyId.ToString("D"),legacyId,null,null,legacy.DisplayName,
+                mobiles.TryGetValue(legacySubject,out var mobile)?mobile:null,
+                legacy.Active?"active":"inactive",legacy.Active,null));
+        }
+        return Results.Ok(new AinehManagedUserPage(items,keys.Count>pageSize,UnifiedAinehOperations));
+    }
+
+    public static async Task<IResult> DeactivateAinehUserAsync(string panel,Guid? organizationId,Guid userId,
+        DeactivateAinehUser input,ClaimsPrincipal caller,HttpContext http,MoonDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="no-store";
+        if(panel!="aineh"||organizationId is not Guid org||org==Guid.Empty||userId==Guid.Empty||input.CommandId==Guid.Empty)
+            return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await ManagerAsync(panel,org,caller,db,ct) is not string actor)return Results.Forbid();
+        await LockWritesAsync(db,ct);
+        var correlation=input.CommandId.ToString("D");
+        var commandLock="moon.aineh-user-deactivation:"+correlation;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({commandLock},0))",ct);
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.users WHERE \"Id\"={userId} FOR UPDATE",ct);
+        var target=await db.Users.SingleOrDefaultAsync(u=>u.Id==userId,ct);
+        if(target is null)return Results.NotFound();
+        if(target.ExternalSubject==actor||!Guid.TryParseExact(target.ExternalSubject,"D",out _))return Results.Conflict();
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.memberships WHERE \"UserId\"={userId} AND \"OrganizationId\"={org} FOR UPDATE",ct);
+        var membershipRows=await (from m in db.Memberships
+            join role in db.Roles on m.RoleId equals role.Id
+            where m.UserId==userId&&m.OrganizationId==org&&m.RoleId==SystemRoles.CreativeHouseUserId
+                &&role.Code==AccountRoleContract.CreativeHouseUser
+            select m).ToListAsync(ct);
+        if(membershipRows.Count!=1)return Results.NotFound();
+        var membership=membershipRows[0];
+        var activeMembershipIds=await db.Memberships.AsNoTracking().Where(m=>m.UserId==userId&&m.IsActive)
+            .Select(m=>m.Id).Take(3).ToListAsync(ct);
+        if(activeMembershipIds.Count>1||activeMembershipIds.Any(id=>id!=membership.Id))
+            return Results.Conflict(new{code="membership_reconciliation_required"});
+        var prior=await db.AuditEvents.AsNoTracking().Where(e=>e.CorrelationId==correlation).ToListAsync(ct);
+        if(prior.Count>0)
+        {
+            var same=prior.Count==1&&prior[0].Action=="identity.membership.deactivated"
+                &&prior[0].SubjectType=="membership"&&prior[0].SubjectId==membership.Id.ToString()
+                &&prior[0].OrganizationId==org.ToString();
+            if(!same)return Results.Conflict(new{code="deactivation_command_reused"});
+            await tx.CommitAsync(ct);
+            return Results.Ok(new{code="already_applied",userId,active=membership.IsActive});
+        }
+        var designationRows=await db.PrincipalDesignationEvents.AsNoTracking().Where(e=>e.ScopeKey=="aineh")
+            .OrderBy(e=>e.Revision).ToListAsync(ct);
+        RecordedPrincipalState principal;
+        try{principal=PrincipalDesignationHistory.Replay("aineh",org,designationRows);}
+        catch(InvalidOperationException){return Results.Conflict(new{code="principal_history_invalid"});}
+        catch(OverflowException){return Results.Conflict(new{code="principal_history_invalid"});}
+        if(principal.State!=PrincipalDesignationHistory.Accepted||principal.RecordedSubject!=actor
+            ||principal.LastEventId is not Guid acceptance)return Results.Forbid();
+        var history=await db.DelegatedCapabilityEvents.AsNoTracking()
+            .Where(e=>e.ScopeKey=="aineh"&&e.TargetUserId==userId)
+            .OrderBy(e=>e.Operation).ThenBy(e=>e.Revision).ToListAsync(ct);
+        if(history.Any(e=>e.OrganizationId!=org||e.TargetSubject!=target.ExternalSubject))
+            return Results.Conflict(new{code="delegation_history_invalid"});
+        var now=DateTimeOffset.UtcNow;
+        var revocations=new List<DelegatedCapabilityEvent>();
+        foreach(var group in history.GroupBy(e=>e.Operation,StringComparer.Ordinal))
+        {
+            DelegatedCapabilityState state;
+            try{state=DelegatedCapabilityHistory.Replay("aineh",org,userId,group.Key,group);}
+            catch(InvalidOperationException){return Results.Conflict(new{code="delegation_history_invalid"});}
+            catch(OverflowException){return Results.Conflict(new{code="delegation_history_invalid"});}
+            if(!state.Granted)continue;
+            if(state.Revision==int.MaxValue)return Results.Conflict(new{code="delegation_revision_exhausted"});
+            var eventCorrelation=correlation+":"+group.Key;
+            if(await db.DelegatedCapabilityEvents.AnyAsync(e=>e.CorrelationId==eventCorrelation,ct))
+                return Results.Conflict(new{code="deactivation_command_reused"});
+            var revoked=new DelegatedCapabilityEvent{ScopeKey="aineh",OrganizationId=org,TargetUserId=userId,
+                TargetSubject=target.ExternalSubject,Operation=group.Key,Revision=state.Revision+1,
+                PreviousEventId=state.LastEventId,Kind=DelegatedCapabilityHistory.Revoke,
+                ActorAcceptanceEventId=acceptance,ActorSubject=actor,CorrelationId=eventCorrelation,OccurredAtUtc=now};
+            db.DelegatedCapabilityEvents.Add(revoked);revocations.Add(revoked);
+        }
+        var before=membership.IsActive;
+        membership.IsActive=false;
+        await db.SaveChangesAsync(ct);
+        var audit=new AuditWriter(db);
+        foreach(var revoked in revocations)
+            await audit.AppendAsync(new AuditWriteRequest(actor,"identity.delegation.recorded","delegated_capability",
+                revoked.Id.ToString(),revoked.CorrelationId,OrganizationId:org.ToString(),
+                AfterJson:JsonSerializer.Serialize(revoked)),ct);
+        await audit.AppendAsync(new AuditWriteRequest(actor,"identity.membership.deactivated","membership",
+            membership.Id.ToString(),correlation,OrganizationId:org.ToString(),
+            BeforeJson:JsonSerializer.Serialize(new{isActive=before}),
+            AfterJson:JsonSerializer.Serialize(new{isActive=false}),
+            IpAddress:http.Connection.RemoteIpAddress?.ToString()),ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{code="applied",userId,active=false});
     }
 
     public static async Task<IResult> DefineAsync(string panel, Guid? organizationId, DefineInternalUser input,

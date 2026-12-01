@@ -50,6 +50,20 @@ public static class PanelDelegationEndpoints
               &&(!exclude.HasValue||user.Id!=exclude.Value)&&(!target.HasValue||user.Id==target.Value)
           orderby user.DisplayName,user.Id
           select new PanelDelegationMember(user.Id,user.DisplayName,user.IsActive&&membership.IsActive);
+    // Exact staged Aineh workers only. Include inactive memberships for inventory,
+    // but never infer internal-user identity from legacy product_owner/supervisor roles.
+    internal static IQueryable<PanelDelegationMember> AinehWorkers(Guid organizationId,Guid principal,MoonDbContext db)
+        =>from user in db.Users.AsNoTracking()
+          join membership in db.Memberships.AsNoTracking() on user.Id equals membership.UserId
+          join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
+          where user.Id!=principal&&membership.OrganizationId==organizationId
+            &&role.Id==SystemRoles.CreativeHouseUserId&&role.Code==AccountRoleContract.CreativeHouseUser
+            &&db.Memberships.Count(m=>m.UserId==user.Id&&m.OrganizationId==organizationId
+                &&m.RoleId==SystemRoles.CreativeHouseUserId)==1
+            &&!db.Memberships.Any(m=>m.UserId==user.Id&&m.IsActive&&m.Id!=membership.Id)
+          orderby user.DisplayName,user.Id
+          select new PanelDelegationMember(user.Id,user.DisplayName,user.IsActive&&membership.IsActive);
+
     public static async Task<IResult> ListAsync(string panel,Guid? organizationId,int? page,ClaimsPrincipal caller,HttpContext context,MoonDbContext db,CancellationToken ct)
     {
         context.Response.Headers.CacheControl="no-store";
