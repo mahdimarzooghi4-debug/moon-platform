@@ -1,0 +1,119 @@
+using System.Security.Claims;
+using Microsoft.EntityFrameworkCore;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Identity;
+using Xunit;
+
+namespace Moon.Platform.Tests;
+
+public sealed class AccountApprovalAuthorityTests
+{
+    [Theory]
+    [InlineData(AccountApprovalTarget.CreativeHouseManager, "moon", "creative_house")]
+    [InlineData(AccountApprovalTarget.OrganizationManager, "moon", "organization")]
+    [InlineData(AccountApprovalTarget.CompanyRepresentative, "moon", null)]
+    [InlineData(AccountApprovalTarget.StartupRepresentative, "aineh", null)]
+    [InlineData(AccountApprovalTarget.InternalMoonUser, "moon", null)]
+    [InlineData(AccountApprovalTarget.InternalCreativeHouseUser, "aineh", "creative_house")]
+    [InlineData(AccountApprovalTarget.InternalOrganizationUser, "organization", "organization")]
+    public void ApprovedMatrixIsExact(AccountApprovalTarget target, string panel, string? context)
+        => Assert.Equal(new AccountApprovalRequirement(panel, context), AccountApprovalAuthority.Resolve(target));
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(-1)]
+    [InlineData(8)]
+    [InlineData(int.MaxValue)]
+    public void UnknownCategoryHasNoAuthority(int target)
+        => Assert.Null(AccountApprovalAuthority.Resolve((AccountApprovalTarget)target));
+
+    [Fact]
+    public void MatrixCoversOnlySevenBusinessAccountCategories()
+        => Assert.Equal(7, Enum.GetValues<AccountApprovalTarget>().Length);
+}
+
+public sealed class AccountApprovalAdmissionTests : IAsyncLifetime
+{
+    private readonly string connection = TestPostgresDatabase.CreateConnectionString();
+    private MoonDbContext Db() => new(new DbContextOptionsBuilder<MoonDbContext>().UseNpgsql(connection).Options);
+    public async Task InitializeAsync() { await using var db = Db(); await db.Database.MigrateAsync(); }
+    public async Task DisposeAsync() { await using var db = Db(); await TestPostgresDatabase.DeleteAsync(db); }
+    private static ClaimsPrincipal Caller(AppUser user, string role) =>
+        new(new ClaimsIdentity([new Claim("sub", user.ExternalSubject), new Claim("roles", role)], "fixture"));
+
+    [Fact]
+    public async Task MatrixRequiresActualManagerAndExactScope()
+    {
+        await using var db = Db();
+        var moon = new AppUser { ExternalSubject = "approval-moon" };
+        var houseManager = new AppUser { ExternalSubject = "approval-house" };
+        var houseMember = new AppUser { ExternalSubject = "approval-house-member" };
+        var orgManager = new AppUser { ExternalSubject = "approval-org" };
+        var pendingManager = new AppUser { ExternalSubject = "approval-pending" };
+        var house = new Organization { Name = "House", Type = "creative_house", Status = "active" };
+        var org = new Organization { Name = "Organization A", Type = "emdad", Status = "active" };
+        var other = new Organization { Name = "Organization B", Type = "supervisor", Status = "active" };
+        db.Users.AddRange(moon, houseManager, houseMember, orgManager, pendingManager);
+        db.Organizations.AddRange(house, org, other);
+        db.Memberships.AddRange(
+            new Membership { UserId = houseManager.Id, OrganizationId = house.Id, RoleId = SystemRoles.ProductOwnerId },
+            new Membership { UserId = houseMember.Id, OrganizationId = house.Id, RoleId = SystemRoles.ProductOwnerId },
+            new Membership { UserId = orgManager.Id, OrganizationId = org.Id, RoleId = SystemRoles.SupervisorId },
+            new Membership { UserId = pendingManager.Id, OrganizationId = other.Id, RoleId = SystemRoles.SupervisorId });
+        await db.SaveChangesAsync();
+        await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, houseManager);
+        await PrincipalAcceptanceFixture.AcceptAsync(db, PrincipalDesignationHistory.OrganizationScope(org.Id), org.Id, orgManager);
+        db.PrincipalDesignationEvents.Add(new PrincipalDesignationEvent
+        {
+            ScopeKey = PrincipalDesignationHistory.OrganizationScope(other.Id), OrganizationId = other.Id,
+            Revision = 1, Kind = PrincipalDesignationKinds.Appointed, TargetUserId = pendingManager.Id,
+            TargetSubject = pendingManager.ExternalSubject, ActorSubject = moon.ExternalSubject,
+            EvidenceRef = "fixture-only", CorrelationId = Guid.NewGuid().ToString(), OccurredAtUtc = DateTimeOffset.UtcNow
+        });
+        await db.SaveChangesAsync();
+        var service = new AccountApprovalAdmission(db);
+        var central = Caller(moon, SystemRoles.SystemAdmin);
+        var aineh = Caller(houseManager, SystemRoles.ProductOwner);
+        var member = Caller(houseMember, SystemRoles.ProductOwner);
+        var organization = Caller(orgManager, SystemRoles.Supervisor);
+        var pending = Caller(pendingManager, SystemRoles.Supervisor);
+        Assert.Equal("transaction_required", (await service.AuthorizeAsync(central, AccountApprovalTarget.InternalMoonUser, null)).Code);
+        await using var tx = await db.Database.BeginTransactionAsync();
+        async Task<bool> Allowed(ClaimsPrincipal caller, AccountApprovalTarget target, Guid? context = null) =>
+            (await service.AuthorizeAsync(caller, target, context)).Allowed;
+
+        Assert.True(await Allowed(central, AccountApprovalTarget.CreativeHouseManager, house.Id));
+        Assert.True(await Allowed(central, AccountApprovalTarget.OrganizationManager, org.Id));
+        Assert.True(await Allowed(central, AccountApprovalTarget.CompanyRepresentative));
+        Assert.True(await Allowed(central, AccountApprovalTarget.InternalMoonUser));
+        Assert.True(await Allowed(aineh, AccountApprovalTarget.StartupRepresentative));
+        Assert.True(await Allowed(aineh, AccountApprovalTarget.InternalCreativeHouseUser, house.Id));
+        Assert.True(await Allowed(organization, AccountApprovalTarget.InternalOrganizationUser, org.Id));
+
+        Assert.False(await Allowed(central, AccountApprovalTarget.StartupRepresentative));
+        Assert.False(await Allowed(central, AccountApprovalTarget.InternalCreativeHouseUser, house.Id));
+        Assert.False(await Allowed(central, AccountApprovalTarget.InternalOrganizationUser, org.Id));
+        Assert.False(await Allowed(aineh, AccountApprovalTarget.CompanyRepresentative));
+        Assert.False(await Allowed(aineh, AccountApprovalTarget.CreativeHouseManager, house.Id));
+        Assert.False(await Allowed(member, AccountApprovalTarget.StartupRepresentative));
+        Assert.False(await Allowed(member, AccountApprovalTarget.InternalCreativeHouseUser, house.Id));
+        Assert.False(await Allowed(organization, AccountApprovalTarget.InternalOrganizationUser, other.Id));
+        Assert.False(await Allowed(pending, AccountApprovalTarget.InternalOrganizationUser, other.Id));
+        Assert.False(await Allowed(central, AccountApprovalTarget.CreativeHouseManager, org.Id));
+        Assert.False(await Allowed(central, AccountApprovalTarget.OrganizationManager, house.Id));
+        Assert.False(await Allowed(central, AccountApprovalTarget.CompanyRepresentative, house.Id));
+        Assert.False(await Allowed(central, AccountApprovalTarget.OrganizationManager, Guid.Empty));
+        Assert.False(await Allowed(central, (AccountApprovalTarget)0));
+        Assert.False(await Allowed(Caller(moon, SystemRoles.Finance), AccountApprovalTarget.InternalMoonUser));
+        Assert.False(await Allowed(Caller(houseManager, SystemRoles.Evaluator), AccountApprovalTarget.StartupRepresentative));
+
+        // Current active state is checked even when an older valid role token
+        // and accepted designation exist.
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"UPDATE moon.users SET \"IsActive\"=false WHERE \"Id\"={houseManager.Id}");
+        Assert.False(await Allowed(aineh, AccountApprovalTarget.StartupRepresentative));
+        Assert.Empty(await db.DelegatedCapabilityEvents.AsNoTracking().ToListAsync());
+        Assert.Equal(5, await db.PrincipalDesignationEvents.CountAsync());
+        await tx.RollbackAsync();
+    }
+}
