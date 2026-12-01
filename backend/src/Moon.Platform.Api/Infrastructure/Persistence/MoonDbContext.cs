@@ -109,6 +109,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             b.HasIndex(x => x.Mobile).IsUnique();
             b.HasIndex(x => x.ApprovalCommandId).IsUnique();
             b.HasIndex(x => x.KeycloakSubject).IsUnique();
+            b.HasIndex(x => x.ActivationUserId).IsUnique();
             b.HasIndex(x => new { x.Panel, x.OrganizationId });
         });
         modelBuilder.Entity<SupportTicket>(entity =>

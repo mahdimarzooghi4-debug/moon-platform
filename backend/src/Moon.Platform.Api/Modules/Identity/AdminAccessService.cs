@@ -156,6 +156,9 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return false;
         }
 
+        if (isActive && await dbContext.InternalUserRequests.AnyAsync(r => r.ActivationUserId == userId, cancellationToken))
+            return false;
+
         if (!isActive && string.Equals(user.ExternalSubject, actorSubject, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("A system administrator cannot deactivate their own account.");
@@ -340,6 +343,8 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
     {
         roleCode = roleCode.Trim();
         if (string.Equals(roleCode, SystemRoles.Auditor, StringComparison.OrdinalIgnoreCase))
+            return null;
+        if (await dbContext.InternalUserRequests.AnyAsync(r => r.ActivationUserId == userId, cancellationToken))
             return null;
         var userExists = await dbContext.Users.AnyAsync(x => x.Id == userId && x.IsActive, cancellationToken);
         var targetOrganization = await dbContext.Organizations.AsNoTracking()

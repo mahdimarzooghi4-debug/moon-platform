@@ -1534,6 +1534,8 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.InternalUserRequest", b =>
                 {
                     b.Property<Guid>("Id").ValueGeneratedNever().HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("ActivatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid?>("ActivationUserId").HasColumnType("uuid");
                     b.Property<Guid?>("ApprovalCommandId").HasColumnType("uuid");
                     b.Property<DateTimeOffset?>("ApprovedAtUtc").HasColumnType("timestamp with time zone");
                     b.Property<string>("ApprovedBy").HasMaxLength(200).HasColumnType("character varying(200)");
@@ -1547,6 +1549,7 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("Panel").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
 
                     b.HasKey("Id");
+                    b.HasIndex("ActivationUserId").IsUnique();
                     b.HasIndex("ApprovalCommandId").IsUnique();
                     b.HasIndex("KeycloakSubject").IsUnique();
                     b.HasIndex("Mobile").IsUnique();

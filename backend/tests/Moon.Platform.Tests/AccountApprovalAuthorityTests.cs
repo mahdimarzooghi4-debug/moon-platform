@@ -48,6 +48,9 @@ public sealed class AccountApprovalAdmissionTests : IAsyncLifetime
         public bool Verified { get; set; }
         public bool LoseCreationResponse { get; set; }
         public int CreateCalls { get; private set; }
+        public bool LoseActivationResponse { get; set; }
+        public int ActivationCalls { get; private set; }
+        public Func<Task>? CheckLocalAccount { get; set; }
 
         public Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct)
         {
@@ -61,6 +64,17 @@ public sealed class AccountApprovalAdmissionTests : IAsyncLifetime
             Assert.Equal(Subject, subject);
             Assert.Equal("09123456789", mobile);
             return Task.FromResult(Verified);
+        }
+
+        public async Task<bool> ActivateInternalUserAsync(Guid subject, string mobile, AccountApprovalTarget target, CancellationToken ct)
+        {
+            Assert.Equal(Subject, subject);
+            Assert.Equal("09123456789", mobile);
+            Assert.Equal(AccountApprovalTarget.InternalCreativeHouseUser, target);
+            ActivationCalls++;
+            if (CheckLocalAccount is not null) await CheckLocalAccount();
+            if (LoseActivationResponse) throw new HttpRequestException("Fixture lost activation response.");
+            return true;
         }
     }
 
@@ -137,6 +151,31 @@ public sealed class AccountApprovalAdmissionTests : IAsyncLifetime
         Assert.Equal(2, provider.CreateCalls);
         Assert.Equal(2, await db.Users.CountAsync());
         Assert.Equal(1, await db.Memberships.CountAsync());
+
+        async Task<int?> Activate(Guid id, ClaimsPrincipal caller) =>
+            Status(await InternalUserRequestEndpoints.ActivateAsync("aineh", house.Id, id,
+                caller, http, db, provider, default));
+        Assert.Equal(403, await Activate(definition.CommandId, central));
+        Assert.Equal(409, await Activate(second.CommandId, aineh));
+        Assert.Equal(0, provider.ActivationCalls);
+        provider.CheckLocalAccount = async () =>
+        {
+            await using var read = Db();
+            var staged = await read.Users.SingleAsync(u => u.ExternalSubject == provider.Subject.ToString("D"));
+            Assert.False(staged.IsActive);
+            Assert.False(await read.Memberships.AnyAsync(m => m.UserId == staged.Id));
+        };
+        provider.LoseActivationResponse = true;
+        Assert.Equal(503, await Activate(definition.CommandId, aineh));
+        provider.LoseActivationResponse = false;
+        Assert.Equal(200, await Activate(definition.CommandId, aineh));
+        Assert.Equal(200, await Activate(definition.CommandId, aineh));
+        Assert.Equal(2, provider.ActivationCalls);
+        var activated = await db.Users.AsNoTracking().SingleAsync(u => u.ExternalSubject == provider.Subject.ToString("D"));
+        Assert.True(activated.IsActive);
+        var membership = await db.Memberships.AsNoTracking().SingleAsync(m => m.UserId == activated.Id);
+        Assert.Equal(house.Id, membership.OrganizationId);
+        Assert.Equal(SystemRoles.CreativeHouseUserId, membership.RoleId);
     }
 
     [Fact]

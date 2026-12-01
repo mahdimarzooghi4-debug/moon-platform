@@ -20,6 +20,9 @@ public sealed class InternalUserRequest
     public Guid? KeycloakSubject { get; internal set; }
     public DateTimeOffset? DisabledAccountVerifiedAtUtc { get; internal set; }
 
+    public Guid? ActivationUserId { get; internal set; }
+    public DateTimeOffset? ActivatedAtUtc { get; internal set; }
+
     internal void Approve(Guid commandId, string subject, DateTimeOffset now)
     {
         ApprovalCommandId = commandId;
@@ -37,6 +40,7 @@ public interface IInternalUserAccountCreation
 {
     Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct);
     Task<bool> IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct);
+    Task<bool> ActivateInternalUserAsync(Guid subject, string mobile, AccountApprovalTarget target, CancellationToken ct);
 }
 
 public static class InternalUserRequestEndpoints
@@ -51,6 +55,10 @@ public static class InternalUserRequestEndpoints
             (string panel, Guid? organizationId, Guid id, ClaimsPrincipal caller, HttpContext http,
                 MoonDbContext db, KeycloakAccountClient keycloak, CancellationToken ct) =>
                 ProvisionDisabledAsync(panel, organizationId, id, caller, http, db, keycloak, ct));
+        group.MapPost("/{id:guid}/activate",
+            (string panel, Guid? organizationId, Guid id, ClaimsPrincipal caller, HttpContext http,
+                MoonDbContext db, KeycloakAccountClient keycloak, CancellationToken ct) =>
+                ActivateAsync(panel, organizationId, id, caller, http, db, keycloak, ct));
     }
 
     private static AccountApprovalTarget? Target(string panel) => panel switch
@@ -87,6 +95,8 @@ public static class InternalUserRequestEndpoints
 
     private static string State(InternalUserRequest row)
     {
+        if (row.ActivatedAtUtc is not null) return "active";
+        if (row.ActivationUserId is not null) return "activation_pending";
         if (row.ApprovalCommandId is null) return "defined";
         if (row.ProvisioningStartedAtUtc is null) return "approved_pending_provisioning";
         if (row.KeycloakSubject is null) return "creation_unconfirmed";
@@ -178,6 +188,7 @@ public static class InternalUserRequestEndpoints
             if (current is null) return Results.NotFound();
             if (current.ApprovalCommandId is null || current.ApprovedBy != manager) return Results.Conflict();
 
+            if (current.ActivationUserId is not null) return Results.Conflict(View(current));
             row = current;
             startCreation = row.ProvisioningStartedAtUtc is null;
             if (startCreation)
@@ -213,5 +224,93 @@ public static class InternalUserRequestEndpoints
         {
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         }
+    }
+
+    public static async Task<IResult> ActivateAsync(string panel, Guid? organizationId, Guid id,
+        ClaimsPrincipal caller, HttpContext http, MoonDbContext db, IInternalUserAccountCreation provider,
+        CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (id == Guid.Empty || Target(panel) is not AccountApprovalTarget target) return Results.BadRequest();
+
+        Guid providerSubject;
+        Guid userId;
+        string mobile;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (await ManagerAsync(panel, organizationId, caller, db, ct) is not string manager) return Results.Forbid();
+            await LockWritesAsync(db, ct);
+            var row = await InScope(db, panel, organizationId).SingleOrDefaultAsync(r => r.Id == id, ct);
+            if (row is null) return Results.NotFound();
+            if (row.ApprovedBy != manager || row.DisabledAccountVerifiedAtUtc is null ||
+                row.KeycloakSubject is not Guid subject) return Results.Conflict(View(row));
+            if (row.ActivatedAtUtc is not null) return Results.Ok(View(row));
+
+            var externalSubject = subject.ToString("D");
+            var user = await db.Users.SingleOrDefaultAsync(u => u.ExternalSubject == externalSubject, ct);
+            if (row.ActivationUserId is null)
+            {
+                if (user is not null) return Results.Conflict(View(row));
+                user = new AppUser { ExternalSubject = externalSubject, IsActive = false };
+                db.Users.Add(user);
+                row.ActivationUserId = user.Id;
+                await db.SaveChangesAsync(ct);
+            }
+            else if (user is null || user.Id != row.ActivationUserId || user.IsActive ||
+                await db.Memberships.AnyAsync(m => m.UserId == user.Id, ct))
+            {
+                return Results.Conflict(View(row));
+            }
+
+            providerSubject = subject;
+            userId = user.Id;
+            mobile = row.Mobile;
+            await tx.CommitAsync(ct);
+        }
+
+        try
+        {
+            if (!await provider.ActivateInternalUserAsync(providerSubject, mobile, target, ct))
+                return Results.Conflict();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException
+            || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+
+        // Recheck authority after the external write, and read fresh account
+        // state after releasing the first transaction and its locks.
+        db.ChangeTracker.Clear();
+        await using var final = await db.Database.BeginTransactionAsync(ct);
+        if (await ManagerAsync(panel, organizationId, caller, db, ct) is not string approver) return Results.Forbid();
+        await LockWritesAsync(db, ct);
+        var current = await InScope(db, panel, organizationId).SingleOrDefaultAsync(r => r.Id == id, ct);
+        if (current is null || current.ApprovedBy != approver || current.ActivationUserId != userId ||
+            current.KeycloakSubject != providerSubject || current.Mobile != mobile) return Results.Conflict();
+        if (current.ActivatedAtUtc is not null) return Results.Ok(View(current));
+
+        var pending = await db.Users.SingleOrDefaultAsync(u => u.Id == userId &&
+            u.ExternalSubject == providerSubject.ToString("D"), ct);
+        if (pending is null || pending.IsActive || await db.Memberships.AnyAsync(m => m.UserId == userId, ct))
+            return Results.Conflict(View(current));
+        var definition = AccountRoleContract.ResolveApprovalTarget(target)!;
+        var roleId = target switch
+        {
+            AccountApprovalTarget.InternalCreativeHouseUser => SystemRoles.CreativeHouseUserId,
+            AccountApprovalTarget.InternalOrganizationUser => SystemRoles.OrganizationUserId,
+            _ => SystemRoles.MoonInternalUserId
+        };
+        if (!await db.Roles.AnyAsync(r => r.Id == roleId && r.Code == definition.RoleCode, ct))
+            return Results.Conflict(View(current));
+
+        if (organizationId is Guid org)
+            db.Memberships.Add(new Membership { UserId = userId, OrganizationId = org, RoleId = roleId });
+
+        pending.IsActive = true;
+        current.ActivatedAtUtc = DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await final.CommitAsync(ct);
+        return Results.Ok(View(current));
     }
 }

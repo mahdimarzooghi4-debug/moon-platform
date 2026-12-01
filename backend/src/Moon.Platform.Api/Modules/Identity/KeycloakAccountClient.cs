@@ -98,13 +98,24 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
     // this operation. The caller must own the committed pending activation
     // lineage and hold the appropriate manager/target locks. No generic role
     // assignment, manager elevation, password, or search by username.
-    internal async Task<bool> ActivateRepresentativeAsync(string subject, string mobile,
-        AccountApprovalTarget target, CancellationToken ct)
+    internal Task<bool> ActivateRepresentativeAsync(string subject, string mobile,
+        AccountApprovalTarget target, CancellationToken ct) =>
+        target is AccountApprovalTarget.CompanyRepresentative or AccountApprovalTarget.StartupRepresentative
+            ? ActivateExactSmsAccountAsync(subject, mobile, AccountRoleContract.ResolveApprovalTarget(target)!, false, ct)
+            : Task.FromResult(false);
+
+    Task<bool> IInternalUserAccountCreation.ActivateInternalUserAsync(Guid subject, string mobile,
+        AccountApprovalTarget target, CancellationToken ct) =>
+        target is AccountApprovalTarget.InternalMoonUser or AccountApprovalTarget.InternalCreativeHouseUser
+            or AccountApprovalTarget.InternalOrganizationUser
+            ? ActivateExactSmsAccountAsync(subject.ToString("D"), mobile, AccountRoleContract.ResolveApprovalTarget(target)!, true, ct)
+            : Task.FromResult(false);
+
+    private async Task<bool> ActivateExactSmsAccountAsync(string subject, string mobile,
+        AccountRoleDefinition definition, bool checkAdditionalMappings, CancellationToken ct)
     {
-        if (!Guid.TryParseExact(subject, "D", out _) || NormalizeMobile(mobile) != mobile ||
-            target is not (AccountApprovalTarget.CompanyRepresentative or AccountApprovalTarget.StartupRepresentative))
+        if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty || NormalizeMobile(mobile) != mobile)
             return false;
-        var definition = AccountRoleContract.ResolveApprovalTarget(target)!;
         var (usersUrl, token) = await AuthenticateAsync(ct);
         var accountUrl = usersUrl + "/" + subject;
         var mappings = accountUrl + "/role-mappings/realm";
@@ -168,6 +179,20 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             }
             return found;
         }
+        async Task<bool> AdditionalMappingsAreClear()
+        {
+            if (!checkAdditionalMappings) return true;
+            using var assigned = await Read(accountUrl + "/role-mappings");
+            using var groups = await Read(accountUrl + "/groups");
+            if (assigned is null || assigned.RootElement.ValueKind != JsonValueKind.Object
+                || groups is null || groups.RootElement.ValueKind != JsonValueKind.Array
+                || groups.RootElement.GetArrayLength() != 0) return false;
+            return !assigned.RootElement.TryGetProperty("clientMappings", out var clients)
+                || clients.ValueKind == JsonValueKind.Null
+                || clients.ValueKind == JsonValueKind.Object && !clients.EnumerateObject().Any();
+        }
+
+        if (!await AdditionalMappingsAreClear()) return false;
         var active = await ReadEnabled();
         var direct = await ReadMapping(mappings);
         var effective = await ReadMapping(mappings + "/composite");
@@ -180,10 +205,10 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         if (!direct.Value)
             await Write(HttpMethod.Post, mappings, new[] { role.RootElement.Clone() });
         if (await ReadEnabled() != false || await ReadMapping(mappings) != true ||
-            await ReadMapping(mappings + "/composite") != true) return false;
+            await ReadMapping(mappings + "/composite") != true || !await AdditionalMappingsAreClear()) return false;
         await Write(HttpMethod.Put, accountUrl, new { enabled = true });
         return await ReadEnabled() == true && await ReadMapping(mappings) == true &&
-            await ReadMapping(mappings + "/composite") == true;
+            await ReadMapping(mappings + "/composite") == true && await AdditionalMappingsAreClear();
     }
 
     public async Task EnableAsync(string subject, CancellationToken cancellationToken)
