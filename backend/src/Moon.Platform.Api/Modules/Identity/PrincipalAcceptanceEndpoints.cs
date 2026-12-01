@@ -36,15 +36,15 @@ public static class PrincipalAcceptanceEndpoints
             return new(PrincipalDesignationHistory.OrganizationScope(id),id,SystemRoles.SupervisorId,SystemRoles.Supervisor);
         return null;
     }
-    private static async Task<(AppUser User,Guid Member)?> OwnIdentity(Scope scope,ClaimsPrincipal caller,MoonDbContext db,CancellationToken ct)
+    private static async Task<(AppUser User,Guid Member,string Role)?> OwnIdentity(Scope scope,ClaimsPrincipal caller,MoonDbContext db,CancellationToken ct)
     {
         var sub=Claim(caller,"sub");
-        if(caller.Identity?.IsAuthenticated!=true||sub is null||!caller.HasClaim("roles",scope.Role))return null;
+        if(caller.Identity?.IsAuthenticated!=true||sub is null)return null;
         var user=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.ExternalSubject==sub&&x.IsActive,ct);
         if(user is null)return null;
-        var member=await (from m in db.Memberships.AsNoTracking() join r in db.Roles.AsNoTracking() on m.RoleId equals r.Id
-            where m.UserId==user.Id&&m.OrganizationId==scope.Org&&m.IsActive&&r.Id==scope.RoleId&&r.Code==scope.Role select (Guid?)m.Id).SingleOrDefaultAsync(ct);
-        return member is Guid id?(user,id):null;
+        var member=await PrincipalManagerMembership.ResolveAsync(db,scope.Key,scope.Org,user.Id,ct);
+        return member is not null&&PrincipalManagerMembership.MatchesCaller(member,caller)
+            ?(user,member.Id,member.Role):null;
     }
     private static async Task<RecordedPrincipalState> State(Scope scope,MoonDbContext db,CancellationToken ct)
     {
@@ -90,8 +90,8 @@ public static class PrincipalAcceptanceEndpoints
             // Same row locks as the actual command, before checking the admission evidence.
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.organizations WHERE \"Id\"={scope.Org} FOR UPDATE",ct);
             await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.users WHERE \"Id\"={own.User.Id} FOR UPDATE",ct);
-            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.memberships WHERE \"Id\"={own.Member} FOR UPDATE",ct);
-            if(await OwnIdentity(scope,caller,db,ct) is not { } current||current.User.Id!=own.User.Id||current.Member!=own.Member)return null;
+            await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.memberships WHERE \"UserId\"={own.User.Id} FOR UPDATE",ct);
+            if(await OwnIdentity(scope,caller,db,ct) is not { } current||current.User.Id!=own.User.Id||current.Member!=own.Member||current.Role!=own.Role)return null;
             RecordedPrincipalState state;
             try{state=await State(scope,db,ct);}
             catch(InvalidOperationException){return null;}
@@ -105,7 +105,7 @@ public static class PrincipalAcceptanceEndpoints
                  (a.SubjectType=="membership"&&a.SubjectId==memberId&&a.Action=="identity.membership.deactivated")||
                  (a.SubjectType=="organization"&&a.SubjectId==orgId&&a.Action=="identity.organization.deactivated")),ct))return null;
             if(Claim(caller,"sid") is not string sid||!KeycloakAccountClient.IsOpaqueSessionId(sid))return null;
-            var mobile=await sessions.ReadCurrentMobileAsync(own.User.ExternalSubject,sid,scope.Role,ct);
+            var mobile=await sessions.ReadCurrentMobileAsync(own.User.ExternalSubject,sid,own.Role,ct);
             if(mobile is null)return null;
             var evidence=PrincipalMobileEvidence.Verify(caller,own.User.ExternalSubject,mobile,evt.OccurredAtUtc,DateTimeOffset.UtcNow);
             if(evidence is null)return null;

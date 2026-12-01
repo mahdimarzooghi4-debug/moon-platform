@@ -185,14 +185,10 @@ public sealed class PrincipalDesignationCommands(MoonDbContext db, IPrincipalCom
     private async Task<bool> EligibleMembership(string scope, Guid? org, Guid user, CancellationToken ct)
     {
         if (scope == "moon") return true; // explicit owner/verified mobile evidence, never a role-based bootstrap
-        var roleId = scope == "aineh" ? SystemRoles.ProductOwnerId : SystemRoles.SupervisorId;
-        var roleCode = scope == "aineh" ? SystemRoles.ProductOwner : SystemRoles.Supervisor;
+        if (org is not Guid organizationId) return false;
         await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT 1 FROM moon.memberships WHERE \"UserId\" = {user} AND \"OrganizationId\" = {org} AND \"RoleId\" = {roleId} FOR UPDATE", ct);
-        return await (from member in db.Memberships.AsNoTracking()
-            join role in db.Roles.AsNoTracking() on member.RoleId equals role.Id
-            where member.UserId == user && member.OrganizationId == org && member.IsActive
-                && role.Id == roleId && role.Code == roleCode select member.Id).AnyAsync(ct);
+            $"SELECT 1 FROM moon.memberships WHERE \"UserId\" = {user} FOR UPDATE", ct);
+        return await PrincipalManagerMembership.ResolveAsync(db, scope, organizationId, user, ct) is not null;
     }
 
     private static bool ValidScope(string scope, Guid? org) => org is null ? scope == "moon" :

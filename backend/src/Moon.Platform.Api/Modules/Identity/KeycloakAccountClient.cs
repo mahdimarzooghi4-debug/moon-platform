@@ -205,6 +205,7 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
 
     public Task<bool> CanAppointAsync(string subject,string role,CancellationToken ct) =>
         role is SystemRoles.ProductOwner or SystemRoles.Supervisor
+            or AccountRoleContract.CreativeHouseManager or AccountRoleContract.OrganizationManager
             ? VerifyRoleAsync(subject,role,true,ct) : Task.FromResult(false);
 
     private async Task<bool> VerifyRoleAsync(string subject,string requiredRole,bool requireMobile,CancellationToken ct)
@@ -230,13 +231,29 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             if(requireMobile&&(!user.RootElement.TryGetProperty("username",out var username)
                 ||username.ValueKind!=JsonValueKind.String||NormalizeMobile(username.GetString()) is null))return false;
             using var roles=await Read(userUrl+"/role-mappings/realm/composite");
-            return roles is not null&&roles.RootElement.ValueKind==JsonValueKind.Array
-                &&roles.RootElement.EnumerateArray().Any(role=>role.ValueKind==JsonValueKind.Object
-                    &&role.TryGetProperty("name",out var name)&&name.ValueKind==JsonValueKind.String&&name.GetString()==requiredRole
-                    &&role.TryGetProperty("clientRole",out var clientRole)&&clientRole.ValueKind==JsonValueKind.False);
+            return roles is not null && MatchesPrincipalRealmRole(roles.RootElement,requiredRole);
         }
         catch(Exception e) when(!ct.IsCancellationRequested && e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
         {return false;}
+    }
+
+    private static bool MatchesPrincipalRealmRole(JsonElement rows,string requiredRole)
+    {
+        if(rows.ValueKind!=JsonValueKind.Array)return false;
+        var names=new List<string>();
+        foreach(var row in rows.EnumerateArray())
+        {
+            if(row.ValueKind!=JsonValueKind.Object||!row.TryGetProperty("name",out var name)
+                ||name.ValueKind!=JsonValueKind.String||!row.TryGetProperty("clientRole",out var clientRole)
+                ||clientRole.ValueKind!=JsonValueKind.False)return false;
+            names.Add(name.GetString()!);
+        }
+        if(!names.Contains(requiredRole,StringComparer.Ordinal))return false;
+        if(requiredRole==AccountRoleContract.CreativeHouseManager)
+            return AccountRoleContract.MatchesBusinessRole(GovernedAccountKind.CreativeHouseManager,names);
+        if(requiredRole==AccountRoleContract.OrganizationManager)
+            return AccountRoleContract.MatchesBusinessRole(GovernedAccountKind.OrganizationManager,names);
+        return !names.Any(AccountRoleContract.IsStagedRole);
     }
 
     // Resolve the currently enabled company account, not a historical application number alone.
@@ -256,7 +273,8 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
     private async Task<string?> ReadVerifiedMobileAsync(string subject,string? sessionId,string role,CancellationToken ct)
     {
         if(!Guid.TryParseExact(subject,"D",out _)
-            ||role is not (SystemRoles.ProductOwner or SystemRoles.Supervisor or SystemRoles.SystemAdmin)
+            ||role is not (SystemRoles.ProductOwner or SystemRoles.Supervisor or SystemRoles.SystemAdmin
+                or AccountRoleContract.CreativeHouseManager or AccountRoleContract.OrganizationManager)
             ||(sessionId is null&&role!=SystemRoles.SystemAdmin))return null;
         using var timeout=CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
@@ -277,8 +295,7 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
                 ||!account.RootElement.TryGetProperty("enabled",out var enabled)||enabled.ValueKind!=JsonValueKind.True
                 ||NormalizeMobile(StringProperty(account.RootElement,"username")) is not string mobile)return null;
             using var roles=await Read("/role-mappings/realm/composite");
-            if(roles is null||roles.RootElement.ValueKind!=JsonValueKind.Array||!roles.RootElement.EnumerateArray().Any(r=>
-                StringProperty(r,"name")==role&&r.TryGetProperty("clientRole",out var cr)&&cr.ValueKind==JsonValueKind.False))return null;
+            if(roles is null||!MatchesPrincipalRealmRole(roles.RootElement,role))return null;
             if(sessionId is null)return mobile; // owner appointment checks live account, not a login session
             using var sessions=await Read("/sessions");
             if(sessions is null||sessions.RootElement.ValueKind!=JsonValueKind.Array||!sessions.RootElement.EnumerateArray().Any(s=>

@@ -69,9 +69,12 @@ public static class PrincipalAppointmentEndpoints
         var rows=await (from m in db.Memberships.AsNoTracking()
             join u in db.Users.AsNoTracking() on m.UserId equals u.Id
             join r in db.Roles.AsNoTracking() on m.RoleId equals r.Id
-            where m.OrganizationId==scope.Id&&m.IsActive&&u.IsActive&&r.Id==scope.RoleId&&r.Code==scope.Role
-            orderby u.DisplayName,u.Id
-            select new PrincipalCandidate(u.Id,u.DisplayName))
+            where m.OrganizationId==scope.Id&&m.IsActive&&u.IsActive&&
+                ((r.Id==scope.RoleId&&r.Code==scope.Role) ||
+                 (scope.Panel=="aineh"&&r.Id==SystemRoles.CreativeHouseManagerId&&r.Code==AccountRoleContract.CreativeHouseManager) ||
+                 (scope.Panel=="organization"&&r.Id==SystemRoles.OrganizationManagerId&&r.Code==AccountRoleContract.OrganizationManager))
+            select new PrincipalCandidate(u.Id,u.DisplayName)).Distinct()
+            .OrderBy(x=>x.DisplayName).ThenBy(x=>x.UserId)
             .Skip(((page??1)-1)*PageSize).Take(PageSize+1).ToListAsync(ct);
         // Display the oldest outstanding cleanup in this exact scope. Never
         // describe a database revocation as confirmed remote session removal.
@@ -159,7 +162,13 @@ public static class PrincipalAppointmentEndpoints
             if(cmd.Operation!=PrincipalDesignationOperations.Revoke)
             {
                 var target=await db.Users.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==cmd.TargetUserId&&x.IsActive,ct);
-                if(target is null||!await eligibility.CanAppointAsync(target.ExternalSubject,scope.Role,ct))return null;
+                if(target is null)return null;
+                // Pin the exact candidate membership before asking the live realm.
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.organizations WHERE \"Id\"={scope.Id} FOR UPDATE",ct);
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.users WHERE \"Id\"={target.Id} FOR UPDATE",ct);
+                await db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.memberships WHERE \"UserId\"={target.Id} FOR UPDATE",ct);
+                var member=await PrincipalManagerMembership.ResolveAsync(db,scope.Key,scope.Id,target.Id,ct);
+                if(member is null||!await eligibility.CanAppointAsync(target.ExternalSubject,member.Role,ct))return null;
             }
             // Evidence is the exact server-authorized appointment command, not a
             // claimed OTP success. Acceptance remains a distinct future operation.
