@@ -315,7 +315,11 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
     {
         return await dbContext.Roles
             .AsNoTracking()
-            .Where(x => x.Id != SystemRoles.AuditorId && x.Code != SystemRoles.Auditor)
+            // Staged roles are not assignable through the legacy admin workflow.
+            .Where(x => x.Id != SystemRoles.AuditorId && x.Code != SystemRoles.Auditor
+                && x.Code != AccountRoleContract.CreativeHouseManager && x.Code != AccountRoleContract.CreativeHouseUser
+                && x.Code != AccountRoleContract.OrganizationManager && x.Code != AccountRoleContract.OrganizationUser
+                && x.Code != AccountRoleContract.MoonInternalUser)
             .OrderBy(x => x.Code)
             .Select(role => new AdminRole(
                 role.Id,

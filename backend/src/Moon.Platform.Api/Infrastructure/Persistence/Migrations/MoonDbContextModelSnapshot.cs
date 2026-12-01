@@ -1666,6 +1666,36 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                             Id = new Guid("00000000-0000-0000-0000-000000000008"),
                             Code = "system_admin",
                             Name = "مدیر سامانه"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000009"),
+                            Code = "creative_house_manager",
+                            Name = "مدیر خانه خلاق"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000010"),
+                            Code = "organization_manager",
+                            Name = "مدیر سازمان"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000011"),
+                            Code = "moon_internal_user",
+                            Name = "کاربر داخلی ماه"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000012"),
+                            Code = "creative_house_user",
+                            Name = "کاربر داخلی خانه خلاق"
+                        },
+                        new
+                        {
+                            Id = new Guid("00000000-0000-0000-0000-000000000013"),
+                            Code = "organization_user",
+                            Name = "کاربر داخلی سازمان"
                         });
                 });
 

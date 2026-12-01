@@ -55,6 +55,9 @@ public static class AccountRoleContract
         _ => null
     };
 
+    public static bool IsStagedRole(string roleCode) =>
+        roleCode is CreativeHouseManager or CreativeHouseUser or OrganizationManager or OrganizationUser or MoonInternalUser;
+
     public static bool IsLegacyAmbiguousRole(string roleCode) =>
         roleCode is SystemRoles.ProductOwner or SystemRoles.Supervisor or SystemRoles.Evaluator
             or SystemRoles.Finance or SystemRoles.Auditor;

@@ -30,7 +30,14 @@ public sealed class Phase0PostgresTests : IAsyncLifetime
 
         Assert.Empty(await db.Database.GetPendingMigrationsAsync());
         Assert.NotEmpty(await db.Database.GetAppliedMigrationsAsync());
-        Assert.Equal(8, await db.Roles.CountAsync());
+        Assert.Equal(13, await db.Roles.CountAsync());
+        Assert.Empty(await db.Memberships.ToListAsync());
+        foreach (var role in SystemRoles.Seed().Where(r => AccountRoleContract.IsStagedRole(r.Code)))
+        {
+            var persisted = await db.Roles.AsNoTracking().SingleAsync(r => r.Id == role.Id);
+            Assert.Equal(role.Code, persisted.Code);
+            Assert.Equal(role.Name, persisted.Name);
+        }
 
         var organization = new Organization
         {
