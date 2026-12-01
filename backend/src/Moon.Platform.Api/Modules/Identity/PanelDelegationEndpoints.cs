@@ -63,11 +63,11 @@ public static class PanelDelegationEndpoints
             &&!db.Memberships.Any(m=>m.UserId==user.Id&&m.IsActive&&m.Id!=membership.Id)
           select user.Id;
 
-    internal static IQueryable<PanelDelegationMember> AinehWorkers(Guid organizationId,Guid principal,MoonDbContext db)
+    internal static IQueryable<PanelDelegationMember> AinehWorkers(Guid organizationId,Guid principal,Guid[] userIds,MoonDbContext db)
         =>from user in db.Users.AsNoTracking()
           join membership in db.Memberships.AsNoTracking() on user.Id equals membership.UserId
           join role in db.Roles.AsNoTracking() on membership.RoleId equals role.Id
-          where user.Id!=principal&&membership.OrganizationId==organizationId
+          where userIds.Contains(user.Id)&&user.Id!=principal&&membership.OrganizationId==organizationId
             &&role.Id==SystemRoles.CreativeHouseUserId&&role.Code==AccountRoleContract.CreativeHouseUser
             &&db.Memberships.Count(m=>m.UserId==user.Id&&m.OrganizationId==organizationId
                 &&m.RoleId==SystemRoles.CreativeHouseUserId)==1

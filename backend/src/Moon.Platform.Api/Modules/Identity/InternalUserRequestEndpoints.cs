@@ -188,7 +188,6 @@ public static class InternalUserRequestEndpoints
         await LockWritesAsync(db,ct);
         var principal=await db.Users.AsNoTracking().Where(u=>u.ExternalSubject==actor).Select(u=>u.Id).SingleAsync(ct);
         var requests=InScope(db,panel,org).AsNoTracking();
-        var members=PanelDelegationEndpoints.AinehWorkers(org,principal,db);
         var memberUserIds=PanelDelegationEndpoints.AinehWorkerUserIds(org,principal,db);
         const int pageSize=30;
         var requestKeys=requests.Select(r=>new{Id=r.Id,IsRequest=true});
@@ -202,7 +201,7 @@ public static class InternalUserRequestEndpoints
         var userIds=pageKeys.Where(k=>!k.IsRequest).Select(k=>k.Id)
             .Concat(recorded.Values.Where(r=>r.ActivatedAtUtc is not null&&r.ActivationUserId.HasValue)
                 .Select(r=>r.ActivationUserId!.Value)).Distinct().ToArray();
-        var eligible=await members.Where(m=>userIds.Contains(m.UserId)).ToListAsync(ct);
+        var eligible=await PanelDelegationEndpoints.AinehWorkers(org,principal,userIds,db).ToListAsync(ct);
         if(eligible.GroupBy(m=>m.UserId).Any(g=>g.Count()!=1))return Results.Conflict();
         var byMember=eligible.ToDictionary(m=>m.UserId);
         var subjectRows=await db.Users.AsNoTracking().Where(u=>userIds.Contains(u.Id))
