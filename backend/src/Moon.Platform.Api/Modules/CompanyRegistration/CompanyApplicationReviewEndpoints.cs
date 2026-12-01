@@ -20,21 +20,7 @@ public static class CompanyApplicationReviewEndpoints
         var group = endpoints.MapGroup("/api/v1/admin/company-applications")
             .RequireAuthorization(AdminAccessPolicies.SystemAdmin);
 
-        group.MapGet("/", async Task<IResult> (int? page, ClaimsPrincipal principal, HttpContext context,
-            IIdentitySyncService identity, IConfiguration config, MoonDbContext db, IAuditWriter audit, CancellationToken ct) =>
-        {
-            var actor = await identity.GetCurrentAsync(principal, ct);
-            if (!MayRead(actor, config)) return Results.Forbid();
-            const int size = 50;
-            var index = Math.Clamp(page ?? 1, 1, int.MaxValue / size) - 1;
-            var items = await db.CompanyApplications.AsNoTracking()
-                .OrderByDescending(x => x.SubmittedAtUtc).ThenBy(x => x.Id).Skip(index * size).Take(size)
-                .Select(x => new { x.Id, x.Name, x.Status, x.TrackingCode, x.SubmittedAtUtc }).ToListAsync(ct);
-            await audit.AppendAsync(new AuditWriteRequest(actor!.ExternalSubject, "company_application.list_read",
-                "company_application", "list", context.TraceIdentifier), ct);
-            context.Response.Headers.CacheControl = "no-store";
-            return Results.Ok(items);
-        });
+        group.MapGet("/", ListAsync);
 
         group.MapGet("/{id:guid}", async Task<IResult> (Guid id, ClaimsPrincipal principal, HttpContext context,
             IIdentitySyncService identity, IConfiguration config, MoonDbContext db, IAuditWriter audit, CancellationToken ct) =>
@@ -87,6 +73,39 @@ public static class CompanyApplicationReviewEndpoints
         });
     }
 
+    public static async Task<IResult> ListAsync(int? page, string? q, ClaimsPrincipal principal, HttpContext context,
+            IIdentitySyncService identity, IConfiguration config, MoonDbContext db, IAuditWriter audit, CancellationToken ct)
+    {
+        var actor = await identity.GetCurrentAsync(principal, ct);
+        if (!MayRead(actor, config)) return Results.Forbid();
+        context.Response.Headers.CacheControl = "no-store";
+        var term = q?.Trim() ?? "";
+        if (term.Length > 200) return Results.BadRequest(new { code = "search_too_long" });
+        const int size = 50;
+        var index = Math.Clamp(page ?? 1, 1, int.MaxValue / size) - 1;
+        var query = db.CompanyApplications.AsNoTracking();
+        if (term.Length != 0)
+        {
+            // Literal substring matching, not a wildcard pattern. Normalize only digits
+            // for mobile lookup; keep authoritative stored identity and name values intact.
+            var mobileTerm = string.Concat(term.Select(c => c is >= '\u06f0' and <= '\u06f9'
+                ? (char)('0' + c - '\u06f0') : c is >= '\u0660' and <= '\u0669'
+                ? (char)('0' + c - '\u0660') : c));
+            var nameTerm = term.ToLowerInvariant();
+            query = query.Where(x => x.Name.ToLower().Contains(nameTerm)
+                || (x.RepresentativeFirstName + " " + x.RepresentativeLastName).ToLower().Contains(nameTerm)
+                || x.Mobile.Contains(mobileTerm));
+        }
+        var items = await query.OrderByDescending(x => x.SubmittedAtUtc).ThenBy(x => x.Id)
+            .Skip(index * size).Take(size)
+            .Select(x => new CompanyApplicationSummary(x.Id, x.Name, x.Status, x.TrackingCode, x.SubmittedAtUtc,
+                x.RepresentativeFirstName, x.RepresentativeLastName, x.Mobile)).ToListAsync(ct);
+        // Do not store search text or mobile numbers in audit metadata.
+        await audit.AppendAsync(new AuditWriteRequest(actor!.ExternalSubject, "company_application.list_read",
+            "company_application", "list", context.TraceIdentifier), ct);
+        return Results.Ok(items);
+    }
+
     public static async Task<IResult> ApproveAsync(Guid id, CompanyApprovalRequest request,
             ClaimsPrincipal principal, HttpContext context, IIdentitySyncService identity, IConfiguration config,
             MoonDbContext db, IAuditWriter audit, KeycloakAccountClient keycloak, CancellationToken ct)
@@ -98,6 +117,9 @@ public static class CompanyApplicationReviewEndpoints
                 return Results.BadRequest(new { code = "explicit_review_required" });
 
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
+            if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+                AccountApprovalTarget.CompanyRepresentative, null, ct)).Allowed)
+                return Results.Forbid();
             // Serialize this operation across company applications, including duplicate
             // national identifiers. No automatic merger into existing organizations.
             await db.Database.ExecuteSqlRawAsync("SELECT pg_advisory_xact_lock(27112026, 324)", ct);
@@ -155,6 +177,9 @@ public static class CompanyApplicationReviewEndpoints
             // A retry can resume a committed pending activation. Recheck the
             // organization, membership and exact user before enabling the account.
             await using var finish = await db.Database.BeginTransactionAsync(ct);
+            if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+                AccountApprovalTarget.CompanyRepresentative, null, ct)).Allowed)
+                return Results.Forbid();
             var current = (await db.CompanyApplications
                 .FromSqlInterpolated($"SELECT * FROM moon.company_applications WHERE \"Id\" = {id} FOR UPDATE")
                 .ToListAsync(ct)).SingleOrDefault();
@@ -176,10 +201,14 @@ public static class CompanyApplicationReviewEndpoints
             var membership = (await db.Memberships.FromSqlInterpolated(
                 $"SELECT * FROM moon.memberships WHERE \"UserId\" = {pendingUser.Id} AND \"OrganizationId\" = {organizationId} AND \"RoleId\" = {SystemRoles.CompanyId} FOR UPDATE")
                 .ToListAsync(ct)).SingleOrDefault();
-            if (membership is null || membership.IsActive)
+            if (membership is null || membership.IsActive
+                || await db.Memberships.AsNoTracking().AnyAsync(x =>
+                    x.OrganizationId == organizationId && x.Id != membership.Id && x.IsActive, ct))
                 return Results.Conflict(new { code = "activation_lineage_conflict" });
 
-            await keycloak.EnableAsync(activationSubject, ct);
+            if (!await keycloak.ActivateRepresentativeAsync(activationSubject, current.Mobile,
+                AccountApprovalTarget.CompanyRepresentative, ct))
+                return Results.Conflict(new { code = "activation_role_verification_failed" });
             pendingUser.IsActive = true;
             pendingOrganization.Status = "active";
             membership.IsActive = true;
@@ -194,3 +223,6 @@ public static class CompanyApplicationReviewEndpoints
 }
 
 public sealed record CompanyApprovalRequest(bool ConfirmReview);
+
+public sealed record CompanyApplicationSummary(Guid Id, string Name, string Status, string TrackingCode,
+    DateTimeOffset SubmittedAtUtc, string RepresentativeFirstName, string RepresentativeLastName, string Mobile);

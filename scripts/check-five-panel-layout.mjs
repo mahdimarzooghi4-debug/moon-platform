@@ -1,0 +1,337 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+
+const require = createRequire(resolve(process.env.MOON_BROWSER_TOOLS, "package.json"));
+const { chromium } = require("playwright");
+const base = "http://127.0.0.1:4174";
+const panels = [
+  ["internal", "/panel/admin", "/panel/admin/company-applications", ".admin-sidebar", ".admin-brand"],
+  ["internal", "/panel/creative-house", "/panel/creative-house/project-evaluations", '[data-name="colored-sidebar"]', '[data-name="brand-logo"]'],
+  ["startup", "/panel/startup", "/panel/startup/projects", ".startup-sidebar", ".startup-brand"],
+  ["company", "/panel/company", "/panel/company/projects", ".company-sidebar", ".company-brand"],
+  ["internal", "/panel/emdad", "/panel/emdad/payment-history", ".moon-organization-sidebar", ".moon-organization-brand"],
+];
+const browser = await chromium.launch({headless:true});
+try {
+  for (const width of [1440, 390]) {
+    const gap = width < 768 ? 16 : 24;
+    for (const [account, home, nested, sidebar, brand] of panels) {
+      for (const path of [home,nested]) {
+        const page = await browser.newPage({viewport:{width,height:900}});
+        try {
+          // Existing dev-only preview. No production credentials or API operations.
+          await page.addInitScript(role => sessionStorage.setItem("moon.auth.dev-panel-preview",role),account);
+          await page.route("**/*", route => {
+            const url = new URL(route.request().url());
+            if (url.origin !== base) return route.abort();
+            if (url.pathname.startsWith("/api/")) return route.fulfill({status:503,body:""});
+            return route.continue();
+          });
+          await page.goto(base+path,{waitUntil:"domcontentloaded"});
+          const side=page.locator(sidebar).first();
+          const box=side.locator(brand).first();
+          await box.waitFor({state:"visible"});
+          await page.evaluate(()=>document.fonts.ready);
+          const geometry=await box.evaluate(el=>{
+            const image=el.querySelector("img");
+            const rect=n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};};
+            return {brand:rect(el),image:rect(image),top:el.closest(".admin-sidebar,.company-sidebar,.startup-sidebar,.moon-organization-sidebar,[data-name='colored-sidebar']").getBoundingClientRect().top,padding:getComputedStyle(document.querySelector("#app")).paddingBlockStart};
+          });
+          assert.equal(geometry.padding,gap+"px",path+" one top gap");
+          assert.ok(geometry.top >= gap-1,path+" sidebar starts below viewport edge");
+          const {brand:b,image:i}=geometry;
+          assert.ok(i.w>0 && i.h>0,path+" visible logo geometry");
+          assert.ok(Math.abs(b.x+b.w/2-i.x-i.w/2)<=2,path+" logo centered horizontally "+JSON.stringify(geometry));
+          assert.ok(Math.abs(b.y+b.h/2-i.y-i.h/2)<=2,path+" logo centered vertically");
+          if(path.startsWith("/panel/emdad")) {
+            assert.ok(new URL(page.url()).pathname.startsWith("/panel/organization"),path+" legacy route redirected");
+            assert.ok(Math.abs(geometry.top-gap)<=1,path+" organization has one gap, not doubled");
+          }
+          console.log("Panel layout:",path,width);
+        } finally {await page.close();}
+      }
+    }
+  }
+  const page=await browser.newPage({viewport:{width:390,height:900}});
+  try {
+    await page.route("**/*",route=>{
+      const url=new URL(route.request().url());
+      if(url.origin!==base)return route.abort();
+      if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});
+      return route.continue();
+    });
+    await page.goto(base+"/auth",{waitUntil:"domcontentloaded"});
+    await page.locator(".mah-auth-entry").waitFor({state:"visible"});
+    assert.equal(await page.locator("#app").evaluate(el=>getComputedStyle(el).paddingBlockStart),"0px","auth unaffected");
+  } finally {await page.close();}
+
+  // Mock-only authorization regression, no dev preview and no live identity provider.
+  const authPage=await browser.newPage({viewport:{width:1440,height:900}});
+  try {
+    let deny=false;
+    let blockedRequest;
+    let release;
+    const pending=new Promise(resolve=>{release=resolve;});
+    await authPage.addInitScript(()=>{
+      sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-token",expiresAt:Date.now()+600000,roles:["company"]}));
+    });
+    const identity={userId:"fixture-user",externalSubject:"fixture",isActive:true,identityRoles:[],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-company",organizationName:"Fixture company",organizationType:"company",roleCode:"company",roleName:"Company"}]};
+    await authPage.route("**/*",async route=>{
+      const url=new URL(route.request().url());
+      if(url.pathname==="/api/v1/me"){
+        if(deny){blockedRequest=true;await pending;return route.fulfill({json:{...identity,isActive:false}});}
+        return route.fulfill({json:identity});
+      }
+      if(url.pathname==="/api/v1/public/projects")return route.fulfill({json:[]});
+      if(url.origin!==base)return route.abort();
+      if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});
+      return route.continue();
+    });
+    await authPage.goto(base+"/panel/company",{waitUntil:"domcontentloaded"});
+    await authPage.getByText("Fixture company",{exact:true}).first().waitFor({state:"visible"});
+    deny=true;
+    await authPage.locator('.company-nav a[href="/panel/company/projects"]').click();
+    await authPage.waitForURL("**/panel/company/projects");
+    await authPage.getByText("در حال بررسی دسترسی امن...",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await authPage.locator(".company-panel-shell").count(),0,"prior authorization cannot mount a new protected route");
+    for(let attempt=0;!blockedRequest&&attempt<50;attempt++)await new Promise(resolve=>setTimeout(resolve,20));
+    assert.ok(blockedRequest,"navigation requested fresh identity");
+    release();
+    await authPage.waitForURL("**/auth?error=forbidden");
+    assert.equal(await authPage.locator(".company-panel-shell").count(),0,"revoked account cannot render company workspace");
+  } finally {await authPage.close();}
+
+  // Aineh browser contract: all seven tabs mount their own workspace, use one sidebar,
+  // and display API-backed data or explicit failures (mock transport, not production QA).
+  const aineh = await browser.newPage({viewport:{width:1440,height:900}});
+  try {
+    await aineh.addInitScript(()=>{
+      sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-token",expiresAt:Date.now()+600000,roles:["creative_house_manager"]}));
+    });
+    let denyDashboard=false;
+    const projectId="00000000-0000-4000-8000-000000000123";
+    const identity={userId:"fixture-user",externalSubject:"fixture",displayName:"Fixture Aineh",isActive:true,identityRoles:["creative_house_manager"],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-house",organizationName:"Fixture house",organizationType:"creative_house",roleCode:"creative_house_manager",roleName:"مدیر خانه خلاق"}]};
+    await aineh.route("**/*",route=>{
+      const url=new URL(route.request().url()), path=url.pathname;
+      if(url.origin!==base)return route.abort();
+      if(path==="/api/v1/me")return route.fulfill({json:identity});
+      if(path==="/api/v1/creative-house/project-access")return route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:false,creativeHouseManagerRole:true,effectiveCreativeHouseManager:true,canReadProjectWorkspaces:true,canApproveStartupRepresentative:true}});
+      if(path==="/api/v1/creative-house/dashboard")return denyDashboard?route.fulfill({status:403,body:""}):route.fulfill({json:{activeRegisteredStartups:7,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:3,publishedProjects:4,accessScope:"full",asOfUtc:"2026-11-30T12:00:00Z"}});
+      if(path==="/api/v1/creative-house/startup-applications")return route.fulfill({json:[]});
+      if(path==="/api/v1/creative-house/project-review-queue")return route.fulfill({json:{items:[],total:0,page:1,pageSize:30}});
+      if(path==="/api/v1/creative-house/project-followup")return route.fulfill({json:{items:[{projectId,title:"Fixture project",startupName:"Fixture startup"}],hasNextPage:false}});
+      if(path==="/api/v1/creative-house/evaluation-history")return route.fulfill({json:{items:[],hasNextPage:false}});
+      if(path.startsWith("/api/"))return route.fulfill({status:503,body:""});
+      return route.continue();
+    });
+    const root="/panel/creative-house";
+    const cases=[
+      ["","داشبورد خانه خلاق آینه","استارتاپ‌های ثبت‌شده فعال"],
+      ["/startup-evaluations","ارزیابی استارتاپ‌ها","در این صفحه پرونده‌ای وجود ندارد."],
+      ["/project-evaluations","ارزیابی پروژه‌ها","پرونده‌ای در این فهرست یافت نشد."],
+      ["/milestone-evaluations","ارزیابی مراحل پروژه","مشاهده مراحل"],
+      ["/reports","گزارش‌ها","مشاهده گزارش‌ها"],
+      ["/evaluation-history","سوابق ارزیابی","تصمیم اولیه‌ای در این فهرست ثبت نشده است."],
+      ["/settings","تنظیمات حساب","حساب فعال"]
+    ];
+    for(const [suffix,heading,content] of cases){
+      await aineh.goto(base+root+suffix,{waitUntil:"domcontentloaded"});
+      await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
+      if(suffix==="/milestone-evaluations"||suffix==="/reports"){
+        const action=aineh.getByRole("table").getByRole("link",{name:content,exact:true});
+        await action.waitFor({state:"visible"});
+        assert.equal(await action.getAttribute("href"),root+suffix+"?"+new URLSearchParams({project:projectId}));
+      }else{
+        await aineh.getByText(content,{exact:true}).first().waitFor({state:"visible"});
+      }
+      assert.equal(await aineh.locator(".aineh-sidebar").count(),1);
+      assert.equal(await aineh.locator(".aineh-sidebar nav a[aria-current=page]").getAttribute("href"),root+suffix);
+      console.log("Aineh workspace:",suffix||"/");
+    }
+    await aineh.getByText("شرایط پایه مشاهده اطلاعات پروژه‌ها",{exact:true}).waitFor({state:"visible"});
+    await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").last().waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").count(),3);
+    assert.equal(await aineh.getByRole("link",{name:/مدیریت اختیارات و پذیرش انتصاب/}).getAttribute("href"),root+"/delegation");
+    // Real component / mocked API: separate dossier, explicit OTP approval, persisted readback.
+    const caseId="00000000-0000-4000-8000-000000000456";
+    let caseStatus="pending_review", approvalPosts=0;
+    await aineh.route("**/api/v1/creative-house/startup-applications**",route=>{
+      const url=new URL(route.request().url());
+      if(url.pathname.endsWith("/approve")){
+        assert.equal(route.request().method(),"POST");
+        assert.deepEqual(route.request().postDataJSON(),{confirmReview:true});
+        approvalPosts++;caseStatus="approved";return route.fulfill({status:204});
+      }
+      return route.fulfill({json:[{id:caseId,name:"Fixture startup",contactName:"Fixture representative",mobile:"09000000000",email:"fixture@example.invalid",description:"Fixture solution",team:"Fixture team",product:"Fixture product",audience:"Fixture audience",hasPitchDeck:true,status:caseStatus,submittedAtUtc:"2026-11-30T12:00:00Z"}]});
+    });
+    await aineh.goto(base+root+"/startup-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("link",{name:"مشاهده پرونده"}).waitFor({state:"visible"});
+    await aineh.getByPlaceholder("نام استارتاپ یا نماینده").fill("not present");
+    await aineh.getByText("پرونده‌ای مطابق فیلترهای این صفحه یافت نشد.",{exact:true}).waitFor({state:"visible"});
+    await aineh.getByRole("button",{name:"پاک کردن فیلتر"}).click();
+    await aineh.getByRole("link",{name:"مشاهده پرونده"}).click();
+    await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
+    await aineh.getByText("Fixture solution",{exact:true}).waitFor({state:"visible"});
+    const approveButton=aineh.getByRole("button",{name:"تأیید و فعال‌سازی ورود پیامکی"});
+    await approveButton.waitFor({state:"visible"});
+    assert.equal(await approveButton.isDisabled(),true);
+    assert.equal(await aineh.locator('input[type="password"]').count(),0);
+    await aineh.locator('input[name="confirmReview"]').check();
+    await approveButton.click();
+    await aineh.getByText("حساب استارتاپ تأیید و فعال شده است.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(approvalPosts,1);
+    await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
+    await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
+    await aineh.getByRole("table").getByText("تأیید و فعال شده",{exact:true}).waitFor({state:"visible"});
+    await aineh.unroute("**/api/v1/creative-house/startup-applications**");
+    // History filters use server query parameters; denied access remains distinct from empty data.
+    await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
+      const q=new URL(route.request().url()).searchParams;
+      return route.fulfill({json:{items:q.get("category")==="FINAL"?[]:[{id:caseId,projectId,projectTitle:"Current title",startupName:"Fixture startup",decision:"REJECT",category:"STAGE",stageSequence:2,revision:3,reviewedVersionNumber:1,reviewedTitle:"Locked title",occurredAtUtc:"2026-11-30T12:00:00Z"}],hasNextPage:false}});
+    });
+    await aineh.goto(base+root+"/evaluation-history",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("table").getByText("Locked title",{exact:true}).waitFor({state:"visible"});
+    await aineh.getByLabel("نوع ارزیابی").selectOption("FINAL");
+    await aineh.getByText("تصمیم اولیه‌ای در این فهرست ثبت نشده است.",{exact:true}).waitFor({state:"visible"});
+    await aineh.unroute("**/api/v1/creative-house/evaluation-history**");
+    await aineh.route("**/api/v1/creative-house/project-followup?*",route=>route.fulfill({status:403,body:""}));
+    await aineh.route("**/api/v1/creative-house/project-access?*",route=>route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:false,creativeHouseManagerRole:true,effectiveCreativeHouseManager:false,canReadProjectWorkspaces:false,canApproveStartupRepresentative:false}}));
+    await aineh.goto(base+root+"/reports",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("alert").getByText("اختیار فعال مدیر خانه خلاق برای مشاهده پروژه‌ها تأیید نشده است.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await aineh.getByRole("link",{name:"بررسی اطلاعات حساب"}).count(),1);
+    await aineh.unroute("**/api/v1/creative-house/project-followup?*");
+    await aineh.route("**/api/v1/creative-house/project-review-queue?*",route=>route.fulfill({status:403,body:""}));
+    await aineh.goto(base+root+"/project-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("alert").getByText("اختیار فعال مدیر خانه خلاق برای مشاهده پروژه‌ها تأیید نشده است.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-project-metrics strong").filter({hasText:/^—$/}).count(),2);
+    assert.equal(await aineh.locator(".aineh-project-metrics strong").filter({hasText:/^۰$/}).count(),0);
+    await aineh.unroute("**/api/v1/creative-house/project-review-queue?*");
+    await aineh.unroute("**/api/v1/creative-house/project-access?*");
+    await aineh.goto(base+root+"/project-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByText("پرونده‌ای در این فهرست یافت نشد.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-project-metrics strong").filter({hasText:/^۰$/}).count(),2);
+    for(const width of [1440,1024,390]){
+      await aineh.setViewportSize({width,height:900});
+      await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+      await aineh.locator(".aineh-dashboard-metrics .aineh-metric strong").filter({hasText:/^۷$/}).waitFor({state:"visible"});
+      const geometry=await aineh.evaluate(()=>{
+        const cards=[...document.querySelectorAll(".aineh-dashboard-metrics .aineh-metric")].map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};});
+        return {cards,scroll:document.documentElement.scrollWidth,viewport:innerWidth,tiles:document.querySelectorAll("a.aineh-operation-tile").length};
+      });
+      assert.equal(geometry.cards.length,5);
+      assert.equal(geometry.tiles,3);
+      assert.ok(geometry.scroll<=geometry.viewport+2,"Aineh dashboard must not overflow");
+      if(width===1440){
+        assert.ok(geometry.cards.every(c=>Math.abs(c.y-geometry.cards[0].y)<2),"all five desktop metrics must share a row");
+        assert.ok(geometry.cards.every(c=>Math.abs(c.w-geometry.cards[0].w)<2&&Math.abs(c.h-geometry.cards[0].h)<2),"equal desktop cards");
+      }
+    }
+    await aineh.route("**/api/v1/creative-house/dashboard",route=>route.fulfill({json:{activeRegisteredStartups:null,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:null,publishedProjects:null,accessScope:"applications_only",asOfUtc:"2026-11-30T12:00:00Z"}}));
+    await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+    await aineh.locator(".aineh-scope-note").waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^—$/}).count(),3);
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^۰$/}).count(),0);
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics .aineh-metric-foot a span").count(),0);
+    assert.equal(await aineh.locator(".aineh-readiness-art").count(),0);
+    assert.equal(await aineh.locator("a.aineh-operation-tile").count(),3);
+    for(const [suffix,heading] of [["/milestone-evaluations","ارزیابی مراحل پروژه"],["/reports","گزارش‌ها"],["/evaluation-history","سوابق ارزیابی"]]){
+      await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+      await aineh.locator(".aineh-scope-note").waitFor({state:"visible"});
+      const tile=aineh.locator("a.aineh-operation-tile").filter({hasText:heading});
+      assert.equal(await tile.getAttribute("href"),root+suffix);
+      await tile.click();
+      await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
+      assert.equal(new URL(aineh.url()).pathname,root+suffix);
+    }
+    await aineh.unroute("**/api/v1/creative-house/dashboard");
+    await aineh.route("**/api/v1/creative-house/dashboard",route=>route.fulfill({json:{activeRegisteredStartups:0,pendingStartupApplications:5,pendingStartupActivations:0,submittedProjectReviewQueue:0,publishedProjects:0,accessScope:"full",asOfUtc:"2026-11-30T12:00:00Z"}}));
+    await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+    await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^۵$/}).waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^۰$/}).count(),4);
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^—$/}).count(),0);
+    await aineh.unroute("**/api/v1/creative-house/dashboard");
+    denyDashboard=true;
+    await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("alert").filter({hasText:"عضویت فعال آینه"}).waitFor({state:"visible"});
+  } finally {await aineh.close();}
+
+  // Manager onboarding through each panel with scoped mock transport.
+  for (const [panel, path, role, organizationType] of [
+    ["moon", "/panel/admin/settings/access-policy", "system_admin", null],
+    ["aineh", "/panel/creative-house/delegation", "creative_house_manager", "creative_house"],
+    ["organization", "/panel/organization/access", "organization_manager", "emdad"],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: panel === "aineh" ? 390 : 1440, height: 900 } });
+    try {
+      const org = "00000000-0000-4000-8000-000000000910";
+      const id = "00000000-0000-4000-8000-000000000911";
+      const mobile = "09123456789";
+      let state;
+      let denied = false;
+      const posts = [];
+      const identity = {
+        userId: "fixture-manager", externalSubject: "fixture-manager", isActive: true, identityRoles: [role],
+        memberships: organizationType ? [{
+          membershipId: "fixture-membership", organizationId: org, organizationName: "Fixture organization",
+          organizationType, roleCode: role, roleName: role,
+        }] : [],
+      };
+      await page.addInitScript(role => sessionStorage.setItem("moon.auth.session", JSON.stringify({
+        accessToken: "fixture-token", expiresAt: Date.now() + 600000, roles: [role],
+      })), role);
+      const api = "/api/v1/panel-access/" + panel + "/internal-user-requests";
+      await page.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === "/api/v1/me") return route.fulfill({ json: identity });
+        if (url.pathname === "/api/v1/organization-panel/contexts") {
+          return route.fulfill({ json: [{ organizationId: org, name: "Fixture organization" }] });
+        }
+        if (url.pathname.startsWith(api)) {
+          assert.equal(url.searchParams.get("organizationId"), organizationType ? org : null);
+          if (denied) return route.fulfill({ status: 403, body: "" });
+          if (route.request().method() === "GET") {
+            return route.fulfill({ json: { items: state ? [{ id, mobile, state }] : [], hasNextPage: false } });
+          }
+          const end = url.pathname.slice(api.length);
+          posts.push(end);
+          if (end === "/") {
+            assert.equal(route.request().postDataJSON().mobile, mobile);
+            assert.match(route.request().postDataJSON().commandId, /^[0-9a-f-]{36}$/);
+            state = "defined";
+          } else if (end === "/" + id + "/approve") {
+            assert.equal(state, "defined");
+            state = "approved_pending_provisioning";
+          } else if (end === "/" + id + "/provision-disabled") {
+            assert.equal(state, "approved_pending_provisioning");
+            state = "disabled_account_verified";
+          } else {
+            assert.equal(end, "/" + id + "/activate");
+            assert.equal(state, "disabled_account_verified");
+            state = "active";
+          }
+          return route.fulfill({ json: { id, mobile, state } });
+        }
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
+        return route.continue();
+      });
+      await page.goto(base + path, { waitUntil: "domcontentloaded" });
+      const users = page.getByRole("region", { name: "کاربران داخلی", exact: true });
+      await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
+      await users.getByRole("button", { name: "ثبت درخواست" }).click();
+      await users.getByRole("button", { name: "تأیید درخواست" }).click();
+      await users.getByRole("button", { name: "تأیید نهایی" }).click();
+      await users.getByRole("button", { name: "فعال‌سازی حساب" }).click();
+      await users.getByRole("button", { name: "تأیید نهایی" }).click();
+      await users.getByText("فعال", { exact: true }).waitFor({ state: "visible" });
+      assert.deepEqual(posts, ["/", "/" + id + "/approve", "/" + id + "/provision-disabled", "/" + id + "/activate"]);
+      denied = true;
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await users.getByRole("alert").waitFor({ state: "visible" });
+      assert.equal(await users.getByRole("button", { name: "ثبت درخواست" }).count(), 0);
+      console.log("Internal user requests:", panel);
+    } finally { await page.close(); }
+  }
+
+} finally {await browser.close();}

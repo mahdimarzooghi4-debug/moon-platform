@@ -1,0 +1,8 @@
+.admin-dashboard.admin-dashboard-live { height:auto; min-height:900px; overflow:visible; }
+.admin-dashboard-live .admin-metrics { height:auto; }
+.admin-dashboard-live .admin-metric strong { width:auto; max-width:calc(100% - 40px); font-size:18px; }
+.admin-dashboard-live .live-section { padding:16px; height:auto; }
+.admin-dashboard-live .live-section h2 { font-size:17px; font-weight:600; margin-bottom:12px; }
+.admin-dashboard-live .live-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; }
+.admin-dashboard-live .live-grid > div { display:flex; flex-direction:column; gap:6px; padding:12px; border:1px solid #e4ebf1; border-radius:10px; }
+.admin-dashboard-live .live-grid strong { color:#17324d; }

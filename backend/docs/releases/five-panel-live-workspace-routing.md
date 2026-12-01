@@ -1,0 +1,2 @@
+# Live project workspaces — batch 1
+Green baseline 56b5ca39373bf02e1b487e7ccd3597ae593b77ea. Connect Moon funding menu to the existing scoped project dossier, Aineh milestone/report/history menus to project follow-up and startup stage/report menus to owned project selection and existing lifecycle API. Replace outdated mandatory 100% wording with DEC-0008 shortfall rule. No new authority, evidence adapter, payment, public-site or production change. Deep legacy success routes remain unavailable. Full exact-head CI required.

@@ -1,0 +1,2 @@
+# Official account status in organization panel
+Baseline 81cb7b0b5abea05d969490cf061eb0001505809e. Scoped GET uses current organization.account.register authority in the same transaction as replay of the existing immutable history. Response exposes only organization ID, revision and recorded status; no protected bank reference, evidence, owner identity or live bank readiness. Cross-scope access denied. No new registration or verification authority, no production adapter or transfer. Exact-head CI required.
