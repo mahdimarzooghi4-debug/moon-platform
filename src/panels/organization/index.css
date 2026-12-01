@@ -1,0 +1,14 @@
+.moon-organization-shell{display:flex;gap:0;max-width:1440px;margin:0 auto;min-height:calc(100dvh - var(--moon-panel-top-gap, 24px));background:#f5f8fb;color:#17324d;font-family:Vazirmatn,sans-serif}
+.moon-organization-sidebar{display:flex;flex-direction:column;gap:16px;align-items:center;flex:0 0 224px;padding:20px 16px;background:#17324d;color:white;text-align:center;box-sizing:border-box}
+.moon-organization-brand{display:flex;align-items:center;justify-content:center;background:white;border-radius:12px;width:100%;height:56px}
+.moon-organization-brand img{width:118px;height:40px;object-fit:contain}
+.moon-organization-sidebar button{background:white;color:#17324d;border-radius:8px;padding:8px;width:100%;margin-top:12px}
+.moon-organization-main{padding:24px;min-width:0;flex:1;display:flex;flex-direction:column;gap:16px}
+.moon-organization-main h1{font-size:22px;font-weight:700}
+.moon-organization-main h2{font-weight:600}
+.moon-organization-main select,.moon-organization-main button{display:block;border:1px solid #dbe4ed;border-radius:8px;background:white;padding:8px;margin-top:8px;max-width:100%}
+.moon-organization-card{padding:16px;background:white;border:1px solid #e4ebf1;border-radius:12px;overflow-wrap:anywhere}
+.moon-organization-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:12px}
+@media(max-width:767px){.moon-organization-shell{flex-direction:column}.moon-organization-sidebar{flex-basis:auto}.moon-organization-main{padding:16px}}
+
+.moon-organization-sidebar nav{display:flex;flex-direction:column;width:100%;gap:4px;text-align:right}.moon-organization-sidebar nav a{padding:8px 10px;border-radius:8px;color:white;text-decoration:none}.moon-organization-sidebar nav a[aria-current=page]{background:#2094e3}.moon-organization-card a{display:inline-block;color:#1267a5;margin-top:8px}.moon-organization-card p{margin:8px 0}

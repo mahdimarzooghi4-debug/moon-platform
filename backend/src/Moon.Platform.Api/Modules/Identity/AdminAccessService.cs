@@ -56,10 +56,7 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
 {
     private static readonly HashSet<string> AllowedOrganizationTypes = new(StringComparer.Ordinal)
     {
-        "company",
-        "startup",
         "creative_house",
-        "fund_manager",
         "supervisor",
         "platform"
     };
@@ -159,6 +156,9 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return false;
         }
 
+        if (isActive && await dbContext.InternalUserRequests.AnyAsync(r => r.ActivationUserId == userId, cancellationToken))
+            return false;
+
         if (!isActive && string.Equals(user.ExternalSubject, actorSubject, StringComparison.Ordinal))
         {
             throw new InvalidOperationException("A system administrator cannot deactivate their own account.");
@@ -169,8 +169,18 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return true;
         }
 
+        // Reinstatement of a company/startup account must follow the still-undefined
+        // authorized replacement/revocation contract. Do not use generic activation.
+        if (isActive && await (from membership in dbContext.Memberships.AsNoTracking()
+                              join org in dbContext.Organizations.AsNoTracking() on membership.OrganizationId equals org.Id
+                              where membership.UserId == userId && (org.Type == "company" || org.Type == "startup")
+                              select membership.Id).AnyAsync(cancellationToken))
+            return false;
+
         var before = user.IsActive;
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         user.IsActive = isActive;
         await dbContext.SaveChangesAsync(cancellationToken);
         await auditWriter.AppendAsync(new AuditWriteRequest(
@@ -182,7 +192,7 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             BeforeJson: JsonSerializer.Serialize(new { isActive = before }),
             AfterJson: JsonSerializer.Serialize(new { isActive }),
             IpAddress: ipAddress), cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
@@ -230,7 +240,9 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             Status = "active"
         };
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         dbContext.Organizations.Add(organization);
         await dbContext.SaveChangesAsync(cancellationToken);
         await auditWriter.AppendAsync(new AuditWriteRequest(
@@ -242,7 +254,7 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             OrganizationId: organization.Id.ToString(),
             AfterJson: JsonSerializer.Serialize(new { organization.Name, organization.Type, organization.Status }),
             IpAddress: ipAddress), cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         return new AdminOrganization(
             organization.Id,
@@ -278,8 +290,14 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return true;
         }
 
+        if (PanelMembershipAdmission.IsSingleUserType(organization.Type)
+            && (status == "active" || organization.Status == "pending_activation"))
+            return false;
+
         var before = organization.Status;
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         organization.Status = status;
         await dbContext.SaveChangesAsync(cancellationToken);
         await auditWriter.AppendAsync(new AuditWriteRequest(
@@ -292,7 +310,7 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             BeforeJson: JsonSerializer.Serialize(new { status = before }),
             AfterJson: JsonSerializer.Serialize(new { status }),
             IpAddress: ipAddress), cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return true;
     }
 
@@ -300,7 +318,11 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
     {
         return await dbContext.Roles
             .AsNoTracking()
-            .Where(x => x.Id != SystemRoles.AuditorId && x.Code != SystemRoles.Auditor)
+            // Staged roles are not assignable through the legacy admin workflow.
+            .Where(x => x.Id != SystemRoles.AuditorId && x.Code != SystemRoles.Auditor
+                && x.Code != AccountRoleContract.CreativeHouseManager && x.Code != AccountRoleContract.CreativeHouseUser
+                && x.Code != AccountRoleContract.OrganizationManager && x.Code != AccountRoleContract.OrganizationUser
+                && x.Code != AccountRoleContract.MoonInternalUser)
             .OrderBy(x => x.Code)
             .Select(role => new AdminRole(
                 role.Id,
@@ -322,11 +344,15 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
         roleCode = roleCode.Trim();
         if (string.Equals(roleCode, SystemRoles.Auditor, StringComparison.OrdinalIgnoreCase))
             return null;
-        var userExists = await dbContext.Users.AnyAsync(x => x.Id == userId, cancellationToken);
-        var organizationExists = await dbContext.Organizations.AnyAsync(x => x.Id == organizationId && x.Status == "active", cancellationToken);
+        if (await dbContext.InternalUserRequests.AnyAsync(r => r.ActivationUserId == userId, cancellationToken))
+            return null;
+        var userExists = await dbContext.Users.AnyAsync(x => x.Id == userId && x.IsActive, cancellationToken);
+        var targetOrganization = await dbContext.Organizations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == organizationId && x.Status == "active", cancellationToken);
         var role = await dbContext.Roles.SingleOrDefaultAsync(x => x.Code == roleCode, cancellationToken);
 
-        if (!userExists || !organizationExists || role is null || role.Id == SystemRoles.AuditorId)
+        if (!userExists || targetOrganization is null || role is null
+            || !PanelMembershipAdmission.AllowsGenericGrant(targetOrganization.Type, role.Id, role.Code))
         {
             return null;
         }
@@ -352,7 +378,9 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             membership!.IsActive = true;
         }
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         await dbContext.SaveChangesAsync(cancellationToken);
         await auditWriter.AppendAsync(new AuditWriteRequest(
             actorSubject,
@@ -363,7 +391,7 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             OrganizationId: organizationId.ToString(),
             AfterJson: JsonSerializer.Serialize(new { userId, organizationId, roleCode, isActive = true }),
             IpAddress: ipAddress), cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
 
         var organization = await dbContext.Organizations.AsNoTracking().SingleAsync(x => x.Id == organizationId, cancellationToken);
         return new AdminMembership(
@@ -391,9 +419,16 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return false;
         }
 
-        if (isActive && (membership.RoleId == SystemRoles.AuditorId ||
-            await dbContext.Roles.AnyAsync(x => x.Id == membership.RoleId && x.Code == SystemRoles.Auditor, cancellationToken)))
-            return false;
+        if (isActive)
+        {
+            var organization = await dbContext.Organizations.AsNoTracking()
+                .SingleOrDefaultAsync(x => x.Id == membership.OrganizationId && x.Status == "active", cancellationToken);
+            var role = await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == membership.RoleId, cancellationToken);
+            var userActive = await dbContext.Users.AsNoTracking().AnyAsync(x => x.Id == membership.UserId && x.IsActive, cancellationToken);
+            if (organization is null || role is null || !userActive
+                || !PanelMembershipAdmission.AllowsGenericGrant(organization.Type, role.Id, role.Code))
+                return false;
+        }
 
         if (membership.IsActive == isActive)
         {
@@ -401,7 +436,9 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
         }
 
         var before = membership.IsActive;
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        await using var transaction = dbContext.Database.CurrentTransaction is null
+            ? await dbContext.Database.BeginTransactionAsync(cancellationToken)
+            : null;
         membership.IsActive = isActive;
         await dbContext.SaveChangesAsync(cancellationToken);
         await auditWriter.AppendAsync(new AuditWriteRequest(
@@ -414,7 +451,7 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             BeforeJson: JsonSerializer.Serialize(new { isActive = before }),
             AfterJson: JsonSerializer.Serialize(new { isActive }),
             IpAddress: ipAddress), cancellationToken);
-        await transaction.CommitAsync(cancellationToken);
+        if (transaction is not null) await transaction.CommitAsync(cancellationToken);
         return true;
     }
 

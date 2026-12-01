@@ -36,13 +36,6 @@ public sealed class AdminManagementService(MoonDbContext dbContext, IAuditWriter
     private DbSet<AdminHeroVideo> HeroVideos => dbContext.Set<AdminHeroVideo>();
     private DbSet<AdminTrustedCompany> TrustedCompanies => dbContext.Set<AdminTrustedCompany>();
 
-    private static readonly AdminManagedProject[] ProjectSeed =
-    [
-        new() { Id = "1", Name = "سلامت خانواده", Province = "سیستان و بلوچستان", Track = "سلامت و خدمات اجتماعی", FundingPercent = 51, FundingTarget = "۳۵۰ میلیون تومان", Status = "فعال", Stage = "در حال تأمین" },
-        new() { Id = "2", Name = "مهارت برای نوجوانان", Province = "اصفهان", Track = "آموزش و مهارت", FundingPercent = 74, FundingTarget = "۴۰۰ میلیون تومان", Status = "فعال", Stage = "در حال تأمین" },
-        new() { Id = "3", Name = "اشتغال زنان روستایی", Province = "گلستان", Track = "اشتغال و معیشت", FundingPercent = 58, FundingTarget = "۴۰۰ میلیون تومان", Status = "در انتظار گزارش", Stage = "در حال اجرا" }
-    ];
-
     private static readonly string[] SampleNewsIds = ["news-impact-1404", "news-startups", "news-funding"];
 
     public async Task<IReadOnlyList<AdminOrganizationProfileView>> ListOrganizationProfilesAsync(CancellationToken cancellationToken = default) =>
@@ -85,38 +78,17 @@ public sealed class AdminManagementService(MoonDbContext dbContext, IAuditWriter
 
     public async Task<IReadOnlyList<AdminManagedProjectView>> ListProjectsAsync(CancellationToken cancellationToken = default)
     {
-        await EnsureProjectSeedAsync(cancellationToken);
         return await ManagedProjects.AsNoTracking().OrderBy(x => x.Id).Select(x => ToView(x)).ToListAsync(cancellationToken);
     }
 
     public async Task<AdminManagedProjectView?> GetProjectAsync(string id, CancellationToken cancellationToken = default)
     {
-        await EnsureProjectSeedAsync(cancellationToken);
         var item = await ManagedProjects.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
         return item is null ? null : ToView(item);
     }
 
-    public async Task<AdminManagedProjectView?> SaveProjectAsync(string id, SaveAdminManagedProjectRequest request, string actorSubject, string correlationId, string? ipAddress, CancellationToken cancellationToken = default)
-    {
-        await EnsureProjectSeedAsync(cancellationToken);
-        var item = await ManagedProjects.SingleOrDefaultAsync(x => x.Id == id, cancellationToken);
-        if (item is null) return null;
-        var before = JsonSerializer.Serialize(ToView(item));
-
-        item.Name = Required(request.Name, 200, nameof(request.Name));
-        item.Province = Limit(request.Province, 120);
-        item.Track = Limit(request.Track, 200);
-        item.FundingPercent = Math.Clamp(request.FundingPercent, 0, 100);
-        item.FundingTarget = Limit(request.FundingTarget, 120);
-        item.Status = ValidateProjectStatus(request.Status);
-        item.Stage = Limit(request.Stage, 120);
-        item.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        await dbContext.SaveChangesAsync(cancellationToken);
-
-        var view = ToView(item);
-        await AuditAsync("admin.project.update", "admin_project", id, actorSubject, correlationId, ipAddress, before, JsonSerializer.Serialize(view), null, id, cancellationToken);
-        return view;
-    }
+    public Task<AdminManagedProjectView?> SaveProjectAsync(string id, SaveAdminManagedProjectRequest request, string actorSubject, string correlationId, string? ipAddress, CancellationToken cancellationToken = default)
+        => Task.FromException<AdminManagedProjectView?>(new UnauthorizedAccessException("Legacy administrative project mutation is retired."));
 
     public async Task<IReadOnlyList<AdminNewsArticleView>> ListNewsAsync(bool publishedOnly, CancellationToken cancellationToken = default)
     {
@@ -278,17 +250,6 @@ public sealed class AdminManagementService(MoonDbContext dbContext, IAuditWriter
         return true;
     }
 
-    private async Task EnsureProjectSeedAsync(CancellationToken cancellationToken)
-    {
-        if (await ManagedProjects.AnyAsync(cancellationToken)) return;
-        ManagedProjects.AddRange(ProjectSeed.Select(x => new AdminManagedProject
-        {
-            Id = x.Id, Name = x.Name, Province = x.Province, Track = x.Track, FundingPercent = x.FundingPercent,
-            FundingTarget = x.FundingTarget, Status = x.Status, Stage = x.Stage, UpdatedAtUtc = DateTimeOffset.UtcNow
-        }));
-        await dbContext.SaveChangesAsync(cancellationToken);
-    }
-
     private Task AuditAsync(string action, string subjectType, string subjectId, string actor, string correlationId, string? ip, string? before, string? after, string? organizationId, string? projectId, CancellationToken cancellationToken) =>
         auditWriter.AppendAsync(new AuditWriteRequest(actor, action, subjectType, subjectId, correlationId, organizationId, projectId, before, after, ip), cancellationToken);
 
@@ -304,10 +265,6 @@ public sealed class AdminManagementService(MoonDbContext dbContext, IAuditWriter
         var normalized = value?.Trim() ?? string.Empty;
         return normalized.Length <= maxLength ? normalized : normalized[..maxLength];
     }
-
-    private static string ValidateProjectStatus(string status) => status is "فعال" or "متوقف" or "در انتظار گزارش"
-        ? status
-        : throw new ArgumentException("Invalid admin project status.");
 
     private static AdminOrganizationProfileView ToView(AdminOrganizationProfile x) => new(x.OrganizationId, x.Name, x.Manager, x.Mobile, x.ActivityArea, x.UpdatedAtUtc);
     private static AdminManagedProjectView ToView(AdminManagedProject x) => new(x.Id, x.Name, x.Province, x.Track, x.FundingPercent, x.FundingTarget, x.Status, x.Stage, x.UpdatedAtUtc);
