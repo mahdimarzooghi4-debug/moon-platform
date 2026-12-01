@@ -1,5 +1,6 @@
 """Internal-user lifecycle against the disposable Moon API, PostgreSQL, and Keycloak."""
 import json
+from pathlib import Path
 import subprocess
 import urllib.error
 import urllib.parse
@@ -129,3 +130,14 @@ def run(browser, login, fixture_users):
         assert scope == ([(org, internal_role)] if org else [])
         call(endpoint + "/" + query, internal, expected=403)
         print(f"Real internal user lifecycle passed: {panel}", flush=True)
+
+    inventory_sql = Path(__file__).resolve().parents[4] / "deploy/production/identity-migration-preview.sql"
+    report = json.loads(sql(inventory_sql.read_text()))
+    assert report["activeCreativeHouseContexts"] == 1
+    for role in ("creative_house_manager", "organization_manager"):
+        assert report["roles"][role] == {
+            "activeMemberships": 1, "membershipsOnMultiScopeAccounts": 0, "matchingLatestAcceptance": 1
+        }
+    for role in ("creative_house_user", "organization_user"):
+        assert report["roles"][role]["matchingLatestAcceptance"] == 0
+    print("Read-only PostgreSQL identity migration inventory passed.", flush=True)
