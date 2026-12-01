@@ -362,6 +362,7 @@ try {
         accessToken: "fixture-token", expiresAt: Date.now() + 600000, roles: [role],
       })), role);
       const api = "/api/v1/panel-access/" + panel + "/internal-user-requests";
+      let cancelledFixture=false;
       await page.route("**/*", route => {
         const url = new URL(route.request().url());
         if (url.origin !== base) return route.abort();
@@ -385,7 +386,8 @@ try {
           if (route.request().method() === "GET") {
             if(panel==="aineh"&&url.pathname===api+"/workspace")return route.fulfill({json:{items:[
               ...(state?[{id:unifiedId,mobile,state,userId:workerId,firstName:"نام",lastName:"خانوادگی",initialOperations:["project.stop"],canDeactivate:true}]:[]),
-              {id:legacyId,mobile:"09123456788",state:legacyState,userId:legacyId,displayName:"کاربر قدیمی",canDeactivate:legacyState==="active"}
+              {id:legacyId,mobile:"09123456788",state:legacyState,userId:legacyId,displayName:"کاربر قدیمی",canDeactivate:legacyState==="active"},
+              {id:"00000000-0000-4000-8000-000000000987",mobile:"09123456787",state:cancelledFixture?"cancelled":"creation_unconfirmed",firstName:"ثبت",lastName:"ناقص",canCancel:!cancelledFixture}
             ],hasNextPage:false,operations}});
             return route.fulfill({ json: { items: state ? [{ id, mobile, state }] : [], hasNextPage: false } });
           }
@@ -398,6 +400,10 @@ try {
               assert.deepEqual(body.operations,["project.stop"]);assert.match(body.commandId,/^[0-9a-f-]{36}$/);
               unifiedId=body.commandId;state="active";
               return route.fulfill({json:{id:unifiedId,mobile,state,userId:workerId,firstName:body.firstName,lastName:body.lastName}});
+            }
+            if(end==="/00000000-0000-4000-8000-000000000987/cancel"){
+              assert.match(route.request().postDataJSON().commandId,/^[0-9a-f-]{36}$/);
+              cancelledFixture=true;return route.fulfill({json:{code:"applied",id:"00000000-0000-4000-8000-000000000987",state:"cancelled"}});
             }
             const match=end.match(/^\/users\/([^/]+)\/deactivate$/);
             assert.ok(match);assert.equal(match[1],legacyId);
@@ -429,6 +435,10 @@ try {
       const users = page.getByRole("region", { name: "کاربران داخلی", exact: true });
       if(panel==="aineh"){
         await page.getByText("مدیر آزمایشی",{exact:true}).waitFor({state:"visible"});
+        const primary=users.getByRole("button",{name:"افزودن کاربر",exact:true});
+        await primary.waitFor({state:"visible"});
+        assert.equal(await primary.evaluate(el=>getComputedStyle(el).color),"rgb(255, 255, 255)");
+        assert.match(await primary.evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
         await users.getByLabel("نام",{exact:true}).fill("نام");
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
         await users.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
@@ -451,11 +461,17 @@ try {
         assert.equal(recordedGrant,false);
         assert.equal(revision,2);
         const legacyRow=users.getByRole("row").filter({hasText:"کاربر قدیمی"});
-        await legacyRow.getByRole("button",{name:"غیرفعال‌سازی دسترسی آینه"}).click();
+        await legacyRow.getByRole("button",{name:"حذف دسترسی از آینه"}).click();
         await legacyRow.getByRole("button",{name:"تأیید غیرفعال‌سازی"}).click();
         await legacyRow.getByText("غیرفعال",{exact:true}).waitFor({state:"visible"});
         assert.equal(legacyState,"inactive");
         assert.deepEqual(posts,["/unified","/users/"+legacyId+"/deactivate"]);
+        const incomplete=users.getByRole("row").filter({hasText:"ثبت ناقص"});
+        await incomplete.getByRole("button",{name:"لغو ثبت کاربر",exact:true}).click();
+        await incomplete.getByRole("button",{name:"تأیید لغو ثبت",exact:true}).click();
+        await incomplete.getByText("ثبت لغوشده",{exact:true}).waitFor({state:"visible"});
+        assert.equal(await incomplete.getByRole("button").count(),0);
+        assert.deepEqual(posts,["/unified","/users/"+legacyId+"/deactivate","/00000000-0000-4000-8000-000000000987/cancel"]);
         denied=true;await page.reload({waitUntil:"domcontentloaded"});
         await users.getByRole("alert").waitFor({state:"visible"});
         assert.equal(await users.getByRole("button",{name:"افزودن کاربر",exact:true}).count(),0);

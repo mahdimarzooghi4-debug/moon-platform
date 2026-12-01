@@ -1538,6 +1538,7 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<Guid?>("ActivationUserId").HasColumnType("uuid");
                     b.Property<Guid?>("ApprovalCommandId").HasColumnType("uuid");
                     b.Property<Guid?>("ApprovalAcceptanceEventId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("CancelledAtUtc").HasColumnType("timestamp with time zone");
                     b.Property<string>("FirstName").HasMaxLength(99).HasColumnType("character varying(99)");
                     b.Property<string>("LastName").HasMaxLength(99).HasColumnType("character varying(99)");
                     b.Property<string>("InitialOperationsJson").HasColumnType("text");

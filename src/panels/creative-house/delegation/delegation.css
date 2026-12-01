@@ -53,3 +53,11 @@
 
 .aineh-user-row-actions{display:flex;flex-wrap:wrap;gap:6px;align-items:center}
 .aineh-user-row-actions button:last-child{border-color:#d6a5a5;color:#963838}
+
+/* Primary create button: override shared review-card button styles. */
+#app .aineh-workspace .aineh-delegation-card button.aineh-user-submit{background:linear-gradient(135deg,#1267bf,#086bce);border-color:#1267bf;color:#fff;box-shadow:0 3px 8px #1267bf28}
+#app .aineh-workspace .aineh-delegation-card button.aineh-user-submit:hover:not(:disabled){background:#0d5185;border-color:#0d5185;color:#fff}
+#app .aineh-workspace .aineh-delegation-card button.aineh-user-submit:focus-visible{outline:2px solid #1267bf;outline-offset:3px}
+#app .aineh-workspace .aineh-delegation-card button.aineh-user-submit:disabled{opacity:.55;cursor:not-allowed}
+.aineh-request-note{display:block;color:#536a84;font-size:12px;line-height:1.8}
+#app .aineh-delegation-card .aineh-danger-action{border-color:#d6a5a5;color:#963838}

@@ -13,8 +13,8 @@ const labels:Record<string,string>={
 const states:Record<string,string>={active:"فعال",inactive:"غیرفعال",membership_unavailable:"عضویت نیازمند بررسی",defined:"ثبت قدیمی ناقص",
  approved_pending_provisioning:"در انتظار ساخت حساب",creation_unconfirmed:"نیازمند بررسی نتیجه ساخت حساب",
  disabled_account_pending_verification:"در انتظار بررسی حساب",disabled_account_verified:"در انتظار فعال‌سازی",
- activation_pending:"فعال‌سازی تکمیل نشده"};
-type Row={id:string;mobile:string|null;state:string;firstName?:string|null;lastName?:string|null;userId?:string|null;displayName?:string|null;initialOperations?:string[]|null;canDeactivate?:boolean};
+ activation_pending:"فعال‌سازی تکمیل نشده",cancelled:"ثبت لغوشده"};
+type Row={id:string;mobile:string|null;state:string;firstName?:string|null;lastName?:string|null;userId?:string|null;displayName?:string|null;initialOperations?:string[]|null;canDeactivate?:boolean;canCancel?:boolean};
 type Page={items:Row[];hasNextPage:boolean;operations:string[]};
 type Input={commandId:string;mobile:string;firstName:string;lastName:string;operations:string[]};
 type Permission={userId:string;operation:string;revision:number;recordedGrant:boolean};
@@ -40,6 +40,8 @@ export function UnifiedAinehUsers(){
  const [permissionError,setPermissionError]=useState("");
  const [confirming,setConfirming]=useState<string>();
  const deactivationCommands=useRef(new Map<string,string>());
+ const cancellationCommands=useRef(new Map<string,string>());
+ const [cancelConfirm,setCancelConfirm]=useState<string>();
  const lock=useRef(false),retry=useRef<{fingerprint:string;input:Input}|undefined>(undefined);
  useEffect(()=>{const c=new AbortController();setScope(undefined);setLoadError("");
   void (async()=>{const session=await getValidSession();if(!session)throw new ApiError(401);
@@ -98,6 +100,17 @@ export function UnifiedAinehUsers(){
    setNotice("دسترسی این کاربر به آینه غیرفعال شد؛ حساب مرکزی حذف نشده است.");
   });
  }
+ function cancel(row:Row){
+  if(row.canCancel!==true||row.state==="cancelled"||!scope)return;
+  const commandId=cancellationCommands.current.get(row.id)??crypto.randomUUID();
+  cancellationCommands.current.set(row.id,commandId);
+  void perform(async()=>{
+   const result=await request<{code:string;id:string;state:string}>(prefix+"/"+encodeURIComponent(row.id)+"/cancel?"+new URLSearchParams({organizationId:scope}),undefined,{commandId});
+   if(result.id!==row.id||result.state!=="cancelled"||!["applied","already_applied"].includes(result.code))throw Error("cancellation");
+   cancellationCommands.current.delete(row.id);setCancelConfirm(undefined);
+   setNotice("ثبت کاربر لغو شد؛ سابقه و رزرو شماره برای جلوگیری از حساب تکراری محفوظ است.");
+  });
+ }
  function toggle(p:Permission){if(!editRow||p.userId!==editRow.userId)return;
   void perform(async()=>{await request(delegation,undefined,{targetUserId:p.userId,operation:p.operation,grant:!p.recordedGrant,expectedRevision:p.revision,commandId:crypto.randomUUID()});
    setNotice("اختیار به‌روزرسانی شد.");});
@@ -118,14 +131,18 @@ export function UnifiedAinehUsers(){
    </form>
    <div className="aineh-users-heading"><h2>فهرست کاربران</h2><button type="button" disabled={busy} onClick={()=>setRefresh(x=>x+1)}>به‌روزرسانی</button></div>
    {!data.items.length?<p>هنوز کاربری تعریف نشده است.</p>:<div className="aineh-users-table"><table><thead><tr><th>نام و نام خانوادگی</th><th>شماره موبایل</th><th>وضعیت</th><th>مدیریت</th></tr></thead><tbody>
-    {data.items.map(row=><tr key={row.id}><td>{row.firstName&&row.lastName?row.firstName+" "+row.lastName:row.displayName||"ثبت نشده"}</td><td><bdi dir="ltr">{row.mobile?toPersianLoginDigits(row.mobile):"—"}</bdi></td><td>{states[row.state]??"نامشخص"}</td><td>
+    {data.items.map(row=><tr key={row.id}><td>{row.firstName&&row.lastName?row.firstName+" "+row.lastName:row.displayName||"ثبت نشده"}</td><td><bdi dir="ltr">{row.mobile?toPersianLoginDigits(row.mobile):"—"}</bdi></td><td>{states[row.state]??"نامشخص"}{row.state==="creation_unconfirmed"&&<small className="aineh-request-note">نتیجه ساخت حساب هنوز تأیید نشده است؛ ثبت مجدد انجام ندهید.</small>}</td><td>
      {row.state==="active"&&row.userId?<div className="aineh-user-row-actions">
        <button type="button" disabled={busy} onClick={()=>setEditing(editing===row.userId?undefined:row.userId!)}>ویرایش اختیارات</button>
        {row.canDeactivate===true&&(confirming===row.userId?
         <><button type="button" disabled={busy} onClick={()=>deactivate(row)}>تأیید غیرفعال‌سازی</button>
          <button type="button" disabled={busy} onClick={()=>setConfirming(undefined)}>انصراف</button></>:
-        <button type="button" disabled={busy} onClick={()=>setConfirming(row.userId!)}>غیرفعال‌سازی دسترسی آینه</button>)}
-      </div>:canResume(row)?<button type="button" disabled={busy} onClick={()=>resume(row)}>تکمیل فعال‌سازی</button>:null}
+        <button type="button" disabled={busy} onClick={()=>setConfirming(row.userId!)}>حذف دسترسی از آینه</button>)}
+      </div>:<div className="aineh-user-row-actions">
+       {canResume(row)&&<button type="button" disabled={busy} onClick={()=>resume(row)}>تکمیل فعال‌سازی</button>}
+       {row.canCancel===true&&(cancelConfirm===row.id?<><small className="aineh-request-note">فقط ثبت آینه لغو می‌شود؛ حساب مرکزی و شماره محفوظ می‌ماند.</small><button type="button" className="aineh-danger-action" disabled={busy} onClick={()=>cancel(row)}>تأیید لغو ثبت</button><button type="button" disabled={busy} onClick={()=>setCancelConfirm(undefined)}>انصراف</button></>:<button type="button" className="aineh-danger-action" disabled={busy} onClick={()=>setCancelConfirm(row.id)}>لغو ثبت کاربر</button>)}
+       {row.state==="activation_pending"&&<small className="aineh-request-note">لغو نیازمند بررسی فعال‌سازی حساب مرکزی است.</small>}
+      </div>}
     </td></tr>)}</tbody></table></div>}
    {editRow&&<div className="aineh-user-editor"><div className="aineh-users-heading"><h3>اختیارات {editRow.firstName&&editRow.lastName?editRow.firstName+" "+editRow.lastName:editRow.displayName||"کاربر"}</h3><button type="button" onClick={()=>setEditing(undefined)} disabled={busy}>بستن</button></div>
     {permissionError?<p role="alert">{permissionError}</p>:!permissions?<p role="status">در حال دریافت اختیارات…</p>:<div className="aineh-user-checks">{permissions.map(p=><label key={p.operation}><input type="checkbox" checked={p.recordedGrant} disabled={busy} onChange={()=>toggle(p)}/>{labels[p.operation]}</label>)}</div>}

@@ -28,6 +28,7 @@ public sealed class InternalUserRequest
 
     public Guid? ActivationUserId { get; internal set; }
     public DateTimeOffset? ActivatedAtUtc { get; internal set; }
+    public DateTimeOffset? CancelledAtUtc { get; internal set; }
 
     internal void Approve(Guid commandId, string subject, DateTimeOffset now)
     {
@@ -41,8 +42,9 @@ public sealed record DefineInternalUser(Guid CommandId, string? Mobile);
 public sealed record DefineUnifiedAinehUser(Guid CommandId,string? Mobile,string? FirstName,string? LastName,string[]? Operations);
 public sealed record ApproveInternalUser(Guid CommandId);
 public sealed record DeactivateAinehUser(Guid CommandId);
+public sealed record CancelAinehUserRequest(Guid CommandId);
 public sealed record AinehManagedUser(string Id,Guid? UserId,string? FirstName,string? LastName,
-    string? DisplayName,string? Mobile,string State,bool CanDeactivate,string[]? InitialOperations);
+    string? DisplayName,string? Mobile,string State,bool CanDeactivate,string[]? InitialOperations,bool CanCancel=false);
 public sealed record AinehManagedUserPage(IReadOnlyList<AinehManagedUser> Items,bool HasNextPage,IReadOnlyList<string> Operations);
 public sealed record InternalUserRequestView(Guid Id, string Mobile, string State,
     DateTimeOffset DefinedAtUtc, DateTimeOffset? ApprovedAtUtc,
@@ -68,6 +70,7 @@ public static class InternalUserRequestEndpoints
         group.MapGet("/", ListAsync);
         group.MapGet("/workspace", AinehWorkspaceAsync);
         group.MapPost("/users/{userId:guid}/deactivate", DeactivateAinehUserAsync);
+        group.MapPost("/{id:guid}/cancel", CancelAinehRequestAsync);
         group.MapPost("/", DefineAsync);
         group.MapPost("/unified",
             (string panel,Guid? organizationId,DefineUnifiedAinehUser input,ClaimsPrincipal caller,HttpContext http,
@@ -119,6 +122,7 @@ public static class InternalUserRequestEndpoints
 
     private static string State(InternalUserRequest row)
     {
+        if (row.CancelledAtUtc is not null) return "cancelled";
         if (row.ActivatedAtUtc is not null) return "active";
         if (row.ActivationUserId is not null) return "activation_pending";
         if (row.ApprovalCommandId is null) return "defined";
@@ -126,6 +130,9 @@ public static class InternalUserRequestEndpoints
         if (row.KeycloakSubject is null) return "creation_unconfirmed";
         return row.DisabledAccountVerifiedAtUtc is null ? "disabled_account_pending_verification" : "disabled_account_verified";
     }
+
+    private static bool CanCancel(InternalUserRequest row)=>row.Panel=="aineh"&&HasUnifiedMetadata(row)&&
+        row.CancelledAtUtc is null&&row.ActivationUserId is null&&row.ActivatedAtUtc is null;
 
     public static async Task<IResult> ListAsync(string panel, Guid? organizationId, int? page,
         ClaimsPrincipal caller, HttpContext http, MoonDbContext db, CancellationToken ct)
@@ -224,7 +231,7 @@ public static class InternalUserRequestEndpoints
                     if(HasUnifiedMetadata(row)&&row.DefinedBy==actor&&row.ApprovedBy==actor)
                         initial=await UnifiedOperationsAsync(row,actor,db,ct);
                     items.Add(new(row.Id.ToString("D"),null,row.FirstName,row.LastName,null,row.Mobile,
-                        State(row),false,initial));
+                        State(row),false,initial,CanCancel(row)));
                     continue;
                 }
                 var userId=row.ActivationUserId;
@@ -245,6 +252,49 @@ public static class InternalUserRequestEndpoints
                 legacy.Active?"active":"inactive",legacy.Active,null));
         }
         return Results.Ok(new AinehManagedUserPage(items,keys.Count>pageSize,UnifiedAinehOperations));
+    }
+
+    // Terminal local cancellation, not a provider delete. A creation ACK may be
+    // missing or in flight; keep its reservation/lineage and never activate it.
+    public static async Task<IResult> CancelAinehRequestAsync(string panel,Guid? organizationId,Guid id,
+        CancelAinehUserRequest input,ClaimsPrincipal caller,HttpContext http,MoonDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="no-store";
+        if(panel!="aineh"||organizationId is not Guid org||org==Guid.Empty||id==Guid.Empty||input.CommandId==Guid.Empty)
+            return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await ManagerAsync(panel,org,caller,db,ct) is not string actor)return Results.Forbid();
+        await LockWritesAsync(db,ct);
+        if(await CurrentAcceptance(db,org,actor,ct) is not Guid acceptance)return Results.Forbid();
+        var correlation=input.CommandId.ToString("D");
+        var commandLock="moon.aineh-user-deactivation:"+correlation;
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT pg_advisory_xact_lock(hashtextextended({commandLock},0))",ct);
+        var row=await InScope(db,panel,org).SingleOrDefaultAsync(r=>r.Id==id,ct);
+        if(row is null)return Results.NotFound();
+        var prior=await db.AuditEvents.AsNoTracking().Where(e=>e.CorrelationId==correlation).ToListAsync(ct);
+        if(prior.Count>0)
+        {
+            if(prior.Count!=1||prior[0].Action!="identity.internal_user_request.cancelled"||
+               prior[0].SubjectType!="internal_user_request"||prior[0].SubjectId!=id.ToString("D")||
+               prior[0].OrganizationId!=org.ToString()||row.CancelledAtUtc is null)
+                return Results.Conflict(new{code="cancellation_command_reused"});
+            await tx.CommitAsync(ct);
+            return Results.Ok(new{code="already_applied",id,state="cancelled"});
+        }
+        // Once activation is prepared, the provider might already be enabled.
+        // That distinct state requires reconciliation, not a local cancellation.
+        if(!CanCancel(row))return Results.Conflict(new{code="cancellation_not_allowed"});
+        var before=State(row);
+        row.CancelledAtUtc=DateTimeOffset.UtcNow;
+        await db.SaveChangesAsync(ct);
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor,"identity.internal_user_request.cancelled",
+            "internal_user_request",id.ToString("D"),correlation,OrganizationId:org.ToString(),
+            BeforeJson:JsonSerializer.Serialize(new{state=before}),
+            AfterJson:JsonSerializer.Serialize(new{state="cancelled",acceptanceEventId=acceptance,providerAccountUnchanged=true,mobileReservationRetained=true}),
+            IpAddress:http.Connection.RemoteIpAddress?.ToString()),ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new{code="applied",id,state="cancelled"});
     }
 
     public static async Task<IResult> DeactivateAinehUserAsync(string panel,Guid? organizationId,Guid userId,
@@ -349,7 +399,7 @@ public static class InternalUserRequestEndpoints
         var existing = await db.InternalUserRequests.AsNoTracking().SingleOrDefaultAsync(r => r.Id == input.CommandId, ct);
         if (existing is not null)
         {
-            if (existing.Panel != panel || existing.OrganizationId != organizationId ||
+            if (existing.CancelledAtUtc is not null || existing.Panel != panel || existing.OrganizationId != organizationId ||
                 existing.DefinedBy != subject || existing.Mobile != mobile) return Results.Conflict();
             return Results.Ok(View(existing));
         }
@@ -404,6 +454,7 @@ public static class InternalUserRequestEndpoints
     }
     private static async Task<string[]?> UnifiedOperationsAsync(InternalUserRequest row,string actor,MoonDbContext db,CancellationToken ct)
     {
+        if(row.CancelledAtUtc is not null)return null;
         if(!HasUnifiedMetadata(row))return [];
         if(row.Panel!="aineh"||row.OrganizationId is not Guid org||
             row.FirstName is null||row.LastName is null||Name(row.FirstName)!=row.FirstName||Name(row.LastName)!=row.LastName||
@@ -432,7 +483,7 @@ public static class InternalUserRequestEndpoints
         var existing=await db.InternalUserRequests.AsNoTracking().SingleOrDefaultAsync(r=>r.Id==input.CommandId,ct);
         if(existing is not null)
         {
-            if(existing.Panel!=panel||existing.OrganizationId!=org||existing.DefinedBy!=actor||
+            if(existing.CancelledAtUtc is not null||existing.Panel!=panel||existing.OrganizationId!=org||existing.DefinedBy!=actor||
                 existing.ApprovedBy!=actor||existing.ApprovalAcceptanceEventId!=acceptance||
                 existing.Mobile!=mobile||existing.FirstName!=first||existing.LastName!=last||
                 existing.InitialOperationsJson!=operations||existing.ApprovalCommandId!=input.CommandId)return Results.Conflict();
@@ -477,6 +528,7 @@ public static class InternalUserRequestEndpoints
         await LockWritesAsync(db, ct);
         var row = await InScope(db, panel, organizationId).SingleOrDefaultAsync(r => r.Id == id, ct);
         if (row is null) return Results.NotFound();
+        if (row.CancelledAtUtc is not null) return Results.Conflict();
         if (row.ApprovalCommandId is not null)
             return row.ApprovalCommandId == input.CommandId && row.ApprovedBy == subject
                 ? Results.Ok(View(row)) : Results.Conflict();

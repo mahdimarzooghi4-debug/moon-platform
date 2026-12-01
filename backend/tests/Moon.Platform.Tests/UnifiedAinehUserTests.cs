@@ -18,13 +18,13 @@ public sealed class UnifiedAinehUserTests:IAsyncLifetime
     {
         public Guid Subject {get;}=Guid.NewGuid();
         public int Creations,Activations;
-        public bool FailActivation;
+        public bool FailActivation,UnconfirmedCreation;
         public Task<Guid?> CreateDisabledInternalUserAsync(string mobile,CancellationToken ct)=>throw new InvalidOperationException();
         public Task<bool> IsDisabledInternalUserAsync(Guid subject,string mobile,CancellationToken ct)=>throw new InvalidOperationException();
         public Task<Guid?> CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,CancellationToken ct)
         {
             Assert.Equal("09120000123",mobile);Assert.Equal("نام",firstName);Assert.Equal("خانوادگی",lastName);
-            Creations++;return Task.FromResult<Guid?>(Subject);
+            Creations++;return Task.FromResult<Guid?>(UnconfirmedCreation?null:Subject);
         }
         public Task<bool> IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,CancellationToken ct)
             =>Task.FromResult(subject==Subject&&mobile=="09120000123"&&firstName=="نام"&&lastName=="خانوادگی");
@@ -56,6 +56,12 @@ public sealed class UnifiedAinehUserTests:IAsyncLifetime
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Submit(cmd,Caller(manager.ExternalSubject,AccountRoleContract.CreativeHouseUser)));
         Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Submit(cmd,actor)).StatusCode);
         var row=await db.InternalUserRequests.AsNoTracking().SingleAsync();
+        await using(var cancelDb=Db())
+        {
+            var deniedCancel=await InternalUserRequestEndpoints.CancelAinehRequestAsync("aineh",house.Id,cmd.CommandId,
+                new(Guid.NewGuid()),actor,new DefaultHttpContext(),cancelDb,default);
+            Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(deniedCancel).StatusCode);
+        }
         Assert.Equal(cmd.CommandId,row.ApprovalCommandId);
         Assert.NotNull(row.ApprovalAcceptanceEventId);
         Assert.Equal(1,provider.Creations);
@@ -79,5 +85,57 @@ public sealed class UnifiedAinehUserTests:IAsyncLifetime
         Assert.True(await service.AuthorizeAinehAsync(worker,"project.stop"));
         Assert.False(await service.AuthorizeAinehAsync(worker,"project.approve_assign"));
         Assert.False(await service.AuthorizeAinehPrincipalAsync(worker));
+    }
+
+    [Fact]
+    public async Task UnknownCreationCanBeCancelledButNeverRecreatedOrActivated()
+    {
+        await using var db=Db();
+        var house=new Organization{Name="Aineh",Type="creative_house",Status="active"};
+        var other=new Organization{Name="Other",Type="emdad",Status="active"};
+        var manager=new AppUser{ExternalSubject="cancel-manager"};
+        db.Organizations.AddRange(house,other);db.Users.Add(manager);
+        db.Memberships.Add(new Membership{UserId=manager.Id,OrganizationId=house.Id,RoleId=SystemRoles.CreativeHouseManagerId});
+        await db.SaveChangesAsync();
+        await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,manager);
+        var actor=Caller(manager.ExternalSubject,AccountRoleContract.CreativeHouseManager);
+        var command=new DefineUnifiedAinehUser(Guid.NewGuid(),"09120000123","نام","خانوادگی",["project.stop"]);
+        var provider=new Provider{UnconfirmedCreation=true};
+        async Task<IResult> Submit(DefineUnifiedAinehUser input)
+        {
+            await using var writer=Db();
+            return await InternalUserRequestEndpoints.CreateUnifiedAsync("aineh",house.Id,input,actor,new DefaultHttpContext(),writer,provider,default);
+        }
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Submit(command)).StatusCode);
+        var cancellation=new CancelAinehUserRequest(Guid.NewGuid());
+        async Task<IResult> Cancel(Guid id,Guid org,ClaimsPrincipal caller)
+        {
+            await using var writer=Db();
+            return await InternalUserRequestEndpoints.CancelAinehRequestAsync("aineh",org,id,cancellation,caller,new DefaultHttpContext(),writer,default);
+        }
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await Cancel(command.CommandId,house.Id,Caller(manager.ExternalSubject,AccountRoleContract.CreativeHouseUser)));
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Cancel(command.CommandId,other.Id,actor));
+        Assert.Equal(404,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Cancel(Guid.NewGuid(),house.Id,actor)).StatusCode);
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Cancel(command.CommandId,house.Id,actor)).StatusCode);
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Cancel(command.CommandId,house.Id,actor)).StatusCode);
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Submit(command)).StatusCode);
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Submit(command with{CommandId=Guid.NewGuid()})).StatusCode);
+        await using(var writer=Db())
+        {
+            Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                await InternalUserRequestEndpoints.ProvisionDisabledAsync("aineh",house.Id,command.CommandId,actor,new DefaultHttpContext(),writer,provider,default)).StatusCode);
+        }
+        await using(var writer=Db())
+        {
+            Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                await InternalUserRequestEndpoints.ActivateAsync("aineh",house.Id,command.CommandId,actor,new DefaultHttpContext(),writer,provider,default)).StatusCode);
+        }
+        var row=await db.InternalUserRequests.AsNoTracking().SingleAsync();
+        Assert.NotNull(row.CancelledAtUtc);Assert.Null(row.ActivationUserId);
+        Assert.Equal(1,provider.Creations);Assert.Equal(0,provider.Activations);
+        Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action=="identity.internal_user_request.cancelled"));
+        Assert.False(await db.DelegatedCapabilityEvents.AnyAsync());
+        Assert.Equal(1,await db.Users.CountAsync());
     }
 }
