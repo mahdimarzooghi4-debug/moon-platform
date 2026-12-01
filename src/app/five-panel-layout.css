@@ -1,0 +1,40 @@
+/* Five authenticated panel types only. The public/auth routes are unchanged.
+   One gap at the app boundary avoids cumulative spacing on nested pages. */
+#app:has(:is(.admin-panel-shell, .company-panel-shell, .startup-panel-page,
+             .creative-house-dashboard, .moon-organization-shell)) {
+  --moon-panel-top-gap: 24px;
+  box-sizing: border-box;
+  padding-block-start: var(--moon-panel-top-gap);
+}
+
+@media (max-width: 767px) {
+  #app:has(:is(.admin-panel-shell, .company-panel-shell, .startup-panel-page,
+               .creative-house-dashboard, .moon-organization-shell)) {
+    --moon-panel-top-gap: 16px;
+  }
+}
+
+/* Keep the existing brand boxes and assets; correct alignment only. */
+#app :is(.admin-sidebar .admin-brand, .company-sidebar .company-brand,
+         .startup-sidebar .startup-brand, .moon-organization-sidebar .moon-organization-brand,
+         .creative-house-dashboard > [data-name="colored-sidebar"] [data-name="brand-logo"]) {
+  display: flex;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+#app :is(.admin-sidebar .admin-brand, .company-sidebar .company-brand,
+         .startup-sidebar .startup-brand, .moon-organization-sidebar .moon-organization-brand,
+         .creative-house-dashboard > [data-name="colored-sidebar"] [data-name="brand-logo"]) img {
+  object-fit: contain;
+  object-position: center;
+}
+
+/* Generated Aineh screens contain an absolutely positioned logo with
+   a hard-coded horizontal offset. Reset only that image within its frame. */
+#app .creative-house-dashboard > [data-name="colored-sidebar"] [data-name="brand-logo"] > div > div > img {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+}
