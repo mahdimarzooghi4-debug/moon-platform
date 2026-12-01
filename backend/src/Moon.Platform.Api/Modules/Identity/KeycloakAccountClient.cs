@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
-public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator, IMoonPrincipalTargetAccount
+public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator, IMoonPrincipalTargetAccount, IInternalUserAccountCreation
 {
     public async Task<string?> CreateDisabledAsync(
         string username, string firstName, string lastName, string email, string temporaryPassword,
@@ -54,6 +54,44 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         var subject = response.Headers.Location?.OriginalString.TrimEnd('/').Split('/').Last();
         return Guid.TryParseExact(subject, "D", out _)
             ? subject : throw new InvalidOperationException("Keycloak did not return the new user ID.");
+    }
+
+    async Task<Guid?> IInternalUserAccountCreation.CreateDisabledInternalUserAsync(string mobile, CancellationToken ct)
+    {
+        if (NormalizeMobile(mobile) != mobile) return null;
+        var (usersUrl, token) = await AuthenticateAsync(ct);
+        using var request = new HttpRequestMessage(HttpMethod.Post, usersUrl);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        request.Content = JsonContent.Create(new { username = mobile, enabled = false, requiredActions = Array.Empty<string>() });
+        using var response = await client.SendAsync(request, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.Conflict) return null;
+        response.EnsureSuccessStatusCode();
+        if (response.StatusCode != System.Net.HttpStatusCode.Created)
+            throw new InvalidOperationException("Keycloak did not confirm user creation.");
+        var subject = response.Headers.Location?.OriginalString.TrimEnd('/').Split('/').Last();
+        if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty)
+            throw new InvalidOperationException("Keycloak did not return the new user ID.");
+        return id;
+    }
+
+    async Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct)
+    {
+        if (subject == Guid.Empty || NormalizeMobile(mobile) != mobile) return false;
+        var (usersUrl, token) = await AuthenticateAsync(ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get, usersUrl + "/" + subject.ToString("D"));
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await client.SendAsync(request, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return false;
+        response.EnsureSuccessStatusCode();
+        using var account = await response.Content.ReadFromJsonAsync<JsonDocument>(ct);
+        return account?.RootElement is JsonElement user && user.ValueKind == JsonValueKind.Object
+            && user.TryGetProperty("id", out var id) && id.ValueKind == JsonValueKind.String
+            && Guid.TryParseExact(id.GetString(), "D", out var observed) && observed == subject
+            && user.TryGetProperty("username", out var username) && username.ValueKind == JsonValueKind.String
+            && username.GetString() == mobile
+            && user.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.False
+            && user.TryGetProperty("requiredActions", out var actions) && actions.ValueKind == JsonValueKind.Array
+            && actions.GetArrayLength() == 0;
     }
 
     // Only the two existing representative provisioning workflows may use

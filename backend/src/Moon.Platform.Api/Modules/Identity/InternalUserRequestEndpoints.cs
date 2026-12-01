@@ -16,6 +16,10 @@ public sealed class InternalUserRequest
     public string? ApprovedBy { get; private set; }
     public DateTimeOffset? ApprovedAtUtc { get; private set; }
 
+    public DateTimeOffset? ProvisioningStartedAtUtc { get; internal set; }
+    public Guid? KeycloakSubject { get; internal set; }
+    public DateTimeOffset? DisabledAccountVerifiedAtUtc { get; internal set; }
+
     internal void Approve(Guid commandId, string subject, DateTimeOffset now)
     {
         ApprovalCommandId = commandId;
@@ -29,6 +33,12 @@ public sealed record ApproveInternalUser(Guid CommandId);
 public sealed record InternalUserRequestView(Guid Id, string Mobile, string State,
     DateTimeOffset DefinedAtUtc, DateTimeOffset? ApprovedAtUtc);
 
+internal interface IInternalUserAccountCreation
+{
+    Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct);
+    Task<bool> IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct);
+}
+
 public static class InternalUserRequestEndpoints
 {
     public static void MapInternalUserRequestEndpoints(this IEndpointRouteBuilder app)
@@ -37,6 +47,10 @@ public static class InternalUserRequestEndpoints
         group.MapGet("/", ListAsync);
         group.MapPost("/", DefineAsync);
         group.MapPost("/{id:guid}/approve", ApproveAsync);
+        group.MapPost("/{id:guid}/provision-disabled",
+            (string panel, Guid? organizationId, Guid id, ClaimsPrincipal caller, HttpContext http,
+                MoonDbContext db, KeycloakAccountClient keycloak, CancellationToken ct) =>
+                ProvisionDisabledAsync(panel, organizationId, id, caller, http, db, keycloak, ct));
     }
 
     private static AccountApprovalTarget? Target(string panel) => panel switch
@@ -69,8 +83,15 @@ public static class InternalUserRequestEndpoints
             "SELECT pg_advisory_xact_lock(hashtextextended('moon.internal-user-request.write', 0))", ct);
 
     private static InternalUserRequestView View(InternalUserRequest row) =>
-        new(row.Id, row.Mobile, row.ApprovalCommandId is null ? "defined" : "approved_pending_provisioning",
-            row.DefinedAtUtc, row.ApprovedAtUtc);
+        new(row.Id, row.Mobile, State(row), row.DefinedAtUtc, row.ApprovedAtUtc);
+
+    private static string State(InternalUserRequest row)
+    {
+        if (row.ApprovalCommandId is null) return "defined";
+        if (row.ProvisioningStartedAtUtc is null) return "approved_pending_provisioning";
+        if (row.KeycloakSubject is null) return "creation_unconfirmed";
+        return row.DisabledAccountVerifiedAtUtc is null ? "disabled_account_pending_verification" : "disabled_account_verified";
+    }
 
     public static async Task<IResult> ListAsync(string panel, Guid? organizationId, int? page,
         ClaimsPrincipal caller, HttpContext http, MoonDbContext db, CancellationToken ct)
@@ -138,5 +159,59 @@ public static class InternalUserRequestEndpoints
         await db.SaveChangesAsync(ct);
         await tx.CommitAsync(ct);
         return Results.Ok(View(row));
+    }
+
+    internal static async Task<IResult> ProvisionDisabledAsync(string panel, Guid? organizationId, Guid id,
+        ClaimsPrincipal caller, HttpContext http, MoonDbContext db, IInternalUserAccountCreation provider,
+        CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl = "no-store";
+        if (id == Guid.Empty) return Results.BadRequest();
+
+        InternalUserRequest row;
+        bool startCreation;
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (await ManagerAsync(panel, organizationId, caller, db, ct) is not string manager) return Results.Forbid();
+            await LockWritesAsync(db, ct);
+            var current = await InScope(db, panel, organizationId).SingleOrDefaultAsync(r => r.Id == id, ct);
+            if (current is null) return Results.NotFound();
+            if (current.ApprovalCommandId is null || current.ApprovedBy != manager) return Results.Conflict();
+
+            row = current;
+            startCreation = row.ProvisioningStartedAtUtc is null;
+            if (startCreation)
+            {
+                row.ProvisioningStartedAtUtc = DateTimeOffset.UtcNow;
+                await db.SaveChangesAsync(ct);
+            }
+            await tx.CommitAsync(ct);
+        }
+
+        try
+        {
+            if (startCreation)
+            {
+                var created = await provider.CreateDisabledInternalUserAsync(row.Mobile, ct);
+                if (created is null || created == Guid.Empty) return Results.Conflict(View(row));
+
+                // Keep the exact creation receipt even if the request was cancelled
+                // after the provider responded. No account or role is enabled here.
+                row.KeycloakSubject = created;
+                await db.SaveChangesAsync(CancellationToken.None);
+            }
+            if (row.KeycloakSubject is not Guid subject) return Results.Conflict(View(row));
+            if (!await provider.IsDisabledInternalUserAsync(subject, row.Mobile, ct))
+                return Results.Conflict(View(row));
+
+            row.DisabledAccountVerifiedAtUtc ??= DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
+            return Results.Ok(View(row));
+        }
+        catch (Exception ex) when (ex is HttpRequestException or System.Text.Json.JsonException or InvalidOperationException
+            || ex is OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
     }
 }

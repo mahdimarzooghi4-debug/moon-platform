@@ -42,6 +42,28 @@ public sealed class AccountApprovalAdmissionTests : IAsyncLifetime
     private static ClaimsPrincipal Caller(AppUser user, string role) =>
         new(new ClaimsIdentity([new Claim("sub", user.ExternalSubject), new Claim("roles", role)], "fixture"));
 
+    private sealed class DisabledAccountProvider : IInternalUserAccountCreation
+    {
+        public Guid Subject { get; } = Guid.NewGuid();
+        public bool Verified { get; set; }
+        public bool LoseCreationResponse { get; set; }
+        public int CreateCalls { get; private set; }
+
+        public Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct)
+        {
+            CreateCalls++;
+            if (LoseCreationResponse) throw new HttpRequestException("Fixture lost creation response.");
+            return Task.FromResult<Guid?>(Subject);
+        }
+
+        public Task<bool> IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct)
+        {
+            Assert.Equal(Subject, subject);
+            Assert.Equal("09123456789", mobile);
+            return Task.FromResult(Verified);
+        }
+    }
+
     [Fact]
     public async Task InternalUserDefinitionAndApprovalRequireCurrentScopeAndKeepTheAccountPending()
     {
@@ -86,6 +108,33 @@ public sealed class AccountApprovalAdmissionTests : IAsyncLifetime
         Assert.Equal(house.Id, request.OrganizationId);
         Assert.Equal(approval.CommandId, request.ApprovalCommandId);
         Assert.Equal(houseManager.ExternalSubject, request.ApprovedBy);
+        Assert.Equal(2, await db.Users.CountAsync());
+        Assert.Equal(1, await db.Memberships.CountAsync());
+
+        var provider = new DisabledAccountProvider();
+        async Task<int?> Provision(Guid id, ClaimsPrincipal caller) =>
+            Status(await InternalUserRequestEndpoints.ProvisionDisabledAsync("aineh", house.Id, id,
+                caller, http, db, provider, default));
+        Assert.Equal(403, await Provision(definition.CommandId, central));
+        Assert.Equal(0, provider.CreateCalls);
+        Assert.Equal(409, await Provision(definition.CommandId, aineh));
+        Assert.Equal(1, provider.CreateCalls);
+        provider.Verified = true;
+        Assert.Equal(200, await Provision(definition.CommandId, aineh));
+        Assert.Equal(200, await Provision(definition.CommandId, aineh));
+        Assert.Equal(1, provider.CreateCalls);
+        var verified = await db.InternalUserRequests.AsNoTracking().SingleAsync();
+        Assert.Equal(provider.Subject, verified.KeycloakSubject);
+        Assert.NotNull(verified.DisabledAccountVerifiedAtUtc);
+
+        var second = new DefineInternalUser(Guid.NewGuid(), "09123456780");
+        Assert.Equal(200, await Define("aineh", house.Id, aineh, second));
+        Assert.Equal(200, Status(await InternalUserRequestEndpoints.ApproveAsync("aineh", house.Id,
+            second.CommandId, new(Guid.NewGuid()), aineh, http, db, default)));
+        provider.LoseCreationResponse = true;
+        Assert.Equal(503, await Provision(second.CommandId, aineh));
+        Assert.Equal(409, await Provision(second.CommandId, aineh));
+        Assert.Equal(2, provider.CreateCalls);
         Assert.Equal(2, await db.Users.CountAsync());
         Assert.Equal(1, await db.Memberships.CountAsync());
     }

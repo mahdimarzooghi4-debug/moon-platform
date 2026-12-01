@@ -1538,6 +1538,9 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<DateTimeOffset?>("ApprovedAtUtc").HasColumnType("timestamp with time zone");
                     b.Property<string>("ApprovedBy").HasMaxLength(200).HasColumnType("character varying(200)");
                     b.Property<DateTimeOffset>("DefinedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTimeOffset?>("DisabledAccountVerifiedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid?>("KeycloakSubject").HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("ProvisioningStartedAtUtc").HasColumnType("timestamp with time zone");
                     b.Property<string>("DefinedBy").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
                     b.Property<string>("Mobile").IsRequired().HasMaxLength(11).HasColumnType("character varying(11)");
                     b.Property<Guid?>("OrganizationId").HasColumnType("uuid");
@@ -1545,6 +1548,7 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
                     b.HasIndex("ApprovalCommandId").IsUnique();
+                    b.HasIndex("KeycloakSubject").IsUnique();
                     b.HasIndex("Mobile").IsUnique();
                     b.HasIndex("Panel", "OrganizationId");
 
