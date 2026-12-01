@@ -207,6 +207,11 @@ builder.Services.AddAuthorization(options =>
         policy.RequireAuthenticatedUser();
         policy.RequireRole(SystemRoles.ProductOwner);
     });
+    options.AddPolicy(AinehWorkspaceAdmission.Policy, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context => AinehWorkspaceAdmission.HasProjectRole(context.User));
+    });
     options.AddPolicy(PaymentPolicies.Finance, policy =>
     {
         policy.RequireAuthenticatedUser();

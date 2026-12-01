@@ -5,7 +5,8 @@ using Moon.Platform.Api.Modules.Identity;
 
 namespace Moon.Platform.Api.Modules.Projects;
 
-public sealed record AinehProjectAccess(bool ProductOwnerRole, bool ActiveAinehProductOwnerMembership, bool CanReadProjectWorkspaces);
+public sealed record AinehProjectAccess(bool ProductOwnerRole, bool ActiveAinehProductOwnerMembership, bool CanReadProjectWorkspaces,
+    bool CreativeHouseManagerRole = false, bool EffectiveCreativeHouseManager = false);
 
 public static class AinehProjectAccessEndpoints
 {
@@ -15,10 +16,14 @@ public static class AinehProjectAccessEndpoints
         var subject = caller.FindFirstValue("sub");
         if (caller.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject))
             return Results.Unauthorized();
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(caller), ct);
         var role = caller.HasClaim("roles", SystemRoles.ProductOwner) && caller.IsInRole(SystemRoles.ProductOwner);
         var membership = await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct);
+        var canRead = await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct);
+        var managerRole = AccountRoleContract.MatchesBusinessRole(GovernedAccountKind.CreativeHouseManager,
+            caller.FindAll("roles").Select(c => c.Value));
         await tx.CommitAsync(ct);
-        return Results.Ok(new AinehProjectAccess(role, membership, role && membership));
+        return Results.Ok(new AinehProjectAccess(role, membership, canRead && (managerRole || role),
+            managerRole, managerRole && canRead));
     }
 }

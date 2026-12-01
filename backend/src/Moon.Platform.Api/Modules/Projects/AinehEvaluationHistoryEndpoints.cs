@@ -20,17 +20,15 @@ public static class AinehEvaluationHistoryEndpoints
         CancellationToken ct, string? category = null, string? decision = null)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var subject = caller.FindFirstValue("sub");
-        if (caller.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject)
-            || !caller.HasClaim("roles", SystemRoles.ProductOwner)) return Results.Forbid();
+        if (!AinehWorkspaceAdmission.HasProjectRole(caller)) return Results.Forbid();
         const int size = 25;
         var current = page ?? 1;
         if (current < 1 || current > int.MaxValue / size
             || category is not (null or "INITIAL" or "STAGE" or "FINAL")
             || decision is not (null or "APPROVE" or "REJECT"))
             return Results.BadRequest(new { code = "invalid_history_filter" });
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        if (!await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct)) return Results.Forbid();
+        await using var tx = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(caller), ct);
+        if (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct)) return Results.Forbid();
 
         // The persisted report writer uses System.Text.Json. PostgreSQL parses the
         // actual JSON property, not substring guesses. Malformed report data fails closed.

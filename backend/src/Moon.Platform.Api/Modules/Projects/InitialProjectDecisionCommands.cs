@@ -32,7 +32,7 @@ public sealed class InitialProjectDecisionCommands(MoonDbContext db, IInitialPro
     {
         var subject = caller.FindFirstValue("sub");
         if (caller.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject) || subject.Length > 200
-            || !caller.HasClaim("roles", SystemRoles.ProductOwner))
+            || !AinehWorkspaceAdmission.HasProjectRole(caller))
             return new("aineh_authority_required");
         if (command.ProjectId == Guid.Empty || command.ExpectedVersionId == Guid.Empty || command.CommandId == Guid.Empty
             || command.ExpectedPlanDigest is not { Length: 64 }
@@ -50,7 +50,7 @@ public sealed class InitialProjectDecisionCommands(MoonDbContext db, IInitialPro
         var operation=command.Decision=="APPROVE"?"project.approve_assign":"project.reject";
         if (!await new ScopedCapabilityService(db).AuthorizeAinehAsync(caller,operation,ct)
             || !await admission.AuthorizeAsync(caller, command, db, ct)
-            || !await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct)
+            || !await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct)
             || await db.Organizations.AsNoTracking().CountAsync(o => o.Type == "creative_house", ct) != 1)
             return new("aineh_authority_required");
 

@@ -52,11 +52,9 @@ public static class AinehProjectReviewQueueEndpoints
         HttpContext http, MoonDbContext db, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var subject = principal.FindFirstValue("sub");
-        if (principal.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject)
-            || !principal.HasClaim("roles", SystemRoles.ProductOwner)) return Results.Forbid();
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        if (!await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct)) return Results.Forbid();
+        if (!AinehWorkspaceAdmission.HasProjectRole(principal)) return Results.Forbid();
+        await using var tx = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+        if (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db, principal, ct)) return Results.Forbid();
         var term = q?.Trim() ?? "";
         if (term.Length > 200) return Results.BadRequest(new { code = "search_too_long" });
         const int size = 30;

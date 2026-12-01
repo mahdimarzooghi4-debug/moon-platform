@@ -162,16 +162,22 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.Equal(8, audits.Count);
     }
 
-    [Fact]
-    public async Task StartupActivationUncertainEnableRemainsDisabledAndRetriesExactlyOnce()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupActivationUncertainEnableRemainsDisabledAndRetriesExactlyOnce(bool staged)
     {
+        var managerRole = staged ? AccountRoleContract.CreativeHouseManager : SystemRoles.ProductOwner;
+        var managerRoleId = staged ? SystemRoles.CreativeHouseManagerId : SystemRoles.ProductOwnerId;
+        var internalRole = staged ? AccountRoleContract.CreativeHouseUser : SystemRoles.ProductOwner;
+        var internalRoleId = staged ? SystemRoles.CreativeHouseUserId : SystemRoles.ProductOwnerId;
         var application = new StartupApplication { TrackingCode="startup-fixture", Name="Fixture startup", ContactName="Fixture Person",
             Mobile="09000000000", Email="startup@example.invalid", Description="Fixture" };
         var manager = new AppUser { ExternalSubject = "aineh-fixture" };
         var internalUser = new AppUser { ExternalSubject = "aineh-internal" };
         var house = new Organization { Name = "Aineh", Type = "creative_house", Status = "active" };
-        var membership = new Membership { UserId = manager.Id, OrganizationId = house.Id, RoleId = SystemRoles.ProductOwnerId };
-        var internalMembership = new Membership { UserId = internalUser.Id, OrganizationId = house.Id, RoleId = SystemRoles.ProductOwnerId };
+        var membership = new Membership { UserId = manager.Id, OrganizationId = house.Id, RoleId = managerRoleId };
+        var internalMembership = new Membership { UserId = internalUser.Id, OrganizationId = house.Id, RoleId = internalRoleId };
         await using(var seed=Db())
         {
             seed.StartupApplications.Add(application);
@@ -182,10 +188,10 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             await PrincipalAcceptanceFixture.AcceptAsync(seed, "aineh", house.Id, manager);
         }
         var subject=Guid.NewGuid().ToString("D");
-        var actor=new CurrentIdentity(manager.Id,manager.ExternalSubject,null,true,[SystemRoles.ProductOwner],
-            [new CurrentMembership(membership.Id,house.Id,"Aineh","creative_house",SystemRoles.ProductOwner,"Legacy")]);
-        var subordinate=new CurrentIdentity(internalUser.Id,internalUser.ExternalSubject,null,true,[SystemRoles.ProductOwner],
-            [new CurrentMembership(internalMembership.Id,house.Id,"Aineh","creative_house",SystemRoles.ProductOwner,"Legacy")]);
+        var actor=new CurrentIdentity(manager.Id,manager.ExternalSubject,null,true,[managerRole],
+            [new CurrentMembership(membership.Id,house.Id,"Aineh","creative_house",managerRole,"Manager")]);
+        var subordinate=new CurrentIdentity(internalUser.Id,internalUser.ExternalSubject,null,true,[internalRole],
+            [new CurrentMembership(internalMembership.Id,house.Id,"Aineh","creative_house",internalRole,"Internal")]);
         var config=new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
         {
             ["KeycloakProvisioning:Authority"]="https://fixture.invalid/realms/moon",

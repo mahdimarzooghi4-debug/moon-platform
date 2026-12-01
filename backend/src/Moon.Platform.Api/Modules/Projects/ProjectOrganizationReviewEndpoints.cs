@@ -30,16 +30,16 @@ public static class ProjectOrganizationReviewEndpoints
     public static void MapProjectOrganizationReviewEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/v1/creative-house/project-organization-review/{projectId:guid}", ReadAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-organization-review/{projectId:guid}/decision", RecordDecisionAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapGet("/api/v1/creative-house/project-access", AinehProjectAccessEndpoints.ReadAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/creative-house/evaluation-history", AinehEvaluationHistoryEndpoints.ListAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapGet("/api/v1/creative-house/dashboard", AinehDashboardEndpoints.ReadAsync)
             .RequireAuthorization();
         endpoints.MapGet("/api/v1/creative-house/project-review-queue", AinehProjectReviewQueueEndpoints.ListAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
     }
 
     internal static async Task<bool> HasAinehMembershipAsync(MoonDbContext db, string subject, CancellationToken ct)
@@ -59,9 +59,7 @@ public static class ProjectOrganizationReviewEndpoints
         HttpContext context, MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var subject = caller.FindFirstValue("sub");
-        if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", SystemRoles.ProductOwner)
-            || string.IsNullOrWhiteSpace(subject) || !await HasAinehMembershipAsync(db, subject, ct))
+        if (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct))
             return Results.Forbid();
         if (input.RejectionReason?.Length > 4000)
             return Results.BadRequest(new { code = "rejection_reason_too_long" });
@@ -92,15 +90,8 @@ public static class ProjectOrganizationReviewEndpoints
         MoonDbContext db, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
-        var subject = principal.FindFirstValue("sub");
-        if (principal.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject)
-            || !principal.HasClaim("roles", SystemRoles.ProductOwner))
-            return Results.Forbid();
-
-        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
-        // Existing product_owner claim plus current persisted creative-house membership.
-        // No evaluator, startup, organization or system-admin override.
-        var authorized = await HasAinehMembershipAsync(db, subject, ct);
+        await using var tx = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+        var authorized = await AinehWorkspaceAdmission.CanReadProjectsAsync(db, principal, ct);
         if (!authorized) return Results.Forbid();
 
         // The existing Project.OrganizationId identifies the project-owning startup.

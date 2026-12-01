@@ -212,11 +212,8 @@ public static class StartupRegistrationEndpoints
             int? page, Guid? applicationId, HttpContext http, CancellationToken ct) =>
         {
             http.Response.Headers.CacheControl = "no-store";
-            var current = await identity.GetCurrentAsync(principal, ct);
-            if (current is not { IsActive: true }
-                || !current.Memberships.Any(membership =>
-                    membership.OrganizationType == "creative_house"
-                    && membership.RoleCode is SystemRoles.ProductOwner or SystemRoles.Evaluator))
+            await using var read = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+            if (!await AinehWorkspaceAdmission.CanReadApplicationsAsync(db, principal, ct))
                 return Results.Forbid();
 
             const int pageSize = 50;
@@ -257,11 +254,8 @@ public static class StartupRegistrationEndpoints
         endpoints.MapGet("/api/v1/creative-house/startup-applications/{id:guid}/pitch-deck", async Task<IResult> (
             Guid id, ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db, CancellationToken ct) =>
         {
-            var current = await identity.GetCurrentAsync(principal, ct);
-            if (current is not { IsActive: true }
-                || !current.Memberships.Any(membership =>
-                    membership.OrganizationType == "creative_house"
-                    && membership.RoleCode is SystemRoles.ProductOwner or SystemRoles.Evaluator))
+            await using var read = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+            if (!await AinehWorkspaceAdmission.CanReadApplicationsAsync(db, principal, ct))
                 return Results.Forbid();
 
             var content = await db.StartupApplications.AsNoTracking()
@@ -274,11 +268,8 @@ public static class StartupRegistrationEndpoints
         endpoints.MapGet("/api/v1/creative-house/startup-applications/{id:guid}/attachments/{kind}", async Task<IResult> (
             Guid id, string kind, ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db, CancellationToken ct) =>
         {
-            var current = await identity.GetCurrentAsync(principal, ct);
-            if (current is not { IsActive: true }
-                || !current.Memberships.Any(membership =>
-                    membership.OrganizationType == "creative_house"
-                    && membership.RoleCode is SystemRoles.ProductOwner or SystemRoles.Evaluator))
+            await using var read = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
+            if (!await AinehWorkspaceAdmission.CanReadApplicationsAsync(db, principal, ct))
                 return Results.Forbid();
 
             var application = db.StartupApplications.AsNoTracking().Where(item => item.Id == id);
@@ -307,9 +298,12 @@ public static class StartupRegistrationEndpoints
         IAuditWriter audit, KeycloakAccountClient keycloak, CancellationToken ct)
     {
         var actor = await identity.GetCurrentAsync(principal, ct);
-        if (actor is not { IsActive: true }
-            || !actor.IdentityRoles.Contains(SystemRoles.ProductOwner, StringComparer.Ordinal)
-            || !actor.Memberships.Any(m => m.OrganizationType == "creative_house" && m.RoleCode == SystemRoles.ProductOwner))
+        var expectedRole = AinehWorkspaceAdmission.UsesStagedRole(principal)
+            ? AccountRoleContract.CreativeHouseManager : SystemRoles.ProductOwner;
+        if (actor is not { IsActive: true } || actor.ExternalSubject != principal.FindFirstValue("sub")
+            || !AinehWorkspaceAdmission.HasProjectRole(principal)
+            || !actor.IdentityRoles.Contains(expectedRole, StringComparer.Ordinal)
+            || !actor.Memberships.Any(m => m.OrganizationType == "creative_house" && m.RoleCode == expectedRole))
             return Results.Forbid();
 
         if (!request.ConfirmReview)
