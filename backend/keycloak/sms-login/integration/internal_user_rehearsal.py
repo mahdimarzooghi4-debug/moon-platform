@@ -122,7 +122,7 @@ def run(browser, login, fixture_users):
         assert call(path + "/activate" + query, token, "POST", {})["state"] == "active"
         provisioned = call(REALM + "/users/" + subject, admin)
         assert provisioned["enabled"] and provisioned["username"] == mobile
-        internal = login(browser, {"id": subject, "username": mobile, "realmRoles": [internal_role]})
+        internal = login(browser, {"id": subject, "username": mobile, "realmRoles": [internal_role], "newInternalAccount": True})
         identity = call(API + "/api/v1/session/sync", internal, "POST", {})
         assert identity["isActive"] and internal_role in identity["identityRoles"]
         scope = [(m["organizationId"], m["roleCode"]) for m in identity["memberships"]]

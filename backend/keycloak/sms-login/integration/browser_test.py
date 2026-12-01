@@ -150,6 +150,20 @@ def payload(token):
 
 def accept(page, verifier, state, nonce, code, user):
     submit(page, code)
+    if user.get("newInternalAccount"):
+        # A fresh realm may require the user to complete their profile after
+        # OTP. Exercise that browser step without disabling the realm check.
+        page.wait_for_function("""() => location.pathname === '/callback' ||
+            !!document.querySelector('input[name="firstName"]') ||
+            !!document.querySelector('[role="alert"]')""")
+        first_name = page.locator('input[name="firstName"]')
+        if first_name.is_visible():
+            first_name.fill("CI")
+            page.locator('input[name="lastName"]').fill("Internal")
+            page.locator('input[name="email"]').fill(user["username"] + "@example.invalid")
+            first_name.locator("xpath=ancestor::form").locator('[type="submit"]').first.click()
+        elif not page.url.startswith(CALLBACK):
+            raise AssertionError("New internal account did not pass OTP or reach the profile step")
     page.wait_for_url(CALLBACK + "**")
     query = urllib.parse.parse_qs(urllib.parse.urlsplit(page.url).query)
     assert query.get("state") == [state] and "error" not in query
