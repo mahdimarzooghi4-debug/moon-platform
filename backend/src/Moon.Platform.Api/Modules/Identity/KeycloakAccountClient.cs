@@ -4,7 +4,7 @@ using System.Text.Json;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
-public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator, IMoonPrincipalTargetAccount, IInternalUserAccountCreation
+public sealed class KeycloakAccountClient(HttpClient client, IConfiguration configuration) : IMoonInternalRoleVerifier, IPrincipalAppointmentEligibility, IPrincipalSessionVerifier, IPrincipalOnlineSessionTerminator, IMoonPrincipalTargetAccount, IInternalUserAccountCreation, IExistingAinehManagerRoleReadback
 {
     public async Task<string?> CreateDisabledAsync(
         string username, string firstName, string lastName, string email, string temporaryPassword,
@@ -112,7 +112,7 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             : Task.FromResult(false);
 
     private async Task<bool> ActivateExactSmsAccountAsync(string subject, string mobile,
-        AccountRoleDefinition definition, bool checkAdditionalMappings, CancellationToken ct)
+        AccountRoleDefinition definition, bool checkAdditionalMappings, CancellationToken ct, bool readOnly = false)
     {
         if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty || NormalizeMobile(mobile) != mobile)
             return false;
@@ -201,6 +201,10 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         // A prior successful enable with lost ACK can resume only if the
         // exact expected role is already present. Never elevate an enabled
         // legacy/conflicting account, or silently remove unexpected roles.
+        if (readOnly)
+            return active.Value && direct.Value && await ReadEnabled() == true &&
+                await ReadMapping(mappings) == true && await ReadMapping(mappings + "/composite") == true &&
+                await AdditionalMappingsAreClear();
         if (active.Value) return direct.Value;
         if (!direct.Value)
             await Write(HttpMethod.Post, mappings, new[] { role.RootElement.Clone() });
@@ -209,6 +213,25 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         await Write(HttpMethod.Put, accountUrl, new { enabled = true });
         return await ReadEnabled() == true && await ReadMapping(mappings) == true &&
             await ReadMapping(mappings + "/composite") == true && await AdditionalMappingsAreClear();
+    }
+
+    // Existing-account reconciliation is strictly read-only against Keycloak.
+    // In particular, never enter disabled-account provisioning from this path.
+    public async Task<bool> VerifyExistingAinehManagerRoleAsync(string subject, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(subject, "D", out var id) || id == Guid.Empty) return false;
+        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeout.CancelAfter(TimeSpan.FromSeconds(15));
+        try
+        {
+            var mobiles = await GetRegisteredMobilesAsync([subject], timeout.Token);
+            if (!mobiles.TryGetValue(subject, out var mobile)) return false;
+            return await ActivateExactSmsAccountAsync(subject, mobile,
+                AccountRoleContract.Resolve(GovernedAccountKind.CreativeHouseManager)!, true, timeout.Token, readOnly: true);
+        }
+        catch (Exception e) when (!ct.IsCancellationRequested &&
+            e is HttpRequestException or OperationCanceledException or JsonException or InvalidOperationException or KeyNotFoundException)
+        { return false; }
     }
 
     public async Task EnableAsync(string subject, CancellationToken cancellationToken)
