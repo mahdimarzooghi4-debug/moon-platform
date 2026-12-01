@@ -1531,6 +1531,26 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("principal_designation_events", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.InternalUserRequest", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedNever().HasColumnType("uuid");
+                    b.Property<Guid?>("ApprovalCommandId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset?>("ApprovedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<string>("ApprovedBy").HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<DateTimeOffset>("DefinedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<string>("DefinedBy").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("Mobile").IsRequired().HasMaxLength(11).HasColumnType("character varying(11)");
+                    b.Property<Guid?>("OrganizationId").HasColumnType("uuid");
+                    b.Property<string>("Panel").IsRequired().HasMaxLength(20).HasColumnType("character varying(20)");
+
+                    b.HasKey("Id");
+                    b.HasIndex("ApprovalCommandId").IsUnique();
+                    b.HasIndex("Mobile").IsUnique();
+                    b.HasIndex("Panel", "OrganizationId");
+
+                    b.ToTable("internal_user_requests", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.Membership", b =>
                 {
                     b.Property<Guid>("Id")

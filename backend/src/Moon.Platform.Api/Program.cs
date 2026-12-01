@@ -366,6 +366,7 @@ app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
 app.MapPanelDelegationEndpoints();
 app.MapPrincipalAppointmentEndpoints();
+app.MapInternalUserRequestEndpoints();
 app.MapPrincipalAcceptanceEndpoints();
 app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();

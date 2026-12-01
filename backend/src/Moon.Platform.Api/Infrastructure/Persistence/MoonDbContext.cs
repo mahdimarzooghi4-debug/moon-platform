@@ -18,6 +18,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<StartupApplication> StartupApplications => Set<StartupApplication>();
     public DbSet<CompanyApplication> CompanyApplications => Set<CompanyApplication>();
     public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<InternalUserRequest> InternalUserRequests => Set<InternalUserRequest>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -96,6 +97,19 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         modelBuilder.HasDefaultSchema("moon");
+        modelBuilder.Entity<InternalUserRequest>(b =>
+        {
+            b.ToTable("internal_user_requests", "moon");
+            b.HasKey(x => x.Id);
+            b.Property(x => x.Id).ValueGeneratedNever();
+            b.Property(x => x.Panel).HasMaxLength(20).IsRequired();
+            b.Property(x => x.Mobile).HasMaxLength(11).IsRequired();
+            b.Property(x => x.DefinedBy).HasMaxLength(200).IsRequired();
+            b.Property(x => x.ApprovedBy).HasMaxLength(200);
+            b.HasIndex(x => x.Mobile).IsUnique();
+            b.HasIndex(x => x.ApprovalCommandId).IsUnique();
+            b.HasIndex(x => new { x.Panel, x.OrganizationId });
+        });
         modelBuilder.Entity<SupportTicket>(entity =>
         {
             entity.ToTable("support_tickets");

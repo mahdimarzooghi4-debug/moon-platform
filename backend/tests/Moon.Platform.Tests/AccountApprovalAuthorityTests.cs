@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
@@ -40,6 +41,54 @@ public sealed class AccountApprovalAdmissionTests : IAsyncLifetime
     public async Task DisposeAsync() { await using var db = Db(); await TestPostgresDatabase.DeleteAsync(db); }
     private static ClaimsPrincipal Caller(AppUser user, string role) =>
         new(new ClaimsIdentity([new Claim("sub", user.ExternalSubject), new Claim("roles", role)], "fixture"));
+
+    [Fact]
+    public async Task InternalUserDefinitionAndApprovalRequireCurrentScopeAndKeepTheAccountPending()
+    {
+        await using var db = Db();
+        var moon = new AppUser { ExternalSubject = "internal-user-test-moon" };
+        var houseManager = new AppUser { ExternalSubject = "internal-user-test-house" };
+        var house = new Organization { Name = "House", Type = "creative_house", Status = "active" };
+        db.Users.AddRange(moon, houseManager);
+        db.Organizations.Add(house);
+        db.Memberships.Add(new Membership
+        {
+            UserId = houseManager.Id, OrganizationId = house.Id, RoleId = SystemRoles.ProductOwnerId
+        });
+        await db.SaveChangesAsync();
+        await PrincipalAcceptanceFixture.AcceptAsync(db, "aineh", house.Id, houseManager);
+
+        var central = Caller(moon, SystemRoles.SystemAdmin);
+        var aineh = Caller(houseManager, SystemRoles.ProductOwner);
+        var http = new DefaultHttpContext();
+        var definition = new DefineInternalUser(Guid.NewGuid(), "09123456789");
+        static int? Status(IResult result) => result is Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult
+            ? 403 : ((IStatusCodeHttpResult)result).StatusCode;
+        async Task<int?> Define(string panel, Guid? org, ClaimsPrincipal caller, DefineInternalUser input) =>
+            Status(await InternalUserRequestEndpoints.DefineAsync(panel, org, input, caller, http, db, default));
+        async Task<int?> Approve(string panel, Guid? org, ClaimsPrincipal caller, ApproveInternalUser input) =>
+            Status(await InternalUserRequestEndpoints.ApproveAsync(panel, org, definition.CommandId, input, caller, http, db, default));
+
+        Assert.Equal(403, await Define("aineh", house.Id, central, definition));
+        Assert.Equal(200, await Define("aineh", house.Id, aineh, definition));
+        Assert.Equal(200, await Define("aineh", house.Id, aineh, definition));
+        Assert.Equal(409, await Define("aineh", house.Id, aineh, definition with { Mobile = "09123456780" }));
+        Assert.Equal(409, await Define("moon", null, central, definition with { CommandId = Guid.NewGuid() }));
+
+        var approval = new ApproveInternalUser(Guid.NewGuid());
+        Assert.Equal(404, await Approve("moon", null, central, approval));
+        Assert.Equal(403, await Approve("aineh", house.Id, central, approval));
+        Assert.Equal(200, await Approve("aineh", house.Id, aineh, approval));
+        Assert.Equal(200, await Approve("aineh", house.Id, aineh, approval));
+        Assert.Equal(409, await Approve("aineh", house.Id, aineh, new(Guid.NewGuid())));
+
+        var request = await db.InternalUserRequests.AsNoTracking().SingleAsync();
+        Assert.Equal(house.Id, request.OrganizationId);
+        Assert.Equal(approval.CommandId, request.ApprovalCommandId);
+        Assert.Equal(houseManager.ExternalSubject, request.ApprovedBy);
+        Assert.Equal(2, await db.Users.CountAsync());
+        Assert.Equal(1, await db.Memberships.CountAsync());
+    }
 
     [Fact]
     public async Task MatrixRequiresActualManagerAndExactScope()
