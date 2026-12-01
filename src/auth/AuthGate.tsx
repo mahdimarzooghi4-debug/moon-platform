@@ -20,7 +20,7 @@ import {
 const DEV_PANEL_PREVIEW_KEY = "moon.auth.dev-panel-preview";
 
 // Only the already-admitted Aineh frame survives route revalidation; its outlet stays closed.
-export const AinehRouteAdmission = createContext(true);
+export const AinehRouteAdmission = createContext(false);
 const isAinehPath = (path: string) => path === "/panel/creative-house" || path.startsWith("/panel/creative-house/");
 
 function rolesForAccountType(roles: string[], accountType: AccountType) {
@@ -182,7 +182,7 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (canUseDevPanelPreview(pathname)) {
-    return <>{children}</>;
+    return isAinehPath(pathname) ? <AinehRouteAdmission.Provider value={true}>{children}</AinehRouteAdmission.Provider> : <>{children}</>;
   }
 
   return <ProtectedPanelGate key={isAinehPath(pathname) ? "aineh" : pathname} pathname={pathname}>{children}</ProtectedPanelGate>;

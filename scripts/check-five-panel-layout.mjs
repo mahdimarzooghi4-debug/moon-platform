@@ -203,7 +203,7 @@ try {
       let releaseIdentity;
       holdIdentity=new Promise(resolve=>{releaseIdentity=resolve;});
       try{
-        await side.locator('a[href="'+root+'"]').click();
+        await side.locator('nav a[href="'+root+'"]').click();
         await aineh.locator(".aineh-route-loading").waitFor({state:"visible"});
         assert.equal(await aineh.getByRole("heading",{name:cases[0][1],exact:true}).count(),0,"new protected content stays closed during identity check");
         await sameSidebar();
@@ -211,14 +211,14 @@ try {
       await aineh.getByRole("heading",{name:cases[0][1],exact:true}).waitFor({state:"visible"});
       await sameSidebar();
       for(const [suffix,heading] of cases.slice(1)){
-        await side.locator('a[href="'+root+suffix+'"]').click();
+        await side.locator('nav a[href="'+root+suffix+'"]').click();
         await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
         await sameSidebar();
       }
       await aineh.getByRole("link",{name:/مدیریت اختیارات و پذیرش انتصاب/}).click();
       await aineh.getByRole("heading",{name:"مدیریت کاربران آینه",exact:true}).waitFor({state:"visible"});
       await sameSidebar();
-      await side.locator('a[href="'+root+'/settings"]').click();
+      await side.locator('nav a[href="'+root+'/settings"]').click();
       await aineh.getByRole("heading",{name:"تنظیمات حساب",exact:true}).waitFor({state:"visible"});
       await sameSidebar();
       await node.dispose();
@@ -324,6 +324,11 @@ try {
     denyDashboard=true;
     await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
     await aineh.getByRole("alert").filter({hasText:"عضویت فعال آینه"}).waitFor({state:"visible"});
+    // An inactive identity on the next tab must still cause a hard redirect.
+    await aineh.route("**/api/v1/me",route=>route.fulfill({json:{...identity,isActive:false}}));
+    await aineh.locator('.aineh-sidebar nav a[href="'+root+'/reports"]').click();
+    await aineh.waitForURL(url=>url.pathname==="/auth"&&url.searchParams.get("error")==="forbidden");
+    assert.equal(await aineh.locator(".aineh-sidebar").count(),0);
   } finally {await aineh.close();}
 
   // Manager onboarding through each panel with scoped mock transport.
