@@ -116,6 +116,7 @@ try {
       const url=new URL(route.request().url()), path=url.pathname;
       if(url.origin!==base)return route.abort();
       if(path==="/api/v1/me")return route.fulfill({json:identity});
+      if(path==="/api/v1/creative-house/project-access")return route.fulfill({json:{productOwnerRole:true,activeAinehProductOwnerMembership:true,canReadProjectWorkspaces:true}});
       if(path==="/api/v1/creative-house/dashboard")return denyDashboard?route.fulfill({status:403,body:""}):route.fulfill({json:{activeRegisteredStartups:7,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:3,publishedProjects:4,accessScope:"full",asOfUtc:"2026-11-30T12:00:00Z"}});
       if(path==="/api/v1/creative-house/startup-applications")return route.fulfill({json:[]});
       if(path==="/api/v1/creative-house/project-review-queue")return route.fulfill({json:{items:[],total:0,page:1,pageSize:30}});
@@ -132,7 +133,7 @@ try {
       ["/milestone-evaluations","ارزیابی مراحل پروژه","مشاهده مراحل"],
       ["/reports","گزارش‌ها","مشاهده گزارش‌ها"],
       ["/evaluation-history","سوابق ارزیابی","تصمیم اولیه‌ای در این فهرست ثبت نشده است."],
-      ["/settings","تنظیمات حساب","Fixture Aineh"]
+      ["/settings","تنظیمات حساب","حساب فعال"]
     ];
     for(const [suffix,heading,content] of cases){
       await aineh.goto(base+root+suffix,{waitUntil:"domcontentloaded"});
@@ -148,6 +149,10 @@ try {
       assert.equal(await aineh.locator(".aineh-sidebar nav a[aria-current=page]").getAttribute("href"),root+suffix);
       console.log("Aineh workspace:",suffix||"/");
     }
+    await aineh.getByText("شرایط پایه مشاهده اطلاعات پروژه‌ها",{exact:true}).waitFor({state:"visible"});
+    await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").last().waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").count(),3);
+    assert.equal(await aineh.getByRole("link",{name:/مدیریت اختیارات و پذیرش انتصاب/}).getAttribute("href"),root+"/delegation");
     // Real component / mocked API: separate dossier, explicit OTP approval, persisted readback.
     const caseId="00000000-0000-4000-8000-000000000456";
     let caseStatus="pending_review", approvalPosts=0;

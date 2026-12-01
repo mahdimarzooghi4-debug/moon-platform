@@ -25,7 +25,7 @@ function usePage<T>(path:string,page:number,query="",enabled=true){
  return()=>controller.abort();},[path,page,query,enabled,key]);
  return {result:enabled&&result?.key===key?result.value:undefined,error:enabled&&failure?.key===key?failure.message:"",status:enabled&&failure?.key===key?failure.status:undefined,retry:()=>setAttempt(x=>x+1)};
 }
-function AccessIssue({retry}:{retry:()=>void}){
+export function AccessIssue({retry}:{retry:()=>void}){
  const {result,error,retry:retryAccess}=usePage<Access>("/api/v1/creative-house/project-access",1);
  return <div className="aineh-workspace-state" role="alert">
  <span className="aineh-state-icon"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" aria-hidden="true"><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z"/><path d="M12 8v5m0 3h.01"/></svg></span>

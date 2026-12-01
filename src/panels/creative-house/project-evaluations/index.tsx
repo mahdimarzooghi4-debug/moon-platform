@@ -1,8 +1,10 @@
 import {useEffect,useState} from "react";
-import {Link,useLocation,useNavigate,useParams,useSearchParams} from "react-router-dom";
+import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
 import {getValidSession} from "../../../auth/oidc";
-import {AinehSidebar,errorMessage} from "../AinehShell";
+import {AinehShell,AinehNotice,AinehIcon,Metric,errorMessage} from "../AinehShell";
+import {AccessIssue} from "../ProjectWorkspaces";
+import "./project-review.css";
 import "../index.css";
 import "./live-review.css";
 
@@ -16,87 +18,61 @@ type PlanField={label:string;value:string|null};
 type PlanRow={number:number;fields:PlanField[]};
 type SubmittedPlan={versionId:string;versionNumber:number;structurallyComplete:boolean;validationMessage:string|null;planDigest:string|null;sections:{title:string;fields:PlanField[];rows:PlanRow[]}[]};
 type Review={actions?:{canApprove:boolean;canReject:boolean}|null;projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null;decisionAdmission:{approvalEnabled:boolean;publicationEnabled:boolean;associationMatchesVersion:boolean;blockers:string[]}};
+class ReadError extends Error {constructor(readonly status:number){super(errorMessage(status));}}
 async function read<T>(path:string,signal:AbortSignal):Promise<T>{
   const session=await getValidSession();
-  if(!session)throw new Error("missing_session");
+  if(!session)throw new ReadError(401);
   const response=await fetch(base+path,{signal,cache:"no-store",headers:{Authorization:"Bearer "+session.accessToken}});
-  if(!response.ok)throw new Error(errorMessage(response.status));
+  if(!response.ok)throw new ReadError(response.status);
   return response.json() as Promise<T>;
 }
 function amount(row:Row){
   if(row.fundingTargetMinor===null||!row.fundingTargetCurrency||!Number.isSafeInteger(row.fundingTargetMinor))return "ناموجود";
   return fa.format(row.fundingTargetMinor)+" "+row.fundingTargetCurrency+" (واحد ثبت‌شده)";
 }
-const navigation=[["","داشبورد"],["/startup-evaluations","ارزیابی استارتاپ‌ها"],["/project-evaluations","ارزیابی پروژه‌ها"],["/milestone-evaluations","ارزیابی مراحل پروژه"],["/reports","گزارش‌ها"],["/evaluation-history","سوابق ارزیابی"],["/settings","تنظیمات"]] as const;
 export default function AyenehProjectEvaluations(){
-  const {projectId}=useParams();
-  const [search] = useSearchParams();
-  const pathname=useLocation().pathname;
-  const section=pathname===root+"/milestone-evaluations"?"milestone-evaluations":pathname===root+"/reports"?"reports":pathname===root+"/evaluation-history"?"evaluation-history":"project-evaluations";
-  const followup = section!=="project-evaluations"||search.get("view") === "followup";
-  return <div className="creative-house-dashboard aineh-live-review aineh-workspace" dir="rtl">
-    <main data-name="Main Content" className="aineh-review-main">
-      <header className="aineh-page-header"><div><h1>{navigation.find(([path])=>path==="/"+section)?.[1]??"ارزیابی پروژه‌ها"}</h1><p>{followup?"پیگیری وضعیت واقعی و گزارش‌های هر پروژه":"پرونده‌های واقعی ارسال‌شده و نسخه قفل‌شده پروژه"}</p></div></header>
-      {projectId
-        ? followup
-          ? <section className="aineh-review-card"><Link to={listPath+"?view=followup"}>بازگشت به پیگیری پروژه‌ها</Link>
-              <ProjectLifecycle key={projectId} projectId={projectId} panel="aineh" /></section>
-          : <Detail key={projectId} id={projectId}/>
-        : <><nav aria-label="نمای پروژه‌ها">
-            <Link to={listPath} aria-current={!followup ? "page" : undefined}>صف بررسی اولیه</Link>{" · "}
-            <Link to={listPath+"?view=followup"} aria-current={followup ? "page" : undefined}>پیگیری پروژه‌های بررسی‌شده</Link>
-          </nav>{followup ? <FollowupQueue /> : <Queue />}</>}
-    </main>
-    <AinehSidebar/>
-  </div>;
+ const {projectId}=useParams();
+ const [search]=useSearchParams();
+ const followup=search.get("view")==="followup";
+ const list=listPath+(followup?"?view=followup":"");
+ return <AinehShell title={projectId?"بررسی پرونده پروژه":"ارزیابی پروژه‌ها"} subtitle={followup?"پیگیری وضعیت واقعی و گزارش‌های هر پروژه":"پرونده‌های ارسال‌شده، طرح اجرایی و مالی و تصمیم نهایی"} actions={projectId?<Link className="aineh-action" to={list}>بازگشت به فهرست</Link>:undefined}>
+ {projectId?followup?<section className="aineh-review-card aineh-lifecycle-workspace"><ProjectLifecycle key={projectId} projectId={projectId} panel="aineh"/></section>:<Detail key={projectId} id={projectId}/>:<>
+ <nav className="aineh-review-tabs" aria-label="نمای پروژه‌ها"><Link to={listPath} aria-current={!followup?"page":undefined}><AinehIcon name="nav-projects"/>صف بررسی اولیه</Link><Link to={listPath+"?view=followup"} aria-current={followup?"page":undefined}><AinehIcon name="nav-history"/>پیگیری پروژه‌های بررسی‌شده</Link></nav>
+ {followup?<FollowupQueue/>:<Queue/>}</>}
+ </AinehShell>;
 }
 type FollowupPage = { items: { projectId: string; title: string; startupName: string }[]; hasNextPage: boolean };
-function FollowupQueue() {
-  const [page, setPage] = useState(1);
-  const [result, setResult] = useState<FollowupPage>();
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    setResult(undefined);
-    setError("");
-    void read<FollowupPage>("/api/v1/creative-house/project-followup?page="+page, controller.signal)
-      .then(value => { if (!controller.signal.aborted) setResult(value); })
-      .catch((e:unknown) => { if (!controller.signal.aborted) setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد."); });
-    return () => controller.abort();
-  }, [page]);
-  return <section className="aineh-review-card">
-    <h2>پیگیری پروژه‌های بررسی‌شده</h2>
-    {error ? <p role="alert">{error}</p>
-      : !result ? <p role="status">در حال دریافت پروژه‌ها…</p>
-      : !result.items.length ? <p>پروژه‌ای در این فهرست وجود ندارد.</p>
-      : <ul>{result.items.map(row => <li key={row.projectId}>
-          <Link to={listPath+"/"+row.projectId+"?view=followup"}>{row.title}</Link> · {row.startupName}
-        </li>)}</ul>}
-    {(page > 1 || result?.hasNextPage) && <nav aria-label="صفحه‌بندی پیگیری">
-      <button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>صفحهٔ قبل</button>
-      <button type="button" disabled={!result?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>
-    </nav>}
-  </section>;
+function FollowupQueue(){
+ const [page,setPage]=useState(1);
+ const [revision,setRevision]=useState(0);
+ const [result,setResult]=useState<FollowupPage>();
+ const [failure,setFailure]=useState<Error>();
+ const retry=()=>setRevision(x=>x+1);
+ useEffect(()=>{const controller=new AbortController();setResult(undefined);setFailure(undefined);
+ void read<FollowupPage>("/api/v1/creative-house/project-followup?page="+page,controller.signal).then(value=>{if(!controller.signal.aborted)setResult(value);}).catch(e=>{if(!controller.signal.aborted)setFailure(e instanceof Error?e:Error("دریافت اطلاعات انجام نشد."));});
+ return()=>controller.abort();},[page,revision]);
+ return <section className="aineh-review-card"><div className="aineh-review-heading"><h2>پیگیری پروژه‌های بررسی‌شده</h2><button type="button" onClick={retry}>به‌روزرسانی</button></div>
+ {failure instanceof ReadError&&failure.status===403?<AccessIssue retry={retry}/>:failure?<AinehNotice message={failure.message} retry={retry}/>:!result?<p role="status">در حال دریافت پروژه‌ها…</p>:!result.items.length?<div className="aineh-project-empty"><AinehIcon name="nav-projects"/>پروژه‌ای در این فهرست وجود ندارد.</div>:<div className="aineh-project-table"><table><thead><tr><th>پروژه</th><th>استارتاپ</th><th>پرونده</th></tr></thead><tbody>{result.items.map(row=><tr key={row.projectId}><td><strong>{row.title}</strong></td><td>{row.startupName}</td><td><Link className="aineh-review-open" to={listPath+"/"+row.projectId+"?view=followup"}>مشاهده پرونده</Link></td></tr>)}</tbody></table></div>}
+ <nav className="aineh-pager" aria-label="صفحه‌بندی پیگیری"><button type="button" disabled={!result||page===1} onClick={()=>setPage(x=>x-1)}>قبلی</button><span>صفحه {fa.format(page)}</span><button type="button" disabled={!result?.hasNextPage} onClick={()=>setPage(x=>x+1)}>بعدی</button></nav>
+ </section>;
 }
 function Queue(){
-  const [input,setInput]=useState("");
-  const [q,setQ]=useState("");
-  const [page,setPage]=useState(1);
-  const [result,setResult]=useState<Page|null>(null);
-  const [error,setError]=useState("");
-  useEffect(()=>{
-    const controller=new AbortController();
-    setResult(null);setError("");
-    read<Page>("/api/v1/creative-house/project-review-queue?"+new URLSearchParams({page:String(page),q}),controller.signal)
-      .then(x=>{if(!controller.signal.aborted)setResult(x);}).catch((e:unknown)=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:"دریافت اطلاعات انجام نشد.");});
-    return ()=>controller.abort();
-  },[page,q]);
-  return <section className="aineh-review-card">
-    <form onSubmit={e=>{e.preventDefault();setPage(1);setQ(input.trim());}}><label>جست‌وجوی پروژه یا استارتاپ<input maxLength={200} value={input} onChange={e=>setInput(e.target.value)}/></label><button type="submit">جست‌وجو</button><button type="button" onClick={()=>{setInput("");setQ("");setPage(1);}}>پاک کردن</button></form>
-    <h2>پرونده‌های منتظر بررسی: {result?fa.format(result.total):"ناموجود"}</h2>
-    {error?<p role="alert">{error}</p>:!result?<p role="status">در حال دریافت…</p>:result.items.length===0?<p>پرونده‌ای در این فهرست یافت نشد.</p>:<div className="overflow-x-auto"><table><thead><tr><th>پروژه</th><th>استارتاپ</th><th>هدف مالی ثبت‌شده</th><th>تاریخ ارسال</th><th>پرونده</th></tr></thead><tbody>{result.items.map(row=><tr key={row.projectId}><td>{row.title}</td><td>{row.startupName}</td><td>{amount(row)}</td><td>{row.submittedAtUtc?new Date(row.submittedAtUtc).toLocaleString("fa-IR"):"ناموجود"}</td><td><Link to={listPath+"/"+row.projectId}>مشاهده</Link></td></tr>)}</tbody></table></div>}
-    {result&&<nav aria-label="صفحه‌بندی">{page>1&&<button onClick={()=>setPage(x=>x-1)}>قبلی</button>}{page*result.pageSize<result.total&&<button onClick={()=>setPage(x=>x+1)}>بعدی</button>}</nav>}
-  </section>;
+ const [input,setInput]=useState("");
+ const [q,setQ]=useState("");
+ const [page,setPage]=useState(1);
+ const [revision,setRevision]=useState(0);
+ const [result,setResult]=useState<Page|null>(null);
+ const [failure,setFailure]=useState<Error>();
+ const retry=()=>setRevision(x=>x+1);
+ useEffect(()=>{const controller=new AbortController();setResult(null);setFailure(undefined);
+ read<Page>("/api/v1/creative-house/project-review-queue?"+new URLSearchParams({page:String(page),q}),controller.signal).then(x=>{if(!controller.signal.aborted)setResult(x);}).catch(e=>{if(!controller.signal.aborted)setFailure(e instanceof Error?e:Error("دریافت اطلاعات انجام نشد."));});return()=>controller.abort();},[page,q,revision]);
+ return <>
+ <section className="aineh-metrics aineh-project-metrics"><Metric label={q?"نتایج جست‌وجو":"پرونده‌های منتظر بررسی"} value={result?.total??null} icon="kpi-projects" tone="gold" loading={!result&&!failure}/><Metric label="پرونده‌های این صفحه" value={result?.items.length??null} icon="kpi-projects" loading={!result&&!failure}/></section>
+ <section className="aineh-review-card"><div className="aineh-review-heading"><div><h2>پرونده‌های پروژه</h2><p className="aineh-muted">نسخه ارسال‌شده و قفل‌شده هر طرح را بررسی کنید.</p></div><button type="button" onClick={retry}>به‌روزرسانی</button></div>
+ <form className="aineh-review-search" onSubmit={e=>{e.preventDefault();setPage(1);setQ(input.trim());}}><label>جست‌وجوی پروژه یا استارتاپ<input maxLength={200} value={input} onChange={e=>setInput(e.target.value)} placeholder="نام پروژه یا استارتاپ"/></label><button type="submit">جست‌وجو</button><button type="button" onClick={()=>{setInput("");setQ("");setPage(1);}}>پاک کردن</button></form>
+ {failure instanceof ReadError&&failure.status===403?<AccessIssue retry={retry}/>:failure?<AinehNotice message={failure.message} retry={retry}/>:!result?<p role="status">در حال دریافت…</p>:!result.items.length?<div className="aineh-project-empty"><AinehIcon name="nav-projects"/><strong>پرونده‌ای در این فهرست یافت نشد.</strong><p className="aineh-muted">طرح‌های ارسال‌شده مطابق شرایط جست‌وجو اینجا نمایش داده می‌شوند.</p></div>:<div className="aineh-project-table"><table><thead><tr><th>پروژه</th><th>استارتاپ</th><th>هدف مالی ثبت‌شده</th><th>تاریخ ارسال</th><th>نسخه</th><th>پرونده</th></tr></thead><tbody>{result.items.map(row=><tr key={row.projectId}><td><strong>{row.title}</strong></td><td>{row.startupName}</td><td>{amount(row)}</td><td>{row.submittedAtUtc?new Date(row.submittedAtUtc).toLocaleString("fa-IR"):"ناموجود"}</td><td>{fa.format(row.versionNumber)}</td><td><Link className="aineh-review-open" to={listPath+"/"+row.projectId}>مشاهده پرونده</Link></td></tr>)}</tbody></table></div>}
+ <nav className="aineh-pager" aria-label="صفحه‌بندی"><button type="button" disabled={!result||page===1} onClick={()=>setPage(x=>x-1)}>قبلی</button><span>صفحه {fa.format(page)}</span><button type="button" disabled={!result||page*result.pageSize>=result.total} onClick={()=>setPage(x=>x+1)}>بعدی</button></nav>
+ </section></>;
 }
 const assignmentBlockerLabels=new Map([
   ["principal_authority_contract_pending","قرارداد احراز اختیار مدیر اصلی آینه تکمیل نشده است."],
@@ -137,7 +113,9 @@ function PlanReview({plan}:{plan:SubmittedPlan}){
 }
 function DecisionForm({ id, review }: { id: string; review: Review }) {
   const navigate = useNavigate();
-  const [decision, setDecision] = useState(review.actions?.canApprove ? "APPROVE" : "REJECT");
+  const [decision, setDecision] = useState("");
+  const [confirmed,setConfirmed]=useState(false);
+  const [uncertain,setUncertain]=useState(false);
   const [organization, setOrganization] = useState("");
   const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
@@ -145,9 +123,9 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
   const plan = review.submittedPlan;
   if (!review.actions || !plan?.planDigest) return null;
 
-  return <form onSubmit={async event => {
+  return <form className="aineh-review-decision" onSubmit={async event => {
     event.preventDefault();
-    if (busy) return;
+    if (busy||uncertain||!confirmed||!(decision==="APPROVE"&&review.actions?.canApprove&&review.candidates.some(x=>x.organizationId===organization)||decision==="REJECT"&&review.actions?.canReject&&reason.trim())) return;
     setBusy(true);
     setMessage("");
     try {
@@ -165,13 +143,17 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
       });
       if (response.status === 403) throw new Error("access");
       if (response.status === 503) throw new Error("decision_evidence_unavailable");
+      if(response.status>=500){setUncertain(true);throw new Error("uncertain");}
       if (!response.ok) {
         const error = await response.json() as { code?: string };
         throw new Error(error.code ?? "failed");
       }
+      const recorded=await response.json() as {code?:string;status?:string};
+      if(recorded.code!=="applied"||recorded.status!==(approve?"approved":"rejected")){setUncertain(true);throw new Error("uncertain");}
       navigate(listPath+"/"+id+"?view=followup", { replace: true });
     } catch (error) {
       const messages: Record<string, string> = {
+        uncertain:"نتیجه قطعی ثبت تصمیم دریافت نشد؛ قبل از هر اقدام مجدد پرونده را دوباره بررسی کنید.",
         access: "اختیار ثبت تصمیم تأیید نشد.",
         decision_evidence_unavailable: "منبع شواهد مالی پروژه در دسترس نیست.",
         historical_participation_not_verified: "وضعیت مشارکت‌های مالی پیشین پروژه تأیید نشده است.",
@@ -179,23 +161,27 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
         receiving_organization_invalid: "سازمان دریافت‌کننده دیگر واجد شرایط نیست.",
         project_not_submitted: "پروژه دیگر در صف بررسی اولیه نیست.",
       };
-      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت تصمیم انجام نشد.");
+      if(error instanceof TypeError||error instanceof SyntaxError)setUncertain(true);
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "نتیجه ثبت تصمیم تأیید نشد؛ وضعیت پرونده را بررسی کنید.");
     } finally {
       setBusy(false);
     }
   }}>
     <h2>ثبت تصمیم آینه</h2>
-    <label>تصمیم<select value={decision} onChange={event => setDecision(event.target.value)}>
+    <p className="aineh-muted">تأیید و انتخاب سازمان در یک عملیات ثبت می‌شوند؛ ثبت تأیید به معنی پرداخت یا انتشار قطعی نیست.</p>
+    <label>تصمیم<select required disabled={busy||uncertain} value={decision} onChange={event => {setDecision(event.target.value);setConfirmed(false);}}><option value="">انتخاب تصمیم</option>
       {review.actions.canApprove && <option value="APPROVE">تأیید طرح</option>}
       {review.actions.canReject && <option value="REJECT">رد طرح</option>}
     </select></label>
     {decision === "APPROVE" ? <label>سازمان دریافت‌کننده
-      <select required value={organization} onChange={event => setOrganization(event.target.value)}>
+      <select required value={organization} disabled={busy||uncertain} onChange={event => {setOrganization(event.target.value);setConfirmed(false);}}>
         <option value="">انتخاب سازمان</option>
         {review.candidates.map(candidate => <option key={candidate.organizationId} value={candidate.organizationId}>{candidate.name}</option>)}
       </select>
-    </label> : <label>دلیل رد<textarea required maxLength={4000} value={reason} onChange={event => setReason(event.target.value)} /></label>}
-    <button type="submit" disabled={busy}>{busy ? "در حال بررسی…" : "ثبت تصمیم"}</button>
+    </label> : decision==="REJECT"?<label>دلیل رد<textarea required maxLength={4000} disabled={busy||uncertain} value={reason} onChange={event => {setReason(event.target.value);setConfirmed(false);}} /></label>:null}
+    <label className="aineh-review-confirm"><input type="checkbox" required disabled={busy||uncertain} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> نسخه قفل‌شده و اطلاعات تصمیم را بررسی و تأیید می‌کنم.</label>
+    <button className="aineh-review-primary" type="submit" disabled={busy||uncertain||!confirmed||!decision||(decision==="APPROVE"?!organization:!reason.trim())}>{busy ? "در حال بررسی…" : "ثبت تصمیم"}</button>
+    {uncertain&&<Link to={listPath+"?view=followup"}>بررسی وضعیت ثبت‌شده در فهرست پیگیری</Link>}
     {message && <p role="alert">{message}</p>}
   </form>;
 }
@@ -203,9 +189,11 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
 function Detail({id}:{id:string}){
   const [row,setRow]=useState<Row|null>(null);
   const [review,setReview]=useState<Review|null>(null);
-  const [error,setError]=useState(false);
+  const [error,setError]=useState<Error>();
+  const [revision,setRevision]=useState(0);
+  const retry=()=>setRevision(x=>x+1);
   useEffect(()=>{
-    const controller=new AbortController();
+    const controller=new AbortController();setRow(null);setReview(null);setError(undefined);
     (async()=>{
       const page=await read<Page>("/api/v1/creative-house/project-review-queue?projectId="+encodeURIComponent(id),controller.signal);
       if(page.items.length!==1)throw new Error("not_in_queue");
@@ -220,12 +208,12 @@ function Detail({id}:{id:string}){
         ||!detail.decisionAdmission||detail.decisionAdmission.approvalEnabled!==false
         ||detail.decisionAdmission.publicationEnabled!==false||!Array.isArray(detail.decisionAdmission.blockers))throw new Error("stale");
       if(!controller.signal.aborted){setRow(page.items[0]);setReview(detail);}
-    })().catch(()=>{if(!controller.signal.aborted)setError(true);});
+    })().catch((e:unknown)=>{if(!controller.signal.aborted)setError(e instanceof Error?e:Error("دریافت پرونده ناموفق بود."));});
     return ()=>controller.abort();
-  },[id]);
-  return <section className="aineh-review-card"><Link to={listPath}>بازگشت به فهرست</Link>
-    {error?<p role="alert">پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود.</p>:!row||!review?<p role="status">در حال دریافت پرونده…</p>:<>
-      <h2>{row.title}</h2><p>استارتاپ: {row.startupName}</p><p>نسخه ثبت‌شده: {fa.format(row.versionNumber)} / <bdi>{row.versionId}</bdi></p><p>هدف مالی: {amount(row)}</p><p className="whitespace-pre-wrap break-words">{row.description}</p>
+  },[id,revision]);
+  return <section className="aineh-review-card aineh-review-dossier">
+    {error instanceof ReadError&&error.status===403?<AccessIssue retry={retry}/>:error?<AinehNotice message="پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود." retry={retry}/>:!row||!review?<p role="status">در حال دریافت پرونده…</p>:<>
+      <div className="aineh-review-hero"><span><AinehIcon name="kpi-projects"/></span><div><p className="aineh-muted">{row.startupName}</p><h2>{row.title}</h2><p>نسخه قفل‌شده {fa.format(row.versionNumber)}</p></div><span className="aineh-status">در انتظار بررسی</span></div><div className="aineh-review-facts"><div><small>هدف مالی ثبت‌شده</small><strong>{amount(row)}</strong></div><div><small>شناسه نسخه</small><bdi>{row.versionId}</bdi></div></div><section className="aineh-plan-section"><h3>شرح طرح</h3><p className="whitespace-pre-wrap break-words">{row.description}</p></section>
       {review.submittedPlan&&<PlanReview plan={review.submittedPlan}/>}
       <h2>سازمان‌های ثبت‌شده قابل بررسی</h2>{review.candidates.length===0?<p>موردی ثبت نشده است.</p>:<ul>{review.candidates.map(x=><li key={x.organizationId}>{x.name}</li>)}</ul>}
       <h2>انتساب ثبت‌شده سازمان</h2>{review.recordedAssociation?<dl><dt>سازمان</dt><dd>{review.candidates.find(x=>x.organizationId===review.recordedAssociation!.registeredOrganizationId)?.name??review.recordedAssociation.registeredOrganizationId}</dd><dt>نسخه مبنای انتساب</dt><dd>{fa.format(review.recordedAssociation.reviewedVersionNumber)}</dd><dt>شناسه انتساب</dt><dd><bdi>{review.recordedAssociation.associationId}</bdi></dd></dl>:<p>رکورد انتساب یافت نشد؛ وضعیت تاریخی نامعلوم است.</p>}
