@@ -86,7 +86,7 @@ public sealed class ProjectStoppageCommands(MoonDbContext db,IProjectStoppageAdm
             || proof.EvidenceRef.Length>200 || proof.ApprovedStopReportRef==Guid.Empty
             || !ValidDigest(proof.ApprovedPublicReportDigest))
             return new("stoppage_evidence_not_verified");
-        if(!await AinehWorkspaceAdmission.CanReadProjectsAsync(db,caller,ct)
+        if(!await AinehWorkspaceAdmission.CanReadProjectFollowupAsync(db,caller,ct)
             || await db.Organizations.AsNoTracking().CountAsync(o=>o.Type=="creative_house",ct)!=1)
             return new("aineh_authority_required");
         await db.Database.ExecuteSqlInterpolatedAsync(

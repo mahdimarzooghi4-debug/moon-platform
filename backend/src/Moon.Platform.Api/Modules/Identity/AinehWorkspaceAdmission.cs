@@ -12,9 +12,12 @@ public static class AinehWorkspaceAdmission
     public const string Policy = "aineh.workspace";
     private static string[] Roles(ClaimsPrincipal caller) => caller.FindAll("roles").Select(x => x.Value).ToArray();
     public static bool UsesStagedRole(ClaimsPrincipal caller) => Roles(caller).Any(AccountRoleContract.IsStagedRole);
+    public static bool IsWorker(ClaimsPrincipal caller) =>
+        caller.Identity?.IsAuthenticated==true && AccountRoleContract.MatchesBusinessRole(
+            GovernedAccountKind.InternalCreativeHouseUser,Roles(caller));
     public static bool HasProjectRole(ClaimsPrincipal caller) =>
         caller.Identity?.IsAuthenticated == true && (UsesStagedRole(caller)
-            ? AccountRoleContract.MatchesBusinessRole(GovernedAccountKind.CreativeHouseManager, Roles(caller))
+            ? AccountRoleContract.MatchesBusinessRole(GovernedAccountKind.CreativeHouseManager, Roles(caller)) || IsWorker(caller)
             : caller.HasClaim("roles", SystemRoles.ProductOwner));
 
     // Staged admission locks current authority, so avoid a REPEATABLE READ
@@ -42,7 +45,7 @@ public static class AinehWorkspaceAdmission
 
     public static async Task<bool> CanReadProjectsAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
     {
-        if (!HasProjectRole(caller) || Subject(caller) is not string subject) return false;
+        if (IsWorker(caller) || !HasProjectRole(caller) || Subject(caller) is not string subject) return false;
         if (UsesStagedRole(caller))
         {
             // No implicit manager grant from a role or membership. The common
@@ -55,6 +58,30 @@ public static class AinehWorkspaceAdmission
         }
         return !await HasStagedMembershipAsync(db, subject, ct)
             && await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct);
+    }
+
+    // Only the two explicitly mapped project workspaces accept workers.
+    // Other reads (startup applications, history, dashboard) remain unchanged.
+    public static Task<bool> CanReadProjectReviewAsync(MoonDbContext db,ClaimsPrincipal caller,CancellationToken ct)
+        => CanReadMappedWorkspaceAsync(db,caller,["project.approve_assign","project.reject"],ct);
+    public static Task<bool> CanReadProjectFollowupAsync(MoonDbContext db,ClaimsPrincipal caller,CancellationToken ct)
+        => CanReadMappedWorkspaceAsync(db,caller,["project.start.authorize","project.stop","stage.performance.approve",
+            "stage.report.review","project.final_report.approve","project.revise"],ct);
+    private static async Task<bool> CanReadMappedWorkspaceAsync(MoonDbContext db,ClaimsPrincipal caller,string[] operations,CancellationToken ct)
+    {
+        if(!IsWorker(caller))return await CanReadProjectsAsync(db,caller,ct);
+        await using var tx=db.Database.CurrentTransaction is null
+            ? await db.Database.BeginTransactionAsync(ct):null;
+        var service=new ScopedCapabilityService(db);
+        foreach(var operation in operations)
+        {
+            if(await service.AuthorizeAinehAsync(caller,operation,ct))
+            {
+                if(tx is not null)await tx.CommitAsync(ct);
+                return true;
+            }
+        }
+        return false;
     }
 
     public static async Task<bool> CanReadApplicationsAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)

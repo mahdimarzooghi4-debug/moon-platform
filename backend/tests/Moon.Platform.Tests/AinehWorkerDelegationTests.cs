@@ -48,6 +48,16 @@ public sealed class AinehWorkerDelegationTests:IAsyncLifetime
             return (await new ScopedCapabilityService(writer).SetAsync(caller,
                 new("aineh",house.Id,target,"project.stop",grant,rev,Guid.NewGuid()))).Code;
         }
+        async Task<(bool Review,bool Followup,bool Applications,bool General)> Read()
+        {
+            await using var reader=Db();
+            await using var tx=await reader.Database.BeginTransactionAsync();
+            return (await AinehWorkspaceAdmission.CanReadProjectReviewAsync(reader,actor,default),
+                await AinehWorkspaceAdmission.CanReadProjectFollowupAsync(reader,actor,default),
+                await AinehWorkspaceAdmission.CanReadApplicationsAsync(reader,actor,default),
+                await AinehWorkspaceAdmission.CanReadProjectsAsync(reader,actor,default));
+        }
+        Assert.Equal((false,false,false,false),await Read());
         Assert.Equal("delegation_required",await Check(actor,"project.stop"));
         Assert.Equal("authority_required",await Check(actor,PrincipalCapabilityBoundary.ManageSubordinateAccess));
         Assert.Equal("authority_required",await Change(worker.Id,true,0,actor));
@@ -63,7 +73,15 @@ public sealed class AinehWorkerDelegationTests:IAsyncLifetime
         }
         Assert.Equal("applied",await Change(worker.Id,true,0,principal));
         Assert.Equal("allowed",await Check(actor,"project.stop"));
-        Assert.Equal("delegation_required",await Check(actor,"project.reject"));
+        Assert.Equal((false,true,false,false),await Read());
+        await using(var writer=Db())
+        {
+            Assert.Equal("applied",(await new ScopedCapabilityService(writer).SetAsync(principal,
+                new("aineh",house.Id,worker.Id,"project.reject",true,0,Guid.NewGuid()))).Code);
+        }
+        Assert.Equal((true,true,false,false),await Read());
+        Assert.Equal("allowed",await Check(actor,"project.reject"));
+        Assert.Equal("delegation_required",await Check(actor,"project.approve_assign"));
         Assert.Equal("authority_required",await Check(Caller(worker,AccountRoleContract.CreativeHouseUser,SystemRoles.ProductOwner),"project.stop"));
         Assert.Equal("role_reconciliation_required",await Check(Caller(worker,SystemRoles.ProductOwner),"project.stop"));
         Assert.Equal("scope_membership_required",await Check(Caller(foreign,AccountRoleContract.CreativeHouseUser),"project.stop"));
@@ -74,6 +92,7 @@ public sealed class AinehWorkerDelegationTests:IAsyncLifetime
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE moon.memberships SET \"IsActive\"=false WHERE \"Id\"={membership.Id}");
         Assert.False(await Check(actor,"project.stop")=="allowed");
-        Assert.Equal(3,await db.DelegatedCapabilityEvents.CountAsync());
+        Assert.Equal((false,false,false,false),await Read());
+        Assert.Equal(4,await db.DelegatedCapabilityEvents.CountAsync());
     }
 }

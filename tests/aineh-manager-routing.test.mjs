@@ -42,7 +42,7 @@ test("incomplete or conflicting manager identity cannot open Aineh", () => {
     project([manager, "product_owner"], [membership(manager)]),
     project(["product_owner"], [membership(manager)]),
     project([manager], [membership(manager), membership("evaluator")]),
-    project(["creative_house_user"], [membership("creative_house_user")]),
+    project(["creative_house_user"], [membership(manager)]),
   ];
   for (const roles of cases) assert.equal(canAccessPanelPath(roles, panel), false);
 });
@@ -50,4 +50,17 @@ test("incomplete or conflicting manager identity cannot open Aineh", () => {
 test("legacy-only and representative panel routing continue to work", () => {
   assert.equal(defaultPanelForRoles(project(["product_owner"], [])), panel);
   assert.equal(defaultPanelForRoles(project([], [membership("company", "company")])), "/panel/company");
+});
+
+test("exact Aineh worker is restricted to own account and project workspace routes",()=>{
+ const role="creative_house_user";
+ const roles=project([role],[membership(role)]);
+ assert.deepEqual(roles,[role]);
+ assert.equal(defaultPanelForRoles(roles),panel+"/settings");
+ for(const suffix of ["/settings","/project-evaluations","/milestone-evaluations","/reports"])
+   assert.equal(canAccessPanelPath(roles,panel+suffix),true);
+ for(const path of [panel,panel+"/delegation",panel+"/startup-evaluations",panel+"/evaluation-history","/panel/admin","/panel/organization"])
+   assert.equal(canAccessPanelPath(roles,path),false);
+ for(const candidate of [project([role,"system_admin"],[membership(role)]),project([role],[membership(role),membership("supervisor","emdad")]),project([role],[]),project([role],[membership(role)],false)])
+   assert.deepEqual(candidate,[]);
 });

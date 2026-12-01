@@ -59,7 +59,7 @@ public static class ProjectOrganizationReviewEndpoints
         HttpContext context, MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct))
+        if (!await AinehWorkspaceAdmission.CanReadProjectReviewAsync(db, caller, ct))
             return Results.Forbid();
         if (input.RejectionReason?.Length > 4000)
             return Results.BadRequest(new { code = "rejection_reason_too_long" });
@@ -91,7 +91,7 @@ public static class ProjectOrganizationReviewEndpoints
     {
         http.Response.Headers.CacheControl = "no-store";
         await using var tx = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
-        var authorized = await AinehWorkspaceAdmission.CanReadProjectsAsync(db, principal, ct);
+        var authorized = await AinehWorkspaceAdmission.CanReadProjectReviewAsync(db, principal, ct);
         if (!authorized) return Results.Forbid();
 
         // The existing Project.OrganizationId identifies the project-owning startup.

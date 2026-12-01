@@ -462,7 +462,7 @@ public static class ProjectLifecyclePanelEndpoints
     {
         context.Response.Headers.CacheControl = "no-store";
         if (role == SystemRoles.ProductOwner
-            ? !await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct)
+            ? !await AinehWorkspaceAdmission.CanReadProjectFollowupAsync(db, caller, ct)
             : caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", role))
             return Results.Forbid();
         var admission = Admission<IRecordedReportAdmission>(context);
@@ -505,7 +505,7 @@ public static class ProjectLifecyclePanelEndpoints
     }
 
     private static async Task<bool> CanReadAinehAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct) =>
-        await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct);
+        await AinehWorkspaceAdmission.CanReadProjectFollowupAsync(db, caller, ct);
 
     private static async Task<IResult> ReadAsync(MoonDbContext db, Guid projectId, bool includeDraft,
         ClaimsPrincipal caller, IRecordedReportAdmission? admission, bool startAdmissionAvailable, bool stopAdmissionAvailable, bool publicationEnabled, CancellationToken ct, bool artifactIntakeAvailable = false)

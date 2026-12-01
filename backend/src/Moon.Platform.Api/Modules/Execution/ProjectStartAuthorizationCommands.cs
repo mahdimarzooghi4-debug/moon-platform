@@ -48,7 +48,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
         if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.FundingEvidenceRef)
             || proof.FundingEvidenceRef.Length > 200)
             return new("start_evidence_not_verified");
-        if (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct)
+        if (!await AinehWorkspaceAdmission.CanReadProjectFollowupAsync(db, caller, ct)
             || await db.Organizations.AsNoTracking().CountAsync(o => o.Type == "creative_house", ct) != 1)
             return new("aineh_authority_required");
 

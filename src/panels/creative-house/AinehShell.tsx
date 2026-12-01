@@ -1,6 +1,6 @@
-import type {ReactNode} from "react";
+import {useEffect,useState,type ReactNode} from "react";
 import {Link,useLocation} from "react-router-dom";
-import {logout} from "../../auth/oidc";
+import {logout,currentPanelRoles,getValidSession} from "../../auth/oidc";
 import "./index.css";
 import "./project-evaluations/live-review.css";
 import "./workspace.css";
@@ -14,12 +14,28 @@ const nav=[
 ] as const;
 export function AinehSidebar(){
  const {pathname}=useLocation();
+ const worker=currentPanelRoles().includes("creative_house_user");
+ const [access,setAccess]=useState<{canReadProjectReview?:boolean;canReadProjectFollowup?:boolean}>();
+ useEffect(()=>{
+   if(!worker)return;
+   const controller=new AbortController();setAccess(undefined);
+   void (async()=>{
+     const session=await getValidSession();if(!session)return;
+     const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+     const response=await fetch(base+"/api/v1/creative-house/project-access",{cache:"no-store",signal:controller.signal,headers:{Authorization:"Bearer "+session.accessToken}});
+     if(response.ok){const value=await response.json();if(!controller.signal.aborted)setAccess(value);}
+   })().catch(()=>{});
+   return ()=>controller.abort();
+ },[worker,pathname]);
+ const visible=worker?nav.filter(([path])=>path==="/settings"||
+   path==="/project-evaluations"&&(access?.canReadProjectReview===true||access?.canReadProjectFollowup===true)||
+   (path==="/milestone-evaluations"||path==="/reports")&&access?.canReadProjectFollowup===true):nav;
  return <aside data-name="colored-sidebar" className="aineh-review-sidebar aineh-sidebar">
- <Link to={ainehRoot} data-name="brand-logo" className="aineh-review-brand"><img src={assets+"/logo.png"} alt="سامانه ماه"/></Link>
+ <Link to={ainehRoot+(worker?"/settings":"")} data-name="brand-logo" className="aineh-review-brand"><img src={assets+"/logo.png"} alt="سامانه ماه"/></Link>
  <div data-name="panel-identity"><p>خانه خلاق و نوآوری آینه</p></div>
- <nav aria-label="پنل خانه خلاق">{nav.map(([path,label,icon,marker])=>{
+ <nav aria-label="پنل خانه خلاق">{visible.map(([path,label,icon,marker])=>{
  const active=path===""?pathname===ainehRoot:pathname===ainehRoot+path||pathname.startsWith(ainehRoot+path+"/")||(path==="/settings"&&pathname===ainehRoot+"/delegation");
- return <Link key={path} to={ainehRoot+path} data-name={marker} aria-current={active?"page":undefined}><img src={assets+"/nav-"+icon+".svg"} alt=""/><span>{label}</span></Link>;
+ return <Link key={path} to={ainehRoot+path+(worker&&path==="/project-evaluations"&&access?.canReadProjectReview!==true?"?view=followup":"")} data-name={marker} aria-current={active?"page":undefined}><img src={assets+"/nav-"+icon+".svg"} alt=""/><span>{label}</span></Link>;
  })}</nav><button type="button" onClick={()=>void logout()} data-name="logout-nav"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5m5 5H3m12-8h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/></svg>خروج از سیستم</button></aside>;
 }
 export function AinehShell({title,subtitle,actions,children}:{title:string;subtitle:string;actions?:ReactNode;children:ReactNode}){

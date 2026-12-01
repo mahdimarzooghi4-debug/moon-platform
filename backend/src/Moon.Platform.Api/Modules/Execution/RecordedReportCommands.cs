@@ -77,7 +77,7 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
         if (project.Status != ProjectStatuses.Published || project.PublishedAtUtc is null)
             return new("project_not_published");
         if (command.Kind != ApprovedReportingBoundary.Submitted
-            && (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db,caller,ct)
+            && (!await AinehWorkspaceAdmission.CanReadProjectFollowupAsync(db,caller,ct)
                 || await db.Organizations.AsNoTracking().CountAsync(o=>o.Type=="creative_house",ct)!=1))
             return new("report_authority_required");
         if (!await db.Users.AsNoTracking().AnyAsync(u=>u.ExternalSubject==subject && u.IsActive,ct))

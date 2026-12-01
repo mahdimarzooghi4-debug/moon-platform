@@ -54,7 +54,7 @@ public static class AinehProjectReviewQueueEndpoints
         http.Response.Headers.CacheControl = "no-store";
         if (!AinehWorkspaceAdmission.HasProjectRole(principal)) return Results.Forbid();
         await using var tx = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(principal), ct);
-        if (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db, principal, ct)) return Results.Forbid();
+        if (!await AinehWorkspaceAdmission.CanReadProjectReviewAsync(db, principal, ct)) return Results.Forbid();
         var term = q?.Trim() ?? "";
         if (term.Length > 200) return Results.BadRequest(new { code = "search_too_long" });
         const int size = 30;

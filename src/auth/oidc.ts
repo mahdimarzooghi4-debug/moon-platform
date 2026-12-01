@@ -335,7 +335,17 @@ const PANEL_RULES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/panel/organization", roles: [ORGANIZATION_MANAGER_ROLE, "supervisor"] },
 ];
 
+export function currentPanelRoles(): string[] {
+  return readStoredSession()?.panelRoles??[];
+}
+
 export function canAccessPanelPath(roles: string[], pathname: string) {
+  if(roles.includes("creative_house_user")){
+    if(roles.length!==1)return false;
+    const root="/panel/creative-house";
+    return ["/settings","/project-evaluations","/milestone-evaluations","/reports"].some(
+      suffix=>pathname===root+suffix || pathname.startsWith(root+suffix+"/"));
+  }
   const rule = PANEL_RULES.find((item) => pathname === item.prefix || pathname.startsWith(`${item.prefix}/`));
   return Boolean(rule?.roles.some((role) => roles.includes(role)));
 }
@@ -357,6 +367,7 @@ export function safePanelReturnTo(value?: string): string | undefined {
 }
 
 export function defaultPanelForRoles(roles: string[]) {
+  if(roles.includes("creative_house_user"))return roles.length===1?"/panel/creative-house/settings":null;
   if (roles.includes("system_admin")) return "/panel/admin";
   if (canAccessPanelPath(roles, "/panel/creative-house")) return "/panel/creative-house";
   if (roles.includes("finance")) return "/panel/fund-manager";

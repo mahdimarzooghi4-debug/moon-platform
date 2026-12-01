@@ -97,6 +97,14 @@ export function panelRolesFromIdentity(identity: CurrentIdentity) {
     }
   }
 
+  // Worker navigation is exact and cannot retain any conflicting panel role.
+  if(identity.identityRoles.includes("creative_house_user") || identity.memberships.some(m=>m.roleCode==="creative_house_user")){
+    const exact=identity.identityRoles.includes("creative_house_user")
+      && !identity.identityRoles.some(role=>role!=="creative_house_user"&&conflictingManagerRoles.has(role))
+      && identity.memberships.length===1 && ainehMemberships.length===1
+      && ainehMemberships[0].roleCode==="creative_house_user";
+    return exact?["creative_house_user"]:[];
+  }
   if (hasGovernedIdentity) {
     roles.delete("product_owner");
     roles.delete("evaluator");
