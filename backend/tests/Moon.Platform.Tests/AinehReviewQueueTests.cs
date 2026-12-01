@@ -53,7 +53,31 @@ public sealed class AinehReviewQueueTests : IAsyncLifetime
         Assert.Equal(1,snapshot.PendingStartupActivations);
         Assert.Equal(1,snapshot.SubmittedProjectReviewQueue);
         Assert.Equal(0,snapshot.PublishedProjects);
-        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Dashboard(SystemRoles.Evaluator));
+        Assert.Equal("full", snapshot.AccessScope);
+        // Existing startup-application read access is sufficient only for its own counts.
+        var limited=Assert.IsType<AinehDashboardSnapshot>(((IValueHttpResult)await Dashboard(SystemRoles.Evaluator)).Value);
+        Assert.Equal("applications_only",limited.AccessScope);
+        Assert.Equal(1,limited.PendingStartupApplications);
+        Assert.Equal(1,limited.PendingStartupActivations);
+        Assert.Null(limited.ActiveRegisteredStartups);
+        Assert.Null(limited.SubmittedProjectReviewQueue);
+        Assert.Null(limited.PublishedProjects);
+        var evaluator=new AppUser { ExternalSubject="fixture-evaluator" };
+        var evaluatorMembership=new Membership {UserId=evaluator.Id,OrganizationId=house.Id,RoleId=SystemRoles.EvaluatorId};
+        db.Users.Add(evaluator);db.Memberships.Add(evaluatorMembership);await db.SaveChangesAsync();
+        async Task<IResult> EvaluatorDashboard(string subject,string role)
+        {
+            var principal=new ClaimsPrincipal(new ClaimsIdentity(new[]{new Claim("sub",subject),new Claim("roles",role)},"fixture"));
+            return await AinehDashboardEndpoints.ReadAsync(principal,new DefaultHttpContext(),db,CancellationToken.None);
+        }
+        // Even a product-owner token cannot turn an evaluator membership into full access.
+        var evaluatorView=Assert.IsType<AinehDashboardSnapshot>(((IValueHttpResult)await EvaluatorDashboard(evaluator.ExternalSubject,SystemRoles.ProductOwner)).Value);
+        Assert.Equal("applications_only",evaluatorView.AccessScope);
+        Assert.Null(evaluatorView.SubmittedProjectReviewQueue);
+        Assert.Null(evaluatorView.PublishedProjects);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await EvaluatorDashboard("unregistered",SystemRoles.ProductOwner));
+        evaluatorMembership.IsActive=false;await db.SaveChangesAsync();
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await EvaluatorDashboard(evaluator.ExternalSubject,SystemRoles.Evaluator));
         var view=Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read()).Value);
         Assert.Equal(1,view.Total); Assert.Equal(locked.Id,Assert.Single(view.Items).VersionId);
         Assert.Equal(0,Assert.IsType<AinehReviewPage>(((IValueHttpResult)await Read("Old")).Value).Total);

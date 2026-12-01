@@ -116,7 +116,7 @@ try {
       const url=new URL(route.request().url()), path=url.pathname;
       if(url.origin!==base)return route.abort();
       if(path==="/api/v1/me")return route.fulfill({json:identity});
-      if(path==="/api/v1/creative-house/dashboard")return denyDashboard?route.fulfill({status:403,body:""}):route.fulfill({json:{activeRegisteredStartups:7,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:3,publishedProjects:4,asOfUtc:"2026-11-30T12:00:00Z"}});
+      if(path==="/api/v1/creative-house/dashboard")return denyDashboard?route.fulfill({status:403,body:""}):route.fulfill({json:{activeRegisteredStartups:7,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:3,publishedProjects:4,accessScope:"full",asOfUtc:"2026-11-30T12:00:00Z"}});
       if(path==="/api/v1/creative-house/startup-applications")return route.fulfill({json:[]});
       if(path==="/api/v1/creative-house/project-review-queue")return route.fulfill({json:{items:[],total:0,page:1,pageSize:30}});
       if(path==="/api/v1/creative-house/project-followup")return route.fulfill({json:{items:[{projectId,title:"Fixture project",startupName:"Fixture startup"}],hasNextPage:false}});
@@ -142,6 +142,28 @@ try {
       assert.equal(await aineh.locator(".aineh-sidebar nav a[aria-current=page]").getAttribute("href"),root+suffix);
       console.log("Aineh workspace:",suffix||"/");
     }
+    for(const width of [1440,1024,390]){
+      await aineh.setViewportSize({width,height:900});
+      await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+      await aineh.locator(".aineh-dashboard-metrics .aineh-metric strong").filter({hasText:/^۷$/}).waitFor({state:"visible"});
+      const geometry=await aineh.evaluate(()=>{
+        const cards=[...document.querySelectorAll(".aineh-dashboard-metrics .aineh-metric")].map(el=>{const r=el.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};});
+        return {cards,scroll:document.documentElement.scrollWidth,viewport:innerWidth,tiles:document.querySelectorAll("a.aineh-operation-tile").length};
+      });
+      assert.equal(geometry.cards.length,5);
+      assert.equal(geometry.tiles,3);
+      assert.ok(geometry.scroll<=geometry.viewport+2,"Aineh dashboard must not overflow");
+      if(width===1440){
+        assert.ok(geometry.cards.every(c=>Math.abs(c.y-geometry.cards[0].y)<2),"all five desktop metrics must share a row");
+        assert.ok(geometry.cards.every(c=>Math.abs(c.w-geometry.cards[0].w)<2&&Math.abs(c.h-geometry.cards[0].h)<2),"equal desktop cards");
+      }
+    }
+    await aineh.route("**/api/v1/creative-house/dashboard",route=>route.fulfill({json:{activeRegisteredStartups:null,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:null,publishedProjects:null,accessScope:"applications_only",asOfUtc:"2026-11-30T12:00:00Z"}}));
+    await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+    await aineh.locator(".aineh-scope-note").waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:"محدود"}).count(),3);
+    assert.equal(await aineh.locator("a.aineh-operation-tile").count(),0);
+    await aineh.unroute("**/api/v1/creative-house/dashboard");
     denyDashboard=true;
     await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
     await aineh.getByRole("alert").filter({hasText:"عضویت فعال آینه"}).waitFor({state:"visible"});

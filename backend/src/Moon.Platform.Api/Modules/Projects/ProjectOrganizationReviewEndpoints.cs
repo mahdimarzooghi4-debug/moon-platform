@@ -36,7 +36,7 @@ public static class ProjectOrganizationReviewEndpoints
         endpoints.MapGet("/api/v1/creative-house/evaluation-history", AinehEvaluationHistoryEndpoints.ListAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
         endpoints.MapGet("/api/v1/creative-house/dashboard", AinehDashboardEndpoints.ReadAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization();
         endpoints.MapGet("/api/v1/creative-house/project-review-queue", AinehProjectReviewQueueEndpoints.ListAsync)
             .RequireAuthorization(ProjectPolicies.Publisher);
     }
