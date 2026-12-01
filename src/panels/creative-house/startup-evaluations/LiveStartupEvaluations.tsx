@@ -1,7 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AinehShell, AinehIcon, AinehNotice, Metric, ainehRoot } from "../AinehShell";
-import { getValidSession } from "../../../auth/oidc";
+import { getValidSession, toPersianLoginDigits } from "../../../auth/oidc";
+import { splitStartupDescription } from "./description-layout";
 import { approveStartupApplication, downloadStartupAttachment, listStartupApplications,
   startupApplicationStatus, type StartupApplication, type StartupAttachment } from "../../../features/startup-registration/api";
 import "./startup-workspace.css";
@@ -127,10 +128,10 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
     <section className="aineh-review-card aineh-case-hero"><span className="aineh-case-hero-icon"><AinehIcon name="kpi-startups"/></span><div><p className="aineh-muted">پرونده ثبت‌نام استارتاپ</p><h2>{item.name}</h2><p className="aineh-muted">تاریخ ارسال: {date(item.submittedAtUtc)}</p></div><Status status={item.status}/></section>
     <div className="aineh-case-detail-grid">
       <section className="aineh-review-card aineh-case-detail-card"><h2><AinehIcon name="kpi-startups"/>اطلاعات نماینده</h2><dl className="aineh-case-field-grid">
-        <ReviewField label="نام نماینده" value={item.contactName}/><ReviewField label="شماره موبایل" value={item.mobile}/><ReviewField label="ایمیل" value={item.email}/><ReviewField label="کد ملی نماینده" value={item.nationalId}/>
+        <ReviewField label="نام نماینده" value={item.contactName}/><ReviewField label="شماره موبایل" value={item.mobile ? toPersianLoginDigits(item.mobile) : item.mobile} ltr/><ReviewField label="ایمیل" value={item.email}/><ReviewField label="کد ملی نماینده" value={item.nationalId ? toPersianLoginDigits(item.nationalId) : item.nationalId} ltr/>
       </dl></section>
       <section className="aineh-review-card aineh-case-detail-card"><h2><Glyph kind="document"/>محصول و تیم</h2><dl className="aineh-case-field-grid"><ReviewField label="محصول" value={item.product}/><ReviewField label="جامعه هدف" value={item.audience}/><ReviewField label="تیم" value={item.team}/></dl></section>
-      <section className="aineh-review-card aineh-case-detail-card aineh-case-description"><h2><Glyph kind="document"/>راهکار و اطلاعات تکمیلی</h2><div className="aineh-case-description-text">{item.description||"اطلاعاتی ثبت نشده است."}</div></section>
+      <section className="aineh-review-card aineh-case-detail-card aineh-case-description"><h2><Glyph kind="document"/>راهکار و اطلاعات تکمیلی</h2><DescriptionDetail description={item.description}/></section>
       <section className="aineh-review-card aineh-case-detail-card aineh-case-attachments"><h2><Glyph kind="document"/>مستندات پرونده</h2><p className="aineh-muted">فقط فایل‌های ثبت‌شده و قابل دریافت نمایش داده می‌شوند.</p><div className="aineh-case-doc-grid">
       {attachments.map(([flag,kind,label])=><article key={kind} className="aineh-case-document"><span className="aineh-case-document-icon"><Glyph kind="document"/></span><div><strong>{label}</strong><small>{item[flag]?"فایل ثبت شده":"ثبت نشده"}</small></div>{item[flag]&&<button type="button" disabled={Boolean(downloading)} onClick={async()=>{setError("");setDownloading(kind);try{await downloadStartupAttachment(item.id,kind);}catch(cause){setError(cause instanceof Error?cause.message:"دریافت فایل انجام نشد.");}finally{setDownloading("");}}}><Glyph kind="download"/>{downloading===kind?"در حال دریافت…":"دریافت"}</button>}</article>)}
       </div></section>
@@ -148,4 +149,12 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
     </section>
   </>;
 }
-function ReviewField({label,value}:{label:string;value?:string}){return <div className="aineh-case-field"><dt>{label}</dt><dd><bdi>{value||"ثبت نشده"}</bdi></dd></div>;}
+function DescriptionDetail({description}:{description:string}) {
+  const {narrative,groups}=splitStartupDescription(description);
+  return <div className="aineh-description-layout">
+    {narrative&&<div className="aineh-case-description-text"><h3>شرح راهکار و توضیحات</h3><div>{narrative}</div></div>}
+    {groups.map(group=><section key={group.title} className="aineh-description-group"><h3>{group.title}</h3><dl className="aineh-case-field-grid">{group.fields.map((field,index)=><ReviewField key={field.label+index} label={field.label} value={field.value} wide={field.wide}/>)}</dl></section>)}
+    {!narrative&&!groups.length&&<p className="aineh-muted">اطلاعاتی ثبت نشده است.</p>}
+  </div>;
+}
+function ReviewField({label,value,ltr=false,wide=false}:{label:string;value?:string;ltr?:boolean;wide?:boolean}){return <div className={"aineh-case-field"+(wide?" aineh-field-wide":"")}><dt>{label}</dt><dd><bdi dir={ltr?"ltr":undefined}>{value||"ثبت نشده"}</bdi></dd></div>;}

@@ -53,6 +53,37 @@ try {
       }
     }
   }
+  // Aineh desktop sidebar must keep identical viewport geometry across short/long pages.
+  const ainehPage=await browser.newPage({viewport:{width:1440,height:900}});
+  try{
+    await ainehPage.addInitScript(()=>sessionStorage.setItem("moon.auth.dev-panel-preview","internal"));
+    await ainehPage.route("**/*",route=>{
+      const url=new URL(route.request().url());
+      if(url.origin!==base)return route.abort();
+      if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});
+      return route.continue();
+    });
+    let baseline;
+    for(const suffix of ["","/startup-evaluations","/project-evaluations","/milestone-evaluations","/reports","/evaluation-history","/settings","/delegation"]){
+      await ainehPage.goto(base+"/panel/creative-house"+suffix,{waitUntil:"domcontentloaded"});
+      const side=ainehPage.locator(".aineh-sidebar");
+      await side.waitFor({state:"visible"});
+      await ainehPage.evaluate(()=>document.fonts.ready);
+      const geometry=await side.boundingBox();
+      if(!baseline)baseline=geometry;
+      else for(const key of ["x","y","width","height"])assert.ok(Math.abs(geometry[key]-baseline[key])<=1,"Aineh stable "+suffix+" "+key);
+      if(!suffix){
+        const arrows=ainehPage.locator(".aineh-operation-arrow path");
+        assert.equal(await arrows.count(),3);
+        assert.equal(await arrows.first().getAttribute("d"),"m15 6-6 6 6 6");
+      }
+      const main=ainehPage.locator(".aineh-workspace > main");
+      await main.evaluate(el=>{const spacer=document.createElement("div");spacer.style.cssText="height:2000px;flex-shrink:0";el.append(spacer);el.scrollTop=500;});
+      assert.ok(await main.evaluate(el=>el.scrollTop)>0,"main scrolls independently");
+      const after=await side.boundingBox();
+      assert.ok(Math.abs(after.y-geometry.y)<=1,"sidebar stays anchored on scroll");
+    }
+  }finally{await ainehPage.close();}
   const page=await browser.newPage({viewport:{width:390,height:900}});
   try {
     await page.route("**/*",route=>{

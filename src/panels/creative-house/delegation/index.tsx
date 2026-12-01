@@ -1,6 +1,11 @@
 import {InternalUserRequests} from "../../../components/InternalUserRequests";
-import {AinehShell} from "../AinehShell";
+import {AinehShell,AinehIcon} from "../AinehShell";
 import {PanelDelegation} from "../../../components/PanelDelegation";
 import {PrincipalAcceptance} from "../../../components/PrincipalAcceptance";
-import "../index.css";
-export default function AinehDelegation(){return <AinehShell title="مدیریت اختیارات آینه" subtitle="انتصاب و تفویض دسترسی بر اساس قرارداد فعلی"><section className="aineh-review-card"><PrincipalAcceptance panel="aineh"/><InternalUserRequests panel="aineh"/><PanelDelegation panel="aineh"/></section></AinehShell>;}
+import "./delegation.css";
+export default function AinehDelegation(){return <AinehShell title="مدیریت اختیارات آینه" subtitle="مدیریت حکم، کاربران داخلی و دسترسی‌های عملیاتی">
+<div className="aineh-delegation-layout">
+  <article className="aineh-review-card aineh-delegation-card aineh-principal-card"><div className="aineh-delegation-icon"><AinehIcon name="nav-settings"/></div><PrincipalAcceptance panel="aineh"/></article>
+  <article className="aineh-review-card aineh-delegation-card aineh-internal-card"><div className="aineh-delegation-icon"><AinehIcon name="kpi-startups"/></div><InternalUserRequests panel="aineh"/></article>
+  <article className="aineh-review-card aineh-delegation-card aineh-permission-card"><div className="aineh-delegation-icon"><AinehIcon name="nav-settings"/></div><PanelDelegation panel="aineh"/></article>
+</div></AinehShell>;}

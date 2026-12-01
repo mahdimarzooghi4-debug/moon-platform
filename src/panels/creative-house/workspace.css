@@ -79,3 +79,11 @@
 @media(max-width:900px){#app .creative-house-dashboard.aineh-workspace{flex-direction:column!important;width:calc(100% - 24px);gap:0;overflow:visible!important}#app .creative-house-dashboard.aineh-workspace>[data-name="colored-sidebar"]{position:static!important;flex:0 0 auto!important;width:100%!important;height:auto!important;min-height:0!important;order:-1;padding:16px}#app .creative-house-dashboard.aineh-workspace>[data-name="Main Content"]{width:100%!important;padding:20px 14px!important;min-height:0!important;gap:18px}.aineh-sidebar nav{display:grid!important;grid-template-columns:repeat(2,minmax(0,1fr))}.aineh-dashboard-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.aineh-dashboard-metrics>.aineh-metric:last-child{grid-column:1/-1}.aineh-operations-grid{grid-template-columns:1fr}.aineh-dashboard-status time{margin-inline-start:0;width:100%}.aineh-page-header{padding:6px 0;min-height:0}.aineh-metric{min-height:154px}.aineh-metric strong{font-size:25px}.aineh-metric .aineh-value-unavailable{font-size:19px}}
 @media(max-width:420px){.aineh-workspace .aineh-review-card{padding:16px}.aineh-metric{padding:12px 10px}.aineh-metric-top{font-size:11px}.aineh-metric-icon{flex-basis:30px;height:30px}.aineh-data-readiness .aineh-readiness-art{display:none}.aineh-header-actions{width:100%}.aineh-sidebar nav a{font-size:12px;padding:9px}}
 @media(prefers-reduced-motion:reduce){.aineh-operation-tile{transition:none!important}}
+
+/* Desktop: anchor sidebar; only the main content scrolls. */
+@media(min-width:901px){
+  #app .creative-house-dashboard.aineh-workspace{height:calc(100dvh - 48px)!important;min-height:0!important;overflow:hidden!important;align-items:stretch}
+  #app .creative-house-dashboard.aineh-workspace>[data-name="Main Content"]{height:100%!important;overflow-y:auto!important;overflow-x:hidden!important;scrollbar-gutter:stable;overscroll-behavior:contain}
+  #app .creative-house-dashboard.aineh-workspace>[data-name="colored-sidebar"]{position:relative!important;top:auto;height:100%!important;min-height:0!important;overflow-y:auto;scrollbar-gutter:stable;flex-shrink:0!important}
+}
+.aineh-operation-arrow{direction:ltr;transform:none!important;flex:0 0 18px}

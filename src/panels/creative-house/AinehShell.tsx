@@ -36,7 +36,7 @@ export function Metric({label,value,icon,tone="blue",to,linkLabel="مشاهده 
  </article>;
 }
 export function OperationalTile({path,title,description,icon,restricted=false}:{path:string;title:string;description:string;icon:string;restricted?:boolean}){
- const content=<><span className="aineh-operation-icon"><AinehIcon name={icon}/></span><span className="aineh-operation-copy"><strong>{title}</strong><small>{restricted?"این بخش به مجوز مربوطه نیاز دارد.":description}</small></span><span className="aineh-operation-arrow" aria-hidden="true">‹</span></>;
+ const content=<><span className="aineh-operation-icon"><AinehIcon name={icon}/></span><span className="aineh-operation-copy"><strong>{title}</strong><small>{restricted?"این بخش به مجوز مربوطه نیاز دارد.":description}</small></span><svg className="aineh-operation-arrow" aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m15 6-6 6 6 6"/></svg></>;
  return <Link className="aineh-operation-tile" to={ainehRoot+path}>{content}</Link>;
 }
 export function AinehNotice({message,retry}:{message:string;retry?:()=>void}){return <div className="aineh-notice" role="alert"><div><strong>اطلاعات در دسترس نیست</strong><p>{message}</p></div>{retry&&<button type="button" onClick={retry}>تلاش مجدد</button>}</div>}

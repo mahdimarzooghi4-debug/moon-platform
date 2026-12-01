@@ -30,3 +30,10 @@
 .aineh-case-approved{background:#e8f7ef;border:1px solid #ccebd9;color:#177647;border-radius:10px;padding:14px;font-weight:650}
 @media(max-width:1100px){.aineh-startup-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.aineh-case-detail-grid{grid-template-columns:1fr}}
 @media(max-width:600px){.aineh-case-field-grid,.aineh-case-doc-grid{grid-template-columns:1fr}.aineh-case-toolbar>*{flex-basis:100%}.aineh-case-footer nav{width:100%;justify-content:space-between}.aineh-case-hero{flex-wrap:wrap}.aineh-case-hero-icon{width:48px;height:48px}.aineh-case-hero h2{font-size:20px!important}.aineh-case-decision-form .aineh-case-primary{width:100%;justify-content:center}.aineh-case-hero>div{min-width:100px}}
+
+.aineh-description-layout,.aineh-description-group{display:grid;gap:14px;min-width:0}
+.aineh-description-group{padding:16px;border:1px solid #dce7f3;border-radius:12px;background:#fff}
+.aineh-description-layout h3{font-size:15px;font-weight:750;color:#17324d;margin:0 0 5px}
+.aineh-description-group dl{margin:0}
+.aineh-case-field-grid>.aineh-field-wide{grid-column:1/-1}
+.aineh-case-description-text>div{white-space:pre-wrap;overflow-wrap:anywhere}
