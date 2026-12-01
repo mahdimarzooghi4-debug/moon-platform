@@ -8,7 +8,8 @@ public interface IPrincipalSessionVerifier
 {
     Task<string?> ReadCurrentMobileAsync(string subject,string sessionId,string role,CancellationToken ct);
 }
-public sealed record MyPrincipalAppointment(Guid OrganizationId,int Revision,string State);
+public sealed record MyPrincipalAppointment(Guid OrganizationId,int Revision,string State,
+    string? DisplayName=null,DateTimeOffset? ManagementStartedAtUtc=null);
 public sealed record PrincipalAcceptanceInput(int ExpectedRevision,Guid CommandId);
 public static class PrincipalAcceptanceEndpoints
 {
@@ -61,7 +62,18 @@ public static class PrincipalAcceptanceEndpoints
         {
             var state=await State(scope,db,ct);
             if(state.RecordedUserId!=own.User.Id||state.RecordedSubject!=own.User.ExternalSubject)return Results.NotFound();
-            return Results.Ok(new MyPrincipalAppointment(scope.Org,state.Revision,state.State));
+            // The accepted event, not account creation or appointment issuance,
+            // is the authoritative recorded start of this management term.
+            DateTimeOffset? started=null;
+            if(state.State==PrincipalDesignationHistory.Accepted)
+            {
+                if(state.LastEventId is not Guid accepted)return Results.Conflict(new{code="principal_history_invalid"});
+                started=await db.PrincipalDesignationEvents.AsNoTracking()
+                    .Where(e=>e.Id==accepted&&e.Kind==PrincipalDesignationKinds.Accepted&&e.TargetUserId==own.User.Id)
+                    .Select(e=>(DateTimeOffset?)e.OccurredAtUtc).SingleOrDefaultAsync(ct);
+                if(started is null)return Results.Conflict(new{code="principal_history_invalid"});
+            }
+            return Results.Ok(new MyPrincipalAppointment(scope.Org,state.Revision,state.State,own.User.DisplayName,started));
         }
         catch(InvalidOperationException){return Results.Conflict(new{code="principal_history_invalid"});}
         catch(OverflowException){return Results.Conflict(new{code="principal_history_invalid"});}

@@ -35,6 +35,10 @@ Only Moon, Aineh and organizations are multi-user panels. Each company and each 
 
 Technical direction: implement a common governed user-management capability reused by the three panels, with separate server-enforced contexts and role-specific approval admission. Preserve immutable historical identity and decision lineage. Reconcile legacy technical role names against actual business roles, including Creative House Manager rather than Product Owner; do not infer new role identifiers or migrate live accounts without a verified compatibility design. Review existing registration and provisioning paths before changing their behavior. The owner has not supplied new onboarding fields, permission defaults, or a new appointment lifecycle in this supplement. This is a Business decision, not completed implementation or release authorization.
 
+## 2026-12-01 supplement — unified Aineh internal-user workspace
+
+Owner approved the following Aineh-specific UX/business correction after production UI verification: a single manager action to define an internal user's first name, family name, mobile and explicit operation-level permissions together; no second manual confirmation by the same manager. List users, edit their permissions, and deactivate accounts within the same workspace. Show the manager's actual recorded name and management start (acceptance event), with concise status instead of technical text. Retain manager acceptance when pending; unknown names/dates remain unknown. No extra approver, automatic manager promotion, or implicit permission defaults. The single human action must persist exact intent, not remove server-side approval, verification or activation facts. Other panels are not changed by this package.
+
 ## 01–08 — Principal designation and delegated access (original decisions; central-only amendment above takes precedence)
 
 1. Initial Moon principal: controlled bootstrap at launch using the mobile number explicitly designated by the product owner. No inference from first registration, role, existing membership or seeded identity. Actual number not supplied in this decision.

@@ -26,7 +26,7 @@ public sealed class PrincipalAcceptanceEndpointsTests:IAsyncLifetime
         var role=staged?AccountRoleContract.CreativeHouseManager:SystemRoles.ProductOwner;
         var roleId=staged?SystemRoles.CreativeHouseManagerId:SystemRoles.ProductOwnerId;
         await using var db=Db();
-        var user=new AppUser{ExternalSubject="fixture-target"};var other=new AppUser{ExternalSubject="fixture-other"};
+        var user=new AppUser{ExternalSubject="fixture-target",DisplayName="مدیر آزمایشی"};var other=new AppUser{ExternalSubject="fixture-other"};
         var org=new Organization{Name="Fixture",Type="creative_house"};
         db.Users.AddRange(user,other);db.Organizations.Add(org);
         foreach(var u in new[]{user,other})db.Memberships.Add(new Membership{UserId=u.Id,OrganizationId=org.Id,RoleId=roleId});
@@ -47,6 +47,10 @@ public sealed class PrincipalAcceptanceEndpointsTests:IAsyncLifetime
             return new(new ClaimsIdentity(claims,"fixture"));
         }
         var fresh=at.AddSeconds(1);var live=new Session(mobile,role);var cmd=new PrincipalAcceptanceInput(1,Guid.NewGuid());var http=new DefaultHttpContext();
+        var pending=Assert.IsType<MyPrincipalAppointment>(Assert.IsAssignableFrom<IValueHttpResult>(
+            await PrincipalAcceptanceEndpoints.ReadAsync("aineh",null,Caller(user,fresh),http,db,default)).Value);
+        Assert.Equal("مدیر آزمایشی",pending.DisplayName);
+        Assert.Null(pending.ManagementStartedAtUtc);
         async Task<IResult> Accept(ClaimsPrincipal caller,IPrincipalSessionVerifier session)
         {await using var writer=Db();return await PrincipalAcceptanceEndpoints.AcceptAsync("aineh",null,cmd,caller,http,writer,session,default);}
         Assert.Equal(404,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAcceptanceEndpoints.ReadAsync("aineh",null,Caller(other,fresh),http,db,default)).StatusCode);
@@ -69,6 +73,12 @@ public sealed class PrincipalAcceptanceEndpointsTests:IAsyncLifetime
         Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Accept(Caller(user,fresh),live)).StatusCode);
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Accept(Caller(user,fresh),live));
         Assert.Equal(2,await db.PrincipalDesignationEvents.CountAsync());
+        var accepted=await db.PrincipalDesignationEvents.AsNoTracking().SingleAsync(e=>e.Kind==PrincipalDesignationKinds.Accepted);
+        var summary=Assert.IsType<MyPrincipalAppointment>(Assert.IsAssignableFrom<IValueHttpResult>(
+            await PrincipalAcceptanceEndpoints.ReadAsync("aineh",null,Caller(user,fresh),http,db,default)).Value);
+        Assert.Equal("مدیر آزمایشی",summary.DisplayName);
+        Assert.Equal(accepted.OccurredAtUtc,summary.ManagementStartedAtUtc);
+        Assert.Equal(PrincipalDesignationHistory.Accepted,summary.State);
         await using(var tx=await db.Database.BeginTransactionAsync())
             Assert.True((await new ScopedCapabilityService(db).AuthorizeAsync(Caller(user,fresh),"aineh",org.Id,"project.stop")).Allowed);
     }
