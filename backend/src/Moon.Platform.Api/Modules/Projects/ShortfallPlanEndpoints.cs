@@ -22,9 +22,9 @@ public static class ShortfallPlanEndpoints
         endpoints.MapGet("/api/v1/startup-panel/projects/{projectId:guid}/shortfall-plan", ReadStartupAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/startup-panel/projects/{projectId:guid}/shortfall-plan", SubmitAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}/shortfall-plan", ReadAinehAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/shortfall-plan/review", ReviewAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
     }
 
     public static Task<IResult> ReadStartupAsync(Guid projectId,ClaimsPrincipal caller,HttpContext context,MoonDbContext db,CancellationToken ct)

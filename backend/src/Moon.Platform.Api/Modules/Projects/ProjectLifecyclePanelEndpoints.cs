@@ -54,27 +54,27 @@ public static class ProjectLifecyclePanelEndpoints
     {
         endpoints.MapGet("/api/v1/startup-panel/projects/{projectId:guid}/lifecycle", ReadStartupAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}", ReadAinehAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
-        endpoints.MapGet("/api/v1/creative-house/project-followup", ListAinehAsync).RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
+        endpoints.MapGet("/api/v1/creative-house/project-followup", ListAinehAsync).RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}/residual-delegations",
-            AinehResidualSelectionEndpoints.ListAsync).RequireAuthorization(ProjectPolicies.Publisher);
+            AinehResidualSelectionEndpoints.ListAsync).RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/residual-delegations",
-            AinehResidualSelectionEndpoints.SelectAsync).RequireAuthorization(ProjectPolicies.Publisher);
+            AinehResidualSelectionEndpoints.SelectAsync).RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/start", StartAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/stop", StopAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/final-findings", RecordFinalFindingsAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/stage-findings", RecordStageFindingsAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/public-draft", PreparePublicDraftAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/artifact", DownloadReportAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/startup-panel/projects/{projectId:guid}/reports", SubmitReportAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/review", ReviewReportAsync)
-            .RequireAuthorization(ProjectPolicies.Publisher);
+            .RequireAuthorization(AinehWorkspaceAdmission.Policy);
     }
 
     public static async Task<IResult> ReadStartupAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context,
@@ -91,7 +91,7 @@ public static class ProjectLifecyclePanelEndpoints
         MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(caller), ct);
         if (!await CanReadAinehAsync(db, caller, ct)) return Results.Forbid();
         return await ReadAsync(db, projectId, false, caller, Admission<IRecordedReportAdmission>(context),
             Admission<IProjectStartAdmission>(context) is not null, Admission<IProjectStoppageAdmission>(context) is not null,
@@ -461,7 +461,10 @@ public static class ProjectLifecyclePanelEndpoints
         HttpContext context, MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", role)) return Results.Forbid();
+        if (role == SystemRoles.ProductOwner
+            ? !await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct)
+            : caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", role))
+            return Results.Forbid();
         var admission = Admission<IRecordedReportAdmission>(context);
         if (admission is null || !admission.Supports(command.Kind)
             || (command.Kind == ApprovedReportingBoundary.Approved && !admission.SupportsApproval(command.Identity.StageSequence)))
@@ -485,7 +488,7 @@ public static class ProjectLifecyclePanelEndpoints
         var number = page ?? 1;
         if (number < 1 || number > int.MaxValue / PageSize)
             return Results.BadRequest(new { code = "invalid_page" });
-        await using var transaction = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        await using var transaction = await db.Database.BeginTransactionAsync(AinehWorkspaceAdmission.ReadIsolation(caller), ct);
         if (!await CanReadAinehAsync(db, caller, ct)) return Results.Forbid();
         var projects = await (from project in db.Projects.AsNoTracking()
             join startup in db.Organizations.AsNoTracking() on project.OrganizationId equals startup.Id
@@ -502,9 +505,7 @@ public static class ProjectLifecyclePanelEndpoints
     }
 
     private static async Task<bool> CanReadAinehAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct) =>
-        caller.Identity?.IsAuthenticated == true && caller.HasClaim("roles", SystemRoles.ProductOwner)
-        && caller.FindFirstValue("sub") is { Length: > 0 } subject
-        && await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct);
+        await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct);
 
     private static async Task<IResult> ReadAsync(MoonDbContext db, Guid projectId, bool includeDraft,
         ClaimsPrincipal caller, IRecordedReportAdmission? admission, bool startAdmissionAvailable, bool stopAdmissionAvailable, bool publicationEnabled, CancellationToken ct, bool artifactIntakeAvailable = false)

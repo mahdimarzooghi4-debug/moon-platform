@@ -129,14 +129,19 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
     }
 
     [Theory]
-    [InlineData("APPROVE",false,false,false,false)]
-    [InlineData("APPROVE",false,true,false,false)]
-    [InlineData("APPROVE",false,false,true,false)]
-    [InlineData("APPROVE",false,false,true,true)]
-    [InlineData("APPROVE",true,false,false,false)]
-    [InlineData("REJECT",false,false,false,false)]
-    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication,bool shortfall,bool stopEarly,bool wholeResidual)
+    [InlineData("APPROVE",false,false,false,false,false)]
+    [InlineData("APPROVE",false,true,false,false,false)]
+    [InlineData("APPROVE",false,false,true,false,false)]
+    [InlineData("APPROVE",false,false,true,true,false)]
+    [InlineData("APPROVE",true,false,false,false,false)]
+    [InlineData("REJECT",false,false,false,false,false)]
+    [InlineData("APPROVE",false,false,false,false,true)]
+    [InlineData("APPROVE",false,true,false,false,true)]
+    [InlineData("APPROVE",false,false,true,false,true)]
+    public async Task InitialDecisionIsAtomicAndBoundToExactSubmittedPlan(string decision,bool ambiguousPublication,bool shortfall,bool stopEarly,bool wholeResidual,bool stagedManager)
     {
+        var managerRole=stagedManager?AccountRoleContract.CreativeHouseManager:SystemRoles.ProductOwner;
+        var managerRoleId=stagedManager?SystemRoles.CreativeHouseManagerId:SystemRoles.ProductOwnerId;
         await using var db = Db();
         var owner = new Organization { Name="Startup fixture", Type="startup" };
         var house = new Organization { Name="Aineh fixture", Type="creative_house" };
@@ -147,7 +152,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         var delegateUser=new AppUser {ExternalSubject="fixture-delegate"};
         db.Users.AddRange(reviewer,delegateUser);
         db.Memberships.Add(new Membership {UserId=delegateUser.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
-        db.Memberships.Add(new Membership {UserId=reviewer.Id,OrganizationId=house.Id,RoleId=SystemRoles.ProductOwnerId});
+        db.Memberships.Add(new Membership {UserId=reviewer.Id,OrganizationId=house.Id,RoleId=managerRoleId});
         var project = new Project { OrganizationId=owner.Id,CreatedBySubject="fixture-startup",
             Status=ProjectStatuses.Submitted,SubmittedAtUtc=DateTimeOffset.UtcNow };
         db.Projects.Add(project);
@@ -174,17 +179,19 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
         var command = new InitialProjectDecisionCommand(project.Id,version.Id,digest,decision,
             decision=="APPROVE"?recipient.Id:null,decision=="REJECT"?"fixture reason":null,Guid.NewGuid());
         async Task<InitialProjectDecisionResult> Run(InitialProjectDecisionCommand input, bool authorized=true,
-            string? evidence="fixture-only-bank-history", string role=SystemRoles.ProductOwner, AppUser? actor=null)
+            string? evidence="fixture-only-bank-history", string? role=null, AppUser? actor=null)
         {
             await using var writer=Db();
-            var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",(actor??reviewer).ExternalSubject),new Claim("roles",role)],"fixture"));
+            var account=actor??reviewer;
+            var caller=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",account.ExternalSubject),
+                new Claim("roles",role??(account.Id==reviewer.Id?managerRole:SystemRoles.ProductOwner))],"fixture"));
             return await new InitialProjectDecisionCommands(writer,new FixtureAdmission(authorized,evidence)).ExecuteAsync(caller,input);
         }
         Assert.Equal("aineh_authority_required",(await Run(command)).Code);
         await PrincipalAcceptanceFixture.AcceptAsync(db,"aineh",house.Id,reviewer);
         Assert.Equal("aineh_authority_required",(await Run(command,actor:delegateUser)).Code);
         var principalCaller=new ClaimsPrincipal(new ClaimsIdentity(
-            [new Claim("sub",reviewer.ExternalSubject),new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+            [new Claim("sub",reviewer.ExternalSubject),new Claim("roles",managerRole)],"fixture"));
         await using(var writer=Db())
         {
             var grant=await new ScopedCapabilityService(writer).SetAsync(principalCaller,new(
@@ -235,6 +242,15 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             return Assert.IsType<InitialProjectDecisionResult>(Assert.IsAssignableFrom<IValueHttpResult>(response).Value);
         }
 
+        if(stagedManager)
+        {
+            var mixed=new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub",reviewer.ExternalSubject),
+                new Claim("roles",managerRole),new Claim("roles",SystemRoles.ProductOwner)],"fixture"));
+            await using var reader=Db();
+            Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                await ProjectLifecyclePanelEndpoints.ListAinehAsync(1,mixed,new DefaultHttpContext(),reader,default));
+            Assert.Equal("aineh_authority_required",(await Run(command,role:SystemRoles.ProductOwner)).Code);
+        }
         var outcomes=await Task.WhenAll(RunFromPanel(command),Run(second,actor:delegateUser));
         Assert.Single(outcomes,x=>x.Succeeded);
         Assert.Single(outcomes,x=>x.Code=="project_not_submitted");

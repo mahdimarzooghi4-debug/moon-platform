@@ -57,7 +57,7 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
             ? string.IsNullOrWhiteSpace(command.RejectionReason) || command.RejectionReason.Length > 4000
             : command.RejectionReason is not null)
             return new("invalid_rejection_reason");
-        if (command.Kind != ApprovedReportingBoundary.Submitted && !caller.HasClaim("roles",SystemRoles.ProductOwner))
+        if (command.Kind != ApprovedReportingBoundary.Submitted && !AinehWorkspaceAdmission.HasProjectRole(caller))
             return new("report_authority_required");
 
         await using var tx = await db.Database.BeginTransactionAsync(ct);
@@ -77,7 +77,7 @@ public sealed class RecordedReportCommands(MoonDbContext db, IRecordedReportAdmi
         if (project.Status != ProjectStatuses.Published || project.PublishedAtUtc is null)
             return new("project_not_published");
         if (command.Kind != ApprovedReportingBoundary.Submitted
-            && (!await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db,subject,ct)
+            && (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db,caller,ct)
                 || await db.Organizations.AsNoTracking().CountAsync(o=>o.Type=="creative_house",ct)!=1))
             return new("report_authority_required");
         if (!await db.Users.AsNoTracking().AnyAsync(u=>u.ExternalSubject==subject && u.IsActive,ct))

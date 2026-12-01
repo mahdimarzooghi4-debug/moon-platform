@@ -33,7 +33,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
     {
         var subject = caller.FindFirstValue("sub");
         if (caller.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject) || subject.Length > 200
-            || !caller.HasClaim("roles", SystemRoles.ProductOwner))
+            || !AinehWorkspaceAdmission.HasProjectRole(caller))
             return new("aineh_authority_required");
         if (command.ProjectId == Guid.Empty || command.ExpectedVersionId == Guid.Empty
             || command.ExpectedAssociationId == Guid.Empty || command.CommandId == Guid.Empty
@@ -48,7 +48,7 @@ public sealed class ProjectStartAuthorizationCommands(MoonDbContext db, IProject
         if (proof is null || proof.ActorSubject != subject || string.IsNullOrWhiteSpace(proof.FundingEvidenceRef)
             || proof.FundingEvidenceRef.Length > 200)
             return new("start_evidence_not_verified");
-        if (!await ProjectOrganizationReviewEndpoints.HasAinehMembershipAsync(db, subject, ct)
+        if (!await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct)
             || await db.Organizations.AsNoTracking().CountAsync(o => o.Type == "creative_house", ct) != 1)
             return new("aineh_authority_required");
 
