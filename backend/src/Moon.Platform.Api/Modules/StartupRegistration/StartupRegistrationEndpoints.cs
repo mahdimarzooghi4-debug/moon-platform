@@ -209,8 +209,9 @@ public static class StartupRegistrationEndpoints
 
         endpoints.MapGet("/api/v1/creative-house/startup-applications", async Task<IResult> (
             ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db,
-            int? page, CancellationToken ct) =>
+            int? page, Guid? applicationId, HttpContext http, CancellationToken ct) =>
         {
+            http.Response.Headers.CacheControl = "no-store";
             var current = await identity.GetCurrentAsync(principal, ct);
             if (current is not { IsActive: true }
                 || !current.Memberships.Any(membership =>
@@ -220,7 +221,13 @@ public static class StartupRegistrationEndpoints
 
             const int pageSize = 50;
             var pageIndex = Math.Clamp(page ?? 1, 1, int.MaxValue / pageSize) - 1;
-            var applications = await db.StartupApplications.AsNoTracking()
+            var query = db.StartupApplications.AsNoTracking();
+            if (applicationId.HasValue)
+            {
+                query = query.Where(application => application.Id == applicationId.Value);
+                pageIndex = 0;
+            }
+            var applications = await query
                 .OrderByDescending(application => application.SubmittedAtUtc)
                 .ThenBy(application => application.Id)
                 .Skip(pageIndex * pageSize)

@@ -81,13 +81,17 @@ export async function trackStartupApplicationWithMobile(code: string, mobile: st
   return response.json() as Promise<StartupApplicationStatus>;
 }
 
-export async function listStartupApplications(page: number, signal: AbortSignal) {
+export async function listStartupApplications(page: number, signal: AbortSignal, applicationId?: string) {
   const session = await getValidSession();
   if (!session) throw new Error("نشست شما پایان یافته است. دوباره وارد شوید.");
-  const response = await fetch(baseUrl + "/api/v1/creative-house/startup-applications?page=" + page, {
+  const params = new URLSearchParams({ page: String(page) });
+  if (applicationId) params.set("applicationId", applicationId);
+  const response = await fetch(baseUrl + "/api/v1/creative-house/startup-applications?" + params, {
     headers: { Authorization: `Bearer ${session.accessToken}` },
+    cache: "no-store",
     signal,
   });
+  if (response.status === 403) throw new Error("مجوز مشاهده پرونده‌های استارتاپ برای حساب شما احراز نشد.");
   if (!response.ok) throw new Error("دریافت پرونده‌های ثبت‌نام انجام نشد.");
   return response.json() as Promise<StartupApplication[]>;
 }

@@ -142,6 +142,38 @@ try {
       assert.equal(await aineh.locator(".aineh-sidebar nav a[aria-current=page]").getAttribute("href"),root+suffix);
       console.log("Aineh workspace:",suffix||"/");
     }
+    // Real component / mocked API: separate dossier, explicit OTP approval, persisted readback.
+    const caseId="00000000-0000-4000-8000-000000000456";
+    let caseStatus="pending_review", approvalPosts=0;
+    await aineh.route("**/api/v1/creative-house/startup-applications**",route=>{
+      const url=new URL(route.request().url());
+      if(url.pathname.endsWith("/approve")){
+        assert.equal(route.request().method(),"POST");
+        assert.deepEqual(route.request().postDataJSON(),{confirmReview:true});
+        approvalPosts++;caseStatus="approved";return route.fulfill({status:204});
+      }
+      return route.fulfill({json:[{id:caseId,name:"Fixture startup",contactName:"Fixture representative",mobile:"09000000000",email:"fixture@example.invalid",description:"Fixture solution",team:"Fixture team",product:"Fixture product",audience:"Fixture audience",hasPitchDeck:true,status:caseStatus,submittedAtUtc:"2026-11-30T12:00:00Z"}]});
+    });
+    await aineh.goto(base+root+"/startup-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("link",{name:"مشاهده پرونده"}).waitFor({state:"visible"});
+    await aineh.getByPlaceholder("نام استارتاپ یا نماینده").fill("not present");
+    await aineh.getByText("پرونده‌ای مطابق فیلترهای این صفحه یافت نشد.",{exact:true}).waitFor({state:"visible"});
+    await aineh.getByRole("button",{name:"پاک کردن فیلتر"}).click();
+    await aineh.getByRole("link",{name:"مشاهده پرونده"}).click();
+    await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
+    await aineh.getByText("Fixture solution",{exact:true}).waitFor({state:"visible"});
+    const approveButton=aineh.getByRole("button",{name:"تأیید و فعال‌سازی ورود پیامکی"});
+    await approveButton.waitFor({state:"visible"});
+    assert.equal(await approveButton.isDisabled(),true);
+    assert.equal(await aineh.locator('input[type="password"]').count(),0);
+    await aineh.locator('input[name="confirmReview"]').check();
+    await approveButton.click();
+    await aineh.getByText("حساب استارتاپ تأیید و فعال شده است.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(approvalPosts,1);
+    await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
+    await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
+    await aineh.getByText("تأیید و فعال شده",{exact:true}).waitFor({state:"visible"});
+    await aineh.unroute("**/api/v1/creative-house/startup-applications**");
     for(const width of [1440,1024,390]){
       await aineh.setViewportSize({width,height:900});
       await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
