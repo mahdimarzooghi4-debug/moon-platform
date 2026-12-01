@@ -377,7 +377,7 @@ try {
         await users.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
         await users.getByRole("checkbox",{name:"توقف پروژه",exact:true}).check();
         await users.getByRole("button",{name:"افزودن کاربر",exact:true}).click();
-        await users.getByText("نام خانوادگی",{exact:true}).waitFor({state:"visible"});
+        await users.getByRole("cell",{name:"نام خانوادگی",exact:true}).waitFor({state:"visible"});
         assert.deepEqual(posts,["/unified"]);
         await users.getByRole("button",{name:"ویرایش اختیارات"}).click();
         const editor=users.locator(".aineh-user-editor");

@@ -38,7 +38,7 @@ export function UnifiedAinehUsers(){
  const [busy,setBusy]=useState(false),[error,setError]=useState(""),[loadError,setLoadError]=useState(""),[notice,setNotice]=useState("");
  const [editing,setEditing]=useState<string>(),[permissions,setPermissions]=useState<Permission[]>();
  const [permissionError,setPermissionError]=useState("");
- const lock=useRef(false),retry=useRef<{fingerprint:string;input:Input}>();
+ const lock=useRef(false),retry=useRef<{fingerprint:string;input:Input}|undefined>(undefined);
  useEffect(()=>{const c=new AbortController();setScope(undefined);setLoadError("");
   void (async()=>{const session=await getValidSession();if(!session)throw new ApiError(401);
    const identity=await getCurrentIdentity(session);const houses=identity.memberships.filter(m=>m.organizationType==="creative_house");
