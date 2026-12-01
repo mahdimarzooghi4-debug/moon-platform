@@ -33,7 +33,7 @@ public sealed record ApproveInternalUser(Guid CommandId);
 public sealed record InternalUserRequestView(Guid Id, string Mobile, string State,
     DateTimeOffset DefinedAtUtc, DateTimeOffset? ApprovedAtUtc);
 
-internal interface IInternalUserAccountCreation
+public interface IInternalUserAccountCreation
 {
     Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct);
     Task<bool> IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct);
@@ -161,7 +161,7 @@ public static class InternalUserRequestEndpoints
         return Results.Ok(View(row));
     }
 
-    internal static async Task<IResult> ProvisionDisabledAsync(string panel, Guid? organizationId, Guid id,
+    public static async Task<IResult> ProvisionDisabledAsync(string panel, Guid? organizationId, Guid id,
         ClaimsPrincipal caller, HttpContext http, MoonDbContext db, IInternalUserAccountCreation provider,
         CancellationToken ct)
     {
