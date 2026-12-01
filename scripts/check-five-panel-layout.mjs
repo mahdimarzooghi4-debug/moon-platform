@@ -201,7 +201,16 @@ try {
     await aineh.getByRole("alert").getByText("نقش مدیر محصول در نشست ورود تأیید نشده است.",{exact:true}).waitFor({state:"visible"});
     assert.equal(await aineh.getByRole("link",{name:"بررسی اطلاعات حساب"}).count(),1);
     await aineh.unroute("**/api/v1/creative-house/project-followup?*");
+    await aineh.route("**/api/v1/creative-house/project-review-queue?*",route=>route.fulfill({status:403,body:""}));
+    await aineh.goto(base+root+"/project-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("alert").getByText("نقش مدیر محصول در نشست ورود تأیید نشده است.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-project-metrics strong").filter({hasText:/^—$/}).count(),2);
+    assert.equal(await aineh.locator(".aineh-project-metrics strong").filter({hasText:/^۰$/}).count(),0);
+    await aineh.unroute("**/api/v1/creative-house/project-review-queue?*");
     await aineh.unroute("**/api/v1/creative-house/project-access?*");
+    await aineh.goto(base+root+"/project-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByText("پرونده‌ای در این فهرست یافت نشد.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-project-metrics strong").filter({hasText:/^۰$/}).count(),2);
     for(const width of [1440,1024,390]){
       await aineh.setViewportSize({width,height:900});
       await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
