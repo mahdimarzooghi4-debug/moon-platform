@@ -116,7 +116,7 @@ try {
       const url=new URL(route.request().url()), path=url.pathname;
       if(url.origin!==base)return route.abort();
       if(path==="/api/v1/me")return route.fulfill({json:identity});
-      if(path==="/api/v1/creative-house/project-access")return route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:false,creativeHouseManagerRole:true,effectiveCreativeHouseManager:true,canReadProjectWorkspaces:true}});
+      if(path==="/api/v1/creative-house/project-access")return route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:false,creativeHouseManagerRole:true,effectiveCreativeHouseManager:true,canReadProjectWorkspaces:true,canApproveStartupRepresentative:true}});
       if(path==="/api/v1/creative-house/dashboard")return denyDashboard?route.fulfill({status:403,body:""}):route.fulfill({json:{activeRegisteredStartups:7,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:3,publishedProjects:4,accessScope:"full",asOfUtc:"2026-11-30T12:00:00Z"}});
       if(path==="/api/v1/creative-house/startup-applications")return route.fulfill({json:[]});
       if(path==="/api/v1/creative-house/project-review-queue")return route.fulfill({json:{items:[],total:0,page:1,pageSize:30}});
@@ -196,7 +196,7 @@ try {
     await aineh.getByText("تصمیم اولیه‌ای در این فهرست ثبت نشده است.",{exact:true}).waitFor({state:"visible"});
     await aineh.unroute("**/api/v1/creative-house/evaluation-history**");
     await aineh.route("**/api/v1/creative-house/project-followup?*",route=>route.fulfill({status:403,body:""}));
-    await aineh.route("**/api/v1/creative-house/project-access?*",route=>route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:false,creativeHouseManagerRole:true,effectiveCreativeHouseManager:false,canReadProjectWorkspaces:false}}));
+    await aineh.route("**/api/v1/creative-house/project-access?*",route=>route.fulfill({json:{productOwnerRole:false,activeAinehProductOwnerMembership:false,creativeHouseManagerRole:true,effectiveCreativeHouseManager:false,canReadProjectWorkspaces:false,canApproveStartupRepresentative:false}}));
     await aineh.goto(base+root+"/reports",{waitUntil:"domcontentloaded"});
     await aineh.getByRole("alert").getByText("اختیار فعال مدیر خانه خلاق برای مشاهده پروژه‌ها تأیید نشده است.",{exact:true}).waitFor({state:"visible"});
     assert.equal(await aineh.getByRole("link",{name:"بررسی اطلاعات حساب"}).count(),1);

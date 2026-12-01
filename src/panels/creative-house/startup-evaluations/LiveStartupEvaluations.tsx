@@ -2,11 +2,11 @@ import { useEffect, useState, type FormEvent } from "react";
 import { Link, useSearchParams } from "react-router-dom";
 import { AinehShell, AinehIcon, AinehNotice, Metric, ainehRoot } from "../AinehShell";
 import { getValidSession } from "../../../auth/oidc";
-import { getCurrentIdentity } from "../../../auth/api";
 import { approveStartupApplication, downloadStartupAttachment, listStartupApplications,
   startupApplicationStatus, type StartupApplication, type StartupAttachment } from "../../../features/startup-registration/api";
 import "./startup-workspace.css";
 
+const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const listPath = ainehRoot + "/startup-evaluations";
 const fa = new Intl.NumberFormat("fa-IR");
 const attachments = [
@@ -101,8 +101,13 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
     let active=true;
     void (async()=>{
       const session=await getValidSession();if(!session)throw Error("session");
-      const identity=await getCurrentIdentity(session);
-      if(active)setPermission(identity.isActive&&identity.identityRoles.includes("product_owner")&&identity.memberships.some(m=>m.organizationType==="creative_house"&&m.roleCode==="product_owner")?"allowed":"denied");
+      const response = await fetch(apiBase + "/api/v1/creative-house/project-access", {
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + session.accessToken },
+      });
+      if (!response.ok) throw Error("approval_authority_unavailable");
+      const access: { canApproveStartupRepresentative?: boolean } = await response.json();
+      if (active) setPermission(access.canApproveStartupRepresentative === true ? "allowed" : "denied");
     })().catch(()=>{if(active)setPermission("unavailable");});
     return()=>{active=false};
   },[item.id]);
@@ -134,7 +139,7 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
     {notice&&<p role="status" className="aineh-approval-success">{notice}</p>}
     <section className="aineh-review-card aineh-case-decision" aria-label="تصمیم نهایی پرونده">
       <div className="aineh-case-decision-head"><span className="aineh-case-document-icon"><Glyph kind="shield"/></span><div><h2>تصمیم نهایی و فعال‌سازی حساب</h2><p className="aineh-muted">ورود استارتاپ با شماره موبایل ثبت‌شده و کد یک‌بارمصرف انجام می‌شود.</p></div><span className="aineh-case-status blue"><i/>ورود پیامکی</span></div>
-      {item.status==="approved"?<p className="aineh-case-approved" role="status">حساب استارتاپ تأیید و فعال شده است.</p>:!["pending_review","pending_activation"].includes(item.status)?<p className="aineh-muted">عملیات تأیید برای وضعیت فعلی پرونده در دسترس نیست.</p>:permission==="loading"?<p role="status">در حال بررسی مجوز تأیید…</p>:permission!=="allowed"?<p className="aineh-scope-note"> {permission==="denied"?"حساب شما مجوز مشاهده پرونده دارد؛ ثبت تصمیم نهایی به مجوز مدیر محصول آینه نیاز دارد.":"مجوز ثبت تصمیم نهایی قابل بررسی نیست؛ صفحه را دوباره بارگذاری کنید."}</p>:<>
+      {item.status==="approved"?<p className="aineh-case-approved" role="status">حساب استارتاپ تأیید و فعال شده است.</p>:!["pending_review","pending_activation"].includes(item.status)?<p className="aineh-muted">عملیات تأیید برای وضعیت فعلی پرونده در دسترس نیست.</p>:permission==="loading"?<p role="status">در حال بررسی مجوز تأیید…</p>:permission!=="allowed"?<p className="aineh-scope-note"> {permission==="denied"?"حساب شما مجوز مشاهده پرونده دارد؛ ثبت تصمیم نهایی به اختیار مدیر خانه خلاق نیاز دارد.":"مجوز ثبت تصمیم نهایی قابل بررسی نیست؛ صفحه را دوباره بارگذاری کنید."}</p>:<>
       {item.status==="pending_activation"&&<p className="aineh-scope-note">درخواست تأیید قبلاً ثبت شده است. ادامه فعال‌سازی همان حساب را پیگیری می‌کند؛ حساب جدیدی ساخته نمی‌شود.</p>}
       <form className="aineh-case-decision-form" onSubmit={approve}>
         <label className="aineh-approval-confirm"><input name="confirmReview" type="checkbox" value="yes" required checked={confirmed} disabled={pending} onChange={event=>setConfirmed(event.target.checked)}/><span>{item.status==="pending_activation"?"ادامه فعال‌سازی همین پرونده را تأیید می‌کنم.":"اطلاعات و مدارک پرونده را بررسی کرده‌ام و تأیید نهایی را ثبت می‌کنم."}</span></label>

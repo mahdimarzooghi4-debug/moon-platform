@@ -6,7 +6,7 @@ using Moon.Platform.Api.Modules.Identity;
 namespace Moon.Platform.Api.Modules.Projects;
 
 public sealed record AinehProjectAccess(bool ProductOwnerRole, bool ActiveAinehProductOwnerMembership, bool CanReadProjectWorkspaces,
-    bool CreativeHouseManagerRole = false, bool EffectiveCreativeHouseManager = false);
+    bool CreativeHouseManagerRole = false, bool EffectiveCreativeHouseManager = false, bool CanApproveStartupRepresentative = false);
 
 public static class AinehProjectAccessEndpoints
 {
@@ -22,8 +22,10 @@ public static class AinehProjectAccessEndpoints
         var canRead = await AinehWorkspaceAdmission.CanReadProjectsAsync(db, caller, ct);
         var managerRole = AccountRoleContract.MatchesBusinessRole(GovernedAccountKind.CreativeHouseManager,
             caller.FindAll("roles").Select(c => c.Value));
+        var approval = await new AccountApprovalAdmission(db).AuthorizeAsync(caller,
+            AccountApprovalTarget.StartupRepresentative, null, ct);
         await tx.CommitAsync(ct);
         return Results.Ok(new AinehProjectAccess(role, membership, canRead && (managerRole || role),
-            managerRole, managerRole && canRead));
+            managerRole, managerRole && canRead, approval.Allowed));
     }
 }
