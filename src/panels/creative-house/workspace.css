@@ -69,7 +69,7 @@
 .aineh-operation-icon{display:grid;place-items:center;flex:0 0 43px;height:43px;background:linear-gradient(140deg,#e1edfc,#c6dcfa);border-radius:12px;color:#0965bf}
 .aineh-operation-icon img{width:23px;height:23px;filter:brightness(0) saturate(100%) invert(29%) sepia(88%) saturate(1712%) hue-rotate(186deg) brightness(95%) contrast(100%)}
 .aineh-operation-copy{display:grid;gap:4px;flex:1;min-width:0}.aineh-operation-copy strong{font-size:14px;font-weight:750}.aineh-operation-copy small{color:#536a84;font-size:11px;line-height:1.8}.aineh-operation-arrow{font-size:23px;flex-shrink:0;color:#315b85}
-.aineh-operation-tile.is-restricted{background:#f2f5f9;box-shadow:none}.aineh-operation-tile.is-restricted .aineh-operation-arrow{visibility:hidden}
+.aineh-workspace a.aineh-operation-tile:focus-visible{outline:2px solid #1267a5;outline-offset:3px}
 .aineh-workspace .aineh-data-readiness{display:flex;flex-direction:row;align-items:center;justify-content:space-between;gap:18px}
 .aineh-data-readiness>div{flex:1;min-width:0}.aineh-readiness-art{width:150px;max-width:25%;flex-shrink:0}
 .aineh-workspace .aineh-review-card table th{background:#eef4fc;color:#395471;font-weight:700}.aineh-workspace .aineh-review-card table td{color:#17324d}

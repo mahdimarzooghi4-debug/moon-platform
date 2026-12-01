@@ -221,8 +221,26 @@ try {
     await aineh.route("**/api/v1/creative-house/dashboard",route=>route.fulfill({json:{activeRegisteredStartups:null,pendingStartupApplications:2,pendingStartupActivations:1,submittedProjectReviewQueue:null,publishedProjects:null,accessScope:"applications_only",asOfUtc:"2026-11-30T12:00:00Z"}}));
     await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
     await aineh.locator(".aineh-scope-note").waitFor({state:"visible"});
-    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:"محدود"}).count(),3);
-    assert.equal(await aineh.locator("a.aineh-operation-tile").count(),0);
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^—$/}).count(),3);
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^۰$/}).count(),0);
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics .aineh-metric-foot a span").count(),0);
+    assert.equal(await aineh.locator(".aineh-readiness-art").count(),0);
+    assert.equal(await aineh.locator("a.aineh-operation-tile").count(),3);
+    for(const [suffix,heading] of [["/milestone-evaluations","ارزیابی مراحل پروژه"],["/reports","گزارش‌ها"],["/evaluation-history","سوابق ارزیابی"]]){
+      await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+      await aineh.locator(".aineh-scope-note").waitFor({state:"visible"});
+      const tile=aineh.locator("a.aineh-operation-tile").filter({hasText:heading});
+      assert.equal(await tile.getAttribute("href"),root+suffix);
+      await tile.click();
+      await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
+      assert.equal(new URL(aineh.url()).pathname,root+suffix);
+    }
+    await aineh.unroute("**/api/v1/creative-house/dashboard");
+    await aineh.route("**/api/v1/creative-house/dashboard",route=>route.fulfill({json:{activeRegisteredStartups:0,pendingStartupApplications:5,pendingStartupActivations:0,submittedProjectReviewQueue:0,publishedProjects:0,accessScope:"full",asOfUtc:"2026-11-30T12:00:00Z"}}));
+    await aineh.goto(base+root,{waitUntil:"domcontentloaded"});
+    await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^۵$/}).waitFor({state:"visible"});
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^۰$/}).count(),4);
+    assert.equal(await aineh.locator(".aineh-dashboard-metrics strong").filter({hasText:/^—$/}).count(),0);
     await aineh.unroute("**/api/v1/creative-house/dashboard");
     denyDashboard=true;
     await aineh.goto(base+root,{waitUntil:"domcontentloaded"});

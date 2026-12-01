@@ -40,11 +40,10 @@ export default function AyenehMainDashboard(){
  <div className="aineh-operations-grid">
  <OperationalTile path="/milestone-evaluations" title="ارزیابی مراحل پروژه" description="مدیریت و پیگیری مراحل اجرای پروژه‌ها" icon="nav-milestones" restricted={limited}/>
  <OperationalTile path="/reports" title="گزارش‌ها" description="مشاهده گزارش‌های ثبت‌شده پروژه‌ها" icon="nav-reports" restricted={limited}/>
- <OperationalTile path="/evaluation-history" title="سوابق ارزیابی" description="مشاهده تاریخچه تصمیم‌های اولیه پروژه‌ها" icon="nav-history" restricted={limited}/>
+ <OperationalTile path="/evaluation-history" title="سوابق ارزیابی" description="مشاهده تصمیم‌های ثبت‌شده اولیه، مراحل و گزارش نهایی" icon="nav-history" restricted={limited}/>
  </div></section>
  <section className="aineh-review-card aineh-data-readiness" aria-labelledby="aineh-data-title">
  <div><h2 id="aineh-data-title"><AinehIcon name="kpi-projects"/>شاخص‌های نیازمند داده معتبر</h2><p className="aineh-muted">شاخص‌های اجرای پروژه، پرداخت و اثر اجتماعی پس از تکمیل قراردادهای معتبر داده نمایش داده می‌شوند. ناموجود به معنی صفر نیست.</p></div>
- <svg className="aineh-readiness-art" aria-hidden="true" viewBox="0 0 160 100" fill="none"><rect x="22" y="12" width="120" height="74" rx="14" fill="#e0edff"/><rect x="30" y="20" width="104" height="58" rx="8" fill="white" stroke="#b6d2f3" strokeWidth="2"/><path d="M43 67h78M43 32v35" stroke="#b6d2f3" strokeWidth="2"/><rect x="53" y="49" width="12" height="18" rx="3" fill="#bdd9fb"/><rect x="77" y="39" width="12" height="28" rx="3" fill="#75b0f4"/><rect x="101" y="30" width="12" height="37" rx="3" fill="#237bda"/><path d="M12 85h136l-13 9H25z" fill="#96b9e8"/></svg>
  </section>
  </AinehShell>;
 }

@@ -30,14 +30,14 @@ export function AinehShell({title,subtitle,actions,children}:{title:string;subti
 export function Metric({label,value,icon,tone="blue",to,linkLabel="مشاهده فهرست",restricted=false,loading=false}:{label:string;value:number|null;icon:string;tone?:string;to?:string;linkLabel?:string;restricted?:boolean;loading?:boolean}){
  return <article className={"aineh-metric tone-"+tone} data-metric>
   <div className="aineh-metric-top"><span>{label}</span><span className="aineh-metric-icon"><AinehIcon name={icon}/></span></div>
-  <strong className={value===null?"aineh-value-unavailable":undefined}>{loading?"…":restricted?"محدود":value===null?"ناموجود":new Intl.NumberFormat("fa-IR").format(value)}</strong>
-  <div className="aineh-metric-foot">{to&&!restricted?<Link to={to}>{linkLabel}<span aria-hidden="true">‹</span></Link>:<span className="aineh-muted">{restricted?"خارج از سطح دسترسی":value===null?"داده تأیید نشده":"بر اساس اطلاعات سامانه"}</span>}</div>
+  <strong className={value===null?"aineh-value-unavailable":undefined}>{loading?"…":restricted?"—":value===null?"ناموجود":new Intl.NumberFormat("fa-IR").format(value)}</strong>
+  <div className="aineh-metric-foot">{to&&!restricted?<Link to={to}>{linkLabel}</Link>:<span className="aineh-muted">{restricted?"خارج از سطح دسترسی":value===null?"داده تأیید نشده":"بر اساس اطلاعات سامانه"}</span>}</div>
   <div className="aineh-metric-accent"/>
  </article>;
 }
 export function OperationalTile({path,title,description,icon,restricted=false}:{path:string;title:string;description:string;icon:string;restricted?:boolean}){
  const content=<><span className="aineh-operation-icon"><AinehIcon name={icon}/></span><span className="aineh-operation-copy"><strong>{title}</strong><small>{restricted?"این بخش به مجوز مربوطه نیاز دارد.":description}</small></span><span className="aineh-operation-arrow" aria-hidden="true">‹</span></>;
- return restricted?<div className="aineh-operation-tile is-restricted">{content}</div>:<Link className="aineh-operation-tile" to={ainehRoot+path}>{content}</Link>;
+ return <Link className="aineh-operation-tile" to={ainehRoot+path}>{content}</Link>;
 }
 export function AinehNotice({message,retry}:{message:string;retry?:()=>void}){return <div className="aineh-notice" role="alert"><div><strong>اطلاعات در دسترس نیست</strong><p>{message}</p></div>{retry&&<button type="button" onClick={retry}>تلاش مجدد</button>}</div>}
 export function errorMessage(status:number){return status===401?"نشست شما معتبر نیست؛ دوباره وارد شوید.":status===403?"دسترسی به این بخش تأیید نشده است؛ نقش و عضویت فعال آینه باید بررسی شود.":status===503?"خدمت موردنیاز هنوز در دسترس نیست.":`دریافت اطلاعات انجام نشد (HTTP ${status}).`;}
