@@ -2,6 +2,7 @@
 import base64
 import hashlib
 import json
+import os
 import pathlib
 import secrets
 import ssl
@@ -183,6 +184,7 @@ def accept(page, verifier, state, nonce, code, user):
         refresh_token=tokens["refresh_token"])).encode())
     assert payload(refreshed["access_token"])["moon_sms_proof"] == claims["moon_sms_proof"]
     assert payload(refreshed["access_token"])["sid"] == session_id
+    return refreshed["access_token"]
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
@@ -275,5 +277,20 @@ with sync_playwright() as p:
     sources = subprocess.check_output(["docker","exec","moon-ci-pg","psql","-U","moonci",
         "-d","otp","-Atc","SELECT count(*) || ':' || count(DISTINCT source_key) FROM moon_login_otp_send"]).decode().strip()
     assert sources == "5:1", "unexpected source budget fragmentation"
+    if os.environ.get("MOON_CI_INTERNAL_USER_API") == "1":
+        from internal_user_rehearsal import run as internal_user_rehearsal
+
+        def login(test_browser, user):
+            reset()
+            context, page, verifier, state, nonce = begin(test_browser, user["username"])
+            try:
+                return accept(page, verifier, state, nonce, otp(), user)
+            finally:
+                context.close()
+
+        internal_user_rehearsal(browser, login, {
+            role: user for user in realm["users"] if user["enabled"] and not user.get("requiredActions")
+            for role in user["realmRoles"]
+        })
     browser.close()
 print("Real Caddy/Keycloak/Chromium/PostgreSQL OTP scenarios passed; SMS delivery is simulated.")

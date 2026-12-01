@@ -3,6 +3,7 @@ set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 fixture="$(mktemp -d)"
 cleanup() {
+  if [[ -n "${api_pid:-}" ]]; then kill "$api_pid" >/dev/null 2>&1 || true; fi
   docker rm -f moon-ci-gateway moon-ci-keycloak moon-ci-sms moon-ci-pg >/dev/null 2>&1 || true
   docker network rm moon-ci-otp >/dev/null 2>&1 || true
   rm -rf "$fixture"
@@ -43,7 +44,9 @@ jar="$root/target/moon-sms-login-1.0.0.jar"
 chmod a+r "$jar"
 docker build -t moon-platform/keycloak:ci-browser "$root"
 docker network create --subnet 172.30.88.0/24 moon-ci-otp >/dev/null
-docker run -d --name moon-ci-pg --network moon-ci-otp -e POSTGRES_USER=moonci \
+db_ports=()
+if [[ "${MOON_CI_INTERNAL_USER_API:-0}" == 1 ]]; then db_ports=(-p 127.0.0.1:15433:5432); fi
+docker run -d --name moon-ci-pg --network moon-ci-otp "${db_ports[@]}" -e POSTGRES_USER=moonci \
   -e POSTGRES_PASSWORD=ci-only-db -e POSTGRES_DB=keycloak postgres:18 >/dev/null
 # The init-only PostgreSQL server does not accept TCP connections.
 postgres_ready=0
@@ -142,4 +145,23 @@ for path in /identity/admin /identity/admin/ /identity/admin/realms/moon; do
 done
 echo "Public Keycloak admin routes denied; continuing private activation rehearsal."
 python "$root/integration/flow_rehearsal.py" "$fixture" "$root/../../../deploy/production/sms-client-flow.py"
+if [[ "${MOON_CI_INTERNAL_USER_API:-0}" == 1 ]]; then
+  docker exec -e PGPASSWORD=ci-only-db moon-ci-pg createdb -h 127.0.0.1 -U moonci moon_api
+  project="$root/../../src/Moon.Platform.Api/Moon.Platform.Api.csproj"
+  ASPNETCORE_ENVIRONMENT=Production ASPNETCORE_URLS=http://127.0.0.1:18084 \
+    ConnectionStrings__Postgres='Host=127.0.0.1;Port=15433;Database=moon_api;Username=moonci;Password=ci-only-db' \
+    Authentication__Authority=http://127.0.0.1:18081/identity/realms/moon \
+    Authentication__RequireHttpsMetadata=false Database__MigrateOnStartup=true \
+    KeycloakProvisioning__Authority=http://127.0.0.1:18083/identity/realms/moon \
+    KeycloakProvisioning__ClientSecret=ci-only-account-provisioning \
+    dotnet run --project "$project" -c Release --no-launch-profile >"$fixture/api.log" 2>&1 &
+  api_pid=$!
+  api_ready=0
+  for i in $(seq 1 120); do
+    if curl -fsS http://127.0.0.1:18084/health/ready >/dev/null 2>&1; then api_ready=1; break; fi
+    if ! kill -0 "$api_pid" 2>/dev/null; then break; fi
+    sleep 1
+  done
+  if [[ "$api_ready" != 1 ]]; then tail -100 "$fixture/api.log"; exit 1; fi
+fi
 python "$root/integration/browser_test.py" "$fixture"
