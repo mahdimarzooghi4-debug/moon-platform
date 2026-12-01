@@ -63,7 +63,7 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             ["KeycloakProvisioning:Authority"] = "https://fixture.invalid/realms/moon",
             ["KeycloakProvisioning:ClientSecret"] = "fixture"
         }).Build();
-        var handler = new ProvisioningHandler(subject);
+        var handler = new ProvisioningHandler(subject, SystemRoles.Company);
         using var http = new HttpClient(handler);
         var keycloak = new KeycloakAccountClient(http, config);
         async Task<IResult> Approve(bool confirm, CurrentIdentity actor)
@@ -79,6 +79,21 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
             await Approve(true, admin with { ExternalSubject = "unpersisted-admin" }));
         Assert.Equal(0, handler.Creates);
+        handler.WrongMobile = true;
+        Assert.Equal(409, ((IStatusCodeHttpResult)await Approve(true, admin)).StatusCode);
+        Assert.Equal(0, handler.RoleAssignments);
+        Assert.Equal(0, handler.Enables);
+        handler.WrongMobile = false;
+        handler.UnexpectedRole = true;
+        Assert.Equal(409, ((IStatusCodeHttpResult)await Approve(true, admin)).StatusCode);
+        Assert.Equal(0, handler.RoleAssignments);
+        Assert.Equal(0, handler.Enables);
+        handler.UnexpectedRole = false;
+        handler.IgnoreRoleAssignment = true;
+        Assert.Equal(409, ((IStatusCodeHttpResult)await Approve(true, admin)).StatusCode);
+        Assert.Equal(1, handler.RoleAssignments);
+        Assert.Equal(0, handler.Enables);
+        handler.IgnoreRoleAssignment = false;
         await Assert.ThrowsAsync<HttpRequestException>(() => Approve(true, admin));
         await using (var pending = Db())
         {
@@ -102,7 +117,8 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.Equal(RegistrationSmsNotice.Approved, notice.EventType);
         Assert.Equal("company_application", notice.AggregateType);
         Assert.Equal(1, handler.Creates);
-        Assert.Equal(2, handler.Enables);
+        Assert.Equal(1, handler.Enables);
+        Assert.Equal(2, handler.RoleAssignments); // first POST deliberately not applied
     }
 
     [Fact]
@@ -175,7 +191,7 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             ["KeycloakProvisioning:Authority"]="https://fixture.invalid/realms/moon",
             ["KeycloakProvisioning:ClientSecret"]="fixture"
         }).Build();
-        var handler=new ProvisioningHandler(subject);
+        var handler=new ProvisioningHandler(subject, SystemRoles.Startup);
         using var http=new HttpClient(handler);
         var keycloak=new KeycloakAccountClient(http,config);
         async Task<IResult> Approve(CurrentIdentity who,bool confirm)
@@ -213,7 +229,7 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.True((await verify.Memberships.SingleAsync(x => x.OrganizationId == activeStartup.Id)).IsActive);
         Assert.Equal("active",activeStartup.Status);
         Assert.Single(await verify.OutboxMessages.ToListAsync());
-        Assert.Equal(1,handler.Creates);Assert.Equal(2,handler.Enables);
+        Assert.Equal(1,handler.Creates);Assert.Equal(1,handler.Enables); Assert.Equal(1,handler.RoleAssignments);
     }
 
     private static ClaimsPrincipal Caller(CurrentIdentity identity) =>
@@ -228,14 +244,52 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             CancellationToken cancellationToken = default) => Task.FromResult(identity);
     }
 
-    private sealed class ProvisioningHandler(string subject) : HttpMessageHandler
+    private sealed class ProvisioningHandler(string subject, string role) : HttpMessageHandler
     {
         public int Creates { get; private set; }
         public int Enables { get; private set; }
+        public int RoleAssignments { get; private set; }
+        public bool WrongMobile { get; set; }
+        public bool UnexpectedRole { get; set; }
+        public bool IgnoreRoleAssignment { get; set; }
+        private bool enabled;
+        private bool assigned;
+        private readonly string roleId = Guid.NewGuid().ToString("D");
+        private readonly string otherId = Guid.NewGuid().ToString("D");
+        private HttpResponseMessage Json(object value) => new(HttpStatusCode.OK)
+        { Content = System.Net.Http.Json.JsonContent.Create(value) };
+        private object Role() => new { id = roleId, name = role, clientRole = false, composite = false };
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
         {
             if (request.RequestUri!.AbsolutePath.EndsWith("/token", StringComparison.Ordinal))
                 return new(HttpStatusCode.OK) { Content = new StringContent("{\"access_token\":\"fixture\"}") };
+            var path = request.RequestUri!.AbsolutePath;
+            if (request.Method == HttpMethod.Get)
+            {
+                if (path.EndsWith("/roles/" + role, StringComparison.Ordinal)) return Json(Role());
+                if (path.EndsWith("/role-mappings/realm", StringComparison.Ordinal) ||
+                    path.EndsWith("/role-mappings/realm/composite", StringComparison.Ordinal))
+                {
+                    var roles = new List<object>();
+                    if (assigned) roles.Add(Role());
+                    if (UnexpectedRole) roles.Add(new { id = otherId, name = SystemRoles.SystemAdmin, clientRole = false });
+                    return Json(roles);
+                }
+                Assert.EndsWith("/" + subject, path);
+                return Json(new { id = subject, username = WrongMobile ? "09111111111" : "09000000000",
+                    enabled, requiredActions = Array.Empty<string>() });
+            }
+            if (request.Method == HttpMethod.Post && path.EndsWith("/role-mappings/realm", StringComparison.Ordinal))
+            {
+                Assert.False(enabled);
+                using var payload = System.Text.Json.JsonDocument.Parse(await request.Content!.ReadAsStringAsync(ct));
+                var item = Assert.Single(payload.RootElement.EnumerateArray());
+                Assert.Equal(roleId, item.GetProperty("id").GetString());
+                Assert.Equal(role, item.GetProperty("name").GetString());
+                RoleAssignments++;
+                if (!IgnoreRoleAssignment) assigned = true;
+                return new(HttpStatusCode.NoContent);
+            }
             if (request.Method == HttpMethod.Post)
             {
                 Creates++;
@@ -250,7 +304,9 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             }
             Assert.Equal(HttpMethod.Put, request.Method);
             Assert.EndsWith("/" + subject, request.RequestUri!.AbsolutePath);
+            Assert.True(assigned);
             Enables++;
+            enabled = true;
             if (Enables == 1) throw new HttpRequestException("fixture: uncertain acknowledgement");
             return new(HttpStatusCode.NoContent);
         }

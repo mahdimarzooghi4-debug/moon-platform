@@ -186,7 +186,7 @@ def accept(page, verifier, state, nonce, code, user):
 
 with sync_playwright() as p:
     browser = p.chromium.launch()
-    for user in realm["users"][:7]:
+    for user in (u for u in realm["users"] if u["enabled"] and not u.get("requiredActions")):
         reset()
         ctx,page,verifier,state,nonce = begin(browser,user["username"])
         code = otp()

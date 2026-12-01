@@ -17,7 +17,8 @@ web.update(redirectUris=["http://127.0.0.1:18081/callback"],
            webOrigins=["http://127.0.0.1:18081"],
            attributes={"pkce.code.challenge.method": "S256"})
 roles = [r["name"] for r in realm["roles"]["realm"]]
-assert set(roles) == {"product_owner", "evaluator", "company", "startup", "finance", "supervisor", "system_admin"}
+assert set(roles) == {"product_owner", "evaluator", "company", "startup", "finance", "supervisor", "system_admin",
+                      "creative_house_manager", "creative_house_user", "organization_manager", "organization_user", "moon_internal_user"}
 realm["users"] = [
     {"id": str(uuid.uuid5(uuid.NAMESPACE_URL, "moon-ci-" + role)),
      "username": f"091200001{i:02d}", "enabled": True, "firstName": "CI", "lastName": "Test",

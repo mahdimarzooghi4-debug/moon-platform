@@ -36,7 +36,10 @@ try:
     readiness = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(readiness)
     report = readiness.inspect(readiness.ReadOnlyAdmin(base, token_file), "http://127.0.0.1:18081")
-    assert report["counts"]["total"] == 9
+    assert report["counts"]["total"] == 14
+    for role in ("creative_house_manager", "creative_house_user", "organization_manager",
+                 "organization_user", "moon_internal_user"):
+        assert report["roles"][role]["enabled"] == 1
     assert report["counts"]["enabledDomainRequiredActions"] == 1
     assert report["counts"]["enabledDomainNoncanonical"] == 0
     assert report["roles"]["startup"]["disabled"] == 1

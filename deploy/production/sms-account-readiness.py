@@ -18,6 +18,10 @@ def sibling(name, filename):
 flow = sibling("moon_flow", "sms-client-flow.py")
 baseline = sibling("moon_baseline", "sms-runtime-baseline.py")
 ROLES = ("product_owner", "evaluator", "company", "startup", "finance", "supervisor", "system_admin")
+# Existing realms may not yet have the staged definitions. Report that gap
+# explicitly without pretending an existing-realm migration was performed.
+CANDIDATE_ROLES = ("creative_house_manager", "creative_house_user", "organization_manager",
+                   "organization_user", "moon_internal_user")
 ORIGIN = "https://mahcsr.ir"
 PAGE = 100
 
@@ -63,6 +67,8 @@ def inspect(admin, origin=ORIGIN):
     check(realm.get("browserFlow") != flow.ALIAS, "CANDIDATE_IS_REALM_DEFAULT")
     definitions = {r["name"] for r in pages(admin, "/roles")}
     check(set(ROLES) <= definitions, "DOMAIN_ROLE_DEFINITION_MISSING")
+    observed_role_codes = ROLES + CANDIDATE_ROLES
+    missing_candidate_roles = sorted(set(CANDIDATE_ROLES) - definitions)
     flows = admin.call("/authentication/flows")
     flow.require(isinstance(flows, list), "Invalid flow inventory")
     candidate = [r["id"] for r in flows if r.get("alias") == flow.ALIAS]
@@ -81,7 +87,7 @@ def inspect(admin, origin=ORIGIN):
             other_bindings += 1
     check(other_bindings == 0, "CANDIDATE_BOUND_TO_OTHER_CLIENT")
     summaries = {role: {"enabled":0, "disabled":0, "noncanonicalEnabled":0,
-                         "requiredActionEnabled":0} for role in ROLES}
+                         "requiredActionEnabled":0} for role in observed_role_codes}
     total = count(admin)
     observed = enabled = disabled = noncanonical = actions = legacy = no_role = 0
     for user in pages(admin, "/users", suffix="&briefRepresentation=false"):
@@ -99,7 +105,7 @@ def inspect(admin, origin=ORIGIN):
         flow.require(isinstance(mappings, list) and all(isinstance(r.get("name"), str) for r in mappings),
                      "Effective realm roles unavailable")
         names = {r["name"] for r in mappings}
-        roles = names.intersection(ROLES)
+        roles = names.intersection(observed_role_codes)
         if active:
             enabled += 1
             noncanonical += bool(roles) and not canonical
@@ -125,7 +131,7 @@ def inspect(admin, origin=ORIGIN):
             enabledDomainNoncanonical=noncanonical, enabledDomainRequiredActions=actions,
             enabledLegacyAuditor=legacy, enabledWithoutDomainRole=no_role,
             otherEnabledInteractiveClients=alternatives, otherCandidateBindings=other_bindings),
-        roles=summaries, humanChecks=dict(mobileOwnership="UNVERIFIED",
+        roles=summaries, missingCandidateRoleDefinitions=missing_candidate_roles, humanChecks=dict(mobileOwnership="UNVERIFIED",
             apiSubjectAndMembership="UNVERIFIED", alternateClients="UNVERIFIED",
             requiredActions="UNVERIFIED", adminRecovery="UNVERIFIED", realSmsDelivery="UNVERIFIED"))
 

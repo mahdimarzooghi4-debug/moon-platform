@@ -28,6 +28,21 @@
       },
       {
         "name": "system_admin"
+      },
+      {
+        "name": "creative_house_manager"
+      },
+      {
+        "name": "creative_house_user"
+      },
+      {
+        "name": "organization_manager"
+      },
+      {
+        "name": "organization_user"
+      },
+      {
+        "name": "moon_internal_user"
       }
     ]
   },

@@ -56,6 +56,98 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             ? subject : throw new InvalidOperationException("Keycloak did not return the new user ID.");
     }
 
+    // Only the two existing representative provisioning workflows may use
+    // this operation. The caller must own the committed pending activation
+    // lineage and hold the appropriate manager/target locks. No generic role
+    // assignment, manager elevation, password, or search by username.
+    internal async Task<bool> ActivateRepresentativeAsync(string subject, string mobile,
+        AccountApprovalTarget target, CancellationToken ct)
+    {
+        if (!Guid.TryParseExact(subject, "D", out _) || NormalizeMobile(mobile) != mobile ||
+            target is not (AccountApprovalTarget.CompanyRepresentative or AccountApprovalTarget.StartupRepresentative))
+            return false;
+        var definition = AccountRoleContract.ResolveApprovalTarget(target)!;
+        var (usersUrl, token) = await AuthenticateAsync(ct);
+        var accountUrl = usersUrl + "/" + subject;
+        var mappings = accountUrl + "/role-mappings/realm";
+        async Task<JsonDocument?> Read(string url)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            using var response = await client.SendAsync(request, ct);
+            if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+            response.EnsureSuccessStatusCode();
+            return await response.Content.ReadFromJsonAsync<JsonDocument>(ct);
+        }
+        async Task Write(HttpMethod method, string url, object body)
+        {
+            using var request = new HttpRequestMessage(method, url);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+            request.Content = JsonContent.Create(body);
+            using var response = await client.SendAsync(request, ct);
+            response.EnsureSuccessStatusCode();
+        }
+        static string? Value(JsonElement element, string key) =>
+            element.ValueKind == JsonValueKind.Object && element.TryGetProperty(key, out var value)
+                && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
+        async Task<bool?> ReadEnabled()
+        {
+            using var user = await Read(accountUrl);
+            if (user is null || Value(user.RootElement, "id") != subject ||
+                Value(user.RootElement, "username") != mobile ||
+                !user.RootElement.TryGetProperty("requiredActions", out var actions) ||
+                actions.ValueKind != JsonValueKind.Array || actions.GetArrayLength() != 0 ||
+                !user.RootElement.TryGetProperty("enabled", out var enabled) ||
+                enabled.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) return null;
+            return enabled.GetBoolean();
+        }
+        using var role = await Read(usersUrl[..^"/users".Length] + "/roles/" + definition.RoleCode);
+        if (role is null || Value(role.RootElement, "name") != definition.RoleCode ||
+            !Guid.TryParseExact(Value(role.RootElement, "id"), "D", out _) ||
+            !role.RootElement.TryGetProperty("clientRole", out var clientRole) || clientRole.ValueKind != JsonValueKind.False ||
+            !role.RootElement.TryGetProperty("composite", out var composite) || composite.ValueKind != JsonValueKind.False)
+            return false;
+        var roleId = Value(role.RootElement, "id");
+        async Task<bool?> ReadMapping(string url)
+        {
+            using var rows = await Read(url);
+            if (rows is null || rows.RootElement.ValueKind != JsonValueKind.Array) return null;
+            var found = false;
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var row in rows.RootElement.EnumerateArray())
+            {
+                var name = Value(row, "name");
+                if (name is null || !seen.Add(name) || !Guid.TryParseExact(Value(row, "id"), "D", out _) ||
+                    !row.TryGetProperty("clientRole", out var cr) || cr.ValueKind != JsonValueKind.False)
+                    return null;
+                if (name == definition.RoleCode)
+                {
+                    if (Value(row, "id") != roleId) return null;
+                    found = true;
+                }
+                else if (name is not ("default-roles-moon" or "offline_access" or "uma_authorization"))
+                    return null;
+            }
+            return found;
+        }
+        var active = await ReadEnabled();
+        var direct = await ReadMapping(mappings);
+        var effective = await ReadMapping(mappings + "/composite");
+        if (active is null || direct is null || effective is null || direct != effective)
+            return false;
+        // A prior successful enable with lost ACK can resume only if the
+        // exact expected role is already present. Never elevate an enabled
+        // legacy/conflicting account, or silently remove unexpected roles.
+        if (active.Value) return direct.Value;
+        if (!direct.Value)
+            await Write(HttpMethod.Post, mappings, new[] { role.RootElement.Clone() });
+        if (await ReadEnabled() != false || await ReadMapping(mappings) != true ||
+            await ReadMapping(mappings + "/composite") != true) return false;
+        await Write(HttpMethod.Put, accountUrl, new { enabled = true });
+        return await ReadEnabled() == true && await ReadMapping(mappings) == true &&
+            await ReadMapping(mappings + "/composite") == true;
+    }
+
     public async Task EnableAsync(string subject, CancellationToken cancellationToken)
     {
         var (usersUrl, token) = await AuthenticateAsync(cancellationToken);

@@ -391,7 +391,9 @@ public static class StartupRegistrationEndpoints
             x.OrganizationId == organizationId && x.Id != membership.Id && x.IsActive, ct))
             return Results.Conflict(new { code = "activation_lineage_conflict" });
 
-        await keycloak.EnableAsync(activationSubject, ct);
+        if (!await keycloak.ActivateRepresentativeAsync(activationSubject, current.Mobile,
+            AccountApprovalTarget.StartupRepresentative, ct))
+            return Results.Conflict(new { code = "activation_role_verification_failed" });
         pendingUser.IsActive = true;
         pendingOrganization.Status = "active";
         membership.IsActive = true;
