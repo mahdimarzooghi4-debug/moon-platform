@@ -92,6 +92,9 @@ public final class MoonSmsAuthenticator implements Authenticator {
             // user whose canonical mobile or enabled/lockout state changed.
             UserModel current = eligible(context, mobile);
             if (current != null && current.getId().equals(user.getId())) {
+                // Set only after successful durable OTP consumption and exact account re-resolution.
+                context.getAuthenticationSession().setUserSessionNote("moon.sms.proof.v1",
+                    proof(current.getId(), mobile, challenge));
                 clear(context);
                 context.setUser(current);
                 context.success("moon-sms-otp");
@@ -100,6 +103,17 @@ public final class MoonSmsAuthenticator implements Authenticator {
             clear(context);
         }
         form(context, mobile, true, "کد تأیید نامعتبر یا منقضی است.");
+    }
+
+    private static String proof(String subject, String mobile, String challenge) {
+        try {
+            var binding = java.security.MessageDigest.getInstance("SHA-256")
+                .digest((subject + "\n" + mobile).getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            return "v1:" + java.time.Instant.now().toEpochMilli() + ":" + UUID.fromString(challenge)
+                + ":" + java.util.HexFormat.of().formatHex(binding);
+        } catch (java.security.NoSuchAlgorithmException ex) {
+            throw new IllegalStateException("SHA-256 unavailable", ex);
+        }
     }
 
     private static UserModel eligible(AuthenticationFlowContext context, String mobile) {

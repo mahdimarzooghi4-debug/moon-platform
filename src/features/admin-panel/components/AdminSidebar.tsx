@@ -1,5 +1,5 @@
-import { Link } from "react-router-dom";
-import { clearSession } from "../../../auth/oidc";
+import { Link, useLocation } from "react-router-dom";
+import { logout } from "../../../auth/oidc";
 
 const ASSET_ROOT = "/assets/admin-panel";
 
@@ -7,11 +7,14 @@ type AdminSidebarProps = {
   active:
     | "dashboard"
     | "users"
+    | "companies"
+    | "startups"
     | "organizations"
     | "projects"
     | "funding"
     | "individual-participations"
     | "revenues"
+    | "fund"
     | "reports"
     | "support"
     | "content"
@@ -20,12 +23,15 @@ type AdminSidebarProps = {
 
 const sidebarItems = [
   { key: "dashboard", label: "داشبورد", to: "/panel/admin", icon: "nav-dashboard.svg" },
-  { key: "users", label: "کاربران و نقش‌ها", to: "/panel/admin/users", icon: "nav-users.svg" },
-  { key: "organizations", label: "شرکت‌ها و استارتاپ‌ها", to: "/panel/admin/organizations", icon: "nav-organizations.svg" },
+  { key: "users", label: "کاربران و دسترسی‌ها", to: "/panel/admin/users", icon: "nav-users.svg" },
+  { key: "companies", label: "شرکت‌ها", to: "/panel/admin/companies", icon: "nav-organizations.svg" },
+  { key: "startups", label: "استارتاپ‌ها", to: "/panel/admin/startups", icon: "nav-organizations.svg" },
+  { key: "organizations", label: "سازمان‌ها", to: "/panel/admin/organizations", icon: "nav-organizations.svg" },
   { key: "projects", label: "پروژه‌ها", to: "/panel/admin/projects", icon: "nav-projects.svg" },
   { key: "funding", label: "تأمین مالی", to: "/panel/admin/funding", icon: "nav-funding.svg" },
   { key: "individual-participations", label: "مشارکت افراد حقیقی", to: "/panel/admin/reports/individual-participations", icon: "nav-participations.svg" },
   { key: "revenues", label: "درآمدها", to: "/panel/admin/revenues", icon: "nav-revenues.svg" },
+  { key: "fund", label: "صندوق", to: "/panel/admin/fund", icon: "nav-funding.svg" },
   { key: "reports", label: "گزارش‌ها", to: "/panel/admin/reports", icon: "nav-reports.svg" },
   { key: "support", label: "درخواست‌های پشتیبانی", to: "/panel/admin/support-requests", icon: null },
   { key: "content", label: "مدیریت محتوا", to: "/panel/admin/content", icon: null },
@@ -33,9 +39,10 @@ const sidebarItems = [
 ] as const;
 
 export function AdminSidebar({ active }: AdminSidebarProps) {
+  const { pathname } = useLocation();
+  const selected = pathname === "/panel/admin/company-applications" ? "companies" : active;
   const handleLogout = () => {
-    clearSession();
-    window.location.assign("/auth");
+    logout();
   };
 
   return (
@@ -55,7 +62,7 @@ export function AdminSidebar({ active }: AdminSidebarProps) {
           <Link
             key={item.key}
             to={item.to}
-            className={`admin-nav-item${item.key === active ? " is-active" : ""}`}
+            className={`admin-nav-item${item.key === selected ? " is-active" : ""}`}
             style={{ justifyContent: "flex-end", direction: "ltr" }}
           >
             <span style={{ direction: "rtl", textAlign: "right" }}>{item.label}</span>
