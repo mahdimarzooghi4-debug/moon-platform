@@ -256,4 +256,82 @@ try {
     await aineh.getByRole("alert").filter({hasText:"عضویت فعال آینه"}).waitFor({state:"visible"});
   } finally {await aineh.close();}
 
+  // Manager onboarding through each panel with scoped mock transport.
+  for (const [panel, path, role, organizationType] of [
+    ["moon", "/panel/admin/settings/access-policy", "system_admin", null],
+    ["aineh", "/panel/creative-house/delegation", "creative_house_manager", "creative_house"],
+    ["organization", "/panel/organization/access", "organization_manager", "emdad"],
+  ]) {
+    const page = await browser.newPage({ viewport: { width: panel === "aineh" ? 390 : 1440, height: 900 } });
+    try {
+      const org = "00000000-0000-4000-8000-000000000910";
+      const id = "00000000-0000-4000-8000-000000000911";
+      const mobile = "09123456789";
+      let state;
+      let denied = false;
+      const posts = [];
+      const identity = {
+        userId: "fixture-manager", externalSubject: "fixture-manager", isActive: true, identityRoles: [role],
+        memberships: organizationType ? [{
+          membershipId: "fixture-membership", organizationId: org, organizationName: "Fixture organization",
+          organizationType, roleCode: role, roleName: role,
+        }] : [],
+      };
+      await page.addInitScript(role => sessionStorage.setItem("moon.auth.session", JSON.stringify({
+        accessToken: "fixture-token", expiresAt: Date.now() + 600000, roles: [role],
+      })), role);
+      const api = "/api/v1/panel-access/" + panel + "/internal-user-requests";
+      await page.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === "/api/v1/me") return route.fulfill({ json: identity });
+        if (url.pathname === "/api/v1/organization-panel/contexts") {
+          return route.fulfill({ json: [{ organizationId: org, name: "Fixture organization" }] });
+        }
+        if (url.pathname.startsWith(api)) {
+          assert.equal(url.searchParams.get("organizationId"), organizationType ? org : null);
+          if (denied) return route.fulfill({ status: 403, body: "" });
+          if (route.request().method() === "GET") {
+            return route.fulfill({ json: { items: state ? [{ id, mobile, state }] : [], hasNextPage: false } });
+          }
+          const end = url.pathname.slice(api.length);
+          posts.push(end);
+          if (end === "/") {
+            assert.equal(route.request().postDataJSON().mobile, mobile);
+            assert.match(route.request().postDataJSON().commandId, /^[0-9a-f-]{36}$/);
+            state = "defined";
+          } else if (end === "/" + id + "/approve") {
+            assert.equal(state, "defined");
+            state = "approved_pending_provisioning";
+          } else if (end === "/" + id + "/provision-disabled") {
+            assert.equal(state, "approved_pending_provisioning");
+            state = "disabled_account_verified";
+          } else {
+            assert.equal(end, "/" + id + "/activate");
+            assert.equal(state, "disabled_account_verified");
+            state = "active";
+          }
+          return route.fulfill({ json: { id, mobile, state } });
+        }
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
+        return route.continue();
+      });
+      await page.goto(base + path, { waitUntil: "domcontentloaded" });
+      const users = page.getByRole("region", { name: "کاربران داخلی", exact: true });
+      await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
+      await users.getByRole("button", { name: "ثبت درخواست" }).click();
+      await users.getByRole("button", { name: "تأیید درخواست" }).click();
+      await users.getByRole("button", { name: "تأیید نهایی" }).click();
+      await users.getByRole("button", { name: "فعال‌سازی حساب" }).click();
+      await users.getByRole("button", { name: "تأیید نهایی" }).click();
+      await users.getByText("فعال", { exact: true }).waitFor({ state: "visible" });
+      assert.deepEqual(posts, ["/", "/" + id + "/approve", "/" + id + "/provision-disabled", "/" + id + "/activate"]);
+      denied = true;
+      await page.reload({ waitUntil: "domcontentloaded" });
+      await users.getByRole("alert").waitFor({ state: "visible" });
+      assert.equal(await users.getByRole("button", { name: "ثبت درخواست" }).count(), 0);
+      console.log("Internal user requests:", panel);
+    } finally { await page.close(); }
+  }
+
 } finally {await browser.close();}

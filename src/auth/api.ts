@@ -1,4 +1,4 @@
-import { CREATIVE_HOUSE_MANAGER_ROLE, type AuthSession } from "./oidc";
+import { CREATIVE_HOUSE_MANAGER_ROLE, ORGANIZATION_MANAGER_ROLE, type AuthSession } from "./oidc";
 
 export type CurrentMembership = {
   membershipId: string;
@@ -71,7 +71,7 @@ const GLOBAL_PANEL_ROLES = new Set([
 const governedPanelRoles = new Set([
   CREATIVE_HOUSE_MANAGER_ROLE,
   "creative_house_user",
-  "organization_manager",
+  ORGANIZATION_MANAGER_ROLE,
   "organization_user",
   "moon_internal_user",
 ]);
@@ -100,12 +100,21 @@ export function panelRolesFromIdentity(identity: CurrentIdentity) {
   if (hasGovernedIdentity) {
     roles.delete("product_owner");
     roles.delete("evaluator");
-    const hasConflictingRole = identity.identityRoles.some(role =>
-      role !== CREATIVE_HOUSE_MANAGER_ROLE && conflictingManagerRoles.has(role));
-    if (!hasConflictingRole && identity.identityRoles.includes(CREATIVE_HOUSE_MANAGER_ROLE)
+    const hasConflictingRole = (managerRole: string) => identity.identityRoles.some(role =>
+      role !== managerRole && conflictingManagerRoles.has(role));
+    if (!hasConflictingRole(CREATIVE_HOUSE_MANAGER_ROLE) && identity.identityRoles.includes(CREATIVE_HOUSE_MANAGER_ROLE)
       && ainehMemberships.length === 1 && ainehMemberships[0].roleCode === CREATIVE_HOUSE_MANAGER_ROLE) {
       // Project APIs independently check the accepted designation and operation authority.
       roles.add(CREATIVE_HOUSE_MANAGER_ROLE);
+    }
+    const organizationMemberships = identity.memberships.filter(membership =>
+      membership.organizationType === "emdad" || membership.organizationType === "supervisor");
+    if (identity.identityRoles.includes(ORGANIZATION_MANAGER_ROLE)) {
+      roles.delete("supervisor");
+      if (!hasConflictingRole(ORGANIZATION_MANAGER_ROLE) && organizationMemberships.length === 1
+        && organizationMemberships[0].roleCode === ORGANIZATION_MANAGER_ROLE) {
+        roles.add(ORGANIZATION_MANAGER_ROLE);
+      }
     }
   }
 

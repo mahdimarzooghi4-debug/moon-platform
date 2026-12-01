@@ -323,6 +323,7 @@ export function logout() {
 }
 
 export const CREATIVE_HOUSE_MANAGER_ROLE = "creative_house_manager";
+export const ORGANIZATION_MANAGER_ROLE = "organization_manager";
 
 const PANEL_RULES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/panel/startup", roles: ["startup"] },
@@ -331,7 +332,7 @@ const PANEL_RULES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/panel/creative-house", roles: [CREATIVE_HOUSE_MANAGER_ROLE, "product_owner", "evaluator"] },
   { prefix: "/panel/fund-manager", roles: ["finance"] },
   { prefix: "/panel/emdad", roles: ["supervisor"] },
-  { prefix: "/panel/organization", roles: ["supervisor"] },
+  { prefix: "/panel/organization", roles: [ORGANIZATION_MANAGER_ROLE, "supervisor"] },
 ];
 
 export function canAccessPanelPath(roles: string[], pathname: string) {
@@ -359,6 +360,7 @@ export function defaultPanelForRoles(roles: string[]) {
   if (roles.includes("system_admin")) return "/panel/admin";
   if (canAccessPanelPath(roles, "/panel/creative-house")) return "/panel/creative-house";
   if (roles.includes("finance")) return "/panel/fund-manager";
+  if (roles.includes(ORGANIZATION_MANAGER_ROLE)) return "/panel/organization/access";
   if (roles.includes("supervisor")) return "/panel/emdad";
   if (roles.includes("company")) return "/panel/company";
   if (roles.includes("startup")) return "/panel/startup";

@@ -17,11 +17,19 @@ public static class OrganizationPanelEndpoints
         MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var subject = principal.FindFirstValue("sub");
+        var subjects = principal.FindAll("sub").Select(c => c.Value).ToArray();
+        if (principal.Identity?.IsAuthenticated != true || subjects.Length != 1
+            || string.IsNullOrWhiteSpace(subjects[0])) return Results.Forbid();
+        var subject = subjects[0];
+        var roles = principal.FindAll("roles").Select(c => c.Value).ToArray();
+        var staged = roles.Any(AccountRoleContract.IsStagedRole);
+        var roleId = staged ? SystemRoles.OrganizationManagerId : SystemRoles.SupervisorId;
+        var roleCode = staged ? AccountRoleContract.OrganizationManager : SystemRoles.Supervisor;
         // The signed role AND current persisted membership must agree. No global
         // administrator bypass, default pilot mapping or browser-supplied scope.
-        if (principal.Identity?.IsAuthenticated != true || string.IsNullOrWhiteSpace(subject)
-            || !principal.HasClaim("roles", SystemRoles.Supervisor))
+        if (staged
+            ? !AccountRoleContract.MatchesBusinessRole(GovernedAccountKind.OrganizationManager, roles)
+            : !roles.Contains(SystemRoles.Supervisor, StringComparer.Ordinal))
             return Results.Forbid();
 
         var contexts = await (
@@ -32,10 +40,10 @@ public static class OrganizationPanelEndpoints
             where user.ExternalSubject == subject && user.IsActive && membership.IsActive
                 && organization.Status == "active"
                 && (organization.Type == "supervisor" || organization.Type == "emdad")
-                && role.Id == SystemRoles.SupervisorId && role.Code == SystemRoles.Supervisor
+                && role.Id == roleId && role.Code == roleCode
             orderby organization.Name, organization.Id
             select new OrganizationPanelContext(organization.Id, organization.Name))
             .ToListAsync(ct);
-        return contexts.Count == 0 ? Results.Forbid() : Results.Ok(contexts);
+        return contexts.Count == 0 || (staged && contexts.Count != 1) ? Results.Forbid() : Results.Ok(contexts);
     }
 }
