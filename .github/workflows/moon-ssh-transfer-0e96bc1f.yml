@@ -1,4 +1,4 @@
-name: Moon b52d04f Artifact Transfer Only
+name: Moon f8bdad2 Artifact Transfer Only
 # One-time operator-authorized transfer only. No docker load, migration or deployment.
 on:
   pull_request:
@@ -18,10 +18,10 @@ jobs:
       contents: read
       actions: read
     env:
-      RELEASE_SHA: b52d04ff6fd1ff5ae40b65984ffa92fe797bd493
-      SOURCE_RUN: '46506631635'
-      SOURCE_ARTIFACT: '15421561565'
-      SOURCE_DIGEST: 0abb894ea66e0217f6089d31dbd82ed27515de2de41e5ebcee98b99885c62815
+      RELEASE_SHA: f8bdad2639c043806f5ff9a09f8a4f87494045d2
+      SOURCE_RUN: '46614542109'
+      SOURCE_ARTIFACT: '15470995500'
+      SOURCE_DIGEST: 908e731dcc52ce56edb0c6bc931b2ca6d943105170449b63e102c128829ab816
     steps:
       - name: Download and verify the original reviewed artifact
         env:
@@ -51,7 +51,7 @@ jobs:
           PY
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$SOURCE_ARTIFACT/zip" > "$out/artifact.zip"
           echo "$SOURCE_DIGEST  $out/artifact.zip" | sha256sum -c -
-          test "$(stat -c %s "$out/artifact.zip")" = 826660954
+          test "$(stat -c %s "$out/artifact.zip")" = 826675616
       - name: Transfer verified ZIP only with strict SSH and resumable rsync
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
@@ -99,7 +99,7 @@ jobs:
             echo COMPLETE
           else
             if [ -f artifact.zip.partial ]; then
-              test "$(stat -c %s artifact.zip.partial)" -le 826660954
+              test "$(stat -c %s artifact.zip.partial)" -le 826675616
             fi
             echo PARTIAL
           fi
@@ -132,7 +132,7 @@ jobs:
           test -f artifact.zip.partial && test ! -L artifact.zip.partial && test -O artifact.zip.partial
           test "$(stat -c %a artifact.zip.partial)" = 600
           test "$(stat -c %h artifact.zip.partial)" = 1
-          test "$(stat -c %s artifact.zip.partial)" = 826660954
+          test "$(stat -c %s artifact.zip.partial)" = 826675616
           echo "$digest  artifact.zip.partial" | sha256sum -c -
           test ! -e artifact.zip && test ! -L artifact.zip
           # Atomic no-overwrite publication of the verified ZIP.
