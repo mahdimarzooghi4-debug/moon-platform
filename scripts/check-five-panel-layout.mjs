@@ -137,7 +137,13 @@ try {
     for(const [suffix,heading,content] of cases){
       await aineh.goto(base+root+suffix,{waitUntil:"domcontentloaded"});
       await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
-      await aineh.getByText(content,{exact:true}).first().waitFor({state:"visible"});
+      if(suffix==="/milestone-evaluations"||suffix==="/reports"){
+        const action=aineh.getByRole("table").getByRole("link",{name:content,exact:true});
+        await action.waitFor({state:"visible"});
+        assert.equal(await action.getAttribute("href"),root+suffix+"?"+new URLSearchParams({project:projectId}));
+      }else{
+        await aineh.getByText(content,{exact:true}).first().waitFor({state:"visible"});
+      }
       assert.equal(await aineh.locator(".aineh-sidebar").count(),1);
       assert.equal(await aineh.locator(".aineh-sidebar nav a[aria-current=page]").getAttribute("href"),root+suffix);
       console.log("Aineh workspace:",suffix||"/");
