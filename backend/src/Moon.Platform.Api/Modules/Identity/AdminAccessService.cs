@@ -346,6 +346,12 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
             return null;
         if (await dbContext.InternalUserRequests.AnyAsync(r => r.ActivationUserId == userId, cancellationToken))
             return null;
+        // A reconciled Aineh manager must not regain the retired role through
+        // generic membership grants, including after deactivation.
+        if (roleCode == SystemRoles.ProductOwner &&
+            await dbContext.Memberships.AnyAsync(m => m.UserId == userId &&
+                m.RoleId == SystemRoles.CreativeHouseManagerId, cancellationToken))
+            return null;
         var userExists = await dbContext.Users.AnyAsync(x => x.Id == userId && x.IsActive, cancellationToken);
         var targetOrganization = await dbContext.Organizations.AsNoTracking()
             .SingleOrDefaultAsync(x => x.Id == organizationId && x.Status == "active", cancellationToken);
@@ -421,6 +427,10 @@ public sealed class AdminAccessService(MoonDbContext dbContext, IAuditWriter aud
 
         if (isActive)
         {
+            if (membership.RoleId == SystemRoles.ProductOwnerId &&
+                await dbContext.Memberships.AnyAsync(m => m.UserId == membership.UserId &&
+                    m.RoleId == SystemRoles.CreativeHouseManagerId, cancellationToken))
+                return false;
             var organization = await dbContext.Organizations.AsNoTracking()
                 .SingleOrDefaultAsync(x => x.Id == membership.OrganizationId && x.Status == "active", cancellationToken);
             var role = await dbContext.Roles.AsNoTracking().SingleOrDefaultAsync(x => x.Id == membership.RoleId, cancellationToken);
