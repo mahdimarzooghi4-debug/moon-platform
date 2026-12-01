@@ -1,0 +1,2 @@
+# Company receipt detail
+Baseline 81cb7b0b5abea05d969490cf061eb0001505809e. Exact receipt GUID detail shares list attribution, active single-company membership, correction status and repeatable-read snapshot. Unauthorized scope is forbidden or not found; no legacy success route, tax certificate, payment or new financial mutation. UI links genuine receipt IDs only and checks returned identity. Regression coverage for own/unrelated/wrong-role reads. Full exact-head CI required. No deployment.

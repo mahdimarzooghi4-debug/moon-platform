@@ -1,179 +1,160 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { Link } from "react-router-dom";
-import "../index.css";
-import {
-  approveStartupApplication,
-  downloadStartupAttachment,
-  listStartupApplications,
-  startupApplicationStatus,
-  type StartupApplication,
-  type StartupAttachment,
-} from "../../../features/startup-registration/api";
+import { Link, useSearchParams } from "react-router-dom";
+import { AinehShell, AinehIcon, AinehNotice, Metric, ainehRoot } from "../AinehShell";
+import { getValidSession, toPersianLoginDigits } from "../../../auth/oidc";
+import { splitStartupDescription } from "./description-layout";
+import { approveStartupApplication, downloadStartupAttachment, listStartupApplications,
+  startupApplicationStatus, type StartupApplication, type StartupAttachment } from "../../../features/startup-registration/api";
+import "./startup-workspace.css";
 
-const panelPath = "/panel/creative-house";
-const sidebarAssets = "/assets/creative-house/startup-evaluations";
-const navigation = [
-  ["", "داشبورد", "dashboard", "dashboard-nav"],
-  ["/startup-evaluations", "ارزیابی استارتاپ‌ها", "startups", "startup-evaluations-nav"],
-  ["/project-evaluations", "ارزیابی پروژه‌ها", "projects", "project-evaluations-nav"],
-  ["/milestone-evaluations", "ارزیابی مراحل پروژه", "milestones", "milestone-evaluations-nav"],
-  ["/reports", "گزارش‌ها", "reports", "reports-nav"],
-  ["/evaluation-history", "سوابق ارزیابی", "history", "evaluation-history-nav"],
-  ["/settings", "تنظیمات", "settings", "settings-nav"],
-] as const;
-
+const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const listPath = ainehRoot + "/startup-evaluations";
+const fa = new Intl.NumberFormat("fa-IR");
 const attachments = [
-  ["hasPitchDeck", "pitchDeck", "فایل معرفی"],
-  ["hasLogo", "logo", "لوگو"],
+  ["hasPitchDeck", "pitchDeck", "فایل معرفی استارتاپ"],
+  ["hasLogo", "logo", "نشان تجاری"],
   ["hasLegalDocument", "legalDocument", "مدرک حقوقی"],
-  ["hasIdentityDocument", "identityDocument", "مدرک هویتی"],
+  ["hasIdentityDocument", "identityDocument", "مدرک هویتی نماینده"],
 ] as const satisfies readonly (readonly [keyof StartupApplication, StartupAttachment | "pitchDeck", string])[];
-
-export default function LiveStartupEvaluations() {
-  const [page, setPage] = useState(1);
-  const [revision, setRevision] = useState(0);
-  const [items, setItems] = useState<StartupApplication[] | null>(null);
-  const [loadingError, setLoadingError] = useState("");
-  const [approvalError, setApprovalError] = useState("");
-  const [pending, setPending] = useState("");
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setItems(null);
-    setLoadingError("");
-    listStartupApplications(page, controller.signal)
-      .then((result) => { if (!controller.signal.aborted) setItems(result); })
-      .catch((cause: Error) => { if (!controller.signal.aborted) setLoadingError(cause.message); });
-    return () => controller.abort();
-  }, [page, revision]);
-
-  async function approve(event: FormEvent<HTMLFormElement>, application: StartupApplication) {
-    event.preventDefault();
-    if (pending) return;
-    const form = event.currentTarget;
-    const password = String(new FormData(form).get("temporaryPassword") ?? "");
-    setPending(application.id);
-    setApprovalError("");
-    try {
-      await approveStartupApplication(application.id, password);
-      form.reset();
-      setRevision((value) => value + 1);
-    } catch (cause) {
-      setApprovalError(cause instanceof Error ? cause.message : "تأیید انجام نشد.");
-    } finally {
-      setPending("");
+const knownStatuses = ["pending_review","pending_activation","approved"] as const;
+const statusLabel = (status:string) => knownStatuses.some(value=>value===status) ? startupApplicationStatus(status) : "وضعیت ثبت‌شده نامشخص";
+function Status({status}:{status:string}) {
+  const tone = status==="approved"?"green":status==="pending_review"?"gold":status==="pending_activation"?"blue":"neutral";
+  return <span className={"aineh-case-status "+tone}><i aria-hidden="true"/>{statusLabel(status)}</span>;
+}
+function date(value:string){const d=new Date(value);return Number.isNaN(d.getTime())?"ناموجود":d.toLocaleDateString("fa-IR");}
+function Glyph({kind}:{kind:"search"|"back"|"document"|"shield"|"download"|"arrow"}){
+  return <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.7" strokeLinecap="round" strokeLinejoin="round">
+    {kind==="search"?<><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 4 4"/></>:kind==="document"?<><path d="M7 3h7l5 5v13H5V3h2m7 0v6h5M8 13h8m-8 4h6"/></>:kind==="shield"?<><path d="M12 3 4 6v6c0 5 4 8 8 10 4-2 8-5 8-10V6z"/><path d="m8 12 3 3 5-6"/></>:kind==="download"?<><path d="M12 3v12m-5-5 5 5 5-5M4 16v5h16v-5"/></>:kind==="back"?<path d="M4 12h16m-6-6 6 6-6 6"/>:<path d="m14 6-6 6 6 6"/>}
+  </svg>;
+}
+export default function LiveStartupEvaluations(){
+  const [params,setParams]=useSearchParams();
+  const id=params.get("application");
+  const rawPage=Number(params.get("page")??"1");
+  const page=Number.isSafeInteger(rawPage)&&rawPage>=1&&rawPage<=Math.floor(2147483647/50)?rawPage:1;
+  const [revision,setRevision]=useState(0);
+  const [result,setResult]=useState<{key:string;items:StartupApplication[]} | null>(null);
+  const [loadError,setLoadError]=useState<{key:string;message:string}|null>(null);
+  const [search,setSearch]=useState("");
+  const [filter,setFilter]=useState("all");
+  const key=String(page)+":"+String(id)+":"+revision;
+  const items=result?.key===key?result.items:null;
+  const error=loadError?.key===key?loadError.message:"";
+  const refresh=()=>setRevision(x=>x+1);
+  const listUrl=listPath+(page===1?"":"?"+new URLSearchParams({page:String(page)}));
+  useEffect(()=>{
+    const controller=new AbortController();
+    if(id&&!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id)){
+      setLoadError({key,message:"شناسه پرونده معتبر نیست."});
+      return ()=>controller.abort();
     }
+    listStartupApplications(id?1:page,controller.signal,id??undefined)
+      .then(rows=>{if(!controller.signal.aborted)setResult({key,items:id?rows.filter(row=>row.id.toLowerCase()===id.toLowerCase()):rows});})
+      .catch((cause:unknown)=>{if(!controller.signal.aborted)setLoadError({key,message:cause instanceof Error?cause.message:"دریافت پرونده انجام نشد."});});
+    return ()=>controller.abort();
+  },[key,id,page]);
+
+  if(id){
+    const item=items?.[0];
+    return <AinehShell title="بررسی پرونده استارتاپ" subtitle="اطلاعات ثبت‌شده، مستندات و تصمیم نهایی" actions={<Link className="aineh-action" to={listUrl}><Glyph kind="back"/>بازگشت به فهرست</Link>}>
+      <nav className="aineh-case-breadcrumb" aria-label="مسیر صفحه"><Link to={listUrl}>ارزیابی استارتاپ‌ها</Link><Glyph kind="arrow"/><span>جزئیات پرونده</span></nav>
+      {error?<AinehNotice message={error} retry={refresh}/>:!items?<div className="aineh-review-card aineh-empty" role="status">در حال دریافت پرونده…</div>:!item?<div className="aineh-review-card aineh-empty">پرونده موردنظر در اطلاعات قابل دسترسی یافت نشد.</div>:<CaseDetail key={item.id} item={item} refresh={refresh}/>}
+    </AinehShell>;
   }
-
-  return (
-    <div dir="rtl" className="creative-house-dashboard flex bg-[#f5f8fb] text-[#17324d]">
-      <main data-name="Main Content" className="min-w-0 flex-1 space-y-5 px-4 py-6 lg:px-8">
-        <header className="border-b border-[#dde7f0] pb-4">
-          <h1 className="text-2xl font-bold">ارزیابی استارتاپ‌ها</h1>
-        </header>
-        <section aria-labelledby="startup-applications-title" className="rounded-xl border border-[#dde7f0] bg-white">
-          <h2 id="startup-applications-title" className="border-b border-[#dde7f0] px-5 py-4 text-base font-bold">
-            پرونده‌های ثبت‌نام
-          </h2>
-          {loadingError && <p className="px-5 py-4 text-red-700" role="alert">{loadingError}</p>}
-          {approvalError && <p className="px-5 py-4 text-red-700" role="alert">{approvalError}</p>}
-          {!items && !loadingError && <p className="px-5 py-4" role="status">در حال دریافت پرونده‌ها…</p>}
-          {items?.length === 0 && <p className="px-5 py-4">در این صفحه پرونده‌ای وجود ندارد.</p>}
-          {items?.map((item) => (
-            <details key={item.id} className="group border-b border-[#dde7f0] last:border-b-0">
-              <summary className="flex cursor-pointer list-none flex-wrap items-center justify-between gap-3 px-5 py-4 hover:bg-[#f5f8fb]">
-                <div className="flex min-w-0 items-center gap-3">
-                  <span aria-hidden="true" className="transition-transform group-open:-rotate-90">‹</span>
-                  <span className="break-words font-semibold">{item.name}</span>
-                </div>
-                <span className="rounded-full bg-[#eaf5fd] px-3 py-1 text-xs font-medium text-[#17324d]">
-                  {startupApplicationStatus(item.status)}
-                </span>
-              </summary>
-              <div className="space-y-5 border-t border-[#dde7f0] bg-[#f8fafc] p-5">
-                <dl className="grid gap-4 text-sm sm:grid-cols-2 lg:grid-cols-4">
-                  <ReviewField label="نماینده" value={item.contactName} />
-                  <ReviewField label="شماره موبایل" value={item.mobile} />
-                  <ReviewField label="ایمیل" value={item.email} />
-                  <ReviewField label="کد ملی نماینده" value={item.nationalId} />
-                </dl>
-                <dl className="grid gap-4 border-t border-[#dde7f0] pt-4 text-sm lg:grid-cols-2">
-                  <ReviewField label="راهکار و اطلاعات تکمیلی" value={item.description} />
-                  <ReviewField label="محصول" value={item.product} />
-                  <ReviewField label="تیم" value={item.team} />
-                  <ReviewField label="جامعهٔ هدف" value={item.audience} />
-                </dl>
-                {attachments.some(([flag]) => item[flag]) && (
-                  <section className="space-y-2">
-                    <h3 className="text-sm font-semibold">مدارک پرونده</h3>
-                    <div className="flex flex-wrap gap-2">
-                      {attachments.map(([flag, kind, label]) => item[flag] && (
-                        <button key={kind} type="button"
-                          className="rounded-lg border border-[#c6dcea] bg-white px-3 py-2 text-sm text-[#1267a5] hover:bg-[#eaf5fd]"
-                          onClick={() => {
-                            setApprovalError("");
-                            void downloadStartupAttachment(item.id, kind).catch((cause: Error) => setApprovalError(cause.message));
-                          }}>دریافت {label}</button>
-                      ))}
-                    </div>
-                  </section>
-                )}
-                {item.status !== "approved" && (
-                  <form onSubmit={(event) => approve(event, item)} className="flex flex-wrap items-end gap-3 border-t border-[#dde7f0] pt-4">
-                    {item.status === "pending_review" && (
-                      <label className="text-sm font-semibold">رمز موقت حساب
-                        <input name="temporaryPassword" type="password" autoComplete="new-password" dir="ltr"
-                          minLength={12} maxLength={128} required className="mt-1 block rounded-lg border border-slate-300 bg-white p-2" />
-                      </label>
-                    )}
-                    <button disabled={Boolean(pending)}
-                      className="rounded-lg bg-[#167dca] px-4 py-2 text-sm font-semibold text-white disabled:opacity-50">
-                      {item.status === "pending_activation" ? "ادامهٔ فعال‌سازی" : "تأیید نهایی و ساخت حساب"}
-                    </button>
-                  </form>
-                )}
-              </div>
-            </details>
-          ))}
-        </section>
-        {(page > 1 || items?.length === 50) && (
-          <nav aria-label="صفحه‌بندی پرونده‌ها" className="flex gap-4 text-sm text-[#1267a5]">
-            {page > 1 && <button type="button" onClick={() => setPage(page - 1)}>صفحهٔ قبل</button>}
-            {items?.length === 50 && <button type="button" onClick={() => setPage(page + 1)}>صفحهٔ بعد</button>}
-          </nav>
-        )}
-      </main>
-      <aside data-name="colored-sidebar" className="flex flex-col gap-3 bg-[#17324d] px-4 py-5 text-white">
-        <Link to={panelPath} data-name="brand-logo" className="flex h-14 items-center justify-center rounded-xl bg-white px-3 py-2">
-          <img src={sidebarAssets + "/logo.png"} alt="سامانه ماه" className="h-10 max-w-full object-contain" />
-        </Link>
-        <div data-name="panel-identity" className="flex min-h-12 items-center justify-center">
-          <p className="text-sm font-bold">خانه خلاق و نوآوری آینه</p>
-        </div>
-        <nav aria-label="پنل خانهٔ خلاق" className="flex flex-col gap-2">
-          {navigation.map(([path, label, icon, marker]) => (
-            <Link key={path} to={panelPath + path} data-name={marker}
-              aria-current={path === "/startup-evaluations" ? "page" : undefined}
-              className="flex min-h-9 items-center gap-2 rounded-lg px-3 text-sm hover:bg-white/10 aria-[current=page]:bg-[#2094e3]">
-              <img src={sidebarAssets + "/nav-" + icon + ".svg"} alt="" className="h-[18px] w-[18px] shrink-0" />
-              {label}
-            </Link>
-          ))}
-        </nav>
-        <button type="button" data-name="logout-nav" className="mt-auto min-h-9 rounded-lg bg-white px-3 text-sm font-medium text-[#17324d]">
-          خروج از سیستم
-        </button>
-      </aside>
-    </div>
-  );
+  const normalized=(value:string)=>value.normalize("NFKC").replace(/ي/g,"ی").replace(/ك/g,"ک").toLocaleLowerCase("fa-IR");
+  const term=normalized(search.trim());
+  const filtered=items?.filter(item=>(filter==="all"||item.status===filter)&&(!term||[item.name,item.contactName].some(value=>normalized(value).includes(term))));
+  const loading=!items&&!error;
+  const count=(status:string)=>items?items.filter(item=>item.status===status).length:null;
+  return <AinehShell title="ارزیابی استارتاپ‌ها" subtitle="مدیریت پرونده‌های ثبت‌نام، بررسی مستندات و فعال‌سازی حساب" actions={<button type="button" disabled={loading} onClick={refresh}>به‌روزرسانی</button>}>
+    <section aria-labelledby="aineh-startup-counts"><div className="aineh-section-title"><h2 id="aineh-startup-counts"><AinehIcon name="kpi-startups"/>وضعیت پرونده‌های همین صفحه</h2></div><div className="aineh-metrics aineh-startup-metrics">
+      <Metric label="در انتظار بررسی" value={count("pending_review")} icon="kpi-startups" tone="gold" loading={loading}/>
+      <Metric label="در انتظار فعال‌سازی" value={count("pending_activation")} icon="kpi-startups" loading={loading}/>
+      <Metric label="فعال شده" value={count("approved")} icon="kpi-startups" tone="green" loading={loading}/>
+      <Metric label="کل پرونده‌های این صفحه" value={items?.length??null} icon="kpi-startups" tone="slate" loading={loading}/>
+    </div></section>
+    <section className="aineh-review-card aineh-case-list" aria-labelledby="startup-applications-title">
+      <div className="aineh-case-list-heading"><div><h2 id="startup-applications-title">پرونده‌های ثبت‌نام</h2><p className="aineh-muted">برای مشاهده اطلاعات و مدارک، پرونده موردنظر را باز کنید.</p></div><span className="aineh-case-count">{items?fa.format(items.length)+" پرونده در این صفحه":"—"}</span></div>
+      <div className="aineh-case-toolbar"><label className="aineh-case-search"><span>جست‌وجو در همین صفحه</span><span className="aineh-case-input"><Glyph kind="search"/><input type="search" maxLength={200} value={search} onChange={event=>setSearch(event.target.value)} placeholder="نام استارتاپ یا نماینده"/></span></label>
+        <label className="aineh-case-filter"><span>وضعیت پرونده</span><select value={filter} onChange={event=>setFilter(event.target.value)}><option value="all">همه وضعیت‌ها</option>{knownStatuses.map(status=><option key={status} value={status}>{statusLabel(status)}</option>)}</select></label>
+        <button type="button" className="aineh-clear-filter" onClick={()=>{setSearch("");setFilter("all");}}>پاک کردن فیلتر</button></div>
+      {error?<AinehNotice message={error} retry={refresh}/>:loading?<div className="aineh-empty" role="status">در حال دریافت پرونده‌ها…</div>:items?.length===0?<div className="aineh-case-empty"><Glyph kind="document"/><strong>در این صفحه پرونده‌ای وجود ندارد.</strong></div>:filtered?.length===0?<div className="aineh-case-empty"><Glyph kind="search"/><strong>پرونده‌ای مطابق فیلترهای این صفحه یافت نشد.</strong><button type="button" onClick={()=>{setSearch("");setFilter("all");}}>نمایش همه پرونده‌های صفحه</button></div>:<div className="aineh-case-table-wrap"><table className="aineh-case-table"><thead><tr><th scope="col">استارتاپ</th><th scope="col">نماینده</th><th scope="col">تاریخ ثبت</th><th scope="col">وضعیت</th><th scope="col">مدارک ثبت‌شده</th><th scope="col">بررسی پرونده</th></tr></thead><tbody>
+      {filtered?.map(item=><tr key={item.id}>
+        <td><span className="aineh-case-company"><span className="aineh-case-avatar"><AinehIcon name="kpi-startups"/></span><strong>{item.name}</strong></span></td>
+        <td>{item.contactName||"ثبت نشده"}</td><td>{date(item.submittedAtUtc)}</td><td><Status status={item.status}/></td>
+        <td><span className="aineh-case-doc-count"><Glyph kind="document"/>{fa.format(attachments.filter(([flag])=>item[flag]).length)} فایل</span></td>
+        <td><Link className="aineh-case-open" to={listPath+"?"+new URLSearchParams({page:String(page),application:item.id})}>مشاهده پرونده<Glyph kind="arrow"/></Link></td>
+      </tr>)}</tbody></table></div>}
+      <div className="aineh-case-footer"><span className="aineh-muted">{items?fa.format(filtered?.length??0)+" مورد از "+fa.format(items.length)+" پرونده دریافت‌شده":"پرونده‌های ثبت‌نام"}</span><nav aria-label="صفحه‌بندی پرونده‌ها"><button type="button" disabled={page===1||loading} onClick={()=>setParams({page:String(page-1)})}>قبلی</button><span>صفحه {fa.format(page)}</span><button type="button" disabled={items?.length!==50} onClick={()=>setParams({page:String(page+1)})}>بعدی</button></nav></div>
+    </section>
+  </AinehShell>;
 }
 
-function ReviewField({ label, value }: { label: string; value?: string }) {
-  if (!value) return null;
-  return (
-    <div className="min-w-0">
-      <dt className="mb-1 font-semibold text-[#60758a]">{label}</dt>
-      <dd className="whitespace-pre-wrap break-words"><bdi>{value}</bdi></dd>
+function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
+  const [permission,setPermission]=useState<"loading"|"allowed"|"denied"|"unavailable">("loading");
+  const [pending,setPending]=useState(false);
+  const [confirmed,setConfirmed]=useState(false);
+  const [error,setError]=useState("");
+  const [notice,setNotice]=useState("");
+  const [downloading,setDownloading]=useState("");
+  useEffect(()=>{
+    let active=true;
+    void (async()=>{
+      const session=await getValidSession();if(!session)throw Error("session");
+      const response = await fetch(apiBase + "/api/v1/creative-house/project-access", {
+        cache: "no-store",
+        headers: { Authorization: "Bearer " + session.accessToken },
+      });
+      if (!response.ok) throw Error("approval_authority_unavailable");
+      const access: { canApproveStartupRepresentative?: boolean } = await response.json();
+      if (active) setPermission(access.canApproveStartupRepresentative === true ? "allowed" : "denied");
+    })().catch(()=>{if(active)setPermission("unavailable");});
+    return()=>{active=false};
+  },[item.id]);
+  async function approve(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(pending||permission!=="allowed"||!confirmed||!["pending_review","pending_activation"].includes(item.status))return;
+    if(new FormData(event.currentTarget).get("confirmReview")!=="yes")return;
+    setError("");setNotice("");setPending(true);
+    try{
+      await approveStartupApplication(item.id,true);
+      // The next render reads the authoritative persisted status, not an optimistic status.
+      setConfirmed(false);setNotice("درخواست تأیید ثبت شد؛ وضعیت پرونده دوباره دریافت می‌شود.");refresh();
+    }catch(cause){setError(cause instanceof Error?cause.message:"تأیید انجام نشد.");}
+    finally{setPending(false);}
+  }
+  return <>
+    <section className="aineh-review-card aineh-case-hero"><span className="aineh-case-hero-icon"><AinehIcon name="kpi-startups"/></span><div><p className="aineh-muted">پرونده ثبت‌نام استارتاپ</p><h2>{item.name}</h2><p className="aineh-muted">تاریخ ارسال: {date(item.submittedAtUtc)}</p></div><Status status={item.status}/></section>
+    <div className="aineh-case-detail-grid">
+      <section className="aineh-review-card aineh-case-detail-card"><h2><AinehIcon name="kpi-startups"/>اطلاعات نماینده</h2><dl className="aineh-case-field-grid">
+        <ReviewField label="نام نماینده" value={item.contactName}/><ReviewField label="شماره موبایل" value={item.mobile ? toPersianLoginDigits(item.mobile) : item.mobile} ltr/><ReviewField label="ایمیل" value={item.email}/><ReviewField label="کد ملی نماینده" value={item.nationalId ? toPersianLoginDigits(item.nationalId) : item.nationalId} ltr/>
+      </dl></section>
+      <section className="aineh-review-card aineh-case-detail-card"><h2><Glyph kind="document"/>محصول و تیم</h2><dl className="aineh-case-field-grid"><ReviewField label="محصول" value={item.product}/><ReviewField label="جامعه هدف" value={item.audience}/><ReviewField label="تیم" value={item.team}/></dl></section>
+      <section className="aineh-review-card aineh-case-detail-card aineh-case-description"><h2><Glyph kind="document"/>راهکار و اطلاعات تکمیلی</h2><DescriptionDetail description={item.description}/></section>
+      <section className="aineh-review-card aineh-case-detail-card aineh-case-attachments"><h2><Glyph kind="document"/>مستندات پرونده</h2><p className="aineh-muted">فقط فایل‌های ثبت‌شده و قابل دریافت نمایش داده می‌شوند.</p><div className="aineh-case-doc-grid">
+      {attachments.map(([flag,kind,label])=><article key={kind} className="aineh-case-document"><span className="aineh-case-document-icon"><Glyph kind="document"/></span><div><strong>{label}</strong><small>{item[flag]?"فایل ثبت شده":"ثبت نشده"}</small></div>{item[flag]&&<button type="button" disabled={Boolean(downloading)} onClick={async()=>{setError("");setDownloading(kind);try{await downloadStartupAttachment(item.id,kind);}catch(cause){setError(cause instanceof Error?cause.message:"دریافت فایل انجام نشد.");}finally{setDownloading("");}}}><Glyph kind="download"/>{downloading===kind?"در حال دریافت…":"دریافت"}</button>}</article>)}
+      </div></section>
     </div>
-  );
+    {error&&<AinehNotice message={error}/>}
+    {notice&&<p role="status" className="aineh-approval-success">{notice}</p>}
+    <section className="aineh-review-card aineh-case-decision" aria-label="تصمیم نهایی پرونده">
+      <div className="aineh-case-decision-head"><span className="aineh-case-document-icon"><Glyph kind="shield"/></span><div><h2>تصمیم نهایی و فعال‌سازی حساب</h2><p className="aineh-muted">ورود استارتاپ با شماره موبایل ثبت‌شده و کد یک‌بارمصرف انجام می‌شود.</p></div><span className="aineh-case-status blue"><i/>ورود پیامکی</span></div>
+      {item.status==="approved"?<p className="aineh-case-approved" role="status">حساب استارتاپ تأیید و فعال شده است.</p>:!["pending_review","pending_activation"].includes(item.status)?<p className="aineh-muted">عملیات تأیید برای وضعیت فعلی پرونده در دسترس نیست.</p>:permission==="loading"?<p role="status">در حال بررسی مجوز تأیید…</p>:permission!=="allowed"?<p className="aineh-scope-note"> {permission==="denied"?"حساب شما مجوز مشاهده پرونده دارد؛ ثبت تصمیم نهایی به اختیار مدیر خانه خلاق نیاز دارد.":"مجوز ثبت تصمیم نهایی قابل بررسی نیست؛ صفحه را دوباره بارگذاری کنید."}</p>:<>
+      {item.status==="pending_activation"&&<p className="aineh-scope-note">درخواست تأیید قبلاً ثبت شده است. ادامه فعال‌سازی همان حساب را پیگیری می‌کند؛ حساب جدیدی ساخته نمی‌شود.</p>}
+      <form className="aineh-case-decision-form" onSubmit={approve}>
+        <label className="aineh-approval-confirm"><input name="confirmReview" type="checkbox" value="yes" required checked={confirmed} disabled={pending} onChange={event=>setConfirmed(event.target.checked)}/><span>{item.status==="pending_activation"?"ادامه فعال‌سازی همین پرونده را تأیید می‌کنم.":"اطلاعات و مدارک پرونده را بررسی کرده‌ام و تأیید نهایی را ثبت می‌کنم."}</span></label>
+        <button type="submit" className="aineh-case-primary" disabled={pending||!confirmed}><Glyph kind="shield"/>{pending?"در حال ثبت و فعال‌سازی…":item.status==="pending_activation"?"ادامه فعال‌سازی":"تأیید و فعال‌سازی ورود پیامکی"}</button>
+      </form></>}
+    </section>
+  </>;
 }
+function DescriptionDetail({description}:{description:string}) {
+  const {narrative,groups}=splitStartupDescription(description);
+  return <div className="aineh-description-layout">
+    {narrative&&<div className="aineh-case-description-text"><h3>شرح راهکار و توضیحات</h3><div>{narrative}</div></div>}
+    {groups.map(group=><section key={group.title} className="aineh-description-group"><h3>{group.title}</h3><dl className="aineh-case-field-grid">{group.fields.map((field,index)=><ReviewField key={field.label+index} label={field.label} value={field.value} wide={field.wide}/>)}</dl></section>)}
+    {!narrative&&!groups.length&&<p className="aineh-muted">اطلاعاتی ثبت نشده است.</p>}
+  </div>;
+}
+function ReviewField({label,value,ltr=false,wide=false}:{label:string;value?:string;ltr?:boolean;wide?:boolean}){return <div className={"aineh-case-field"+(wide?" aineh-field-wide":"")}><dt>{label}</dt><dd><bdi dir={ltr?"ltr":undefined}>{value||"ثبت نشده"}</bdi></dd></div>;}

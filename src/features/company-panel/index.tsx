@@ -1,200 +1,55 @@
-import { useState } from "react";
-import { Link } from "react-router-dom";
-import { CompanySidebar } from "./components/CompanySidebar";
+import {useEffect,useState} from "react";
+import {Link,useLocation,useParams} from "react-router-dom";
+import {getValidSession} from "../../auth/oidc";
+import {getCurrentIdentity} from "../../auth/api";
+import { CompanyParticipations } from "./CompanyParticipations";
+import {ContributionStatus} from "../../participation-checkout/ContributionStatus";
+import {CompanySidebar} from "./components/CompanySidebar";
+import {requireCompanyContext,selectPublicProject,fundingTarget,workspaceMode,type Project} from "./read-model";
 import "./index.css";
-
-const ASSET_ROOT = "/assets/company-panel";
-const PROJECTS_PER_PAGE = 3;
-
-const metrics = [
-  {
-    label: "پروژه‌های قابل مشارکت",
-    value: "۳",
-    suffix: "پروژه",
-    icon: "kpi-projects.svg",
-    tone: "projects",
-  },
-  {
-    label: "پروژه‌های مشارکت‌شده",
-    value: "—",
-    suffix: "پس از مشارکت",
-    icon: "kpi-participations.svg",
-    tone: "participations",
-  },
-  {
-    label: "میزان مشارکت شرکت",
-    value: "—",
-    suffix: "تومان",
-    icon: "kpi-amount.svg",
-    tone: "amount",
-  },
-  {
-    label: "وضعیت گواهی ماده ۱۷۲",
-    value: "—",
-    suffix: "قابل پیگیری",
-    icon: "kpi-certificate.svg",
-    tone: "certificate",
-  },
-] as const;
-
-const projects = [
-  {
-    id: "family-health",
-    title: "سلامت خانواده",
-    domain: "سلامت و بهداشت",
-    funded: "۵۱٪",
-    target: "۳۵۰ میلیون تومان",
-  },
-  {
-    id: "teen-skills",
-    title: "مهارت برای نوجوانان",
-    domain: "آموزش و اشتغال",
-    funded: "۷۴٪",
-    target: "۴۰۰ میلیون تومان",
-  },
-  {
-    id: "rural-women-employment",
-    title: "اشتغال زنان روستایی",
-    domain: "کسب‌وکار و اشتغال",
-    funded: "۵۸٪",
-    target: "۴۰۰ میلیون تومان",
-  },
-] as const;
-
-function toPersianDigits(value: number) {
-  return String(value).replace(/\d/g, (digit) => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+import "./workspace-live.css";
+const root="/panel/company";
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+const fa=new Intl.NumberFormat("fa-IR");
+type View={companyId:string;companyName:string;projects:Project[]};
+export default function CompanyMainDashboard(){
+ const {pathname}=useLocation();const {projectId}=useParams();
+ return <Workspace key={pathname} path={pathname} projectId={projectId}/>;
 }
-
-export default function CompanyMainDashboard() {
-  const [projectPage, setProjectPage] = useState(1);
-  const totalProjectPages = Math.max(1, Math.ceil(projects.length / PROJECTS_PER_PAGE));
-  const projectStart = (projectPage - 1) * PROJECTS_PER_PAGE;
-  const visibleProjects = projects.slice(projectStart, projectStart + PROJECTS_PER_PAGE);
-
-  return (
-    <div className="company-panel-shell" data-node-id="1821:583">
-      <main className="company-dashboard" dir="rtl">
-        <header className="company-topbar">
-          <div className="company-page-title">
-            <h1>داشبورد حساب سازمانی</h1>
-            <p>مدیریت مشارکت‌های سازمانی، گزارش مالی و اثر اجتماعی</p>
-          </div>
-          <div className="company-top-actions">
-            <Link className="company-action company-action-primary" to="/panel/company/projects">
-              مشاهده پروژه‌ها
-            </Link>
-            <Link className="company-action company-action-secondary" to="/panel/company/certificates">
-              گواهی ماده ۱۷۲
-            </Link>
-          </div>
-        </header>
-
-        <section className="company-metrics" aria-label="نمای کلی حساب سازمانی">
-          {metrics.map((metric) => (
-            <article key={metric.label} className={`company-metric company-metric-${metric.tone}`}>
-              <div className="company-metric-icon">
-                <img src={`${ASSET_ROOT}/${metric.icon}`} alt="" />
-              </div>
-              <span className="company-metric-label">{metric.label}</span>
-              <div className="company-metric-value">
-                <strong>{metric.value}</strong>
-                <span>{metric.suffix}</span>
-              </div>
-              <div className="company-metric-accent" />
-            </article>
-          ))}
-        </section>
-
-        <section className="company-card company-participations-card">
-          <div className="company-section-heading">
-            <div>
-              <h2>مشارکت‌های شرکت</h2>
-              <p>هنوز مشارکتی ثبت نشده است؛ برای شروع یکی از پروژه‌های فعال را انتخاب کنید.</p>
-            </div>
-            <Link className="company-account-chip" to="/panel/company/account">
-              حساب سازمانی
-            </Link>
-          </div>
-
-          <div className="company-empty-state">
-            <strong>هنوز مشارکتی ثبت نشده است</strong>
-            <span>برای شروع مشارکت سازمانی، یکی از پروژه‌های فعال را انتخاب کنید.</span>
-            <Link to="/panel/company/projects">مشاهده پروژه‌ها</Link>
-          </div>
-        </section>
-
-        <section className="company-card company-projects-card">
-          <div className="company-section-heading">
-            <div>
-              <h2>پروژه‌های قابل مشارکت</h2>
-              <p>پروژه‌های فعال لندینگ ماه برای مشارکت سازمانی</p>
-            </div>
-          </div>
-
-          <div className="company-project-table" role="table" aria-label="پروژه‌های قابل مشارکت">
-            <div className="company-project-row company-project-header" role="row">
-              <span role="columnheader">پروژه</span>
-              <span role="columnheader">حوزه اثر</span>
-              <span role="columnheader">تأمین فعلی</span>
-              <span role="columnheader">هدف تأمین</span>
-              <span role="columnheader">اقدام</span>
-            </div>
-            {visibleProjects.map((project) => (
-              <div className="company-project-row" role="row" key={project.id}>
-                <strong role="cell">{project.title}</strong>
-                <span role="cell">{project.domain}</span>
-                <span className="company-funded" role="cell">{project.funded}</span>
-                <span role="cell">{project.target}</span>
-                <Link role="cell" className="company-participate-button" to={`/panel/company/projects/${project.id}/participate`}>
-                  مشارکت در پروژه
-                </Link>
-              </div>
-            ))}
-          </div>
-
-          <div className="company-projects-footer">
-            <span className="company-active-count">
-              {toPersianDigits(projects.length)} پروژه فعال
-            </span>
-
-            {totalProjectPages > 1 && (
-              <nav className="company-project-pagination" aria-label="صفحه‌بندی پروژه‌های قابل مشارکت">
-                <button
-                  type="button"
-                  className="company-page-control"
-                  disabled={projectPage === 1}
-                  onClick={() => setProjectPage((page) => Math.max(1, page - 1))}
-                >
-                  قبلی
-                </button>
-
-                {Array.from({ length: totalProjectPages }, (_, index) => index + 1).map((page) => (
-                  <button
-                    key={page}
-                    type="button"
-                    className={`company-page-number${page === projectPage ? " is-active" : ""}`}
-                    aria-current={page === projectPage ? "page" : undefined}
-                    onClick={() => setProjectPage(page)}
-                  >
-                    {toPersianDigits(page)}
-                  </button>
-                ))}
-
-                <button
-                  type="button"
-                  className="company-page-control"
-                  disabled={projectPage === totalProjectPages}
-                  onClick={() => setProjectPage((page) => Math.min(totalProjectPages, page + 1))}
-                >
-                  بعدی
-                </button>
-              </nav>
-            )}
-          </div>
-        </section>
-      </main>
-
-      <CompanySidebar active="dashboard" />
-    </div>
-  );
+function Workspace({path,projectId}:{path:string;projectId?:string}){
+ const [data,setData]=useState<View|null>(null);
+ const [error,setError]=useState(false);
+ const [revision,setRevision]=useState(0);
+ const [query,setQuery]=useState("");
+ const mode=workspaceMode(path,projectId);
+ useEffect(()=>{
+  const controller=new AbortController();setData(null);setError(false);
+  (async()=>{
+   const session=await getValidSession();if(!session)throw new Error("missing_session");
+   const context=requireCompanyContext(await getCurrentIdentity(session));
+   let projects:Project[]=[];
+   if(mode==="dashboard"||mode==="catalog"||mode==="project"){
+    const response=await fetch(base+"/api/v1/public/projects",{signal:controller.signal,cache:"no-store"});
+    if(!response.ok)throw new Error("catalog_unavailable");
+    projects=((await response.json()) as Project[]).map(selectPublicProject);
+   }
+   if(!controller.signal.aborted)setData({companyId:context.organizationId,companyName:context.organizationName,projects});
+  })().catch(()=>{if(!controller.signal.aborted)setError(true);});
+  return ()=>controller.abort();
+ },[revision,mode]);
+ const active=path.startsWith(root+"/projects")?"projects":path.startsWith(root+"/participations")?"participations":path.startsWith(root+"/reports")?"reports":path.startsWith(root+"/account")?"account":"dashboard";
+ const titles={dashboard:"داشبورد شرکت",projects:"پروژه‌های اثر اجتماعی",participations:"مشارکت‌های شرکت",reports:"گزارش مالی و اثر",account:"حساب شرکت"};
+ const project=data?.projects.find(p=>p.projectId===projectId);
+ const list=data?.projects.filter(p=>[p.title,p.startup,p.impactArea??"",p.region??""].some(s=>s.toLocaleLowerCase("fa").includes(query.trim().toLocaleLowerCase("fa"))))??[];
+ return <div className="company-panel-shell company-live-shell"><main className="company-dashboard company-live-main" dir="rtl">
+ <header className="company-live-header"><div><h1>{titles[active]}</h1><p>{data?.companyName??"اطلاعات شرکت ناموجود"}</p></div><button type="button" onClick={()=>setRevision(x=>x+1)}>به‌روزرسانی</button></header>
+ {error?<p role="alert">عضویت فعال و بدون ابهام شرکت یا دریافت اطلاعات تأیید نشد.</p>:!data?<p role="status">در حال دریافت…</p>:<>
+ {mode==="dashboard"&&<><section className="company-live-grid">{[["پروژه‌های منتشرشده",fa.format(data.projects.length)],["مشارکت‌های تأییدشده","ناموجود"],["مبلغ مشارکت شرکت","ناموجود"],["گواهی‌های رسمی","ناموجود"]].map(([label,value])=><article key={label}><span>{label}</span><strong>{value}</strong></article>)}</section><section className="company-live-card"><h2>مسیر پیگیری</h2><Link to={root+"/projects"}>فهرست پروژه‌های منتشرشده</Link><Link to={root+"/participations"}>سوابق مشارکت</Link><Link to={root+"/certificates"}>گواهی ماده ۱۷۲</Link><p>انتشار پروژه به معنی امکان پرداخت نیست.</p></section></>}
+ {mode==="catalog"&&<section className="company-live-card"><h2>فهرست واقعی پروژه‌های منتشرشده</h2><label>جست‌وجو<input value={query} maxLength={200} onChange={e=>setQuery(e.target.value)} placeholder="نام پروژه، استارتاپ، حوزه یا منطقه"/></label><p>{fa.format(list.length)} نتیجه؛ شرایط مشارکت مالی هنوز تأیید نشده است.</p>{list.length===0?<p>پروژه‌ای یافت نشد.</p>:list.map(p=><article className="company-live-row" key={p.projectId}><div><h3>{p.title}</h3><p>{p.startup} · {p.impactArea??"حوزه ناموجود"}</p><p>هدف ثبت‌شده: {fundingTarget(p)}</p></div><Link to={root+"/projects/"+p.projectId}>مشاهده اطلاعات</Link></article>)}</section>}
+ {mode==="project"&&<section className="company-live-card"><Link to={root+"/projects"}>بازگشت به فهرست</Link>{project?<><h2>{project.title}</h2><p className="whitespace-pre-wrap">{project.description}</p><p>استارتاپ: {project.startup}</p><p>منطقه: {project.region??"ناموجود"}</p><p>جامعه هدف: {project.targetGroup??"ناموجود"}</p><p>هدف ثبت‌شده: {fundingTarget(project)}</p><p>سازمان دریافت‌کننده، دریافت تأییدشده و تاریخ رسمی شروع: ناموجود</p><ContributionStatus key={project.projectId} projectId={project.projectId}/></>:<p role="alert">پروژه منتشرشده با این شناسه یافت نشد.</p>}</section>}
+ {(mode==="participations"||mode==="receipt-detail")&&<CompanyParticipations key={data.companyId+":"+revision+":"+path} receiptId={mode==="receipt-detail"?path.split("/").pop()?.toLowerCase():undefined} />}
+ {mode==="account"&&<section className="company-live-card"><h2>هویت ثبت‌شده شرکت</h2><p>{data.companyName}</p><p>شناسه مجموعه: <bdi>{data.companyId}</bdi></p><p>عضویت فعال تأیید شد؛ اطلاعات حقوقی، نماینده و مدارک نیازمند قرارداد مستقل هستند. امکان ویرایش فعال نیست.</p></section>}
+ {mode==="unavailable"&&<section className="company-live-card"><h2>این عملیات هنوز فعال نیست</h2><p role="status">این صفحه هیچ پرداخت، رسید، مشارکت موفق، تسویه، گزارش مالی یا تغییر حسابی را صادر یا تأیید نمی‌کند. اطلاعات باید از منبع معتبر و با دسترسی مشخص دریافت شود. نبود اطلاعات به معنای صفر نیست.</p><Link to={root}>بازگشت به داشبورد</Link></section>}
+ </>}
+ </main><CompanySidebar active={active} companyName={data?.companyName}/></div>;
 }
