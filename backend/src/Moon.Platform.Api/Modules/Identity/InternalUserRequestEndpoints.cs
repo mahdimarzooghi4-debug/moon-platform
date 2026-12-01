@@ -189,10 +189,11 @@ public static class InternalUserRequestEndpoints
         var principal=await db.Users.AsNoTracking().Where(u=>u.ExternalSubject==actor).Select(u=>u.Id).SingleAsync(ct);
         var requests=InScope(db,panel,org).AsNoTracking();
         var members=PanelDelegationEndpoints.AinehWorkers(org,principal,db);
+        var memberUserIds=PanelDelegationEndpoints.AinehWorkerUserIds(org,principal,db);
         const int pageSize=30;
         var requestKeys=requests.Select(r=>new{Id=r.Id,IsRequest=true});
-        var memberKeys=members.Where(m=>!requests.Any(r=>r.ActivationUserId==m.UserId))
-            .Select(m=>new{Id=m.UserId,IsRequest=false});
+        var memberKeys=memberUserIds.Where(userId=>!requests.Any(r=>r.ActivationUserId==userId))
+            .Select(userId=>new{Id=userId,IsRequest=false});
         var keys=await requestKeys.Concat(memberKeys).OrderByDescending(k=>k.IsRequest).ThenBy(k=>k.Id)
             .Skip(((page??1)-1)*pageSize).Take(pageSize+1).ToListAsync(ct);
         var pageKeys=keys.Take(pageSize).ToArray();
@@ -264,7 +265,6 @@ public static class InternalUserRequestEndpoints
             $"SELECT 1 FROM moon.users WHERE \"Id\"={userId} FOR UPDATE",ct);
         var target=await db.Users.SingleOrDefaultAsync(u=>u.Id==userId,ct);
         if(target is null)return Results.NotFound();
-        if(target.ExternalSubject==actor||!Guid.TryParseExact(target.ExternalSubject,"D",out _))return Results.Conflict();
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT 1 FROM moon.memberships WHERE \"UserId\"={userId} AND \"OrganizationId\"={org} FOR UPDATE",ct);
         var membershipRows=await (from m in db.Memberships
@@ -273,6 +273,7 @@ public static class InternalUserRequestEndpoints
                 &&role.Code==AccountRoleContract.CreativeHouseUser
             select m).ToListAsync(ct);
         if(membershipRows.Count!=1)return Results.NotFound();
+        if(target.ExternalSubject==actor||!Guid.TryParseExact(target.ExternalSubject,"D",out _))return Results.NotFound();
         var membership=membershipRows[0];
         var activeMembershipIds=await db.Memberships.AsNoTracking().Where(m=>m.UserId==userId&&m.IsActive)
             .Select(m=>m.Id).Take(3).ToListAsync(ct);
