@@ -47,6 +47,8 @@ public sealed class PrincipalAppointmentEndpointsTests : IAsyncLifetime
         Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd,Caller(moon),http,db,yes,default)).StatusCode);
         var view=Assert.IsType<PrincipalPositionView>(Assert.IsAssignableFrom<IValueHttpResult>(await PrincipalAppointmentEndpoints.ReadAsync(house.Id,1,Caller(moon),http,db,default)).Value);
         Assert.Equal(PrincipalDesignationHistory.Pending,view.State);Assert.Equal(1,view.Revision);Assert.Equal(target.Id,view.RecordedUserId);
+        Assert.Equal(target.Id,Assert.Single(view.Candidates).UserId);
+        Assert.False(view.HasNextPage);
         Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await PrincipalAppointmentEndpoints.AppointAsync(house.Id,cmd with{ExpectedRevision=1,CommandId=Guid.NewGuid()},Caller(moon),http,db,yes,default)).StatusCode);
         await using(var tx=await db.Database.BeginTransactionAsync())
             Assert.False((await new ScopedCapabilityService(db).AuthorizeAsync(Caller(target,role),"aineh",house.Id,"project.stop")).Allowed);

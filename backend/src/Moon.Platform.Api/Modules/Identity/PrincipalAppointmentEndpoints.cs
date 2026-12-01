@@ -73,7 +73,7 @@ public static class PrincipalAppointmentEndpoints
                 ((r.Id==scope.RoleId&&r.Code==scope.Role) ||
                  (scope.Panel=="aineh"&&r.Id==SystemRoles.CreativeHouseManagerId&&r.Code==AccountRoleContract.CreativeHouseManager) ||
                  (scope.Panel=="organization"&&r.Id==SystemRoles.OrganizationManagerId&&r.Code==AccountRoleContract.OrganizationManager))
-            select new PrincipalCandidate(u.Id,u.DisplayName)).Distinct()
+            select new { UserId=u.Id, u.DisplayName }).Distinct()
             .OrderBy(x=>x.DisplayName).ThenBy(x=>x.UserId)
             .Skip(((page??1)-1)*PageSize).Take(PageSize+1).ToListAsync(ct);
         // Display the oldest outstanding cleanup in this exact scope. Never
@@ -85,7 +85,7 @@ public static class PrincipalAppointmentEndpoints
             if(!await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.Action=="identity.principal.online_sessions_verified"&&x.SubjectType=="principal_revocation"&&x.SubjectId==refId,ct))
             {pending=revoked.Id;break;}
         }
-        return Results.Ok(new PrincipalPositionView(scope.Id,scope.Panel,state.Revision,state.State,state.RecordedUserId,rows.Take(PageSize).ToArray(),rows.Count>PageSize,pending));
+        return Results.Ok(new PrincipalPositionView(scope.Id,scope.Panel,state.Revision,state.State,state.RecordedUserId,rows.Take(PageSize).Select(x=>new PrincipalCandidate(x.UserId,x.DisplayName)).ToArray(),rows.Count>PageSize,pending));
     }
     // Explicit initial appointment; no activation without acceptance.
     public static async Task<IResult> AppointAsync(Guid organizationId,PrincipalAppointmentInput input,ClaimsPrincipal caller,HttpContext http,
