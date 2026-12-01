@@ -17,10 +17,10 @@ public sealed class InternalUserRequests : Migration
                 Panel = table.Column<string>(type: "character varying(20)", maxLength: 20, nullable: false),
                 OrganizationId = table.Column<Guid>(type: "uuid", nullable: true),
                 Mobile = table.Column<string>(type: "character varying(11)", maxLength: 11, nullable: false),
-                DefinedBy = table.Column<string>(type: "character varying(20)", maxLength: 200, nullable: false),
+                DefinedBy = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: false),
                 DefinedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: false),
                 ApprovalCommandId = table.Column<Guid>(type: "uuid", nullable: true),
-                ApprovedBy = table.Column<string>(type: "character varying(20)", maxLength: 200, nullable: true),
+                ApprovedBy = table.Column<string>(type: "character varying(200)", maxLength: 200, nullable: true),
                 ApprovedAtUtc = table.Column<DateTimeOffset>(type: "timestamp with time zone", nullable: true)
             },
             constraints: table => table.PrimaryKey("PK_internal_user_requests", x => x.Id));
