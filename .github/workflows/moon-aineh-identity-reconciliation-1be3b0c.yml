@@ -1,0 +1,146 @@
+name: Moon Aineh exact identity reconciliation diagnostic
+# Exact existing-account readback only; no role assignments, identity changes or identifiers in logs.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/moon-aineh-identity-reconciliation-1be3b0c.yml']
+permissions:
+  contents: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  runtime-readiness:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/aineh-identity-reconciliation-1be3b0c' && github.event.pull_request.base.sha == '11d387975e9085778f613ea55126fd0b88c43326'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Compare persisted legacy membership and live Keycloak role mappings privately
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          result=$(ssh -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" python3 - <<'PY'
+          import ipaddress, json, re, subprocess, urllib.parse, urllib.request, urllib.error, uuid
+          
+          OLD="f8bdad2639c043806f5ff9a09f8a4f87494045d2"
+          def require(ok, code):
+              if not ok: raise RuntimeError(code)
+          def docker(*args, **kw):
+              return subprocess.check_output(["docker",*args],stderr=subprocess.DEVNULL,text=True,timeout=30,**kw).strip()
+          def container(service):
+              ids=docker("ps","-a","-q","--no-trunc","--filter","label=com.docker.compose.project=moon-platform","--filter","label=com.docker.compose.service="+service).splitlines()
+              require(len(ids)==1 and re.fullmatch("[0-9a-f]{64}",ids[0]),"SERVICE_ID")
+              ref,running=docker("inspect","--format","{{.Config.Image}}|{{.State.Running}}",ids[0]).split("|")
+              require(running=="true","SERVICE_NOT_RUNNING")
+              if service in ("api","keycloak"): require(ref=="moon-platform/"+service+":"+OLD,"BASELINE_CHANGED")
+              return ids[0]
+          # The reviewed legacy membership is a lookup only. No account is chosen
+          # for manager appointment based on this query, even if precisely one exists.
+          query="""BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ READ ONLY;
+          WITH a AS (
+           SELECT m."Id" AS membership, u."ExternalSubject" AS subject, u."Id" AS uid, o."Id" AS org,
+           (SELECT count(*) FROM moon.memberships x WHERE x."UserId"=u."Id" AND x."IsActive") AS scopes
+           FROM moon.memberships m JOIN moon.users u ON u."Id"=m."UserId" AND u."IsActive"
+           JOIN moon.organizations o ON o."Id"=m."OrganizationId" AND o."Type"='creative_house' AND o."Status"='active'
+           JOIN moon.roles r ON r."Id"=m."RoleId" AND r."Code"='product_owner'
+           WHERE m."IsActive"
+          )
+          SELECT jsonb_build_object('contexts',(SELECT count(*) FROM moon.organizations WHERE "Type"='creative_house'),
+           'targets',coalesce((SELECT jsonb_agg(to_jsonb(a)) FROM a),'[]'::jsonb),
+           'history',coalesce((SELECT jsonb_agg(jsonb_build_object('kind',"Kind",'revision',"Revision",'target',"TargetSubject",'uid',"TargetUserId",'org',"OrganizationId") ORDER BY "Revision") FROM moon.principal_designation_events WHERE "ScopeKey"='aineh'),'[]'::jsonb));
+          COMMIT;"""
+          def database(cid):
+              return json.loads(docker("exec","-i",cid,"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","moon","-d","moon",input=query))
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self,*args,**kwargs): return None
+          def main():
+              db=container("moon-db"); api=container("api"); kc=container("keycloak")
+              state=database(db)
+              require(state["contexts"]==1 and len(state["targets"])==1,"AMBIGUOUS_LEGACY_MEMBERSHIP")
+              a=state["targets"][0]
+              subject=str(uuid.UUID(a["subject"]))
+              require(subject==a["subject"] and a["scopes"]==1,"TARGET_SCOPE_AMBIGUOUS")
+              # Use only the same configured service identity and same internal realm
+              # already used by the live API. Keep the existing secret and token in
+              # server process memory; no credentials, identifiers, or payloads in logs.
+              authority=docker("exec",api,"printenv","KeycloakProvisioning__Authority")
+              require(authority=="http://keycloak:8080/identity/realms/moon","UNEXPECTED_PROVISIONING_AUTHORITY")
+              ip=docker("inspect","--format",'{{(index .NetworkSettings.Networks "moon-platform_frontend").IPAddress}}',kc)
+              addr=ipaddress.ip_address(ip)
+              require(addr in ipaddress.ip_network("172.30.88.0/24") and not addr.is_loopback,"UNEXPECTED_KEYCLOAK_NETWORK")
+              origin="http://"+str(addr)+":8080/identity"
+              secret=docker("exec",api,"printenv","KeycloakProvisioning__ClientSecret")
+              require(bool(secret),"PROVISIONER_NOT_CONFIGURED")
+              opener=urllib.request.build_opener(urllib.request.ProxyHandler({}),NoRedirect())
+              def fetch(path,data=None,token=None):
+                  require(path.startswith("/realms/moon/") or path.startswith("/admin/realms/moon/"),"REALM_PATH")
+                  headers={"Accept":"application/json"}
+                  if data is not None: headers["Content-Type"]="application/x-www-form-urlencoded"
+                  if token is not None: headers["Authorization"]="Bearer "+token
+                  with opener.open(urllib.request.Request(origin+path,data=data,headers=headers),timeout=15) as response:
+                      raw=response.read(2097153)
+                      require(len(raw)<=2097152,"RESPONSE_TOO_LARGE")
+                      return json.loads(raw)
+              token=fetch("/realms/moon/protocol/openid-connect/token",urllib.parse.urlencode({"grant_type":"client_credentials","client_id":"moon-account-provisioner","client_secret":secret}).encode())["access_token"]
+              del secret
+              require(isinstance(token,str) and bool(token),"TOKEN_NOT_AVAILABLE")
+              url="/admin/realms/moon/users/"+subject
+              def read_target():
+                  u=fetch(url,token=token)
+                  require(u.get("id")==subject and type(u.get("enabled")) is bool,"SUBJECT_MISMATCH")
+                  def roles(suffix):
+                      rows=fetch(url+suffix,token=token)
+                      require(isinstance(rows,list) and all(isinstance(r.get("name"),str) and r.get("clientRole") is False for r in rows),"ROLE_RESPONSE_INVALID")
+                      return sorted({r["name"] for r in rows})
+                  direct=roles("/role-mappings/realm");effective=roles("/role-mappings/realm/composite")
+                  require(set(direct)<=set(effective),"ROLE_MAPPING_MISMATCH")
+                  # No raw user fields or role names outside fixed business allowlist.
+                  return (u["enabled"],bool(re.fullmatch(r"09[0-9]{9}",u.get("username") or "")),u.get("requiredActions")==[],direct,effective)
+              x=read_target()
+              names={"product_owner","evaluator","finance","supervisor","auditor","system_admin","company","startup","creative_house_manager","creative_house_user","organization_manager","organization_user","moon_internal_user"}
+              defaults={"default-roles-moon","offline_access","uma_authorization"}
+              definitions={}
+              for role in ("creative_house_manager","creative_house_user"):
+                  try:
+                      r=fetch("/admin/realms/moon/roles/"+role,token=token)
+                      definitions[role]="NON_COMPOSITE_DEFINED" if r.get("name")==role and r.get("clientRole") is False and r.get("composite") is False else "UNEXPECTED_DEFINITION"
+                  except urllib.error.HTTPError as e:
+                      definitions[role]="ABSENT" if e.code==404 else "NOT_VERIFIED"
+              require(database(db)==state and read_target()==x and container("api")==api and container("keycloak")==kc and container("moon-db")==db,"LIVE_IDENTITY_DRIFT")
+              history=state["history"]
+              latest=history[-1] if history else None
+              report={"singleLegacyMembership":True,"exactKeycloakSubjectMatch":True,"accountEnabled":x[0],"canonicalMobileFormat":x[1],"requiredActionsEmpty":x[2],
+                  "directBusinessRoles":sorted(set(x[3])&names),"effectiveBusinessRoles":sorted(set(x[4])&names),
+                  "unexpectedEffectiveRealmRoleCount":len(set(x[4])-names-defaults),
+                  "candidateRoleDefinitions":definitions,"recordedAinehHistoryCount":len(history),
+                  "latestAcceptanceMatchesLegacyTarget":bool(latest and latest["kind"]=="ACCEPTED" and latest["target"]==subject and latest["uid"]==a["uid"] and latest["org"]==a["org"]),
+                  "actualManagerApproval":"NOT_ESTABLISHED_BY_INVENTORY","phoneOwnership":"NOT_VERIFIED","clientAndGroupRoleReconciliation":"NOT_PERFORMED","productionRoleMutation":"NOT_PERFORMED"}
+              print("EXACT_IDENTITY_DIAGNOSTIC="+json.dumps(report,sort_keys=True))
+              print("IDENTITY_RECONCILIATION_DIAGNOSTIC_COMPLETE")
+          try: main()
+          except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, urllib.error.URLError) as e:
+              code=str(e) if isinstance(e,RuntimeError) and re.fullmatch("[A-Z0-9_]+",str(e)) else "PRIVATE_FAILURE"
+              raise SystemExit("IDENTITY_DIAGNOSTIC_BLOCKED_"+code) from None
+          PY
+          )
+          printf '%s\n' "$result"
+          printf '%s\n' "$result" | grep -Fxq IDENTITY_RECONCILIATION_DIAGNOSTIC_COMPLETE
+          echo "Diagnostic only. No role grants, appointment, acceptance, migration or production runtime changes."
