@@ -13,7 +13,7 @@ public sealed record PublicProjectCard(
     Guid ProjectId, string Title, string Description, string Startup,
     string? ImpactArea, string? Region, string? TargetGroup,
     DateTimeOffset PublishedAtUtc, bool IsClosed, string? FundingCurrency,
-    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent);
+    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent, bool HasCoverImage = false);
 
 public static class PublicProjectCatalog
 {
@@ -33,6 +33,7 @@ public static class PublicProjectCatalog
             orderby project.PublishedAtUtc descending, project.Id
             select new { project.Id, project.PublishedAtUtc, version.Title, version.Description,
                 version.ProposalDataJson, version.FundingTargetMinor, version.FundingTargetCurrency,
+                version.CoverImageDigest,
                 Startup = organization.Name,
                 IsModern = db.AuditEvents.Any(a => a.SubjectType=="project" && a.SubjectId==project.Id.ToString()
                     && a.Action==ApprovedProjectPublication.CompletedAction),
@@ -63,7 +64,7 @@ public static class PublicProjectCatalog
                 ReadPublishedField(x.ProposalDataJson, "جامعه هدف"),
                 x.PublishedAtUtc!.Value, x.IsClosed, validTarget ? currency : null,
                 validTarget ? target!.Value.ToString(CultureInfo.InvariantCulture) : null,
-                raised?.ToString(CultureInfo.InvariantCulture), percent);
+                raised?.ToString(CultureInfo.InvariantCulture), percent, x.CoverImageDigest != null);
         }).ToArray();
     }
 

@@ -1793,11 +1793,29 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("project_receiving_organizations", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectCoverImage", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("VersionId");
+
+                    b.ToTable("project_cover_images", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectVersion", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
                         .HasColumnType("uuid");
+
+                    b.Property<string>("CoverImageDigest")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
 
                     b.Property<DateTimeOffset>("CreatedAtUtc")
                         .HasColumnType("timestamp with time zone");
@@ -1847,6 +1865,15 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .IsUnique();
 
                     b.ToTable("project_versions", "moon");
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectCoverImage", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Projects.ProjectVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.AdminManagement.AdminOrganizationProfile", b =>

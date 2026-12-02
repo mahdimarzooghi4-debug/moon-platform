@@ -28,6 +28,8 @@ public static class ProjectPlanFingerprint
             if (version.FundingTargetMinor is long amount) writer.WriteNumber("fundingTargetMinor", amount);
             else writer.WriteNull("fundingTargetMinor");
             writer.WriteString("fundingTargetCurrency", version.FundingTargetCurrency);
+            // Preserve the historical v1 fingerprint for versions without a cover.
+            if (version.CoverImageDigest is not null) writer.WriteString("coverImageDigest", version.CoverImageDigest);
             writer.WritePropertyName("proposal");
             if (version.ProposalDataJson is null) writer.WriteNullValue();
             else

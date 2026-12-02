@@ -10,14 +10,17 @@ public sealed record CreateProjectRequest(
     string Description,
     long? FundingTargetMinor = null,
     string? FundingTargetCurrency = null,
-    JsonElement? ProposalData = null);
+    JsonElement? ProposalData = null,
+    ProjectCoverChange? Cover = null);
 
 public sealed record CreateProjectVersionRequest(
     string Title,
     string Description,
     long? FundingTargetMinor = null,
     string? FundingTargetCurrency = null,
-    JsonElement? ProposalData = null);
+    JsonElement? ProposalData = null,
+    ProjectCoverChange? Cover = null,
+    Guid? ExpectedVersionId = null);
 
 public sealed record SubmitCompleteProjectRequest(Guid ExpectedVersionId);
 
@@ -44,7 +47,7 @@ public static class ProjectEndpoints
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
                 cancellationToken,
-                request.ProposalData?.GetRawText());
+                request.ProposalData?.GetRawText(), request.Cover);
 
             return ToHttpResult(result, context, created: true);
         });
@@ -101,7 +104,7 @@ public static class ProjectEndpoints
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
                 cancellationToken,
-                request.ProposalData?.GetRawText());
+                request.ProposalData?.GetRawText(), request.Cover, request.ExpectedVersionId);
 
             return ToHttpResult(result, context);
         });
@@ -129,6 +132,7 @@ public static class ProjectEndpoints
         group.MapPost("/{projectId:guid}/publish", (HttpContext context) => ProjectReviewBoundary.Unavailable(context))
             .RequireAuthorization(ProjectPolicies.Publisher);
 
+        endpoints.MapProjectCoverEndpoints();
         var publicProjects = endpoints.MapGroup("/api/v1/public/projects");
         publicProjects.MapGet("", async (MoonDbContext db, CancellationToken ct) =>
             Results.Ok(await PublicProjectCatalog.ListAsync(db, null, ct)));
