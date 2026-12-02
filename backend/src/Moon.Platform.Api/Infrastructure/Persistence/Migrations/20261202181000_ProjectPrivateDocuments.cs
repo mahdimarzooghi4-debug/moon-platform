@@ -18,13 +18,13 @@ public sealed class ProjectPrivateDocuments : Migration
             );
             ALTER TABLE moon.project_versions ADD CONSTRAINT project_private_document_digest_shape
                 CHECK ("PrivateDocumentDigest" IS NULL OR "PrivateDocumentDigest" ~ '^[0-9a-f]{64}$');
-            CREATE FUNCTION moon.guard_project_private_document_digest() RETURNS trigger LANGUAGE plpgsql AS $
+            CREATE FUNCTION moon.guard_project_private_document_digest() RETURNS trigger LANGUAGE plpgsql AS $$
             BEGIN
                 IF OLD."PrivateDocumentDigest" IS DISTINCT FROM NEW."PrivateDocumentDigest" THEN
                     RAISE EXCEPTION 'Project private document digest is immutable' USING ERRCODE = '23514';
                 END IF;
                 RETURN NEW;
-            END $;
+            END $$;
             CREATE TRIGGER guard_project_private_document_digest BEFORE UPDATE OF "PrivateDocumentDigest"
                 ON moon.project_versions FOR EACH ROW EXECUTE FUNCTION moon.guard_project_private_document_digest();
             CREATE FUNCTION moon.guard_project_private_document() RETURNS trigger LANGUAGE plpgsql AS $$
