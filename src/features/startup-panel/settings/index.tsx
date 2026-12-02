@@ -1,10 +1,26 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { getValidSession, logout } from "../../../auth/oidc";
 import { getCurrentIdentity } from "../../../auth/api";
 import { apiRequest } from "../../../lib/api/client";
 import { requireStartupContext } from "../projects/read-model";
 import { StartupHeader } from "../StartupLayout";
 import { AinehNotice } from "../../../panels/creative-house/AinehShell";
+
+import { splitStartupDescription } from "../../../panels/creative-house/startup-evaluations/description-layout";
+import "./settings.css";
+
+function SettingField({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
+  return <div className={wide ? "startup-setting-field is-wide" : "startup-setting-field"}>
+    <dt>{label}</dt>
+    <dd>{children}</dd>
+  </div>;
+}
+
+function DocumentStatus({ recorded }: { recorded: boolean }) {
+  return <span className={recorded ? "startup-setting-status is-recorded" : "startup-setting-status"}>
+    {recorded ? "ثبت‌شده" : "ثبت‌نشده"}
+  </span>;
+}
 
 type Profile = {
   name: string;
@@ -41,42 +57,54 @@ export default function StartupSettings() {
   }, [retry]);
 
   const profile = data?.profile;
+  const { narrative, groups } = splitStartupDescription(profile?.description);
   return <div className="startup-view">
     <StartupHeader title="تنظیمات" subtitle="پروفایل استارتاپ و حساب کاربری" />
     {error ? <AinehNotice message="دریافت اطلاعات حساب انجام نشد." retry={() => setRetry(value => value + 1)} />
-      : !data ? <p role="status">در حال دریافت حساب…</p> : <>
-        <section className="aineh-review-card">
-          <h2>اطلاعات استارتاپ</h2>
-          <dl className="aineh-review-facts">
-            <div><dt>نام استارتاپ</dt><dd>{data.name}</dd></div>
-            <div><dt>نماینده حساب</dt><dd>{data.representative || profile?.contactName || "ثبت نشده"}</dd></div>
-            {profile && <div><dt>ایمیل ثبت‌نام</dt><dd><bdi>{profile.email}</bdi></dd></div>}
+      : !data ? <p role="status">در حال دریافت حساب…</p> : <div className="startup-settings-grid">
+        <section className="aineh-review-card startup-settings-card is-wide">
+          <h2>اطلاعات استارتاپ و نماینده</h2>
+          <dl className="startup-setting-fields">
+            <SettingField label="نام استارتاپ">{data.name}</SettingField>
+            <SettingField label="نماینده حساب">{data.representative || profile?.contactName || "ثبت نشده"}</SettingField>
+            {profile && <SettingField label="ایمیل ثبت‌نام"><bdi>{profile.email || "ثبت نشده"}</bdi></SettingField>}
+            {narrative && <SettingField label="معرفی استارتاپ" wide>{narrative}</SettingField>}
           </dl>
-          {profile ? <p className="whitespace-pre-wrap">{profile.description}</p> : <p>پرونده ثبت‌نام برای این حساب در دسترس نیست.</p>}
+          {!profile && <p className="aineh-muted">پرونده ثبت‌نام برای این حساب در دسترس نیست.</p>}
         </section>
         {profile && <>
-          <section className="aineh-review-card">
+          {groups.map(group => <section key={group.title} className="aineh-review-card startup-settings-card">
+            <h2>{group.title}</h2>
+            <dl className="startup-setting-fields">
+              {group.fields.map((field, index) => <SettingField key={field.label + index} label={field.label} wide={field.wide}>
+                {field.value.trim() || "ثبت نشده"}
+              </SettingField>)}
+            </dl>
+          </section>)}
+          <section className="aineh-review-card startup-settings-card">
             <h2>محصول و تیم</h2>
-            <dl className="aineh-review-facts">
-              <div><dt>محصول</dt><dd className="whitespace-pre-wrap">{profile.product || "ثبت نشده"}</dd></div>
-              <div><dt>تیم</dt><dd className="whitespace-pre-wrap">{profile.team || "ثبت نشده"}</dd></div>
-              <div><dt>مخاطبان</dt><dd>{profile.audience || "ثبت نشده"}</dd></div>
+            <dl className="startup-setting-fields">
+              <SettingField label="محصول">{profile.product || "ثبت نشده"}</SettingField>
+              <SettingField label="مخاطبان">{profile.audience || "ثبت نشده"}</SettingField>
+              <SettingField label="تیم" wide>{profile.team || "ثبت نشده"}</SettingField>
             </dl>
           </section>
-          <section className="aineh-review-card">
+          <section className="aineh-review-card startup-settings-card">
             <h2>مدارک ثبتی</h2>
-            <dl className="aineh-review-facts">
-              <div><dt>فایل معرفی استارتاپ</dt><dd>{profile.hasPitchDeck ? "ثبت شده" : "ثبت نشده"}</dd></div>
-              <div><dt>مدرک حقوقی</dt><dd>{profile.hasLegalDocument ? "ثبت شده" : "ثبت نشده"}</dd></div>
-              <div><dt>مدرک هویتی نماینده</dt><dd>{profile.hasIdentityDocument ? "ثبت شده" : "ثبت نشده"}</dd></div>
+            <dl className="startup-setting-fields">
+              <SettingField label="فایل معرفی استارتاپ"><DocumentStatus recorded={profile.hasPitchDeck} /></SettingField>
+              <SettingField label="مدرک حقوقی"><DocumentStatus recorded={profile.hasLegalDocument} /></SettingField>
+              <SettingField label="مدرک هویتی نماینده"><DocumentStatus recorded={profile.hasIdentityDocument} /></SettingField>
             </dl>
           </section>
         </>}
-      </>}
-    <section className="aineh-review-card">
-      <h2>امنیت حساب</h2>
-      <p>ورود با کد یک‌بارمصرف پیامکی</p>
-      <button className="aineh-action" type="button" onClick={logout}>خروج از سیستم</button>
-    </section>
+        <section className="aineh-review-card startup-settings-card">
+          <h2>امنیت حساب</h2>
+          <dl className="startup-setting-fields">
+            <SettingField label="روش ورود" wide>کد یک‌بارمصرف پیامکی</SettingField>
+          </dl>
+          <button className="aineh-action startup-settings-logout" type="button" onClick={logout}>خروج از سیستم</button>
+        </section>
+      </div>}
   </div>;
 }
