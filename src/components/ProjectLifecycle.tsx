@@ -96,7 +96,7 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
     <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>;
   const data = current.data;
   if (!data) return null;
-  const visibleReports = view === "stages" ? data.reports.filter(report => report.stage !== null) : view === "reports" ? data.reports.filter(report => report.reportId != null) : data.reports;
+  const visibleReports = view === "stages" ? data.reports.filter(report => report.stage !== null) : view === "reports" ? data.reports.filter(report => report.reportId != null || (panel === "startup" && (report.canUploadArtifact || report.canSubmit))) : data.reports;
   return <>
     {panel === "aineh" && <h2>{data.title}</h2>}
     {view !== "reports" && panel === "aineh" && data.status === "stopped" && <ResidualDestinationForm key={projectId} projectId={projectId} />}

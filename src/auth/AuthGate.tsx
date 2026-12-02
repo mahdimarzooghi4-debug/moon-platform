@@ -23,6 +23,8 @@ const DEV_PANEL_PREVIEW_KEY = "moon.auth.dev-panel-preview";
 // Only the already-admitted Aineh frame survives route revalidation; its outlet stays closed.
 export const AinehRouteAdmission = createContext(false);
 const isAinehPath = (path: string) => path === "/panel/creative-house" || path.startsWith("/panel/creative-house/");
+const isStartupPath = (path: string) => path === "/panel/startup" || path.startsWith("/panel/startup/");
+const persistentPanel = (path: string) => isAinehPath(path) ? "aineh" : isStartupPath(path) ? "startup" : null;
 
 function rolesForAccountType(roles: string[], accountType: AccountType) {
   if (accountType === "company") {
@@ -122,7 +124,7 @@ function CallbackScreen() {
 function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathname: string }) {
   const [approvedPath, setApprovedPath] = useState<string | null>(null);
   const [admitted, setAdmitted] = useState(false);
-  const aineh = isAinehPath(pathname);
+  const persistent = persistentPanel(pathname);
 
   // Reset before paint, including a fast back/forward navigation to a previously approved path.
   useLayoutEffect(() => { setApprovedPath(null); }, [pathname]);
@@ -172,7 +174,7 @@ function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathn
       window.location.replace(`/auth?returnTo=${encodeURIComponent(returnTo)}`);
     });
   }, [allowed]);
-  if (aineh && admitted) {
+  if (persistent && admitted) {
     return <AinehRouteAdmission.Provider value={allowed}>{children}</AinehRouteAdmission.Provider>;
   }
   return allowed ? <>{children}</> : <LoadingScreen />;
@@ -190,8 +192,8 @@ export function AuthGate({ children }: { children: ReactNode }) {
   }
 
   if (canUseDevPanelPreview(pathname)) {
-    return isAinehPath(pathname) ? <AinehRouteAdmission.Provider value={true}>{children}</AinehRouteAdmission.Provider> : <>{children}</>;
+    return persistentPanel(pathname) ? <AinehRouteAdmission.Provider value={true}>{children}</AinehRouteAdmission.Provider> : <>{children}</>;
   }
 
-  return <ProtectedPanelGate key={isAinehPath(pathname) ? "aineh" : pathname} pathname={pathname}>{children}</ProtectedPanelGate>;
+  return <ProtectedPanelGate key={persistentPanel(pathname) ?? pathname} pathname={pathname}>{children}</ProtectedPanelGate>;
 }

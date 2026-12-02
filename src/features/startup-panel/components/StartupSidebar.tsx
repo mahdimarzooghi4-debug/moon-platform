@@ -1,4 +1,6 @@
 import { Link } from "react-router-dom";
+import { useContext } from "react";
+import { StartupFrameContext } from "./StartupFrameContext";
 import { logout } from "../../../auth/oidc";
 import "./startup-sidebar-figma.css";
 
@@ -20,6 +22,8 @@ const sidebarItems = [
 ] as const;
 
 export function StartupSidebar({ active }: StartupSidebarProps) {
+  const framed = useContext(StartupFrameContext);
+  if (framed) return null;
   const handleLogout = () => {
     logout();
   };

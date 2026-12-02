@@ -90,6 +90,9 @@ export function formatProjectStatus(status: StartupProject["status"]) {
     approved: "تأییدشده",
     rejected: "رد شده",
     published: "منتشرشده",
+    started: "در حال اجرا",
+    stopped: "متوقف‌شده",
+    operationally_closed: "پایان اجرا",
   };
   return labels[status] ?? "وضعیت ناشناخته";
 }

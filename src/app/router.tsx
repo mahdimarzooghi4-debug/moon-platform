@@ -7,6 +7,7 @@ const CompanyRegistrationPage = lazy(() => import("../features/company-registrat
 import StartupRegistrationPage from "../features/startup-registration";
 import AuthEntryPage from "../page";
 import { AinehLayout } from "../panels/creative-house/AinehShell";
+import { StartupLayout } from "../features/startup-panel/StartupLayout";
 
 const StartupRegistrationStep2Page = lazy(() => import("../features/startup-registration/states/step2"));
 const StartupRegistrationStep3Page = lazy(() => import("../features/startup-registration/states/step3"));
@@ -65,10 +66,6 @@ const StartupExecutionWorkspacePage = lazy(() => import("../features/startup-pan
 const StartupProjectCreatePage = lazy(() => import("../features/startup-panel/project-create"));
 const StartupProjectSubmittedPage = lazy(() => import("../features/startup-panel/project-submitted"));
 const StartupProjectDetailPage = lazy(() => import("../features/startup-panel/project-detail"));
-const StartupProfilePage = lazy(() => import("../features/startup-panel/profile"));
-const StartupProfileEditBasicPage = lazy(() => import("../features/startup-panel/profile-edit-basic"));
-const StartupProfileEditProductTeamPage = lazy(() => import("../features/startup-panel/profile-edit-product-team"));
-const StartupProfileEditImpactDocumentsPage = lazy(() => import("../features/startup-panel/profile-edit-impact-documents"));
 const StartupSettingsPage = lazy(() => import("../features/startup-panel/settings"));
 
 const CompanyPanelDashboardPage = lazy(() => import("../features/company-panel"));
@@ -225,6 +222,7 @@ export function AppRouter() {
         <Route path="/register/startup/states/success" element={lazyElement(StartupRegistrationSuccessPage)} />
         <Route path="/register/startup" element={<StartupRegistrationPage />} />
 
+        <Route element={<StartupLayout />}>
         <Route path="/panel/startup" element={lazyElement(StartupPanelDashboardPage)} />
         <Route path="/panel/startup/projects" element={lazyElement(StartupPanelProjectsPage)} />
         <Route path="/panel/startup/projects/new" element={lazyElement(StartupProjectCreatePage)} />
@@ -235,12 +233,21 @@ export function AppRouter() {
         <Route path="/panel/startup/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
         <Route path="/panel/startup/reports/:reportId" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/startup/reports" element={lazyElement(StartupExecutionWorkspacePage)} />
-        <Route path="/panel/startup/profile/edit/impact-documents" element={lazyElement(StartupProfileEditImpactDocumentsPage)} />
-        <Route path="/panel/startup/profile/edit/product-team" element={lazyElement(StartupProfileEditProductTeamPage)} />
-        <Route path="/panel/startup/profile/edit" element={lazyElement(StartupProfileEditBasicPage)} />
-        <Route path="/panel/startup/profile" element={lazyElement(StartupProfilePage)} />
+        <Route path="/panel/startup/profile/edit/impact-documents" element={<Navigate to="/panel/startup/settings" replace />} />
+        <Route path="/panel/startup/profile/edit/product-team" element={<Navigate to="/panel/startup/settings" replace />} />
+        <Route path="/panel/startup/profile/edit" element={<Navigate to="/panel/startup/settings" replace />} />
+        <Route path="/panel/startup/profile" element={<Navigate to="/panel/startup/settings" replace />} />
         <Route path="/panel/startup/financing-fee" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/startup/settings" element={lazyElement(StartupSettingsPage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/fund-released" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/evaluation/approved" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/submitted" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId/in-progress" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages/:stageId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/startup/projects/:projectId/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
+        <Route path="/panel/startup/projects/:projectId" element={lazyElement(StartupProjectDetailPage)} />
+        </Route>
 
         <Route path="/panel/company" element={lazyElement(CompanyPanelDashboardPage)} />
         <Route path="/panel/company/projects" element={lazyElement(CompanyProjectsPage)} />
@@ -335,14 +342,6 @@ export function AppRouter() {
         <Route path="/panel/emdad/fund-synergy/history" element={<Navigate to="/panel/organization/retired-fund" replace />} />
         <Route path="/panel/emdad/fund-returns" element={<Navigate to="/panel/organization/retired-fund" replace />} />
 
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/fund-released" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/evaluation/approved" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report/submitted" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/report" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId/in-progress" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/projects/:projectId/stages/:stageId" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/startup/projects/:projectId/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
-        <Route path="/panel/startup/projects/:projectId" element={lazyElement(StartupProjectDetailPage)} />
 
         <Route path="/projects" element={lazyElement(ProjectsPage)} />
         <Route path="/projects/states/loading" element={lazyElement(ProjectsLoadingPage)} />
