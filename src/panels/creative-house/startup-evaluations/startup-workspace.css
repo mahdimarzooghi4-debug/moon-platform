@@ -1,0 +1,52 @@
+.aineh-startup-metrics{grid-template-columns:repeat(4,minmax(0,1fr))}
+.aineh-case-list-heading,.aineh-case-footer,.aineh-case-toolbar{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.aineh-case-list-heading h2{font-size:20px!important;color:#102946;margin-bottom:5px}.aineh-case-count{background:#e8f1fd;border:1px solid #d5e5f7;border-radius:20px;padding:7px 12px;color:#285d94;font-size:12px;font-weight:650}
+.aineh-case-toolbar{padding:16px;background:#f3f7fc;border:1px solid #dfebf7;border-radius:12px;align-items:end;justify-content:flex-start}
+.aineh-case-toolbar label{display:grid;gap:7px;color:#435b73;font-size:12px;font-weight:650}.aineh-case-search{flex:1 1 220px}.aineh-case-filter{flex:0 1 220px}
+.aineh-case-input{display:flex;align-items:center;gap:8px;min-width:0;background:#fff;border:1px solid #d8e5f3;border-radius:10px;padding:0 12px;color:#6b86a4}
+.aineh-case-input input{width:100%;min-width:0;border:0!important;background:transparent;padding:10px 0!important;min-height:44px}
+.aineh-case-filter select{min-height:44px;width:100%;background:#fff;color:#17324d}.aineh-case-toolbar button{min-height:44px}
+.aineh-case-table-wrap{overflow-x:auto;border:1px solid #e0e9f4;border-radius:12px}.aineh-case-table{min-width:740px}.aineh-case-table th{white-space:nowrap;padding:14px 12px!important;font-size:12px}.aineh-case-table td{padding:17px 12px!important;vertical-align:middle;line-height:1.75}.aineh-case-table tr:last-child td{border-bottom:0}
+.aineh-case-company{display:flex;align-items:center;gap:10px;min-width:120px}.aineh-case-company strong{font-weight:750;overflow-wrap:anywhere}.aineh-case-avatar,.aineh-case-document-icon{display:grid;place-items:center;flex:0 0 40px;height:40px;border-radius:12px;background:#e8f2fe;color:#1768c3}
+.aineh-case-status{display:inline-flex;align-items:center;gap:6px;border-radius:20px;padding:6px 10px;font-size:11px;line-height:1.5;font-weight:650;white-space:nowrap;background:#edf2f8;color:#526b84}
+.aineh-case-status i{width:7px;height:7px;border-radius:100%;background:currentColor;flex-shrink:0}.aineh-case-status.gold{background:#fff3dc;color:#96600c}.aineh-case-status.blue{background:#e6f1fd;color:#1762aa}.aineh-case-status.green{background:#e5f6ee;color:#177647}
+.aineh-case-doc-count{display:inline-flex;align-items:center;gap:6px;white-space:nowrap;color:#526b84}.aineh-case-doc-count svg{width:17px;height:17px}
+.aineh-workspace .aineh-case-open{display:inline-flex;align-items:center;justify-content:center;gap:5px;padding:8px 11px;background:#eaf3ff;border:1px solid #cfe2fa;border-radius:9px;color:#075db6;font-size:12px;font-weight:700;white-space:nowrap;text-decoration:none}.aineh-case-open:hover{background:#dcecff}.aineh-case-open svg{width:16px;height:16px}
+.aineh-case-footer nav{display:flex;align-items:center;gap:10px;font-size:12px;color:#526b84}
+.aineh-case-empty{display:flex;align-items:center;justify-content:center;flex-direction:column;gap:12px;min-height:145px;color:#526b84;text-align:center}.aineh-case-empty>svg{width:38px;height:38px;color:#6b9bd4}
+.aineh-case-breadcrumb{display:flex;align-items:center;gap:8px;color:#617990;font-size:12px}.aineh-case-breadcrumb a{color:#075db6}.aineh-case-breadcrumb svg{width:15px;height:15px}
+.aineh-workspace .aineh-case-hero{display:flex;flex-direction:row;align-items:center;gap:16px;background:linear-gradient(120deg,#fff,#edf5ff)}
+.aineh-case-hero-icon{display:grid;place-items:center;width:68px;height:68px;flex-shrink:0;background:#dcecff;border:1px solid #c6def9;border-radius:18px}.aineh-case-hero-icon img{width:32px;height:32px}
+.aineh-case-hero>div{flex:1;min-width:0}.aineh-case-hero h2{font-size:25px!important;margin:3px 0;overflow-wrap:anywhere}
+.aineh-case-detail-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;align-items:start}
+.aineh-case-detail-card h2,.aineh-case-decision-head h2{display:flex;align-items:center;gap:8px;font-size:18px!important;color:#102946}.aineh-case-detail-card h2 svg{color:#1768c3}
+.aineh-case-field-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.aineh-review-card .aineh-case-field-grid>div{display:grid;gap:8px;min-width:0;padding:13px;border-radius:10px;background:#f5f8fc;border:1px solid #e3ebf5}
+.aineh-case-field dt{font-size:12px;color:#5e738b;font-weight:600}.aineh-case-field dd{margin:0;font-size:14px;color:#17324d;overflow-wrap:anywhere;white-space:pre-wrap;line-height:1.9}
+.aineh-case-description,.aineh-case-attachments{grid-column:1/-1}.aineh-case-description-text{background:#f5f8fc;border:1px solid #e3ebf5;border-radius:10px;padding:16px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:14px;line-height:2;color:#23486d}
+.aineh-case-doc-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}.aineh-case-document{display:flex;align-items:center;gap:10px;min-width:0;flex-wrap:wrap;border:1px solid #dfebf7;border-radius:12px;padding:13px;background:#f9fbfe}
+.aineh-case-document>div{flex:1;min-width:0;display:grid;gap:4px}.aineh-case-document strong{font-size:13px;color:#17324d}.aineh-case-document small{font-size:11px;color:#617990}.aineh-workspace .aineh-case-document button{display:inline-flex;align-items:center;gap:5px;padding:7px 10px;font-size:12px}.aineh-case-document button svg{width:16px;height:16px}
+.aineh-case-decision-head{display:flex;align-items:center;gap:13px;flex-wrap:wrap}.aineh-case-decision-head>div{flex:1;min-width:0}.aineh-case-decision-head p{margin-top:5px}.aineh-workspace .aineh-case-decision-form{display:flex;align-items:center;justify-content:space-between;gap:16px;border:1px solid #dbe8f6;padding:18px;background:#f4f8ff;border-radius:12px}
+.aineh-case-decision-form .aineh-approval-confirm{flex:1;min-width:180px}.aineh-workspace .aineh-case-decision-form .aineh-case-primary{display:inline-flex;align-items:center;gap:8px;background:linear-gradient(135deg,#218ded,#0965bd);border-color:#0965bd;color:#fff;padding:12px 16px;font-weight:750;box-shadow:0 4px 12px #1468c027}
+.aineh-case-approved{background:#e8f7ef;border:1px solid #ccebd9;color:#177647;border-radius:10px;padding:14px;font-weight:650}
+@media(max-width:1100px){.aineh-startup-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.aineh-case-detail-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.aineh-case-field-grid,.aineh-case-doc-grid{grid-template-columns:1fr}.aineh-case-toolbar>*{flex-basis:100%}.aineh-case-footer nav{width:100%;justify-content:space-between}.aineh-case-hero{flex-wrap:wrap}.aineh-case-hero-icon{width:48px;height:48px}.aineh-case-hero h2{font-size:20px!important}.aineh-case-decision-form .aineh-case-primary{width:100%;justify-content:center}.aineh-case-hero>div{min-width:100px}}
+
+.aineh-description-layout,.aineh-description-group{display:grid;gap:14px;min-width:0}
+.aineh-description-group{padding:16px;border:1px solid #dce7f3;border-radius:12px;background:#fff}
+.aineh-description-layout h3{font-size:15px;font-weight:750;color:#17324d;margin:0 0 5px}
+.aineh-description-group dl{margin:0}
+.aineh-case-field-grid>.aineh-field-wide{grid-column:1/-1}
+.aineh-case-description-text>div{white-space:pre-wrap;overflow-wrap:anywhere}
+
+.aineh-case-status.red{background:#fdeaea;color:#a52e36}
+.aineh-case-rejection-form{display:grid;gap:12px;margin-top:14px;padding:18px;border:1px solid #f0d0d0;background:#fff8f8;border-radius:12px}
+.aineh-rejection-reason{display:grid;gap:8px;color:#7f2930;font-size:13px;font-weight:700}
+.aineh-rejection-reason b{font-size:11px;color:#a52e36}
+.aineh-rejection-reason select{width:100%;min-height:44px;border:1px solid #e8caca;border-radius:10px;padding:12px;background:#fff;color:#17324d;line-height:1.9}
+.aineh-rejection-reason select:focus-visible{outline:2px solid #b33a42;outline-offset:2px}
+.aineh-case-rejection-form .aineh-case-danger{justify-self:start;display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;border:1px solid #a92f38;border-radius:10px;background:linear-gradient(135deg,#c94b53,#a92f38);color:#fff;font-weight:750}
+.aineh-case-rejection-form .aineh-case-danger:hover:not(:disabled){background:#8f2630}
+.aineh-case-rejection-form .aineh-case-danger:focus-visible{outline:2px solid #a92f38;outline-offset:3px}
+.aineh-case-rejection-form .aineh-case-danger:disabled{opacity:.5;cursor:not-allowed}
+.aineh-case-rejected{display:grid;gap:8px;padding:16px;border:1px solid #efcaca;border-radius:12px;background:#fff3f3;color:#9a3038}
+.aineh-case-rejected p{margin:0;white-space:pre-wrap;line-height:1.9}

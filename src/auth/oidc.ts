@@ -222,10 +222,10 @@ function readStoredSession(): AuthSession | null {
 
 let refreshing: Promise<AuthSession | null> | undefined;
 
-export async function getValidSession(): Promise<AuthSession | null> {
+export async function getValidSession(minValidityMs = 15_000): Promise<AuthSession | null> {
   const session = readStoredSession();
   if (!session?.accessToken) return null;
-  if (session.expiresAt > Date.now() + 15_000) return session;
+  if (session.expiresAt > Date.now() + minValidityMs) return session;
   if (!session.refreshToken) {
     if (session.expiresAt > Date.now()) return session;
     clearSession();
@@ -255,8 +255,11 @@ async function refreshSession(session: AuthSession, refreshToken: string): Promi
     });
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
-      if (failure?.error === "invalid_grant" && isSameSession()) clearSession();
-      return null;
+      if (failure?.error === "invalid_grant" && isSameSession()) {
+        clearSession();
+        return null;
+      }
+      return isSameSession() && session.expiresAt > Date.now() ? session : null;
     }
     const tokens = (await response.json()) as {
       access_token?: string;
@@ -285,6 +288,42 @@ async function refreshSession(session: AuthSession, refreshToken: string): Promi
   }
 }
 
+// Maintain the ordinary online session only while an admitted panel is visible.
+// No offline token, persistent login storage, or artificial access-token lifetime.
+export function maintainPanelSession(onEnded: () => void): () => void {
+  let stopped = false;
+  let running = false;
+  let ended = false;
+  const tick = async () => {
+    if (stopped || running || ended || document.visibilityState !== "visible") return;
+    if (!readStoredSession()?.accessToken) return;
+    running = true;
+    try {
+      // The same single-flight refresh is used by ordinary authenticated requests.
+      await getValidSession(60_000);
+      if (!stopped && !readStoredSession()?.accessToken && !loggingOut) {
+        ended = true;
+        onEnded();
+      }
+      // A temporary network failure must not clear storage or navigate away
+      // from the user's work. Requests still require valid server-issued tokens.
+    } finally {
+      running = false;
+    }
+  };
+  const check = () => { void tick(); };
+  const timer = window.setInterval(check, 10_000);
+  document.addEventListener("visibilitychange", check);
+  window.addEventListener("focus", check);
+  check();
+  return () => {
+    stopped = true;
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", check);
+    window.removeEventListener("focus", check);
+  };
+}
+
 export function setSessionPanelRoles(panelRoles: string[]) {
   const session = readStoredSession();
   if (!session) return null;
@@ -303,7 +342,9 @@ export function clearSession() {
 }
 
 // Explicit logout differs from clearSession(), which is also used for errors.
+let loggingOut = false;
 export function logout() {
+  loggingOut = true;
   const session = readStoredSession();
   clearSession();
   sessionStorage.removeItem("moon.auth.dev-panel-preview");
@@ -322,16 +363,30 @@ export function logout() {
   window.location.replace(`${authority}/protocol/openid-connect/logout?${params.toString()}`);
 }
 
+export const CREATIVE_HOUSE_MANAGER_ROLE = "creative_house_manager";
+export const ORGANIZATION_MANAGER_ROLE = "organization_manager";
+
 const PANEL_RULES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/panel/startup", roles: ["startup"] },
   { prefix: "/panel/company", roles: ["company"] },
   { prefix: "/panel/admin", roles: ["system_admin"] },
-  { prefix: "/panel/creative-house", roles: ["product_owner", "evaluator"] },
+  { prefix: "/panel/creative-house", roles: [CREATIVE_HOUSE_MANAGER_ROLE, "product_owner", "evaluator"] },
   { prefix: "/panel/fund-manager", roles: ["finance"] },
   { prefix: "/panel/emdad", roles: ["supervisor"] },
+  { prefix: "/panel/organization", roles: [ORGANIZATION_MANAGER_ROLE, "supervisor"] },
 ];
 
+export function currentPanelRoles(): string[] {
+  return readStoredSession()?.panelRoles??[];
+}
+
 export function canAccessPanelPath(roles: string[], pathname: string) {
+  if(roles.includes("creative_house_user")){
+    if(roles.length!==1)return false;
+    const root="/panel/creative-house";
+    return ["/settings","/project-evaluations","/milestone-evaluations","/reports"].some(
+      suffix=>pathname===root+suffix || pathname.startsWith(root+suffix+"/"));
+  }
   const rule = PANEL_RULES.find((item) => pathname === item.prefix || pathname.startsWith(`${item.prefix}/`));
   return Boolean(rule?.roles.some((role) => roles.includes(role)));
 }
@@ -353,9 +408,11 @@ export function safePanelReturnTo(value?: string): string | undefined {
 }
 
 export function defaultPanelForRoles(roles: string[]) {
+  if(roles.includes("creative_house_user"))return roles.length===1?"/panel/creative-house/settings":null;
   if (roles.includes("system_admin")) return "/panel/admin";
-  if (roles.includes("product_owner") || roles.includes("evaluator")) return "/panel/creative-house";
+  if (canAccessPanelPath(roles, "/panel/creative-house")) return "/panel/creative-house";
   if (roles.includes("finance")) return "/panel/fund-manager";
+  if (roles.includes(ORGANIZATION_MANAGER_ROLE)) return "/panel/organization/access";
   if (roles.includes("supervisor")) return "/panel/emdad";
   if (roles.includes("company")) return "/panel/company";
   if (roles.includes("startup")) return "/panel/startup";

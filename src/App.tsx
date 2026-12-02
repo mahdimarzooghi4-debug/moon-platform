@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
+import { BrowserRouter, useLocation } from "react-router-dom";
 import { AppProviders } from "./app/AppProviders";
 import { AppRouter } from "./app/router";
 import { AuthGate } from "./auth/AuthGate";
@@ -10,33 +11,16 @@ import StartupTeamMemberAddPage from "./features/startup-registration/states/ste
 import ProjectImpactDocumentsPage from "./project-impact-report/documents";
 import HowItWorksInteractions from "./how-it-works/HowItWorksInteractions";
 import FaqInteractions from "./faq/FaqInteractions";
-import EmdadCertificateIssuerSettings from "./features/emdad-certificate-issuer-settings";
-import FundManagerReportDetailPage from "./panels/fund-manager/report-detail";
-import FundManagerFinancialHistoryPage from "./panels/fund-manager/financial-history";
-import FundManagerFinancialHistoryDetailPage from "./panels/fund-manager/financial-history-detail";
-import FundManagerFinancialsPage from "./panels/fund-manager/financials";
-import FundManagerSharedSidebar from "./panels/fund-manager/SharedSidebar";
-import EmdadFundPaymentsPage from "./panels/emdad/fund-payments";
-import EmdadSharedSidebar from "./panels/emdad/SharedSidebar";
 
 const STARTUP_TEAM_MEMBER_PATH = "/register/startup/states/step2/team-member/new";
 const PROJECT_IMPACT_DOCUMENTS_PATH = "/projects/impact-report/documents";
-const FUND_MANAGER_PREFIX = "/panel/fund-manager";
-const EMDAD_PREFIX = "/panel/emdad";
-const FUND_MANAGER_REPORT_DETAIL_PATH = "/panel/fund-manager/reports/detail";
-const FUND_MANAGER_FINANCIAL_HISTORY_PATH = "/panel/fund-manager/financial-history";
-const FUND_MANAGER_FINANCIAL_HISTORY_DETAIL_PATH = "/panel/fund-manager/financial-history/detail";
-const FUND_MANAGER_FINANCIALS_PATH = "/panel/fund-manager/financials";
-const EMDAD_FUND_PAYMENTS_PATH = "/panel/emdad/fund-payments";
 
 export default function App() {
-  const [pathname, setPathname] = useState(() => window.location.pathname);
+  return <BrowserRouter><AppShell /></BrowserRouter>;
+}
 
-  useEffect(() => {
-    const syncPathname = () => setPathname(window.location.pathname);
-    window.addEventListener("popstate", syncPathname);
-    return () => window.removeEventListener("popstate", syncPathname);
-  }, []);
+function AppShell() {
+  const { pathname } = useLocation();
 
   useEffect(() => {
     const isPublicPage = !pathname.startsWith("/panel/");
@@ -46,23 +30,11 @@ export default function App() {
 
   const isStartupTeamMemberPage = pathname === STARTUP_TEAM_MEMBER_PATH;
   const isProjectImpactDocumentsPage = pathname === PROJECT_IMPACT_DOCUMENTS_PATH;
-  const isFundManagerPage = pathname.startsWith(FUND_MANAGER_PREFIX);
-  const isEmdadPage = pathname.startsWith(EMDAD_PREFIX);
 
   const standalonePage = isStartupTeamMemberPage ? (
     <StartupTeamMemberAddPage />
   ) : isProjectImpactDocumentsPage ? (
     <ProjectImpactDocumentsPage />
-  ) : pathname === FUND_MANAGER_REPORT_DETAIL_PATH ? (
-    <FundManagerReportDetailPage />
-  ) : pathname === FUND_MANAGER_FINANCIALS_PATH ? (
-    <FundManagerFinancialsPage />
-  ) : pathname === FUND_MANAGER_FINANCIAL_HISTORY_PATH ? (
-    <FundManagerFinancialHistoryPage />
-  ) : pathname === FUND_MANAGER_FINANCIAL_HISTORY_DETAIL_PATH ? (
-    <FundManagerFinancialHistoryDetailPage />
-  ) : pathname === EMDAD_FUND_PAYMENTS_PATH ? (
-    <EmdadFundPaymentsPage />
   ) : null;
 
   return (
@@ -72,10 +44,7 @@ export default function App() {
         <PublicPageInteractions />
         <HowItWorksInteractions />
         <FaqInteractions />
-        <EmdadCertificateIssuerSettings />
         {standalonePage ?? <AppRouter />}
-        {isFundManagerPage ? <FundManagerSharedSidebar pathname={pathname} /> : null}
-        {isEmdadPage ? <EmdadSharedSidebar pathname={pathname} /> : null}
         <PublicFooter />
       </AuthGate>
     </AppProviders>
