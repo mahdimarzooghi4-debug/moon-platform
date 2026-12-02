@@ -234,7 +234,8 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.Single(audits);
         Assert.Equal(manager.ExternalSubject,audits[0].ActorSubject);
         Assert.Equal(application.Id.ToString("D"),audits[0].SubjectId);
-        Assert.Contains("مدارک و اطلاعات طرح برای بررسی کافی نیست.",audits[0].AfterJson ?? "");
+        using var auditPayload = System.Text.Json.JsonDocument.Parse(audits[0].AfterJson ?? "{}");
+        Assert.Equal(command.Reason, auditPayload.RootElement.GetProperty("RejectionReason").GetString());
     }
 
     [Theory]
