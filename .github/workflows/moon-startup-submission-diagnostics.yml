@@ -41,6 +41,7 @@ jobs:
           }
           api=$(one api)
           db=$(one moon-db)
+          docker inspect -f 'Live Web: {{.Config.Image}}' "$(one web)"
           docker inspect -f 'Live API: {{.Config.Image}}' "$api"
           docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U moon -d moon <<'SQL'
           BEGIN READ ONLY;
@@ -53,7 +54,7 @@ jobs:
             GROUP BY "Action" ORDER BY "Action";
           COMMIT;
           SQL
-          docker logs --since 25m "$api" 2>&1 | python3 -c '
+          docker logs --since 15m "$api" 2>&1 | python3 -c '
           import collections,re,sys
           counts=collections.Counter()
           for line in sys.stdin:
