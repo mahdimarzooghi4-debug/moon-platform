@@ -16,6 +16,36 @@ const attachments = [
   ["hasLegalDocument", "legalDocument", "مدرک حقوقی"],
   ["hasIdentityDocument", "identityDocument", "مدرک هویتی نماینده"],
 ] as const satisfies readonly (readonly [keyof StartupApplication, StartupAttachment | "pitchDeck", string])[];
+const rejectionOptions = [
+  {
+    "code": "OUTSIDE_MISSION",
+    "label": "فعالیت خارج از حوزه مأموریت آینه"
+  },
+  {
+    "code": "NO_PROTOTYPE",
+    "label": "نداشتن محصول یا نمونه اولیه"
+  },
+  {
+    "code": "NO_TEAM",
+    "label": "نداشتن تیم اجرایی مناسب"
+  },
+  {
+    "code": "UNCLEAR_BUSINESS_MODEL",
+    "label": "مشخص نبودن مدل کسب‌وکار"
+  },
+  {
+    "code": "NO_INNOVATION",
+    "label": "نداشتن جنبه نوآورانه"
+  },
+  {
+    "code": "INSUFFICIENT_DOCUMENTS",
+    "label": "ناکافی بودن مستندات"
+  },
+  {
+    "code": "DUPLICATE_APPLICATION",
+    "label": "تکراری بودن درخواست"
+  }
+] as const;
 const knownStatuses = ["pending_review","pending_activation","approved","rejected"] as const;
 const statusLabel = (status:string) => knownStatuses.some(value=>value===status) ? startupApplicationStatus(status) : "وضعیت ثبت‌شده نامشخص";
 function Status({status}:{status:string}) {
@@ -118,7 +148,7 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
   async function reject(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     const reason=rejectionReason.trim();
-    if(pending||permission!=="allowed"||item.status!=="pending_review"||!rejectConfirmed||!reason||reason.length>2000)return;
+    if(pending||permission!=="allowed"||item.status!=="pending_review"||!rejectConfirmed||!rejectionOptions.some(option=>option.code===reason))return;
     if(new FormData(event.currentTarget).get("confirmReject")!=="yes")return;
     setError("");setNotice("");setPending(true);
     const commandId=rejectCommandId||crypto.randomUUID();
@@ -126,13 +156,13 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
     try{
       await rejectStartupApplication(item.id,reason,commandId);
       setRejectCommandId("");setRejectConfirmed(false);setRejectionReason("");
-      setNotice("رد درخواست ثبت شد؛ وضعیت پرونده دوباره دریافت می‌شود.");refresh();
+      setNotice("رد درخواست ثبت و اطلاع‌رسانی پیامکی در صف ارسال قرار گرفت.");refresh();
     }catch(cause){setError(cause instanceof Error?cause.message:"رد درخواست انجام نشد.");}
     finally{setPending(false);}
   }
   async function approve(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
-    if(pending||permission!=="allowed"||!confirmed||!["pending_review","pending_activation"].includes(item.status))return;
+    if(pending||rejectCommandId||permission!=="allowed"||!confirmed||!["pending_review","pending_activation"].includes(item.status))return;
     if(new FormData(event.currentTarget).get("confirmReview")!=="yes")return;
     setError("");setNotice("");setPending(true);
     try{
@@ -162,11 +192,11 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
       {item.status==="pending_activation"&&<p className="aineh-scope-note">درخواست تأیید قبلاً ثبت شده و حساب در مرحله فعال‌سازی است. رد مستقیم در این مرحله مجاز نیست؛ حساب مرکزی و سوابق آن نباید بدون فرآیند مستقل تغییر کنند.</p>}
       <form className="aineh-case-decision-form" onSubmit={approve}>
         <label className="aineh-approval-confirm"><input name="confirmReview" type="checkbox" value="yes" required checked={confirmed} disabled={pending} onChange={event=>setConfirmed(event.target.checked)}/><span>{item.status==="pending_activation"?"ادامه فعال‌سازی همین پرونده را تأیید می‌کنم.":"اطلاعات و مدارک پرونده را بررسی کرده‌ام و تأیید نهایی را ثبت می‌کنم."}</span></label>
-        <button type="submit" className="aineh-case-primary" disabled={pending||!confirmed}><Glyph kind="shield"/>{pending?"در حال ثبت و فعال‌سازی…":item.status==="pending_activation"?"ادامه فعال‌سازی":"تأیید و فعال‌سازی ورود پیامکی"}</button>
+        <button type="submit" className="aineh-case-primary" disabled={pending||!!rejectCommandId||!confirmed}><Glyph kind="shield"/>{pending?"در حال ثبت و فعال‌سازی…":item.status==="pending_activation"?"ادامه فعال‌سازی":"تأیید و فعال‌سازی ورود پیامکی"}</button>
       </form>
       {item.status==="pending_review"&&<form className="aineh-case-rejection-form" onSubmit={reject}>
-        <label className="aineh-rejection-reason"><span>دلیل رد درخواست <b>(الزامی)</b></span><textarea name="rejectionReason" required minLength={1} maxLength={2000} rows={4} value={rejectionReason} disabled={pending} onChange={event=>setRejectionReason(event.target.value)} placeholder="دلیل روشن و قابل ارائه به متقاضی را بنویسید."/></label>
-        <label className="aineh-approval-confirm"><input name="confirmReject" type="checkbox" value="yes" required checked={rejectConfirmed} disabled={pending} onChange={event=>setRejectConfirmed(event.target.checked)}/><span>پرونده را بررسی کرده‌ام و رد درخواست را با همین دلیل ثبت می‌کنم.</span></label>
+        <label className="aineh-rejection-reason"><span>دلیل رد درخواست <b>(الزامی)</b></span><select name="rejectionReason" required value={rejectionReason} disabled={pending||!!rejectCommandId} onChange={event=>{setRejectionReason(event.target.value);setRejectConfirmed(false);}}><option value="">انتخاب دلیل رد</option>{rejectionOptions.map(option=><option key={option.code} value={option.code}>{option.label}</option>)}</select></label>
+        <label className="aineh-approval-confirm"><input name="confirmReject" type="checkbox" value="yes" required checked={rejectConfirmed} disabled={pending} onChange={event=>setRejectConfirmed(event.target.checked)}/><span>پرونده را بررسی کرده‌ام و ثبت رد درخواست و ارسال دلیل به متقاضی را تأیید می‌کنم.</span></label>
         <button type="submit" className="aineh-case-danger" disabled={pending||!rejectConfirmed||!rejectionReason.trim()}>{pending?"در حال ثبت رد درخواست…":"رد درخواست استارتاپ"}</button>
       </form>}
       </>}

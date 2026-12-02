@@ -265,9 +265,9 @@ try {
         assert.equal(route.request().method(),"POST");
         const body=route.request().postDataJSON();
         assert.equal(body.confirmReview,true);
-        assert.equal(body.reason,"مدارک برای احراز شرایط اولیه کافی نیست.");
+        assert.equal(body.reason,"INSUFFICIENT_DOCUMENTS");
         assert.match(body.commandId,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
-        rejectionPosts++;savedRejectionReason=body.reason;rejectedStatus="rejected";
+        rejectionPosts++;savedRejectionReason="ناکافی بودن مستندات";rejectedStatus="rejected";
         return route.fulfill({status:204});
       }
       return route.fulfill({json:[{id:rejectedCaseId,name:"Fixture rejected startup",contactName:"Fixture representative",mobile:"09000000000",email:"fixture@example.invalid",description:"Fixture solution",team:"Fixture team",product:"Fixture product",audience:"Fixture audience",hasPitchDeck:true,status:rejectedStatus,rejectionReason:savedRejectionReason,submittedAtUtc:"2026-11-30T12:00:00Z"}]});
@@ -279,11 +279,14 @@ try {
     const rejectButton=aineh.getByRole("button",{name:"رد درخواست استارتاپ",exact:true});
     await rejectButton.waitFor({state:"visible"});
     assert.equal(await rejectButton.isDisabled(),true);
-    await aineh.locator('textarea[name="rejectionReason"]').fill("مدارک برای احراز شرایط اولیه کافی نیست.");
+    const reasons=aineh.locator('select[name="rejectionReason"]');
+    assert.deepEqual(await reasons.locator("option").allTextContents(), ["انتخاب دلیل رد","فعالیت خارج از حوزه مأموریت آینه","نداشتن محصول یا نمونه اولیه","نداشتن تیم اجرایی مناسب","مشخص نبودن مدل کسب‌وکار","نداشتن جنبه نوآورانه","ناکافی بودن مستندات","تکراری بودن درخواست"]);
+    assert.equal(await aineh.locator('textarea[name="rejectionReason"]').count(),0);
+    await reasons.selectOption("INSUFFICIENT_DOCUMENTS");
     await aineh.locator('input[name="confirmReject"]').check();
     await rejectButton.click();
     await aineh.getByText("درخواست رد شده است.",{exact:true}).waitFor({state:"visible"});
-    await aineh.getByText("مدارک برای احراز شرایط اولیه کافی نیست.",{exact:false}).waitFor({state:"visible"});
+    await aineh.getByText("ناکافی بودن مستندات",{exact:false}).waitFor({state:"visible"});
     assert.equal(rejectionPosts,1);
     await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
     await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});

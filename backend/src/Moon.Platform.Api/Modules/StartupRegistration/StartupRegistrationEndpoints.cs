@@ -176,7 +176,7 @@ public static class StartupRegistrationEndpoints
             if (!StartupTrackingCode.IsLegacyBearerCode(code)) return Results.NotFound();
             var result = await db.StartupApplications.AsNoTracking()
                 .Where(application => application.TrackingCode == code)
-                .Select(application => new { application.Status, application.SubmittedAtUtc, application.RejectionReason })
+                .Select(application => new { application.Status, application.SubmittedAtUtc })
                 .SingleOrDefaultAsync(ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         });
@@ -199,7 +199,7 @@ public static class StartupRegistrationEndpoints
             {
                 var result = await db.StartupApplications.AsNoTracking()
                     .Where(application => application.TrackingCode == code && application.Mobile == mobile)
-                    .Select(application => new { application.Status, application.SubmittedAtUtc, application.RejectionReason })
+                    .Select(application => new { application.Status, application.SubmittedAtUtc })
                     .SingleOrDefaultAsync(ct);
                 return result is null ? Results.NotFound() : Results.Ok(result);
             }
@@ -421,9 +421,10 @@ public static class StartupRegistrationEndpoints
             return Results.Forbid();
         if (!request.ConfirmReview)
             return Results.BadRequest(new { code = "explicit_review_required" });
-        var reason = request.Reason?.Trim();
-        if (id == Guid.Empty || request.CommandId == Guid.Empty || reason is not { Length: > 0 and <= 2000 })
+        var selected = StartupRejectionReasons.FromCode(request.Reason);
+        if (id == Guid.Empty || request.CommandId == Guid.Empty || selected is null)
             return Results.BadRequest(new { code = "invalid_rejection_request" });
+        var reason = selected.Label;
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
         if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
             AccountApprovalTarget.StartupRepresentative, null, ct)).Allowed)
@@ -451,10 +452,11 @@ public static class StartupRegistrationEndpoints
             return Results.Conflict(new { code = "rejection_not_allowed" });
         application.Status = "rejected";
         application.RejectionReason = reason;
+        db.OutboxMessages.Add(RegistrationSmsNotice.Create(id, RegistrationSmsNotice.Rejected));
         await audit.AppendAsync(new AuditWriteRequest(actor.ExternalSubject, "startup_application.rejected",
             "startup_application", id.ToString("D"), correlation,
             BeforeJson: System.Text.Json.JsonSerializer.Serialize(new { Status = "pending_review" }),
-            AfterJson: System.Text.Json.JsonSerializer.Serialize(new { Status = "rejected", RejectionReason = reason }),
+            AfterJson: System.Text.Json.JsonSerializer.Serialize(new { Status = "rejected", RejectionReason = reason, RejectionReasonCode = selected.Code }),
             IpAddress: context.Connection.RemoteIpAddress?.ToString()), ct);
         await transaction.CommitAsync(ct);
         return Results.NoContent();

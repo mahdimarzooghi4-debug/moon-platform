@@ -164,32 +164,6 @@ try {
       } finally { await page.close(); }
     }
   }
-  // Applicant tracking shows the recorded rejection reason only after mobile OTP verification.
-  {
-    const page=await browser.newPage({viewport:{width:390,height:900}});
-    const reason="مدارک برای احراز شرایط اولیه کافی نیست.";
-    try{
-      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
-      await page.route("**/api/v1/public/startup-applications/mobile-verification/send",route=>route.fulfill({status:204}));
-      await page.route("**/api/v1/public/startup-applications/mobile-verification/confirm",route=>route.fulfill({json:{token:"fixture-mobile-verification"}}));
-      await page.route("**/api/v1/public/startup-applications/track",route=>{
-        const body=route.request().postDataJSON();
-        assert.equal(body.trackingCode,"۱۲۳۴۵۶۷۸۹۰");
-        assert.equal(body.mobile,"09123456789");
-        assert.equal(body.mobileVerification,"fixture-mobile-verification");
-        return route.fulfill({json:{status:"rejected",submittedAtUtc:"2026-12-02T10:00:00Z",rejectionReason:reason}});
-      });
-      await page.goto(base+"/registration/track",{waitUntil:"domcontentloaded"});
-      await page.getByLabel("کد پیگیری").fill("1234567890");
-      await page.getByLabel("شماره موبایل").fill("09123456789");
-      await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).click();
-      await page.getByLabel("کد تأیید پیامکی").fill("123456");
-      await page.getByRole("button",{name:"تأیید و مشاهده وضعیت",exact:true}).click();
-      await page.getByRole("status").getByText("رد شده",{exact:true}).waitFor({state:"visible"});
-      await page.getByRole("region",{name:"دلیل رد درخواست"}).getByText(reason,{exact:true}).waitFor({state:"visible"});
-      console.log("Startup rejection reason is shown only after verified mobile tracking");
-    }finally{await page.close();}
-  }
   // Public checkout and result layouts only. No submit, OTP, payment, or print
   // actions; existing sample result values are NOT transaction evidence.
   const financialPaths = [

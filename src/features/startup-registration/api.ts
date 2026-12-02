@@ -46,10 +46,9 @@ export type StartupApplicationInput = {
 export type StartupApplicationStatus = {
   status: string;
   submittedAtUtc: string;
-  rejectionReason?: string | null;
 };
 
-export type StartupApplication = StartupApplicationInput & StartupApplicationStatus & { id: string };
+export type StartupApplication = StartupApplicationInput & StartupApplicationStatus & { id: string; rejectionReason?: string | null };
 
 export async function submitStartupApplication(input: FormData) {
   const response = await fetch(baseUrl + publicPath, {
@@ -127,7 +126,7 @@ export async function rejectStartupApplication(id: string, reason: string, comma
     const body = await response.json().catch(() => null);
     if (response.status === 403) throw new Error("مجوز رد پرونده استارتاپ برای حساب شما احراز نشد.");
     if (body?.code === "explicit_review_required") throw new Error("ثبت رد درخواست باید صریحاً تأیید شود.");
-    if (body?.code === "invalid_rejection_request") throw new Error("دلیل رد الزامی است و نباید بیش از ۲۰۰۰ نویسه باشد.");
+    if (body?.code === "invalid_rejection_request") throw new Error("یکی از دلایل مجاز رد درخواست را انتخاب کنید.");
     if (body?.code === "rejection_not_allowed") throw new Error("این پرونده وارد مرحله فعال‌سازی حساب شده یا وضعیت آن تغییر کرده است؛ رد مستقیم مجاز نیست.");
     if (body?.code === "command_already_recorded") throw new Error("شناسه فرمان قبلاً برای تصمیم دیگری استفاده شده است.");
     throw new Error("رد درخواست ثبت نشد؛ وضعیت پرونده را دوباره بررسی کنید.");

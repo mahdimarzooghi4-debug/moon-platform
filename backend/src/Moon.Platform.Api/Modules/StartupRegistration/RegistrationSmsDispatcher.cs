@@ -34,23 +34,25 @@ public sealed class RegistrationSmsDispatcher(
     {
         if (!configuration.GetValue<bool>("ExternalServices:Sms:RegistrationNotificationsEnabled")
             || !string.Equals(configuration["ExternalServices:Sms:Provider"], "SmsIr", StringComparison.OrdinalIgnoreCase)
-            || string.IsNullOrWhiteSpace(configuration["ExternalServices:Sms:ApiKey"])
-            || !ValidTemplate(RegistrationSmsNotice.Submitted)
-            || !ValidTemplate(RegistrationSmsNotice.Approved))
+            || string.IsNullOrWhiteSpace(configuration["ExternalServices:Sms:ApiKey"]))
             return false;
 
+        var existingTemplatesReady = ValidTemplate(RegistrationSmsNotice.Submitted)
+            && ValidTemplate(RegistrationSmsNotice.Approved);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MoonDbContext>();
         var sms = scope.ServiceProvider.GetRequiredService<ISmsProvider>();
         var now = DateTimeOffset.UtcNow;
         OutboxMessage? message;
         string? mobile = null, code = null, template = null;
+        var parameter = "CODE";
 
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             message = (await db.OutboxMessages.FromSqlInterpolated($"""
                 SELECT * FROM moon.outbox_messages
-                WHERE "EventType" IN ({RegistrationSmsNotice.Submitted}, {RegistrationSmsNotice.Approved})
+                WHERE ("EventType" = {RegistrationSmsNotice.Rejected}
+                    OR ({existingTemplatesReady} AND "EventType" IN ({RegistrationSmsNotice.Submitted}, {RegistrationSmsNotice.Approved})))
                   AND "PublishedAtUtc" IS NULL AND "DeadLetteredAtUtc" IS NULL
                   AND "NextAttemptAtUtc" <= {now}
                   AND ("LockedUntilUtc" IS NULL OR "LockedUntilUtc" <= {now})
@@ -70,9 +72,22 @@ public sealed class RegistrationSmsDispatcher(
             {
                 var application = await db.StartupApplications.AsNoTracking()
                     .Where(x => x.Id == applicationId)
-                    .Select(x => new { x.Mobile, x.TrackingCode, x.Status })
+                    .Select(x => new { x.Mobile, x.TrackingCode, x.Status, x.RejectionReason })
                     .SingleOrDefaultAsync(ct);
-                if (application is not null
+                if (message.EventType == RegistrationSmsNotice.Rejected)
+                {
+                    var reason = StartupRejectionReasons.FromLabel(application?.RejectionReason);
+                    if (application is not null && application.Status == "rejected"
+                        && StartupMobileVerification.IsMobile(application.Mobile) && reason is not null
+                        && reason.SmsLabel.Length is > 0 and <= 25)
+                    {
+                        mobile = application.Mobile;
+                        code = reason.SmsLabel;
+                        template = StartupRejectionReasons.SmsTemplateId;
+                        parameter = StartupRejectionReasons.SmsParameter;
+                    }
+                }
+                else if (application is not null
                     && (message.EventType != RegistrationSmsNotice.Approved || application.Status == "approved")
                     && StartupMobileVerification.IsMobile(application.Mobile)
                     && application.TrackingCode.Length == 10
@@ -83,7 +98,7 @@ public sealed class RegistrationSmsDispatcher(
                     template = configuration[RegistrationSmsNotice.TemplateKey(message.EventType)!];
                 }
             }
-            if (message.AggregateType == "company_application" && Guid.TryParse(message.AggregateId, out var companyId))
+            if (message.EventType != RegistrationSmsNotice.Rejected && message.AggregateType == "company_application" && Guid.TryParse(message.AggregateId, out var companyId))
             {
                 var company = await db.CompanyApplications.AsNoTracking()
                     .Where(x => x.Id == companyId)
@@ -117,7 +132,7 @@ public sealed class RegistrationSmsDispatcher(
         SmsSendResult result;
         try
         {
-            result = await sms.SendOtpAsync(mobile!, template!, new Dictionary<string, string> { ["CODE"] = code! }, ct);
+            result = await sms.SendOtpAsync(mobile!, template!, new Dictionary<string, string> { [parameter] = code! }, ct);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested) { throw; }
         catch (Exception)

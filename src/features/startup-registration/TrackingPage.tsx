@@ -12,7 +12,6 @@ export default function TrackingPage() {
   const [otp, setOtp] = useState("");
   const [destination, setDestination] = useState("");
   const [status, setStatus] = useState("");
-  const [rejectionReason, setRejectionReason] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const lock = useRef(false);
@@ -20,7 +19,7 @@ export default function TrackingPage() {
     event.preventDefault();
     if (lock.current) return;
     lock.current = true;
-    setBusy(true); setError(""); setStatus(""); setRejectionReason("");
+    setBusy(true); setError(""); setStatus("");
     try {
       const canonicalMobile = normalizeIranMobile(mobile);
       if (!/^09[0-9]{9}$/.test(canonicalMobile)) throw new Error("شماره موبایل را درست وارد کنید.");
@@ -33,7 +32,6 @@ export default function TrackingPage() {
         setDestination(""); setOtp("");
         const result = await (kind === "company" ? trackCompanyApplication : trackStartupApplicationWithMobile)(reference.trim(), destination, token);
         setStatus(result ? startupApplicationStatus(result.status) : "درخواستی با این کد و شماره موبایل پیدا نشد.");
-        setRejectionReason(result?.rejectionReason ?? "");
       }
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "پیگیری انجام نشد.");
@@ -48,7 +46,7 @@ export default function TrackingPage() {
         <h1 className="mb-3 text-xl font-bold text-slate-800">پیگیری درخواست ثبت‌نام</h1>
         <p className="mb-6 text-sm leading-7 text-slate-600">کد پیگیری و شماره موبایل ثبت‌شده را وارد کنید. وضعیت درخواست پس از تأیید پیامکی نمایش داده می‌شود.</p>
         <form onSubmit={submit} className="grid gap-4">
-          <label className="grid gap-2 text-sm font-semibold">نوع درخواست<select value={kind} disabled={busy || !!destination} onChange={e => { setKind(e.target.value === "company" ? "company" : "startup"); setReference(""); setStatus(""); setRejectionReason(""); setError(""); }} className="w-full rounded-xl border border-slate-300 p-3"><option value="startup">استارتاپ</option><option value="company">شرکت یا سازمان</option></select></label>
+          <label className="grid gap-2 text-sm font-semibold">نوع درخواست<select value={kind} disabled={busy || !!destination} onChange={e => { setKind(e.target.value === "company" ? "company" : "startup"); setReference(""); setStatus(""); setError(""); }} className="w-full rounded-xl border border-slate-300 p-3"><option value="startup">استارتاپ</option><option value="company">شرکت یا سازمان</option></select></label>
           <label className="grid gap-2 text-sm font-semibold">کد پیگیری
             <input dir="ltr" required maxLength={48} value={reference} disabled={busy || !!destination} onChange={e => { const value = e.currentTarget.value; setReference(/^[0-9۰-۹٠-٩]*$/.test(value) ? localizePersianNumericInput(e.currentTarget) : value); }} className="w-full rounded-xl border border-slate-300 p-3 text-right" />
           </label>
@@ -63,7 +61,6 @@ export default function TrackingPage() {
         </form>
         {error && <p role="alert" className="mt-4 text-sm text-red-700">{error}</p>}
         {status && <p role="status" className="mt-4 rounded-xl bg-slate-100 p-4 text-sm">{status}</p>}
-        {rejectionReason && <section aria-label="دلیل رد درخواست" className="mt-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800"><strong>دلیل رد درخواست</strong><p className="mt-2 whitespace-pre-wrap">{rejectionReason}</p></section>}
         <Link to="/" className="mt-4 inline-block text-sm text-[#1476b9]">بازگشت به صفحه اصلی</Link>
       </section>
     </main>

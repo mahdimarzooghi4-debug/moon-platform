@@ -90,6 +90,76 @@ public sealed class RegistrationSmsDispatcherTests : IAsyncLifetime
         });
     }
 
+    [Fact]
+    public async Task RejectionSendsAllSevenApprovedReasonsWithoutTrackingCodeOrDuplicate()
+    {
+        Assert.Equal(7, StartupRejectionReasons.All.Count);
+        Assert.Equal(7, StartupRejectionReasons.All.Select(x => x.Code).Distinct().Count());
+        Assert.Null(StartupRejectionReasons.FromCode("free text"));
+        Assert.Throws<ArgumentException>(() => RegistrationSmsNotice.Create(Guid.NewGuid(), RegistrationSmsNotice.Rejected, "company_application"));
+        await using (var db = CreateDb())
+        {
+            foreach (var reason in StartupRejectionReasons.All)
+            {
+                var app = new StartupApplication
+                {
+                    Name = "Synthetic", ContactName = "Synthetic Representative", Mobile = "09000000000",
+                    Email = "test@example.invalid", Description = "Fixture", TrackingCode = Guid.NewGuid().ToString("N"),
+                    Status = "rejected", RejectionReason = reason.Label
+                };
+                db.StartupApplications.Add(app);
+                db.OutboxMessages.Add(RegistrationSmsNotice.Create(app.Id, RegistrationSmsNotice.Rejected));
+            }
+            var invalid = new StartupApplication
+            {
+                Name = "Synthetic invalid", ContactName = "Synthetic", Mobile = "09000000000",
+                Email = "invalid@example.invalid", Description = "Fixture", TrackingCode = Guid.NewGuid().ToString("N"),
+                Status = "rejected", RejectionReason = "unapproved reason"
+            };
+            db.StartupApplications.Add(invalid);
+            db.OutboxMessages.Add(RegistrationSmsNotice.Create(invalid.Id, RegistrationSmsNotice.Rejected));
+            await db.SaveChangesAsync();
+        }
+        var fake = new RejectionSms();
+        var services = new ServiceCollection();
+        services.AddDbContext<MoonDbContext>(options => options.UseNpgsql(connection).AddInterceptors(new LedgerIntegrityInterceptor()));
+        services.AddSingleton<ISmsProvider>(fake);
+        await using var provider = services.BuildServiceProvider();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["ExternalServices:Sms:RegistrationNotificationsEnabled"] = "true",
+            ["ExternalServices:Sms:Provider"] = "SmsIr",
+            ["ExternalServices:Sms:ApiKey"] = "fixture-only"
+        }).Build();
+        var dispatcher = new RegistrationSmsDispatcher(provider.GetRequiredService<IServiceScopeFactory>(),
+            config, NullLogger<RegistrationSmsDispatcher>.Instance);
+        for (var i = 0; i < 8; i++) Assert.True(await dispatcher.DispatchOneAsync(CancellationToken.None));
+        Assert.False(await dispatcher.DispatchOneAsync(CancellationToken.None));
+        Assert.Equal(StartupRejectionReasons.All.Select(x => x.SmsLabel).OrderBy(x => x), fake.Values.OrderBy(x => x));
+        await using var verify = CreateDb();
+        var messages = await verify.OutboxMessages.ToListAsync();
+        Assert.Equal(7, messages.Count(x => x.PublishedAtUtc.HasValue && x.PublishAttempts == 1));
+        var invalidMessage = Assert.Single(messages.Where(x => x.DeadLetteredAtUtc.HasValue));
+        Assert.Equal("sms_source_invalid", invalidMessage.LastError);
+        Assert.All(messages, x => Assert.Equal("{}", x.PayloadJson));
+    }
+
+    private sealed class RejectionSms : ISmsProvider
+    {
+        public List<string> Values { get; } = [];
+        public Task<SmsSendResult> SendOtpAsync(string destination, string template,
+            IReadOnlyDictionary<string, string> tokens, CancellationToken cancellationToken = default)
+        {
+            Assert.Equal("09000000000", destination);
+            Assert.Equal("913751", template);
+            Assert.Single(tokens);
+            var reason = tokens["reason"];
+            Assert.InRange(reason.Length, 1, 25);
+            Values.Add(reason);
+            return Task.FromResult(new SmsSendResult(true, "fixture", null, null));
+        }
+    }
+
     private sealed class FakeSms(bool accepted) : ISmsProvider
     {
         public List<string> Templates { get; } = [];

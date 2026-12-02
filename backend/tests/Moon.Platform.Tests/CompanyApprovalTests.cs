@@ -204,23 +204,24 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
             return await StartupRegistrationEndpoints.RejectAsync(target??application.Id,input,Caller(who),
                 new DefaultHttpContext(),new FixedIdentity(who),db,new AuditWriter(db),CancellationToken.None);
         }
-        var command = new RejectStartupApplicationRequest(true,"مدارک و اطلاعات طرح برای بررسی کافی نیست.",Guid.NewGuid());
+        var command = new RejectStartupApplicationRequest(true,"INSUFFICIENT_DOCUMENTS",Guid.NewGuid());
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Reject(actor with {IdentityRoles=[SystemRoles.SystemAdmin]},command));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Reject(actor with {Memberships=[]},command));
         Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Reject(subordinate,command));
         Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {ConfirmReview=false})).StatusCode);
         Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {Reason="   " })).StatusCode);
+        Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {Reason="دلیل دلخواه"})).StatusCode);
         Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {Reason=new string('x',2001)})).StatusCode);
         Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {CommandId=Guid.Empty})).StatusCode);
         Assert.Equal(204,((IStatusCodeHttpResult)await Reject(actor,command)).StatusCode);
         Assert.Equal(204,((IStatusCodeHttpResult)await Reject(actor,command)).StatusCode);
-        Assert.Equal(409,((IStatusCodeHttpResult)await Reject(actor,command with {Reason="دلیل متفاوت"})).StatusCode);
+        Assert.Equal(409,((IStatusCodeHttpResult)await Reject(actor,command with {Reason="NO_TEAM"})).StatusCode);
         Assert.Equal(409,((IStatusCodeHttpResult)await Reject(actor,command with {CommandId=Guid.NewGuid()})).StatusCode);
         Assert.Equal(409,((IStatusCodeHttpResult)await Reject(actor,command with {CommandId=Guid.NewGuid()},pendingApplication.Id)).StatusCode);
         await using var verify=Db();
         var rejected=await verify.StartupApplications.SingleAsync(x=>x.Id==application.Id);
         Assert.Equal("rejected",rejected.Status);
-        Assert.Equal(command.Reason,rejected.RejectionReason);
+        Assert.Equal("ناکافی بودن مستندات",rejected.RejectionReason);
         Assert.Null(rejected.ActivationSubject);
         Assert.Null(rejected.ActivatedOrganizationId);
         var pending=await verify.StartupApplications.SingleAsync(x=>x.Id==pendingApplication.Id);
@@ -229,13 +230,18 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.Equal(3,await verify.Users.CountAsync());
         Assert.Equal(2,await verify.Organizations.CountAsync());
         Assert.Equal(3,await verify.Memberships.CountAsync());
-        Assert.Empty(await verify.OutboxMessages.ToListAsync());
+        var message = Assert.Single(await verify.OutboxMessages.ToListAsync());
+        Assert.Equal(RegistrationSmsNotice.Rejected, message.EventType);
+        Assert.Equal(application.Id.ToString("D"), message.AggregateId);
+        Assert.Equal("{}", message.PayloadJson);
+        Assert.Null(message.PublishedAtUtc);
         var audits=await verify.AuditEvents.Where(x=>x.Action=="startup_application.rejected").ToListAsync();
         Assert.Single(audits);
         Assert.Equal(manager.ExternalSubject,audits[0].ActorSubject);
         Assert.Equal(application.Id.ToString("D"),audits[0].SubjectId);
         using var auditPayload = System.Text.Json.JsonDocument.Parse(audits[0].AfterJson ?? "{}");
-        Assert.Equal(command.Reason, auditPayload.RootElement.GetProperty("RejectionReason").GetString());
+        Assert.Equal("ناکافی بودن مستندات", auditPayload.RootElement.GetProperty("RejectionReason").GetString());
+        Assert.Equal(command.Reason, auditPayload.RootElement.GetProperty("RejectionReasonCode").GetString());
     }
 
     [Theory]
