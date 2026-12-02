@@ -19,11 +19,31 @@ function verifiedDraft(p:StartupProject,org:string,id?:string){
  if(p.organizationId!==org||(id&&p.projectId!==id)||p.status!=="draft"||!v||v.isLocked)throw Error("not_editable");
  return v;
 }
+const dayMilliseconds = 86_400_000;
+const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "long", timeZone: "UTC" });
+
+function localToday() {
+  const now = new Date();
+  const year = now.getFullYear();
+  const month = String(now.getMonth() + 1).padStart(2, "0");
+  const day = String(now.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
+function calendarDate(reference: string, offset: string) {
+  const normalized = offset.trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
+  if (!reference || !/^\d+$/.test(normalized)) return "";
+  const time = Date.parse(reference) + Number(normalized) * dayMilliseconds;
+  const date = new Date(time);
+  return Number.isFinite(date.getTime()) && date.getUTCFullYear() <= 9999 ? date.toISOString().slice(0, 10) : "";
+}
+
 export default function StartupProjectCreate(){
  const {pathname}=useLocation();const navigate=useNavigate();
  const [params,setParams]=useSearchParams();const requested=params.get("projectId")??"";
  const [step,setStep]=useState(()=>routeStep(pathname)),[steps,setSteps]=useState<Steps>({});
  const [scope,setScope]=useState<Scope>(),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
+ const [scheduleReference, setScheduleReference] = useState(localToday);
  const [documentFile, setDocumentFile] = useState<File | null>();
  const [cover,setCover]=useState<File|null|undefined>(undefined),[coverPreview,setCoverPreview]=useState<string>();
  useEffect(()=>{if(!cover){setCoverPreview(undefined);return;}const url=URL.createObjectURL(cover);setCoverPreview(url);return()=>URL.revokeObjectURL(url);},[cover]);
@@ -48,6 +68,26 @@ export default function StartupProjectCreate(){
  const field = (section: number, name: string, row = 0, multiline = false, label = name) => {
   const numeric = name.includes("تومان") || name === "تاریخ شروع" || name === "تاریخ پایان";
   const value = cell(steps, section, name, row);
+  if (section === 2 && (name === "تاریخ شروع" || name === "تاریخ پایان")) {
+    const start = name === "تاریخ شروع";
+    const selected = calendarDate(scheduleReference, value);
+    const other = calendarDate(scheduleReference, cell(steps, section, start ? "تاریخ پایان" : "تاریخ شروع", row));
+    return <label key={name} className="startup-editor-field">
+      <span>{start ? "تاریخ شروع" : "تاریخ پایان"}</span>
+      <input type="date" lang="fa-IR" value={selected}
+        min={start ? scheduleReference : other || scheduleReference}
+        max={start ? other || undefined : undefined}
+        onChange={event => {
+          const picked = event.currentTarget.value;
+          if (!picked) { update(section, name, row, ""); return; }
+          if (!event.currentTarget.validity.valid) return;
+          const days = (Date.parse(picked) - Date.parse(scheduleReference)) / dayMilliseconds;
+          if (Number.isInteger(days) && days >= 0) update(section, name, row, String(days));
+        }} />
+      {selected && <small>{persianDate.format(new Date(selected))} · {Number((Date.parse(selected) - Date.parse(scheduleReference)) / dayMilliseconds).toLocaleString("fa-IR-u-nu-arabext")} روز از آغاز</small>}
+      {!selected && value.trim() && <small>مقدار قبلی: {value}</small>}
+    </label>;
+  }
   return <label key={name} className="startup-editor-field">
     <span>{label}</span>
     {multiline
@@ -120,7 +160,17 @@ export default function StartupProjectCreate(){
  {cover===undefined&&scope.coverImageDigest&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(null)}>حذف تصویر ذخیره‌شده</button>}
  {cover===null&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(undefined)}>لغو حذف تصویر</button>}
  </section></>}
- {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>مراحل اجرا</h3>{rows(2,phaseFields,"مرحله")}<p className="aineh-muted">تاریخ رسمی آغاز اجرا فقط با مجوز آینه تعیین می‌شود.</p></>}
+ {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>مراحل اجرا</h3>
+  <div className="startup-editor-row">
+    <label className="startup-editor-field">
+      <span>تاریخ مبنای برنامه‌ریزی</span>
+      <input type="date" lang="fa-IR" value={scheduleReference}
+        onChange={event => { if (event.currentTarget.value) setScheduleReference(event.currentTarget.value); }} />
+      <small>{persianDate.format(new Date(scheduleReference))}</small>
+    </label>
+    <p className="aineh-muted">روز آغاز مبدأ محاسبه است. فاصله روزها ذخیره می‌شود و آینه تاریخ رسمی آغاز پروژه را تعیین می‌کند.</p>
+  </div>
+  {rows(2,phaseFields,"مرحله")}</>}
  {step===3&&<><h3>شاخص‌های تکمیلی پروژه</h3>{rows(3,kpiFields,"شاخص")}<h3>بودجه کل و شرایط پرداخت</h3><div className="startup-editor-grid">{["بودجه کل پروژه (تومان)","توضیح بودجه","شرایط پیش‌پرداخت پروژه"].map(f=>field(3,f))}</div><h3>ردیف‌های هزینه</h3>{rows(3,costFields,"ردیف هزینه")}</>}
  {step===4&&<>{field(4,"ریسک‌های اصلی و راهکار کاهش",0,true)}<div className="startup-editor-grid">{field(4,"زمان ارسال گزارش")}{field(4,"نوع مستندات")}</div><section className="startup-editor-row">
    <h3>مستندات خصوصی طرح</h3>
