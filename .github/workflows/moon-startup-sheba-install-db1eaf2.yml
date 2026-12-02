@@ -104,38 +104,43 @@ jobs:
           echo ACTIVE_COMPOSE_VERIFIED
           
           release=$(mktemp -d "$directory/release.XXXXXX")
-          scratch=$(mktemp -d "$directory/load.XXXXXX")
-          trap 'rm -rf -- "$scratch"' EXIT
+          df -h --output=avail,target "$directory"
+          docker exec "$db" df -h /var/lib/postgresql
           archive="moon-sms-release-$sha.tar.gz"
-          unzip -p "$bundle" manifest.json > "$scratch/manifest.json"
-          unzip -p "$bundle" "$archive" > "$scratch/$archive"
-          python3 - "$sha" "$scratch" "$archive" <<'PY'
-          import hashlib, json, pathlib, sys
-          sha, directory, archive = sys.argv[1:]
-          directory = pathlib.Path(directory)
-          manifest = json.loads((directory / "manifest.json").read_text())
-          assert manifest["releaseSha"] == sha and manifest["archive"] == archive
-          with (directory / archive).open("rb") as file:
-              assert hashlib.file_digest(file, "sha256").hexdigest() == manifest["archiveSha256"]
-          PY
-          docker load -i "$scratch/$archive"
-          docker image save -o "$scratch/web-api.tar" "$new_api" "$new_web"
-          python3 - "$sha" "$scratch" <<'PY'
+          unzip -p "$bundle" manifest.json > "$release/manifest.json"
+
+          # The prior attempt loaded both images before migration. Verify their current
+          # config digests by streaming Docker's export without writing a second archive.
+          if ! docker image inspect "$new_api" "$new_web" >/dev/null 2>&1; then
+            unzip -p "$bundle" "$archive" | docker load
+          fi
+          docker image save "$new_api" "$new_web" | python3 -c '
           import hashlib, json, pathlib, sys, tarfile
           sha, directory = sys.argv[1:]
-          directory = pathlib.Path(directory)
-          manifest = json.loads((directory / "manifest.json").read_text())
-          with tarfile.open(directory / "web-api.tar") as archive:
-              entries = json.load(archive.extractfile("manifest.json"))
-              for service in ("api", "web"):
-                  tag = f"moon-platform/{service}:{sha}"
-                  matches = [row for row in entries if tag in (row.get("RepoTags") or [])]
-                  assert len(matches) == 1, tag
-                  actual = "sha256:" + hashlib.sha256(archive.extractfile(matches[0]["Config"]).read()).hexdigest()
-                  assert manifest["images"][service] == {"tag": tag, "id": actual}, tag
-                  print("IMAGE CONFIG VERIFIED", tag)
-          PY
-          
+          manifest = json.loads((pathlib.Path(directory) / "manifest.json").read_text())
+          assert manifest["releaseSha"] == sha
+          entries = None
+          digests = {}
+          with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as archive:
+              for member in archive:
+                  if not member.isfile() or not (0 < member.size <= 2_000_000):
+                      continue
+                  if member.name == "manifest.json":
+                      entries = json.load(archive.extractfile(member))
+                  elif member.name.endswith(".json") or member.name.startswith("blobs/sha256/"):
+                      digests[member.name] = "sha256:" + hashlib.sha256(archive.extractfile(member).read()).hexdigest()
+          assert entries is not None
+          for service in ("api", "web"):
+              tag = f"moon-platform/{service}:{sha}"
+              matches = [row for row in entries if tag in (row.get("RepoTags") or [])]
+              assert len(matches) == 1, tag
+              assert manifest["images"][service] == {"tag": tag, "id": digests[matches[0]["Config"]]}, tag
+              print("IMAGE CONFIG VERIFIED", tag)
+          ' "$sha" "$release"
+
+          available=$(docker exec "$db" df -Pk /var/lib/postgresql | awk 'END {print $4}')
+          test "$available" -ge 524288 || { echo MOON_DATABASE_DISK_SPACE_INSUFFICIENT >&2; exit 1; }
+
           printf '{"services":{"api":{"image":"%s"},"web":{"image":"%s"},"migrate":{"image":"%s"}}}\n' \
             "$new_api" "$new_web" "$new_api" > "$release/release-overlay.json"
           next=("${base[@]}" -f "$release/release-overlay.json" --profile migrations)
