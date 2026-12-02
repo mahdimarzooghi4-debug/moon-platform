@@ -29,9 +29,6 @@ jobs:
       - run: bash scripts/install-ci-webp.sh
       - run: npm run build
         env:
-          VITE_OIDC_AUTHORITY: https://mahcsr.ir/identity/realms/moon
-          VITE_OIDC_CLIENT_ID: moon-web
-          VITE_API_BASE_URL: https://mahcsr.ir
           NODE_OPTIONS: --max-old-space-size=5120
       - name: Public responsive browser smoke
         run: |
@@ -57,6 +54,10 @@ jobs:
           test "$(git rev-parse HEAD)" = "$sha"
           web_context=$(mktemp -d)
           trap 'rm -rf -- "$web_context"' EXIT
+          mv dist "$RUNNER_TEMP/moon-ci-dist"
+          VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            VITE_OIDC_CLIENT_ID=moon-web VITE_API_BASE_URL=https://mahcsr.ir \
+            NODE_OPTIONS=--max-old-space-size=5120 npm run build
           test -s dist/index.html
           mv dist "$web_context/dist"
           mkdir -p "$web_context/deploy"
