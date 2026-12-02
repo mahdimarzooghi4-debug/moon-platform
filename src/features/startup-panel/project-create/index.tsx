@@ -79,6 +79,7 @@ export default function StartupProjectCreate(){
  const [validationMode, setValidationMode] = useState<"draft" | "submit">();
  const issues = validationMode ? formIssues(steps, validationMode === "submit") : [];
  const validationSummary = useRef<HTMLDivElement>(null);
+ const saveFeedback = useRef<HTMLDivElement>(null);
  const fieldToFocus = useRef<string | null>(null);
  useEffect(() => {
   if (!fieldToFocus.current) return;
@@ -86,7 +87,7 @@ export default function StartupProjectCreate(){
   fieldToFocus.current = null;
  }, [step]);
  useEffect(() => {
-  if (error) editorTop.current?.scrollIntoView({ block: "start" });
+  if (error) (saveFeedback.current ?? editorTop.current)?.scrollIntoView({ block: "nearest" });
  }, [error]);
  const [documentFile, setDocumentFile] = useState<File | null>();
  const coverInput = useRef<HTMLInputElement>(null);
@@ -171,7 +172,8 @@ export default function StartupProjectCreate(){
   }
   setValidationMode(undefined);
   inFlight.current=true;setBusy(true);setError("");setNotice("");
-  let writeStarted=false;
+  let writeStarted = false;
+  let draftSaved = false;
   try{
    const ctx=await getStartupOrganizationId();if(ctx.organizationId!==scope.organizationId)throw Error("scope_changed");
    if(scope.projectId){
@@ -182,11 +184,12 @@ export default function StartupProjectCreate(){
    input.proposalData.scheduleReferenceDate = scheduleReference;
    if(cover===null)input.cover={remove:true};
    else if(cover)input.cover={contentType:cover.type,dataBase64:await fileBase64(cover)};
-   writeStarted=true;
    if (documentFile === null) input.privateDocument = { remove: true };
    else if (documentFile) input.privateDocument = { dataBase64: await fileBase64(documentFile) };
+   writeStarted = true;
    const p=scope.projectId?await saveStartupProjectVersion(scope.projectId,input,ctx.accessToken,scope.versionId):await createStartupProject(ctx.organizationId,input,ctx.accessToken);
    const v=verifiedDraft(p,ctx.organizationId,scope.projectId||undefined);
+   draftSaved = true;
    loaded.current=p.projectId;
    setScope({...scope,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest,privateDocumentDigest:v.privateDocumentDigest});
    setCover(undefined);
@@ -199,11 +202,29 @@ export default function StartupProjectCreate(){
     navigate(startupRoot+"/projects/"+encodeURIComponent(p.projectId),{replace:true});
    }
   }catch(e){
-   if(e instanceof ApiError&&e.code==="project_plan_incomplete")setError("پیش‌نویس ذخیره شد؛ "+e.message);
-   else if(e instanceof ApiError&&e.code==="invalid_project_cover"){setStep(1);setError("تصویر قابل ذخیره نیست. فرمت، حجم، ابعاد و ثابت بودن فایل را بررسی کنید.");}
-   else if(e instanceof ApiError&&e.code==="invalid_project_private_document")setError("فایل مستندات باید PDF معتبر و حداکثر ۲ مگابایت باشد.");
-   else if(e instanceof Error&&e.message==="version_changed"){setUncertain(true);setError("نسخه سرور تغییر کرده است. قبل از ادامه، پیش‌نویس را دوباره از فهرست پروژه‌ها باز کنید.");}
-   else{if(writeStarted)setUncertain(true);setError(writeStarted?"نتیجه عملیات تأیید نشد. برای جلوگیری از ثبت تکراری، ابتدا وضعیت پروژه را در فهرست بررسی کنید.":"دسترسی یا دریافت نسخه جاری تأیید نشد.");}
+   if (e instanceof ApiError && e.code === "project_plan_incomplete") {
+    setError("پیش‌نویس ذخیره شد. برای ارسال، این مورد را اصلاح کنید: " + e.message);
+   } else if (e instanceof ApiError && e.code === "invalid_project_cover") {
+    setStep(1);
+    setError("تصویر قابل ذخیره نیست. فرمت، حجم، ابعاد و ثابت بودن فایل را بررسی کنید.");
+   } else if (e instanceof ApiError && e.code === "invalid_project_private_document") {
+    setStep(4);
+    setError("فایل مستندات باید PDF معتبر و حداکثر ۲ مگابایت باشد.");
+   } else if (e instanceof ApiError && e.status === 413) {
+    setError("حجم فایل‌های پروژه برای ارسال زیاد است. تصویر یا PDF کم‌حجم‌تر انتخاب کنید.");
+   } else if ((e instanceof Error && e.message === "version_changed")
+       || (e instanceof ApiError && e.status === 409)) {
+    setUncertain(true);
+    setError("وضعیت یا نسخه پروژه تغییر کرده است. آخرین وضعیت را از «پروژه‌های من» بررسی کنید.");
+   } else if (e instanceof ApiError && (e.status === 401 || e.status === 403)) {
+    setError("دسترسی این حساب برای ثبت پروژه تأیید نشد. حساب استارتاپ را بررسی کنید.");
+   } else {
+    if (writeStarted) setUncertain(true);
+    setError(draftSaved
+      ? "پیش‌نویس ذخیره شد، اما نتیجه ارسال برای ارزیابی تأیید نشد. وضعیت آن را در «پروژه‌های من» بررسی کنید."
+      : writeStarted ? "ذخیره پروژه تأیید نشد. پیش از تلاش دوباره، فهرست «پروژه‌های من» را بررسی کنید."
+        : "آماده‌سازی فایل‌ها یا دریافت پیش‌نویس انجام نشد.");
+   }
   }finally{inFlight.current=false;setBusy(false);}
  }
  const preview=publicPreview(steps);
@@ -222,8 +243,8 @@ export default function StartupProjectCreate(){
      })}
    </ul>
  </div>}
- {error&&<AinehNotice message={error} retry={!scope?()=>{loaded.current=null;setRetry(x=>x+1)}:undefined}/>}
- {notice&&<p role="status" className="aineh-approval-success">{notice}</p>}
+ {error&&!scope&&<AinehNotice message={error} retry={()=>{loaded.current=null;setRetry(x=>x+1)}}/>}
+
  {!scope?!error&&<p role="status">در حال دریافت اطلاعات…</p>:<>
  <nav className="startup-editor-stepper" aria-label="مراحل ثبت پروژه">{titles.map((title,i)=><button type="button" key={title} aria-current={step===i+1?"step":undefined} disabled={busy} onClick={()=>move(i+1)}><b>{(i+1).toLocaleString("fa-IR-u-nu-arabext")}</b>{title}</button>)}</nav>
  <section className="aineh-review-card"><fieldset disabled={busy||uncertain} className="startup-editor-fields"><legend>{titles[step-1]}</legend>
@@ -297,6 +318,11 @@ export default function StartupProjectCreate(){
  </section></>}
  </fieldset></section>
  {step===4&&<section className="aineh-review-card startup-editor-preview"><div className="aineh-section-title"><h2>پیش‌نمایش اطلاعات عمومی</h2><span className="aineh-status">منتشر نشده</span></div><p className="aineh-muted">پیش‌نمایش داده‌های پیشنهادی، نه تأیید یا انتشار. فقط نسخه مصوب ممکن است در سایت نمایش داده شود.</p>{cover?<img className="startup-cover-preview" src={coverPreview} alt="پیش‌نمایش تصویر پروژه"/>:cover!==null&&scope.coverImageDigest?<VerifiedProjectCover projectId={scope.projectId} versionId={scope.versionId} digest={scope.coverImageDigest} panel="startup"/>:null}<h3>{preview.title||"عنوان ثبت نشده"}</h3><dl><dt>استارتاپ</dt><dd>{scope.organizationName}</dd><dt>حوزه اثر</dt><dd>{preview.impactArea||"ثبت نشده"}</dd><dt>منطقه اجرا</dt><dd>{preview.region||"ثبت نشده"}</dd><dt>جامعه هدف</dt><dd>{preview.targetGroup||"ثبت نشده"}</dd><dt>هدف مالی</dt><dd>{formatMoney(preview.targetMinor===null?null:String(preview.targetMinor),preview.currency)}</dd></dl><p className="startup-editor-description">{preview.description||"شرح ثبت نشده"}</p><p className="aineh-muted">وضعیت، مبلغ جذب‌شده، زمان انتشار و گزارش‌های منتشرشده توسط سامانه تعیین می‌شوند. جزئیات داخلی و شواهد خصوصی در این پیش‌نمایش نیستند.</p></section>}
+ {issues.length > 0 && <button type="button" className="aineh-action" onClick={()=>validationSummary.current?.focus()}>
+   مشاهده {issues.length.toLocaleString("fa-IR-u-nu-arabext")} مورد نیازمند اصلاح
+ </button>}
+ {error && <div ref={saveFeedback}><AinehNotice message={error} /></div>}
+ {notice && !error && <p role="status" className="aineh-approval-success">{notice}</p>}
  <div className="startup-editor-actions"><button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>void save(false)}>ذخیره پیش‌نویس</button>{step>1&&<button type="button" className="aineh-action" disabled={busy} onClick={()=>move(step-1)}>مرحله قبل</button>}{step<4?<button className="aineh-action primary" type="button" disabled={busy} onClick={()=>move(step+1)}>مرحله بعد</button>:<button className="aineh-action primary" type="button" disabled={busy||uncertain} onClick={()=>void save(true)}>{busy?"در حال ثبت…":"ارسال پروژه برای ارزیابی"}</button>}</div>
  </>}</div>;
 }

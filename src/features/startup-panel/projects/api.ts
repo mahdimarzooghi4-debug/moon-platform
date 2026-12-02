@@ -64,6 +64,7 @@ export function createStartupProject(organizationId: string, input: ProjectDraft
   return apiRequest<StartupProject>("/api/v1/projects", {
     method: "POST",
     accessToken,
+    timeoutMs: 60_000,
     body: { organizationId, ...input },
   });
 }
@@ -72,6 +73,7 @@ export function saveStartupProjectVersion(projectId: string, input: ProjectDraft
   return apiRequest<StartupProject>(`/api/v1/projects/${encodeURIComponent(projectId)}/versions`, {
     method: "POST",
     accessToken,
+    timeoutMs: 60_000,
     body: { ...input, expectedVersionId },
   });
 }
