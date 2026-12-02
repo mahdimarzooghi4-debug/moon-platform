@@ -22,9 +22,9 @@ test("active editor has server scoped draft and no mock file or success path",()
  const source=read(root+"index.tsx");
  assert.match(source,/verifiedDraft/);assert.match(source,/submitStartupProject\(p.projectId,v.versionId/);
  assert.doesNotMatch(source,/sessionStorage|localStorage|cloneNode/);
- assert.match(source,/accept="image\\/jpeg,image\\/png,image\\/webp"/);
+  assert.ok(source.includes('accept="image/jpeg,image/png,image/webp"'));
  assert.match(source,/VerifiedProjectCover/);
- assert.match(source,/saveStartupProjectVersion\\(scope.projectId,input,ctx.accessToken,scope.versionId\\)/);
+  assert.ok(source.includes("saveStartupProjectVersion(scope.projectId,input,ctx.accessToken,scope.versionId)"));
  assert.match(read("src/features/startup-panel/projects/api.ts"),/coverImageDigest/);
  assert.match(read("src/features/projects/public-api.ts"),/hasCoverImage:boolean/);
  assert.match(read("src/panels/creative-house/project-evaluations/index.tsx"),/panel="aineh"/);
