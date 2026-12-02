@@ -146,7 +146,7 @@ jobs:
           next=("${base[@]}" -f "$release/release-overlay.json" --profile migrations)
           "${next[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==s["migrate"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2] and str(s["migrate"]["environment"]["Database__MigrateOnly"]).lower()=="true"' "$new_api" "$new_web"
           
-          "${next[@]}" run --rm --no-deps --pull never migrate
+          "${next[@]}" run -T --rm --no-deps --pull never migrate </dev/null
           migration_ok=$(docker exec -i "$db" psql -X -U moon -d moon -v ON_ERROR_STOP=1 -At <<'SQL'
           SELECT EXISTS (SELECT 1 FROM public."__EFMigrationsHistory"
             WHERE "MigrationId" = '20261202223000_StartupBankAccounts')
