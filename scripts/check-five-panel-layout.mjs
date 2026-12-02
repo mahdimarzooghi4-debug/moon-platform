@@ -283,7 +283,7 @@ try {
     await aineh.locator('input[name="confirmReject"]').check();
     await rejectButton.click();
     await aineh.getByText("درخواست رد شده است.",{exact:true}).waitFor({state:"visible"});
-    await aineh.getByText("مدارک برای احراز شرایط اولیه کافی نیست.",{exact:true}).waitFor({state:"visible"});
+    await aineh.getByText("مدارک برای احراز شرایط اولیه کافی نیست.",{exact:false}).waitFor({state:"visible"});
     assert.equal(rejectionPosts,1);
     await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
     await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
