@@ -2,6 +2,7 @@ name: Moon 5df87f7 Artifact Transfer Only
 # One-time operator-authorized transfer only. No docker load, migration or deployment.
 on:
   pull_request:
+    types: [opened, synchronize, reopened, ready_for_review]
     branches: [main]
     paths:
       - '.github/workflows/moon-ssh-transfer-5df87f7.yml'
@@ -11,7 +12,7 @@ concurrency:
   cancel-in-progress: false
 jobs:
   transfer-reviewed-candidate:
-    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/moon-transfer-5df87f7'
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.number == 376 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/moon-transfer-5df87f7'
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     permissions:
