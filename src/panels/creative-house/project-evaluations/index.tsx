@@ -155,7 +155,7 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
     }
   }}>
     <h2>ثبت تصمیم آینه</h2>
-    <p className="aineh-muted">تأیید و انتخاب سازمان در یک عملیات ثبت می‌شوند؛ ثبت تأیید به معنی پرداخت یا انتشار قطعی نیست.</p>
+    <p className="aineh-muted">پس از تأیید، نسخهٔ بررسی‌شده برای انتشار در سایت ماه در صف قرار می‌گیرد.</p>
     <div role="group" aria-label="تصمیم آینه">
       {review.actions.canApprove && <button className="aineh-review-primary" type="button" disabled={busy||uncertain} aria-pressed={decision==="APPROVE"} onClick={()=>{setDecision("APPROVE");setConfirmed(false);}}>تأیید پروژه</button>}
       {review.actions.canReject && <button className="aineh-action" type="button" disabled={busy||uncertain} aria-pressed={decision==="REJECT"} onClick={()=>{setDecision("REJECT");setConfirmed(false);}}>رد پروژه</button>}

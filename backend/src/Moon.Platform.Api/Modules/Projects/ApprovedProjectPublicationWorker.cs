@@ -3,8 +3,7 @@ using Moon.Platform.Api.Infrastructure.Persistence;
 
 namespace Moon.Platform.Api.Modules.Projects;
 
-// Disabled unless explicitly enabled for an authorized release. Durable intent
-// remains in the approval transaction even if publication is unavailable.
+// Publication retries use the durable intent recorded with the approval.
 public sealed class ApprovedProjectPublicationWorker(IServiceScopeFactory scopes,
     ILogger<ApprovedProjectPublicationWorker> logger) : BackgroundService
 {

@@ -170,7 +170,8 @@ if ((builder.Environment.IsDevelopment() || productionReports)
     if (builder.Configuration.GetValue<bool>("ExternalServices:Sms:ReportNotificationsEnabled"))
         builder.Services.AddHostedService<ReportSmsDispatcher>();
 }
-if (builder.Configuration.GetValue<bool>("Projects:AutomaticPublicationEnabled"))
+if (!builder.Configuration.GetValue<bool>("Database:MigrateOnly")
+    && builder.Configuration.GetValue("Projects:AutomaticPublicationEnabled", builder.Environment.IsProduction()))
     builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
 builder.Services.AddScoped<IEvaluationService, EvaluationService>();
 builder.Services.AddScoped<IFundingService, FundingService>();

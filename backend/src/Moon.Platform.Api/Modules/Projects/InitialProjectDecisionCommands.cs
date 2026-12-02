@@ -132,8 +132,7 @@ public sealed class InitialProjectDecisionCommands(MoonDbContext db, IInitialPro
             })), ct);
         if (associationId is not null)
         {
-            // Durable publication intent only. Future CP-04 worker must consume
-            // this exact approved version; no public site or funding activation here.
+            // Queue publication of this exact approved version in the same transaction.
             await audit.AppendAsync(new AuditWriteRequest(subject, "project.publication_requested", "project", projectKey,
                 correlation, OrganizationId: project.OrganizationId.ToString(), ProjectId: projectKey,
                 AfterJson: JsonSerializer.Serialize(new { VersionId = version.Id, PlanDigest = plan.PlanDigest, AssociationId = associationId })), ct);
