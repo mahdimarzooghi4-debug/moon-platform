@@ -1,0 +1,69 @@
+name: Moon startup submission diagnostics
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-submission-diagnostics.yml'
+permissions: {}
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read sanitized project write and API diagnostics
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          one() {
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
+            test "${#ids[@]}" -eq 1
+            printf '%s\n' "${ids[0]}"
+          }
+          api=$(one api)
+          db=$(one moon-db)
+          docker inspect -f 'Live API: {{.Config.Image}}' "$api"
+          docker exec -i "$db" psql -X -v ON_ERROR_STOP=1 -U moon -d moon <<'SQL'
+          BEGIN READ ONLY;
+          SELECT "Status", count(*) FROM moon.projects
+            WHERE GREATEST("CreatedAtUtc", "SubmittedAtUtc") >= now() - interval '90 minutes'
+            GROUP BY "Status" ORDER BY "Status";
+          SELECT "Action", count(*) FROM moon.audit_events
+            WHERE "OccurredAtUtc" >= now() - interval '90 minutes'
+              AND "Action" IN ('project.created', 'project.version.created', 'project.submitted')
+            GROUP BY "Action" ORDER BY "Action";
+          COMMIT;
+          SQL
+          docker logs --since 25m "$api" 2>&1 | python3 -c '
+          import collections,re,sys
+          counts=collections.Counter()
+          for line in sys.stdin:
+              if "POST" in line and "/api/v1/projects" in line and "Request finished" in line:
+                  statuses=re.findall(r"(?<![0-9])(?:200|201|400|401|403|404|409|413|500|502|503)(?![0-9])",line)
+                  if statuses: counts["project POST "+statuses[-1]]+=1
+              for match in re.findall(r"(?:[A-Za-z0-9_]+\.)+([A-Za-z0-9_]+Exception)\b",line):
+                  counts[match]+=1
+              for match in re.findall(r"\b(?:SqlState: |PostgresException \([^)]*\): )([0-9A-Z]{5})\b",line):
+                  counts["SQLSTATE "+match]+=1
+          print("Recent API signals:",dict(counts))
+          '
+          REMOTE
