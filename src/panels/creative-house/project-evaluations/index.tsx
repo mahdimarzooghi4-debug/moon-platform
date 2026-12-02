@@ -14,6 +14,7 @@ const root="/panel/creative-house";
 const listPath=root+"/project-evaluations";
 const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
 const fa=new Intl.NumberFormat("fa-IR");
+const persianDigits = "۰۱۲۳۴۵۶۷۸۹";
 type Row={projectId:string;versionId:string;versionNumber:number;title:string;description:string;startupId:string;startupName:string;submittedAtUtc:string|null;fundingTargetMinor:number|null;fundingTargetCurrency:string|null;status:string};
 type Page={items:Row[];total:number;page:number;pageSize:number};
 type PlanField={label:string;value:string|null};
@@ -30,7 +31,8 @@ async function read<T>(path:string,signal:AbortSignal):Promise<T>{
 }
 function amount(row:Row){
   if(row.fundingTargetMinor===null||!row.fundingTargetCurrency||!Number.isSafeInteger(row.fundingTargetMinor))return "ناموجود";
-  return fa.format(row.fundingTargetMinor)+" "+row.fundingTargetCurrency+" (واحد ثبت‌شده)";
+  if(row.fundingTargetCurrency==="IRR") return fa.format(row.fundingTargetMinor/10)+" تومان";
+  return fa.format(row.fundingTargetMinor)+" "+row.fundingTargetCurrency;
 }
 export default function AyenehProjectEvaluations(){
  const {projectId}=useParams();
@@ -76,31 +78,14 @@ function Queue(){
  <nav className="aineh-pager" aria-label="صفحه‌بندی"><button type="button" disabled={!result||page===1} onClick={()=>setPage(x=>x-1)}>قبلی</button><span>صفحه {fa.format(page)}</span><button type="button" disabled={!result||page*result.pageSize>=result.total} onClick={()=>setPage(x=>x+1)}>بعدی</button></nav>
  </section></>;
 }
-const assignmentBlockerLabels=new Map([
-  ["principal_authority_contract_pending","قرارداد احراز اختیار مدیر اصلی آینه تکمیل نشده است."],
-  ["assignment_transition_contract_pending","زمان و شرایط مجاز ثبت انتساب تعیین نشده است."],
-  ["historical_participation_assessment_pending","ارزیابی معتبر سوابق مشارکت مالی تکمیل نشده است."],
-  ["current_submitted_version_not_available","نسخه جاری ارسال‌شده و قفل‌شده در دسترس نیست."],
-  ["existing_immutable_association","رکورد انتساب غیرقابل‌تغییر موجود است."],
-  ["complete_submitted_plan_not_available","ساختار کامل طرح ارسال‌شده در دسترس نیست."],
-  ["submission_audit_missing","مدرک ثبت اثر انگشت هنگام ارسال نسخه در دسترس نیست."],
-  ["submission_audit_ambiguous","چند رکورد ارسال وجود دارد؛ بررسی مستقل لازم است."],
-  ["submission_audit_mismatch","محتوای نسخه با مدرک ثبت ارسال مطابقت ندارد."],
-  ["project_decision_contract_pending","قرارداد ثبت تصمیم نهایی پروژه تکمیل نشده است."],
-  ["current_version_association_not_established","انتساب سازمان به نسخه جاری احراز نشده است."],
-  ["recorded_recipient_not_active_candidate","سازمان ثبت‌شده در فهرست سازمان‌های فعال نیست."],
-  ["historical_decision_requires_review","تصمیم تاریخی پروژه نیازمند بررسی مستقل است."],
-  ["legacy_financial_evidence_present","شواهد مالی قدیمی نیازمند بررسی مستقل است."]
-]);
 function PlanFields({fields}:{fields:PlanField[]}){
-  return <dl className="aineh-plan-fields">{fields.map(field=><div key={field.label}><dt>{field.label}</dt><dd>{field.value??"ثبت نشده"}</dd></div>)}</dl>;
+  return <dl className="aineh-plan-fields">{fields.map(field=><div key={field.label}><dt>{field.label}</dt><dd>{field.value?.replace(/[0-9٠-٩]/g, digit => persianDigits[digit.charCodeAt(0)-(digit <= "9" ? 48 : 1632)])??"ثبت نشده"}</dd></div>)}</dl>;
 }
 function PlanReview({plan}:{plan:SubmittedPlan}){
   return <section className="aineh-plan" aria-label="طرح اجرایی و مالی نسخه ارسالی">
     <h2>طرح اجرایی و مالی نسخه ارسالی</h2>
     {!plan.structurallyComplete?<p role="alert">ساختار طرح برای بررسی کامل قابل استفاده نیست. {plan.validationMessage??"اطلاعات کافی موجود نیست."}</p>:<>
       <p>ساختار طرح ثبت شده است؛ این وضعیت به معنی تأیید محتوا، بودجه یا شرایط پرداخت نیست.</p>
-      <p>اثر انگشت نسخه طرح: <bdi>{plan.planDigest??"ناموجود"}</bdi></p>
       {plan.sections.map(section=><section className="aineh-plan-section" key={section.title}>
         <h3>{section.title}</h3>
         {section.fields.length>0&&<PlanFields fields={section.fields}/>}
@@ -171,10 +156,11 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
   }}>
     <h2>ثبت تصمیم آینه</h2>
     <p className="aineh-muted">تأیید و انتخاب سازمان در یک عملیات ثبت می‌شوند؛ ثبت تأیید به معنی پرداخت یا انتشار قطعی نیست.</p>
-    <label>تصمیم<select required disabled={busy||uncertain} value={decision} onChange={event => {setDecision(event.target.value);setConfirmed(false);}}><option value="">انتخاب تصمیم</option>
-      {review.actions.canApprove && <option value="APPROVE">تأیید طرح</option>}
-      {review.actions.canReject && <option value="REJECT">رد طرح</option>}
-    </select></label>
+    <div role="group" aria-label="تصمیم آینه">
+      {review.actions.canApprove && <button className="aineh-review-primary" type="button" disabled={busy||uncertain} aria-pressed={decision==="APPROVE"} onClick={()=>{setDecision("APPROVE");setConfirmed(false);}}>تأیید پروژه</button>}
+      {review.actions.canReject && <button className="aineh-action" type="button" disabled={busy||uncertain} aria-pressed={decision==="REJECT"} onClick={()=>{setDecision("REJECT");setConfirmed(false);}}>رد پروژه</button>}
+    </div>
+    {!review.candidates.length && <p>برای تأیید پروژه، مدیر ماه باید ابتدا یک سازمان دریافت‌کنندهٔ فعال تعریف کند.</p>}
     {decision === "APPROVE" ? <label>سازمان دریافت‌کننده
       <select required value={organization} disabled={busy||uncertain} onChange={event => {setOrganization(event.target.value);setConfirmed(false);}}>
         <option value="">انتخاب سازمان</option>
@@ -215,20 +201,20 @@ function Detail({id}:{id:string}){
   },[id,revision]);
   return <section className="aineh-review-card aineh-review-dossier">
     {error instanceof ReadError&&error.status===403?<AccessIssue retry={retry}/>:error?<AinehNotice message="پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود." retry={retry}/>:!row||!review?<p role="status">در حال دریافت پرونده…</p>:<>
-      <div className="aineh-review-hero"><span><AinehIcon name="kpi-projects"/></span><div><p className="aineh-muted">{row.startupName}</p><h2>{row.title}</h2><p>نسخه قفل‌شده {fa.format(row.versionNumber)}</p></div><span className="aineh-status">در انتظار بررسی</span></div><div className="aineh-review-facts"><div><small>هدف مالی ثبت‌شده</small><strong>{amount(row)}</strong></div><div><small>شناسه نسخه</small><bdi>{row.versionId}</bdi></div></div><section className="aineh-plan-section"><h3>شرح طرح</h3><p className="whitespace-pre-wrap break-words">{row.description}</p></section>
+      <div className="aineh-review-hero"><span><AinehIcon name="kpi-projects"/></span><div><p className="aineh-muted">{row.startupName}</p><h2>{row.title}</h2><p>نسخه قفل‌شده {fa.format(row.versionNumber)}</p></div><span className="aineh-status">در انتظار بررسی</span></div><div className="aineh-review-facts"><div><small>هدف مالی ثبت‌شده</small><strong>{amount(row)}</strong></div></div><section className="aineh-plan-section"><h3>شرح طرح</h3><p className="whitespace-pre-wrap break-words">{row.description}</p></section>
       {review.currentVersion?.coverImageDigest&&<section className="aineh-plan-section"><h3>تصویر اصلی نسخه ارسالی</h3><VerifiedProjectCover projectId={id} versionId={review.currentVersion.versionId} digest={review.currentVersion.coverImageDigest} panel="aineh"/></section>}
       {review.currentVersion?.privateDocumentDigest && <section className="aineh-plan-section">
         <h3>مستندات خصوصی نسخه ارسالی</h3>
         <ProjectPrivateDocumentDownload key={review.currentVersion.versionId} projectId={id} versionId={review.currentVersion.versionId} digest={review.currentVersion.privateDocumentDigest} panel="aineh" />
       </section>}
       {review.submittedPlan&&<PlanReview plan={review.submittedPlan}/>}
-      <h2>سازمان‌های ثبت‌شده قابل بررسی</h2>{review.candidates.length===0?<p>موردی ثبت نشده است.</p>:<ul>{review.candidates.map(x=><li key={x.organizationId}>{x.name}</li>)}</ul>}
-      <h2>انتساب ثبت‌شده سازمان</h2>{review.recordedAssociation?<dl><dt>سازمان</dt><dd>{review.candidates.find(x=>x.organizationId===review.recordedAssociation!.registeredOrganizationId)?.name??review.recordedAssociation.registeredOrganizationId}</dd><dt>نسخه مبنای انتساب</dt><dd>{fa.format(review.recordedAssociation.reviewedVersionNumber)}</dd><dt>شناسه انتساب</dt><dd><bdi>{review.recordedAssociation.associationId}</bdi></dd></dl>:<p>رکورد انتساب یافت نشد؛ وضعیت تاریخی نامعلوم است.</p>}
-      <h2>سوابق ثبت‌شده مالی (صرفاً شواهد)</h2><dl>{[["تعهد مشارکت",review.legacyEvidence.hasCommitments],["رکورد پرداخت",review.legacyEvidence.hasPaymentRecords],["نشانه تأیید",review.legacyEvidence.hasVerifiedStateOrTimestamp],["نشانه تسویه",review.legacyEvidence.hasReconciledStateOrTimestamp]].map(([label,value])=><div key={String(label)}><dt>{label}</dt><dd>{value?"وجود دارد":"در داده فعلی یافت نشد"}</dd></div>)}</dl>
-      {review.actions ? <DecisionForm id={id} review={review} /> : <>
-      <h2>موانع فعال‌سازی انتساب</h2><ul>{review.assignmentBlockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
-      <h2>آمادگی تصمیم نهایی و انتشار</h2><ul>{review.decisionAdmission.blockers.map(code=><li key={code}>{assignmentBlockerLabels.get(code)??"شرط فنی نامشخص؛ عملیات غیرفعال است"}</li>)}</ul>
-      <p>برای ثبت تصمیم، اختیار آینه و شواهد مالی پروژه باید تأیید شوند.</p></>}
+      <section className="aineh-plan-section">
+        {review.actions ? <DecisionForm id={id} review={review} /> : <>
+          <h2>تصمیم آینه</h2>
+          <p>ثبت تصمیم برای این پرونده در دسترس نیست. سطح دسترسی کاربر و وضعیت نسخه ارسالی باید بررسی شود.</p>
+          {!review.candidates.length && <p>برای تأیید پروژه، مدیر ماه باید ابتدا یک سازمان دریافت‌کنندهٔ فعال تعریف کند.</p>}
+        </>}
+      </section>
     </>}
   </section>;
 }

@@ -18,7 +18,6 @@ public sealed record InitialProjectDecisionResult(string Code, Guid? Association
 // Production implementation must authorize the exact scoped operation under the
 // principal/delegation lock inside the caller's transaction. It must also verify
 // that historical funding has been conclusively assessed (not just empty legacy tables).
-// No runtime implementation or endpoint is registered in this slice.
 public interface IInitialProjectDecisionAdmission
 {
     Task<bool> AuthorizeAsync(ClaimsPrincipal caller, InitialProjectDecisionCommand command, MoonDbContext db, CancellationToken ct);

@@ -171,10 +171,10 @@ public static class ProjectOrganizationReviewEndpoints
         var decisionAdmission = new ProjectDecisionAdmission(false, false, associationMatches, decisionBlockers);
 
         AinehDecisionActions? actions = null;
-        if (Admission(http) is not null && submittedPlan is { StructurallyComplete: true, PlanDigest: not null }
+        if (Admission(http) is { } admission && submittedPlan is { StructurallyComplete: true, PlanDigest: not null }
             && !blockers.Any(x => x.StartsWith("submission_audit_", StringComparison.Ordinal))
             && association is null && !hasHistoricalDecision && !evidence.HasCommitments && !evidence.HasPaymentRecords
-            && !await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x => x.ProjectId == projectId, ct))
+            && await admission.ConfirmNoHistoricalParticipationAsync(projectId, db, ct) is not null)
         {
             var authority = new ScopedCapabilityService(db);
             var canApprove = candidates.Count > 0 && await authority.AuthorizeAinehAsync(principal, "project.approve_assign", ct);

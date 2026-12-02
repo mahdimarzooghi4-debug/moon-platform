@@ -8,6 +8,7 @@ import { requireOwnedProjects } from "../projects/read-model";
 
 type Finance = {
   status: string;
+  organizationName?: string | null;
   receiptsRial?: string | null;
   payoutsRial?: string | null;
   corrections?: { kind: string; originalRial: string; correctedRial: string }[] | null;
@@ -101,6 +102,9 @@ function ProjectFinance({ projectId }: { projectId: string }) {
   return <>
     <section className="aineh-review-card">
       <h2>تأمین مالی و دریافتی استارتاپ</h2>
+      <dl className="aineh-review-facts">
+        <div><dt>سازمان دریافت‌کننده</dt><dd>{finance.organizationName ?? (finance.status === "not_assigned" ? "هنوز تعیین نشده" : "در دسترس نیست")}</dd></div>
+      </dl>
       <div className="aineh-project-table">
         <table>
           <thead><tr><th scope="col">شرح</th><th scope="col">مبلغ</th></tr></thead>

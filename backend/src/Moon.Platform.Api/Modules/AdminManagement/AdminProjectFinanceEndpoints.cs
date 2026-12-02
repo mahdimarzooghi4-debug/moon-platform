@@ -15,7 +15,7 @@ public sealed record AdminProjectFinanceView(Guid ProjectId,Guid? OrganizationId
 
 public sealed record StartupFinanceCorrection(string Kind, string OriginalRial, string CorrectedRial);
 public sealed record StartupProjectFinanceView(string Status, string? ReceiptsRial = null, string? PayoutsRial = null,
-    IReadOnlyList<StartupFinanceCorrection>? Corrections = null);
+    IReadOnlyList<StartupFinanceCorrection>? Corrections = null, string? OrganizationName = null);
 
 public static class AdminProjectFinanceEndpoints
 {
@@ -37,7 +37,7 @@ public static class AdminProjectFinanceEndpoints
         var (view, amounts) = await ReadProjectAsync(db, projectId, ct);
         return Results.Ok(new StartupProjectFinanceView(view.Status, view.CorrectedReceiptsRial, view.CorrectedPayoutsRial,
             view.Status == "recorded" ? amounts?.Corrections.Select(c => new StartupFinanceCorrection(
-                c.Baseline.Target.Kind, Format(c.Baseline.OriginalAmountRial), Format(c.CorrectedAmountRial))).ToArray() : null));
+                c.Baseline.Target.Kind, Format(c.Baseline.OriginalAmountRial), Format(c.CorrectedAmountRial))).ToArray() : null, view.OrganizationName));
     }
 
     public static async Task<IResult> ReadAsync(Guid projectId,ClaimsPrincipal caller,HttpContext context,
