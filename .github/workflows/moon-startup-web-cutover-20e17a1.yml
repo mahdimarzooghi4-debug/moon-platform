@@ -76,7 +76,10 @@ jobs:
           for f in "${env_files[@]}"; do test -f "$f"; base+=(--env-file "$f"); done
           IFS=, read -r -a config_files <<< "$configs"
           for f in "${config_files[@]}"; do test -f "$f"; base+=(-f "$f"); done
-          test "$("${base[@]}" ps -q web)" = "$id"
+          compose_id=$("${base[@]}" ps -q web)
+          test -n "$compose_id"
+          test "$(docker inspect -f '{{.Id}}' "$compose_id")" = "$(docker inspect -f '{{.Id}}' "$id")"
+          echo ACTIVE_COMPOSE_CONTAINER_VERIFIED
           test "$("${base[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["web"]["image"])')" = "$old"
           echo ACTIVE_COMPOSE_VERIFIED
           docker load -i web.tar.gz.partial
