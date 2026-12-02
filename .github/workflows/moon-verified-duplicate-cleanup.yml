@@ -1,0 +1,80 @@
+name: Moon verified duplicate cleanup
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-verified-duplicate-cleanup.yml'
+permissions: {}
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  cleanup:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Remove verified duplicate release archives and measure disk
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          shopt -s nullglob
+          before=$(df -B1 --output=avail /opt/moon | tail -n 1)
+          df -h /opt/moon
+          count=0
+          bytes=0
+          
+          clean_bundle() {
+            local sha=$1 zip_digest=$2 dir bundle archive expected work file actual size
+            dir="/opt/moon/.sms-transfer-gh-$sha"
+            bundle="$dir/artifact.zip"
+            archive="moon-sms-release-$sha.tar.gz"
+            [[ -d "$dir" && ! -L "$dir" && -f "$bundle" && ! -L "$bundle" ]] || return 0
+            local candidates=("$dir"/install.*/"$archive" "$dir"/verify.*/"$archive")
+            (( ${#candidates[@]} > 0 )) || return 0
+            if ! printf '%s  %s\n' "$zip_digest" "$bundle" | sha256sum --check --status; then
+              printf 'Skipped release %s because the source ZIP failed verification\n' "$sha"
+              return 0
+            fi
+            expected=$(unzip -p "$bundle" "$archive" | sha256sum)
+            expected=${expected%% *}
+            for file in "${candidates[@]}"; do
+              work=${file%/*}
+              [[ -d "$work" && ! -L "$work" && -f "$file" && ! -L "$file" ]] || continue
+              actual=$(sha256sum -- "$file")
+              [[ "${actual%% *}" == "$expected" ]] || continue
+              size=$(stat -c %s -- "$file")
+              rm -- "$file"
+              count=$((count + 1))
+              bytes=$((bytes + size))
+              printf 'Removed verified duplicate: %s (%s bytes)\n' "$file" "$size"
+            done
+          }
+          
+          clean_bundle 5df87f73cf5928ea9b843f7abc654c2da1c30af9 4f972c940d49a2963cb1549f6d25165bed5e8e07155093121bee1530cdd0d7f6
+          clean_bundle db1eaf22d70f1048a5f1605476a47684055624d5 0091c660d202544f01d5dcc828cdf40f8495fd9c1c3ef98b86ea44b02b0ac5fd
+          after=$(df -B1 --output=avail /opt/moon | tail -n 1)
+          printf 'Removed files: %s\nRemoved bytes: %s\nFree bytes before: %s\nFree bytes after: %s\n' "$count" "$bytes" "$before" "$after"
+          df -h /opt/moon
+          du -xh -d1 /opt/moon | sort -hr | sed -n '1,12p'
+          docker system df
+          REMOTE
