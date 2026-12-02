@@ -101,7 +101,6 @@ function PlanReview({plan}:{plan:SubmittedPlan}){
 function DecisionForm({ id, review }: { id: string; review: Review }) {
   const navigate = useNavigate();
   const [decision, setDecision] = useState("");
-  const [confirmed,setConfirmed]=useState(false);
   const [uncertain,setUncertain]=useState(false);
   const [organization, setOrganization] = useState("");
   const [reason, setReason] = useState("");
@@ -112,7 +111,7 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
 
   return <form className="aineh-review-decision" onSubmit={async event => {
     event.preventDefault();
-    if (busy||uncertain||!confirmed||!(decision==="APPROVE"&&review.actions?.canApprove&&review.candidates.some(x=>x.organizationId===organization)||decision==="REJECT"&&review.actions?.canReject&&reason.trim())) return;
+    if (busy||uncertain||!(decision==="APPROVE"&&review.actions?.canApprove&&review.candidates.some(x=>x.organizationId===organization)||decision==="REJECT"&&review.actions?.canReject&&reason.trim())) return;
     setBusy(true);
     setMessage("");
     try {
@@ -154,21 +153,30 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
       setBusy(false);
     }
   }}>
-    <h2>ثبت تصمیم آینه</h2>
-    <p className="aineh-muted">پس از تأیید، نسخهٔ بررسی‌شده برای انتشار در سایت ماه در صف قرار می‌گیرد.</p>
-    <div role="group" aria-label="تصمیم آینه">
-      {review.actions.canApprove && <button className="aineh-review-primary" type="button" disabled={busy||uncertain} aria-pressed={decision==="APPROVE"} onClick={()=>{setDecision("APPROVE");setConfirmed(false);}}>تأیید پروژه</button>}
-      {review.actions.canReject && <button className="aineh-action" type="button" disabled={busy||uncertain} aria-pressed={decision==="REJECT"} onClick={()=>{setDecision("REJECT");setConfirmed(false);}}>رد پروژه</button>}
-    </div>
-    {!review.candidates.length && <p>برای تأیید پروژه، مدیر ماه باید ابتدا یک سازمان دریافت‌کنندهٔ فعال تعریف کند.</p>}
-    {decision === "APPROVE" ? <label>سازمان دریافت‌کننده
-      <select required value={organization} disabled={busy||uncertain} onChange={event => {setOrganization(event.target.value);setConfirmed(false);}}>
-        <option value="">انتخاب سازمان</option>
-        {review.candidates.map(candidate => <option key={candidate.organizationId} value={candidate.organizationId}>{candidate.name}</option>)}
-      </select>
-    </label> : decision==="REJECT"?<label>دلیل رد<textarea required maxLength={4000} disabled={busy||uncertain} value={reason} onChange={event => {setReason(event.target.value);setConfirmed(false);}} /></label>:null}
-    <label className="aineh-review-confirm"><input type="checkbox" required disabled={busy||uncertain} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/> نسخه قفل‌شده و اطلاعات تصمیم را بررسی و تأیید می‌کنم.</label>
-    <button className="aineh-review-primary" type="submit" disabled={busy||uncertain||!confirmed||!decision||(decision==="APPROVE"?!organization:!reason.trim())}>{busy ? "در حال بررسی…" : "ثبت تصمیم"}</button>
+    <h2>تصمیم آینه</h2>
+    {!review.candidates.length && <p className="aineh-review-decision-note">تأیید پس از فعال‌سازی سازمان دریافت‌کننده توسط مدیر ماه ممکن است.</p>}
+    {decision === "" ? <div className="aineh-review-decision-actions">
+      {review.actions.canApprove && <button className="aineh-action primary" type="button" disabled={busy||uncertain} onClick={()=>setDecision("APPROVE")}>تأیید پروژه</button>}
+      {review.actions.canReject && <button className="aineh-action" type="button" disabled={busy||uncertain} onClick={()=>setDecision("REJECT")}>رد پروژه</button>}
+    </div> : <div className="aineh-review-decision-fields" key={decision}>
+      {decision === "APPROVE" ? <>
+        <label>سازمان دریافت‌کننده
+          <select required value={organization} disabled={busy||uncertain} onChange={event => setOrganization(event.target.value)}>
+            <option value="">انتخاب سازمان</option>
+            {review.candidates.map(candidate => <option key={candidate.organizationId} value={candidate.organizationId}>{candidate.name}</option>)}
+          </select>
+        </label>
+        <p className="aineh-review-decision-note">با ثبت تأیید، پروژه برای انتشار در سایت ماه در صف قرار می‌گیرد.</p>
+      </> : <label>دلیل رد پروژه
+        <textarea required rows={3} maxLength={4000} disabled={busy||uncertain} value={reason} onChange={event => setReason(event.target.value)} />
+      </label>}
+      <div className="aineh-review-decision-actions">
+        <button className="aineh-action primary" type="submit" disabled={busy||uncertain||(decision==="APPROVE"?!organization:!reason.trim())}>
+          {busy ? "در حال ثبت…" : decision === "APPROVE" ? "ثبت تأیید و ارسال برای انتشار" : "ثبت رد پروژه"}
+        </button>
+        <button className="aineh-action" type="button" disabled={busy||uncertain} onClick={()=>{setDecision("");setMessage("");}}>بازگشت</button>
+      </div>
+    </div>}
     {uncertain&&<Link to={listPath+"?view=followup"}>بررسی وضعیت ثبت‌شده در فهرست پیگیری</Link>}
     {message && <p role="alert">{message}</p>}
   </form>;
@@ -201,7 +209,7 @@ function Detail({id}:{id:string}){
   },[id,revision]);
   return <section className="aineh-review-card aineh-review-dossier">
     {error instanceof ReadError&&error.status===403?<AccessIssue retry={retry}/>:error?<AinehNotice message="پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود." retry={retry}/>:!row||!review?<p role="status">در حال دریافت پرونده…</p>:<>
-      <div className="aineh-review-hero"><span><AinehIcon name="kpi-projects"/></span><div><p className="aineh-muted">{row.startupName}</p><h2>{row.title}</h2><p>نسخه قفل‌شده {fa.format(row.versionNumber)}</p></div><span className="aineh-status">در انتظار بررسی</span></div><div className="aineh-review-facts"><div><small>هدف مالی ثبت‌شده</small><strong>{amount(row)}</strong></div></div><section className="aineh-plan-section"><h3>شرح طرح</h3><p className="whitespace-pre-wrap break-words">{row.description}</p></section>
+      <div className="aineh-review-hero"><span><AinehIcon name="kpi-projects"/></span><div><p className="aineh-muted">{row.startupName}</p><h2>{row.title}</h2></div><span className="aineh-status">در انتظار بررسی</span></div><div className="aineh-review-facts"><div><small>هدف مالی ثبت‌شده</small><strong>{amount(row)}</strong></div></div><section className="aineh-plan-section"><h3>شرح طرح</h3><p className="whitespace-pre-wrap break-words">{row.description}</p></section>
       {review.currentVersion?.coverImageDigest&&<section className="aineh-plan-section"><h3>تصویر اصلی نسخه ارسالی</h3><VerifiedProjectCover projectId={id} versionId={review.currentVersion.versionId} digest={review.currentVersion.coverImageDigest} panel="aineh"/></section>}
       {review.currentVersion?.privateDocumentDigest && <section className="aineh-plan-section">
         <h3>مستندات خصوصی نسخه ارسالی</h3>
