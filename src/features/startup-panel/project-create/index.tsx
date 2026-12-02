@@ -88,6 +88,7 @@ export default function StartupProjectCreate(){
   }
  }, [error, invalidField, step]);
  const [documentFile, setDocumentFile] = useState<File | null>();
+ const coverInput = useRef<HTMLInputElement>(null);
  const [cover,setCover]=useState<File|null|undefined>(undefined),[coverPreview,setCoverPreview]=useState<string>();
  useEffect(()=>{if(!cover){setCoverPreview(undefined);return;}const url=URL.createObjectURL(cover);setCoverPreview(url);return()=>URL.revokeObjectURL(url);},[cover]);
  const [retry,setRetry]=useState(0);const inFlight=useRef(false),editorTop=useRef<HTMLDivElement>(null);
@@ -200,6 +201,7 @@ export default function StartupProjectCreate(){
    }
   }catch(e){
    if(e instanceof ApiError&&e.code==="project_plan_incomplete")setError("پیش‌نویس ذخیره شد؛ "+e.message);
+   else if(e instanceof ApiError&&e.code==="invalid_project_cover"){setStep(1);setError("تصویر قابل ذخیره نیست. فرمت، حجم، ابعاد و ثابت بودن فایل را بررسی کنید.");}
    else if(e instanceof ApiError&&e.code==="invalid_project_private_document")setError("فایل مستندات باید PDF معتبر و حداکثر ۲ مگابایت باشد.");
    else if(e instanceof Error&&e.message==="version_changed"){setUncertain(true);setError("نسخه سرور تغییر کرده است. قبل از ادامه، پیش‌نویس را دوباره از فهرست پروژه‌ها باز کنید.");}
    else{if(writeStarted)setUncertain(true);setError(writeStarted?"نتیجه عملیات تأیید نشد. برای جلوگیری از ثبت تکراری، ابتدا وضعیت پروژه را در فهرست بررسی کنید.":"دسترسی یا دریافت نسخه جاری تأیید نشد.");}
@@ -214,12 +216,46 @@ export default function StartupProjectCreate(){
  <section className="aineh-review-card"><fieldset disabled={busy||uncertain} className="startup-editor-fields"><legend>{titles[step-1]}</legend>
  {step===1&&<><p className="aineh-muted">عنوان، حوزه اثر، منطقه و جامعه هدف در صفحه عمومی پروژه نمایش داده می‌شوند. شرح مسئله و راهکار نیز متن معرفی پروژه را تشکیل می‌دهند.</p><div className="startup-editor-grid">{basicFields.slice(0,4).map(f=>field(1,f))}</div>{field(1,"مسئله مشخص",0,true)}<section className="startup-editor-row startup-cover-editor">
  <h3>تصویر اصلی پروژه</h3>
- <p className="aineh-muted">JPG، PNG یا WebP ثابت؛ حداکثر ۵ مگابایت. تصویر فقط پس از تأیید و انتشار نسخه مصوب در سایت عمومی نمایش داده می‌شود.</p>
- <label className="startup-editor-field">انتخاب تصویر<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||uncertain} onChange={event=>{const file=event.currentTarget.files?.[0];if(!file)return;if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size<=0||file.size>5*1024*1024){setError("نوع یا حجم تصویر معتبر نیست؛ JPG، PNG یا WebP تا ۵ مگابایت مجاز است.");event.currentTarget.value="";return;}setCover(file);setError("");setNotice("");}}/></label>
- {cover?<><img className="startup-cover-preview" src={coverPreview} alt="پیش‌نمایش تصویر انتخاب‌شده"/><p className="aineh-muted">تصویر هنوز ذخیره نشده است.</p></>:cover===null?<p className="aineh-muted">تصویر پس از ذخیره نسخه جدید حذف خواهد شد.</p>:scope.coverImageDigest?<VerifiedProjectCover projectId={scope.projectId} versionId={scope.versionId} digest={scope.coverImageDigest} panel="startup"/>:<p className="aineh-muted">هنوز تصویری برای این پروژه ثبت نشده است.</p>}
- {cover!==undefined&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(undefined)}>لغو تغییر تصویر</button>}
- {cover===undefined&&scope.coverImageDigest&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(null)}>حذف تصویر ذخیره‌شده</button>}
- {cover===null&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(undefined)}>لغو حذف تصویر</button>}
+ <ul className="aineh-muted">
+   <li>تصویر افقی با نسبت پیشنهادی ۱۶ به ۹، مثلاً ۱۲۸۰ × ۷۲۰ پیکسل.</li>
+   <li>فرمت JPG، PNG یا WebP ثابت، حداکثر ۵ مگابایت.</li>
+   <li>حداکثر ۸٬۱۹۲ پیکسل در هر ضلع و ۲۴ میلیون پیکسل در مجموع.</li>
+   <li>عکس روشن و واضح از فعالیت، محصول یا محل اجرای پروژه انتخاب کنید. از اسکرین‌شات، پوستر متن‌دار و تصویر حاوی اطلاعات شخصی استفاده نکنید.</li>
+ </ul>
+ <p className="aineh-muted">تصویر پس از انتشار نسخه مصوب در سایت عمومی نمایش داده می‌شود.</p>
+ <input ref={coverInput} type="file" accept="image/jpeg,image/png,image/webp" hidden
+   disabled={busy || uncertain} onChange={event => {
+     const file = event.currentTarget.files?.[0];
+     event.currentTarget.value = "";
+     if (!file) return;
+     if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
+       setInvalidField(undefined);
+       setError("نوع یا حجم تصویر معتبر نیست. JPG، PNG یا WebP تا ۵ مگابایت انتخاب کنید.");
+       return;
+     }
+     setCover(file);
+     setError("");
+     setNotice("");
+   }} />
+ {cover ? <>
+   {coverPreview && <img className="startup-cover-preview" src={coverPreview} alt="پیش‌نمایش تصویر انتخاب‌شده" />}
+   <p className="aineh-muted">تصویر هنوز ذخیره نشده است.</p>
+ </> : cover === null ? <p className="aineh-muted">تصویر پس از ذخیره پیش‌نویس از نسخه جدید حذف می‌شود.</p>
+   : scope.coverImageDigest ? <VerifiedProjectCover projectId={scope.projectId} versionId={scope.versionId} digest={scope.coverImageDigest} panel="startup" />
+   : <p className="aineh-muted">هنوز تصویری انتخاب نشده است.</p>}
+ <div className="startup-editor-actions">
+   <button type="button" className="aineh-action" disabled={busy || uncertain} onClick={() => coverInput.current?.click()}>
+     {cover || (cover !== null && scope.coverImageDigest) ? "تغییر تصویر" : "انتخاب تصویر"}
+   </button>
+   {(cover || (cover !== null && scope.coverImageDigest)) && <button type="button" className="aineh-action" disabled={busy || uncertain}
+     onClick={() => { setCover(scope.coverImageDigest ? null : undefined); setError(""); setNotice(""); }}>
+     حذف تصویر
+   </button>}
+   {cover !== undefined && scope.coverImageDigest && <button type="button" className="aineh-action" disabled={busy || uncertain}
+     onClick={() => { setCover(undefined); setError(""); setNotice(""); }}>
+     {cover === null ? "لغو حذف تصویر" : "لغو تغییر تصویر"}
+   </button>}
+ </div>
  </section></>}
  {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>مراحل اجرا</h3>
   <div className="startup-editor-row">
