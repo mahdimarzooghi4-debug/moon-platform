@@ -46,10 +46,11 @@ jobs:
           test -f artifact.zip && test ! -L artifact.zip
           printf '%s  artifact.zip\n' "$2" | sha256sum -c -
           docker compose version
+          sha256sum /opt/moon/.startup-web-release-20e17a16ec4fa941e79c7d87539038bf714ff4ae/web.tar.gz.partial
           for service in api web; do
             mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$service")
             test "${#ids[@]}" -eq 1
-            docker inspect --format '{{.Config.Image}} {{.State.Status}} {{index .Config.Labels "com.docker.compose.project.working_dir"}} {{index .Config.Labels "com.docker.compose.project.config_files"}}' "${ids[0]}"
+            docker inspect --format '{{.Config.Image}} {{.State.Status}} {{index .Config.Labels "com.docker.compose.project.working_dir"}} {{index .Config.Labels "com.docker.compose.project.config_files"}} | ENV_FILE={{index .Config.Labels "com.docker.compose.project.environment_file"}}' "${ids[0]}"
           done
           df -h --output=avail,target .
           echo SERVER_PREFLIGHT_COMPLETE
