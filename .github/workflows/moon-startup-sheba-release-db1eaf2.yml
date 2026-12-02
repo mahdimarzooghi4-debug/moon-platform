@@ -319,3 +319,5 @@ jobs:
           esac
           echo "Verified artifact path: $remote/artifact.zip"
           echo "No images loaded; no runtime changes performed."
+
+# Transfer candidate db1eaf2 after the exact-source checks pass.
