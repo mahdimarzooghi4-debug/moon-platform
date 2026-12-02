@@ -43,6 +43,34 @@ public static class StartupRegistrationEndpoints
 {
     public static void MapStartupRegistrationEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/v1/startup-panel/profile", async Task<IResult> (
+            ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var subject = caller.FindFirstValue("sub");
+            if (string.IsNullOrWhiteSpace(subject) || !caller.HasClaim("roles", SystemRoles.Startup))
+                return Results.Forbid();
+
+            var rows = await (from application in db.Set<StartupApplication>().AsNoTracking()
+                join organization in db.Organizations on application.ActivatedOrganizationId equals (Guid?)organization.Id
+                join membership in db.Memberships on organization.Id equals membership.OrganizationId
+                join user in db.Users on membership.UserId equals user.Id
+                where application.Status == "approved" && application.ActivationSubject == subject
+                    && organization.Type == "startup" && organization.Status == "active"
+                    && membership.IsActive && membership.RoleId == SystemRoles.StartupId
+                    && user.IsActive && user.ExternalSubject == subject
+                select new
+                {
+                    application.Name, application.ContactName, application.Email, application.Description,
+                    application.Product, application.Team, application.Audience,
+                    HasPitchDeck = application.PitchDeck != null,
+                    HasLegalDocument = application.LegalDocument != null,
+                    HasIdentityDocument = application.IdentityDocument != null
+                }).Take(2).ToListAsync(ct);
+            if (rows.Count > 1) return Results.Conflict();
+            return rows.Count == 1 ? Results.Ok(rows[0]) : Results.NoContent();
+        }).RequireAuthorization();
+
         var registration = endpoints.MapGroup("/api/v1/public/startup-applications").AllowAnonymous();
 
         registration.MapGet("/mobile-verification", (StartupMobileVerification verification) =>
