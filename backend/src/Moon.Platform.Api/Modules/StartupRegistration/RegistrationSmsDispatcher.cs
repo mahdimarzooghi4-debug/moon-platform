@@ -1,7 +1,4 @@
-using System.Globalization;
-using System.Text.Json;
 using Microsoft.EntityFrameworkCore;
-using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Common.Messaging;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Integrations.Sms;
@@ -35,13 +32,12 @@ public sealed class RegistrationSmsDispatcher(
 
     public async Task<bool> DispatchOneAsync(CancellationToken ct)
     {
-        if (!string.Equals(configuration["ExternalServices:Sms:Provider"], "SmsIr", StringComparison.OrdinalIgnoreCase)
+        if (!configuration.GetValue<bool>("ExternalServices:Sms:RegistrationNotificationsEnabled")
+            || !string.Equals(configuration["ExternalServices:Sms:Provider"], "SmsIr", StringComparison.OrdinalIgnoreCase)
             || string.IsNullOrWhiteSpace(configuration["ExternalServices:Sms:ApiKey"]))
             return false;
 
-        var registrationEnabled = configuration.GetValue<bool>("ExternalServices:Sms:RegistrationNotificationsEnabled");
-        var projectTemplateReady = ValidTemplate(RegistrationSmsNotice.ProjectSubmitted);
-        var existingTemplatesReady = registrationEnabled && ValidTemplate(RegistrationSmsNotice.Submitted)
+        var existingTemplatesReady = ValidTemplate(RegistrationSmsNotice.Submitted)
             && ValidTemplate(RegistrationSmsNotice.Approved);
         await using var scope = scopes.CreateAsyncScope();
         var db = scope.ServiceProvider.GetRequiredService<MoonDbContext>();
@@ -55,8 +51,7 @@ public sealed class RegistrationSmsDispatcher(
         {
             message = (await db.OutboxMessages.FromSqlInterpolated($"""
                 SELECT * FROM moon.outbox_messages
-                WHERE (({registrationEnabled} AND "EventType" = {RegistrationSmsNotice.Rejected})
-                    OR ({projectTemplateReady} AND "EventType" = {RegistrationSmsNotice.ProjectSubmitted})
+                WHERE ("EventType" = {RegistrationSmsNotice.Rejected}
                     OR ({existingTemplatesReady} AND "EventType" IN ({RegistrationSmsNotice.Submitted}, {RegistrationSmsNotice.Approved})))
                   AND "PublishedAtUtc" IS NULL AND "DeadLetteredAtUtc" IS NULL
                   AND "NextAttemptAtUtc" <= {now}
@@ -72,38 +67,6 @@ public sealed class RegistrationSmsDispatcher(
                 await tx.CommitAsync(ct);
                 logger.LogWarning("Registration SMS {MessageId} requires operator reconciliation.", message.Id);
                 return true;
-            }
-            if (message.EventType == RegistrationSmsNotice.ProjectSubmitted
-                && message.AggregateType == "project_version" && Guid.TryParse(message.AggregateId, out var versionId))
-            {
-                string? subject;
-                try { subject = JsonSerializer.Deserialize<string>(message.PayloadJson); }
-                catch (JsonException) { subject = null; }
-                if (!string.IsNullOrWhiteSpace(subject))
-                {
-                    var recipients = await (from version in db.ProjectVersions.AsNoTracking()
-                        join project in db.Projects on version.ProjectId equals project.Id
-                        join organization in db.Organizations on project.OrganizationId equals organization.Id
-                        join application in db.StartupApplications on (Guid?)organization.Id equals application.ActivatedOrganizationId
-                        join membership in db.Memberships on organization.Id equals membership.OrganizationId
-                        join user in db.Users on membership.UserId equals user.Id
-                        where version.Id == versionId && version.IsLocked && project.SubmittedAtUtc != null
-                            && organization.Type == "startup" && organization.Status == "active"
-                            && application.Status == "approved" && application.ActivationSubject == subject
-                            && membership.IsActive && membership.RoleId == SystemRoles.StartupId
-                            && user.IsActive && user.ExternalSubject == subject
-                        select new { application.Mobile, version.Title }).Distinct().Take(2).ToListAsync(ct);
-                    if (recipients.Count == 1 && StartupMobileVerification.IsMobile(recipients[0].Mobile))
-                    {
-                        mobile = recipients[0].Mobile;
-                        var title = string.Join(" ", recipients[0].Title.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-                        var text = new StringInfo(title);
-                        code = text.SubstringByTextElements(0, Math.Min(25, text.LengthInTextElements));
-                        if (code.Length == 0) code = "پروژه شما";
-                        template = configuration[RegistrationSmsNotice.TemplateKey(message.EventType)!];
-                        parameter = "PROJECT";
-                    }
-                }
             }
             if (message.AggregateType == "startup_application" && Guid.TryParse(message.AggregateId, out var applicationId))
             {
@@ -135,7 +98,7 @@ public sealed class RegistrationSmsDispatcher(
                     template = configuration[RegistrationSmsNotice.TemplateKey(message.EventType)!];
                 }
             }
-            if ((message.EventType is RegistrationSmsNotice.Submitted or RegistrationSmsNotice.Approved) && message.AggregateType == "company_application" && Guid.TryParse(message.AggregateId, out var companyId))
+            if (message.EventType != RegistrationSmsNotice.Rejected && message.AggregateType == "company_application" && Guid.TryParse(message.AggregateId, out var companyId))
             {
                 var company = await db.CompanyApplications.AsNoTracking()
                     .Where(x => x.Id == companyId)

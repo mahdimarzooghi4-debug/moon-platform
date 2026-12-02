@@ -56,7 +56,6 @@ services:
       ExternalServices__Sms__RegistrationNotificationsEnabled: ${MOON_SMS_REGISTRATION_NOTIFICATIONS_ENABLED:-false}
       ExternalServices__Sms__RegistrationSubmittedTemplateId: ${MOON_SMS_REGISTRATION_SUBMITTED_TEMPLATE_ID:-411055}
       ExternalServices__Sms__RegistrationApprovedTemplateId: ${MOON_SMS_REGISTRATION_APPROVED_TEMPLATE_ID:-833279}
-      ExternalServices__Sms__ProjectSubmittedTemplateId: ${MOON_SMS_PROJECT_SUBMITTED_TEMPLATE_ID:-}
       Reports__ProductionStorageEnabled: ${MOON_REPORT_STORAGE_ENABLED:-false}
       Reports__MaxArtifactBytes: ${MOON_REPORT_MAX_ARTIFACT_BYTES:-1048576}
       Reports__AutomaticPublicationEnabled: ${MOON_REPORT_PUBLICATION_ENABLED:-false}

@@ -4,7 +4,6 @@ using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Evaluations;
 using Moon.Platform.Api.Modules.Identity;
-using Moon.Platform.Api.Modules.StartupRegistration;
 
 namespace Moon.Platform.Api.Modules.Projects;
 
@@ -391,8 +390,6 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
 
         project.Status = ProjectStatuses.Submitted;
         project.SubmittedAtUtc = DateTimeOffset.UtcNow;
-        if (requireCompletePlan)
-            dbContext.OutboxMessages.Add(RegistrationSmsNotice.CreateProjectSubmission(currentVersion.Id, actorSubject, correlationId));
         await dbContext.SaveChangesAsync(cancellationToken);
 
         await auditWriter.AppendAsync(new AuditWriteRequest(

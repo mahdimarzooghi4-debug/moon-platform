@@ -265,8 +265,7 @@ builder.Services.AddAuthorization(options =>
 });
 
 builder.Services.AddHttpClient<SmsIrProvider>(client => client.Timeout = TimeSpan.FromSeconds(10));
-if (builder.Configuration.GetValue<bool>("ExternalServices:Sms:RegistrationNotificationsEnabled")
-    || builder.Configuration.int.TryParse(builder.Configuration["ExternalServices:Sms:ProjectSubmittedTemplateId"], out var projectSmsTemplateId) && projectSmsTemplateId > 0)
+if (builder.Configuration.GetValue<bool>("ExternalServices:Sms:RegistrationNotificationsEnabled"))
     builder.Services.AddHostedService<RegistrationSmsDispatcher>();
 builder.Services.AddScoped<ISmsProvider>(services =>
     string.Equals(builder.Configuration["ExternalServices:Sms:Provider"], "SmsIr", StringComparison.OrdinalIgnoreCase)

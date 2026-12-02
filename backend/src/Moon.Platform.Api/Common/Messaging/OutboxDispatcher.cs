@@ -57,7 +57,7 @@ public sealed class OutboxDispatcher(
             claimed = await db.Set<OutboxMessage>()
                 .FromSqlInterpolated($"""
                     SELECT * FROM moon.outbox_messages
-                    WHERE "EventType" NOT IN ('StartupRegistrationSmsSubmitted', 'StartupRegistrationSmsApproved', 'StartupRegistrationSmsRejected', 'StartupProjectSubmittedSmsRequested', 'PaymentConfirmationSmsRequested', 'ApprovedReportSmsRequested', 'StoppedProjectChoiceSmsRequested')
+                    WHERE "EventType" NOT IN ('StartupRegistrationSmsSubmitted', 'StartupRegistrationSmsApproved', 'StartupRegistrationSmsRejected', 'PaymentConfirmationSmsRequested', 'ApprovedReportSmsRequested', 'StoppedProjectChoiceSmsRequested')
                       AND "PublishedAtUtc" IS NULL
                       AND "DeadLetteredAtUtc" IS NULL
                       AND "NextAttemptAtUtc" <= {now}
