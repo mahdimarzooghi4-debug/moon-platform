@@ -1,0 +1,281 @@
+name: Moon startup install 921586f
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-install-921586f.yml'
+permissions:
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE_SHA: 921586f77f539d105153eae885f530476f053d40
+      VERIFIED_ZIP_DIGEST: 4a5fe2576b3d8be0858edac28d42c4a61cbef0b1a1e098529378b78008dccfa7
+    steps:
+      - name: Download the exact CI artifact and verify its ZIP digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/moon-ssh-transfer"
+          mkdir -m 700 "$dir"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15656572801/zip" > "$dir/artifact.zip"
+          printf '%s  %s\n' "$VERIFIED_ZIP_DIGEST" "$dir/artifact.zip" | sha256sum -c -
+      - name: Transfer verified ZIP only with strict SSH and resumable rsync
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/moon-ssh-transfer"
+          SOURCE_DIGEST=$(sha256sum "$out/artifact.zip" | cut -d ' ' -f1)
+          SOURCE_SIZE=$(stat -c %s "$out/artifact.zip")
+          [[ "$SOURCE_DIGEST" =~ ^[0-9a-f]{64}$ && "$SOURCE_SIZE" =~ ^[0-9]+$ ]]
+          echo "Verified source ZIP SHA-256: $SOURCE_DIGEST"
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/moon/.sms-transfer-gh-$RELEASE_SHA"
+          # Dedicated staging path, independent of the operator's existing download.
+          # A completed file is never overwritten.
+          state=$(ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$SOURCE_DIGEST' '$SOURCE_SIZE'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir="$1"
+          digest="$2"
+          source_size="$3"
+          command -v rsync >/dev/null
+          if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then mkdir -m 700 -- "$dir"; fi
+          test -d "$dir" && test ! -L "$dir" && test -O "$dir"
+          test "$(stat -c %a "$dir")" = 700
+          cd "$dir"
+          for f in artifact.zip artifact.zip.partial; do
+            if [ -e "$f" ] || [ -L "$f" ]; then
+              test -f "$f" && test ! -L "$f" && test -O "$f"
+              test "$(stat -c %a "$f")" = 600
+              test "$(stat -c %h "$f")" = 1
+            fi
+          done
+          if [ -f artifact.zip ]; then
+            echo "$digest  artifact.zip" | sha256sum -c - >/dev/null
+            echo COMPLETE
+          else
+            if [ -f artifact.zip.partial ]; then
+              test "$(stat -c %s artifact.zip.partial)" -le "$source_size"
+            fi
+            echo PARTIAL
+          fi
+          REMOTE
+          )
+          case "$state" in
+            COMPLETE) echo "Previously transferred artifact verified; no transfer necessary." ;;
+            PARTIAL)
+              # --append-verify preserves the partial file across disconnects and checks
+              # its prefix. The independent pinned full digest is still mandatory.
+              for attempt in 1 2 3; do
+                if rsync --partial --append-verify --chmod=F600 --info=progress2 --outbuf=L --timeout=180 \
+                    -e "ssh -i $keydir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keydir/known_hosts -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4" \
+                    "$RUNNER_TEMP/moon-ssh-transfer/artifact.zip" "$target:$remote/artifact.zip.partial"; then
+                  break
+                else
+                  status=$?
+                  if [ "$attempt" -eq 3 ]; then exit "$status"; fi
+                  case "$status" in 10|12|30|35|255) sleep "$((attempt * 15))" ;; *) exit "$status" ;; esac
+                fi
+              done
+              ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$SOURCE_DIGEST' '$SOURCE_SIZE'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir="$1"
+          digest="$2"
+          source_size="$3"
+          test -d "$dir" && test ! -L "$dir" && test -O "$dir"
+          test "$(stat -c %a "$dir")" = 700
+          cd "$dir"
+          test -f artifact.zip.partial && test ! -L artifact.zip.partial && test -O artifact.zip.partial
+          test "$(stat -c %a artifact.zip.partial)" = 600
+          test "$(stat -c %h artifact.zip.partial)" = 1
+          test "$(stat -c %s artifact.zip.partial)" = "$source_size"
+          echo "$digest  artifact.zip.partial" | sha256sum -c -
+          test ! -e artifact.zip && test ! -L artifact.zip
+          # Atomic no-overwrite publication of the verified ZIP.
+          ln -- artifact.zip.partial artifact.zip
+          rm -- artifact.zip.partial
+          echo "REMOTE_ARTIFACT_VERIFIED"
+          REMOTE
+              ;;
+            *) echo "Unexpected remote state; no transfer performed" >&2; exit 1 ;;
+          esac
+          echo "Verified artifact path: $remote/artifact.zip"
+
+      - name: Back up production and replace the verified API and Web
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$RELEASE_SHA' '$VERIFIED_ZIP_DIGEST'" <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          sha="$1"
+          digest="$2"
+          old_api="moon-platform/api:ed0c144babfcc42049f936e73fa204951bd46d3b"
+          old_web="moon-platform/web:ed0c144babfcc42049f936e73fa204951bd46d3b"
+          new_api="moon-platform/api:$sha"
+          new_web="moon-platform/web:$sha"
+          directory="/opt/moon/.sms-transfer-gh-$sha"
+          bundle="$directory/artifact.zip"
+          
+          one() {
+            local -a ids
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
+            test "${#ids[@]}" -eq 1
+            printf '%s\n' "${ids[0]}"
+          }
+          label() { docker inspect -f "{{index .Config.Labels \"$2\"}}" "$1"; }
+          probe() {
+            for route in / /panel/startup /panel/startup/financing-fee /panel/creative-house/project-evaluations /health/live /health/ready; do
+              curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$route" -o /dev/null
+              printf 'HTTP OK %s\n' "$route"
+            done
+          }
+          
+          test -f "$bundle" && test ! -L "$bundle"
+          printf '%s  %s\n' "$digest" "$bundle" | sha256sum -c -
+          api=$(one api)
+          web=$(one web)
+          db=$(one moon-db)
+          api_tag=$(docker inspect -f '{{.Config.Image}}' "$api")
+          web_tag=$(docker inspect -f '{{.Config.Image}}' "$web")
+          if [ "$api_tag" = "$new_api" ] && [ "$web_tag" = "$new_web" ]; then
+            probe
+            echo MOON_STARTUP_ALREADY_INSTALLED
+            exit 0
+          fi
+          test "$api_tag" = "$old_api" && test "$web_tag" = "$old_web"
+          prior_api_id=$(docker inspect -f '{{.Image}}' "$api")
+          prior_web_id=$(docker inspect -f '{{.Image}}' "$web")
+          docker image inspect "$old_api" "$old_web" >/dev/null
+          project=$(label "$web" com.docker.compose.project)
+          workdir=$(label "$web" com.docker.compose.project.working_dir)
+          configs=$(label "$web" com.docker.compose.project.config_files)
+          envs=$(label "$web" com.docker.compose.project.environment_file)
+          test -n "$project" && test -d "$workdir"
+          test -n "$configs" && test "$configs" != '<no value>'
+          test -n "$envs" && test "$envs" != '<no value>'
+          base=(docker compose --project-name "$project" --project-directory "$workdir")
+          IFS=, read -r -a env_files <<< "$envs"
+          for f in "${env_files[@]}"; do test -f "$f"; base+=(--env-file "$f"); done
+          IFS=, read -r -a config_files <<< "$configs"
+          for f in "${config_files[@]}"; do test -f "$f"; base+=(-f "$f"); done
+          for service in api web moon-db; do
+            from_compose=$("${base[@]}" ps -q "$service")
+            test -n "$from_compose"
+            test "$(docker inspect -f '{{.Id}}' "$from_compose")" = "$(docker inspect -f '{{.Id}}' "$(one "$service")")"
+          done
+          "${base[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2]' "$old_api" "$old_web"
+          echo ACTIVE_COMPOSE_VERIFIED
+          
+          release=$(mktemp -d "$directory/release.XXXXXX")
+          df -h --output=avail,target "$directory"
+          docker exec "$db" df -h /var/lib/postgresql
+          archive="moon-sms-release-$sha.tar.gz"
+          unzip -p "$bundle" manifest.json > "$release/manifest.json"
+
+          # Verify the loaded image configuration against the release manifest.
+          if ! docker image inspect "$new_api" "$new_web" >/dev/null 2>&1; then
+            unzip -p "$bundle" "$archive" | docker load
+          fi
+          docker image save "$new_api" "$new_web" | python3 -c '
+          import hashlib, json, pathlib, sys, tarfile
+          sha, directory = sys.argv[1:]
+          manifest = json.loads((pathlib.Path(directory) / "manifest.json").read_text())
+          assert manifest["releaseSha"] == sha
+          entries = None
+          digests = {}
+          with tarfile.open(fileobj=sys.stdin.buffer, mode="r|*") as archive:
+              for member in archive:
+                  if not member.isfile() or not (0 < member.size <= 2_000_000):
+                      continue
+                  if member.name == "manifest.json":
+                      entries = json.load(archive.extractfile(member))
+                  elif member.name.endswith(".json") or member.name.startswith("blobs/sha256/"):
+                      digests[member.name] = "sha256:" + hashlib.sha256(archive.extractfile(member).read()).hexdigest()
+          assert entries is not None
+          for service in ("api", "web"):
+              tag = f"moon-platform/{service}:{sha}"
+              matches = [row for row in entries if tag in (row.get("RepoTags") or [])]
+              assert len(matches) == 1, tag
+              assert manifest["images"][service] == {"tag": tag, "id": digests[matches[0]["Config"]]}, tag
+              print("IMAGE CONFIG VERIFIED", tag)
+          ' "$sha" "$release"
+
+          available=$(docker exec "$db" df -Pk /var/lib/postgresql | awk 'END {print $4}')
+          test "$available" -ge 524288
+          backup=$(mktemp -d "/opt/moon/backup-921586f.XXXXXX")
+          docker exec "$db" pg_dump -U moon -d moon -Fc > "$backup/moon.dump"
+          docker exec -i "$db" pg_restore -l < "$backup/moon.dump" >/dev/null
+          (cd "$backup" && sha256sum moon.dump > SHA256SUMS && sha256sum -c SHA256SUMS)
+          printf 'BACKUP VERIFIED: %s\n' "$backup"
+          printf '{"services":{"api":{"image":"%s","environment":{"Projects__AutomaticPublicationEnabled":"true"}},"web":{"image":"%s"},"migrate":{"image":"%s"}}}\n' \
+            "$new_api" "$new_web" "$new_api" > "$release/release-overlay.json"
+          next=("${base[@]}" -f "$release/release-overlay.json")
+          "${next[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2] and str(s["api"]["environment"]["Projects__AutomaticPublicationEnabled"]).lower()=="true"' "$new_api" "$new_web"
+          rollback() {
+            code=$?
+            trap - ERR
+            if "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web \
+              && test "$(docker inspect -f '{{.Image}}' "$(one api)")" = "$prior_api_id" \
+              && test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$prior_web_id" \
+              && probe; then
+              echo MOON_API_WEB_ROLLBACK_VERIFIED
+            else
+              echo MOON_API_WEB_ROLLBACK_REQUIRES_OPERATOR >&2
+            fi
+            exit "$code"
+          }
+          trap rollback ERR
+          "${next[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one api)")" = "$new_api"
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one web)")" = "$new_web"
+          probe
+          trap - ERR
+          printf 'RELEASE_OVERLAY: %s\n' "$release/release-overlay.json"
+          echo MOON_STARTUP_INSTALL_VERIFIED
+          REMOTE
