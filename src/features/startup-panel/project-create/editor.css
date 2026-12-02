@@ -65,3 +65,16 @@
   background: #1267a5;
   color: #fff;
 }
+
+.startup-editor img.startup-cover-preview,
+.startup-editor img.moon-verified-project-cover {
+  display: block;
+  width: min(100%, 320px);
+  height: auto;
+  max-height: 200px;
+  object-fit: contain;
+  object-position: center;
+  align-self: flex-start;
+  border-radius: 12px;
+  background: #f2f5f8;
+}
