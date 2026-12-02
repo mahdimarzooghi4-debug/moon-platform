@@ -37,6 +37,17 @@ public sealed class ProjectReviewBoundaryTests
             using var body=new StreamReader(http.Response.Body);
             Assert.Contains("project_review_contract_not_ready",await body.ReadToEndAsync());
         }
-        Assert.Equal(2,routes.Count(x=>x.RoutePattern.RawText?.StartsWith("/api/v1/public/projects",StringComparison.Ordinal)==true));
+        // The cover read is public only through its publication-gated handler.
+        // Keep the entire allowlist explicit; adding a new public write or
+        // unreviewed route must still fail this regression test.
+        var publicRoutes = routes.Where(x => x.RoutePattern.RawText?.StartsWith("/api/v1/public/projects", StringComparison.Ordinal) == true)
+            .OrderBy(x => x.RoutePattern.RawText, StringComparer.Ordinal).ToArray();
+        Assert.Equal(new[] { "/api/v1/public/projects", "/api/v1/public/projects/{projectId:guid}", "/api/v1/public/projects/{projectId:guid}/cover" },
+            publicRoutes.Select(x => x.RoutePattern.RawText));
+        Assert.All(publicRoutes, endpoint => Assert.Equal("GET", Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)));
+        var startupCover = Assert.Single(routes.Where(x => x.RoutePattern.RawText == "/api/v1/startup-panel/projects/{projectId:guid}/cover/{versionId:guid}"));
+        var reviewerCover = Assert.Single(routes.Where(x => x.RoutePattern.RawText == "/api/v1/creative-house/project-organization-review/{projectId:guid}/cover/{versionId:guid}"));
+        Assert.NotEmpty(startupCover.Metadata.GetOrderedMetadata<IAuthorizeData>());
+        Assert.NotEmpty(reviewerCover.Metadata.GetOrderedMetadata<IAuthorizeData>());
     }
 }
