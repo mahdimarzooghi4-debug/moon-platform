@@ -42,3 +42,11 @@
   border-color: #1267a5;
   color: #fff;
 }
+
+.startup-shared-workspace .aineh-review-main {
+  scrollbar-width: none;
+}
+
+.startup-shared-workspace .aineh-review-main::-webkit-scrollbar {
+  display: none;
+}
