@@ -42,7 +42,7 @@ public sealed class ProjectReviewBoundaryTests
         // unreviewed route must still fail this regression test.
         var publicRoutes = routes.Where(x => x.RoutePattern.RawText?.StartsWith("/api/v1/public/projects", StringComparison.Ordinal) == true)
             .OrderBy(x => x.RoutePattern.RawText, StringComparer.Ordinal).ToArray();
-        Assert.Equal(new[] { "/api/v1/public/projects", "/api/v1/public/projects/{projectId:guid}", "/api/v1/public/projects/{projectId:guid}/cover" },
+        Assert.Equal(new[] { "/api/v1/public/projects/", "/api/v1/public/projects/{projectId:guid}", "/api/v1/public/projects/{projectId:guid}/cover" },
             publicRoutes.Select(x => x.RoutePattern.RawText));
         Assert.All(publicRoutes, endpoint => Assert.Equal("GET", Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)));
         var startupCover = Assert.Single(routes, x => x.RoutePattern.RawText == "/api/v1/startup-panel/projects/{projectId:guid}/cover/{versionId:guid}");
