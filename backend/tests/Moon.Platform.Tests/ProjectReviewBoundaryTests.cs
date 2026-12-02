@@ -45,8 +45,8 @@ public sealed class ProjectReviewBoundaryTests
         Assert.Equal(new[] { "/api/v1/public/projects", "/api/v1/public/projects/{projectId:guid}", "/api/v1/public/projects/{projectId:guid}/cover" },
             publicRoutes.Select(x => x.RoutePattern.RawText));
         Assert.All(publicRoutes, endpoint => Assert.Equal("GET", Assert.Single(endpoint.Metadata.GetMetadata<IHttpMethodMetadata>()!.HttpMethods)));
-        var startupCover = Assert.Single(routes.Where(x => x.RoutePattern.RawText == "/api/v1/startup-panel/projects/{projectId:guid}/cover/{versionId:guid}"));
-        var reviewerCover = Assert.Single(routes.Where(x => x.RoutePattern.RawText == "/api/v1/creative-house/project-organization-review/{projectId:guid}/cover/{versionId:guid}"));
+        var startupCover = Assert.Single(routes, x => x.RoutePattern.RawText == "/api/v1/startup-panel/projects/{projectId:guid}/cover/{versionId:guid}");
+        var reviewerCover = Assert.Single(routes, x => x.RoutePattern.RawText == "/api/v1/creative-house/project-organization-review/{projectId:guid}/cover/{versionId:guid}");
         Assert.NotEmpty(startupCover.Metadata.GetOrderedMetadata<IAuthorizeData>());
         Assert.NotEmpty(reviewerCover.Metadata.GetOrderedMetadata<IAuthorizeData>());
     }
