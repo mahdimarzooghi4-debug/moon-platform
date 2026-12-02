@@ -100,6 +100,7 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
   const data = current.data;
   if (!data) return null;
   const visibleReports = view === "stages" ? data.reports.filter(report => report.stage !== null) : view === "reports" ? data.reports.filter(report => report.reportId != null || Boolean(report.history?.length) || (panel === "startup" && (report.canUploadArtifact || report.canSubmit))) : data.reports;
+  const canRegisterReport = (report: LifecycleReport) => Boolean(data.reportVersionId && data.reportPlanDigest && report.canUploadArtifact);
   return <>
     {panel === "aineh" && <h2>{data.title}</h2>}
     {view !== "reports" && panel === "aineh" && data.status === "stopped" && <ResidualDestinationForm key={projectId} projectId={projectId} />}
@@ -117,8 +118,15 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
       onComplete={() => setAttempt(value => value + 1)} />}
     {view !== "reports" && data.executionActions && <ProjectExecutionForm projectId={projectId} actions={data.executionActions}
       onComplete={() => setAttempt(value => value + 1)} />}
-    {view !== "all" && visibleReports.length === 0 && <p>در این بخش رکوردی ثبت نشده است.</p>}
-    {visibleReports.length > 0 && <><h3>{view === "stages" ? "مراحل مصوب و ارزیابی عملکرد" : view === "reports" ? "گزارش‌های ثبت‌شده" : "گزارش‌های مراحل و گزارش نهایی"}</h3><ul>
+    {panel === "startup" && view !== "all" && !visibleReports.some(canRegisterReport) && (
+      <p role="status">{data.status === "started"
+        ? "در حال حاضر گزارشی برای ثبت باز نیست. وضعیت گزارش‌های قبلی را در همین صفحه بررسی کنید."
+        : data.startedAtUtc
+          ? "ثبت گزارش در وضعیت فعلی پروژه امکان‌پذیر نیست."
+          : "ثبت گزارش پس از صدور مجوز شروع پروژه توسط آینه فعال می‌شود."}</p>
+    )}
+    {panel === "aineh" && view !== "all" && visibleReports.length === 0 && <p>در این بخش رکوردی ثبت نشده است.</p>}
+    {visibleReports.length > 0 && <><h3>{view === "stages" ? "مراحل مصوب و ارزیابی عملکرد" : view === "reports" ? "ثبت و پیگیری گزارش‌ها" : "گزارش‌های مراحل و گزارش نهایی"}</h3><ul>
       {visibleReports.map(report => <li key={report.stage ?? "final"}>
         {report.stage === null ? "گزارش نهایی" : `مرحلهٔ ${number.format(report.stage)}`} · {reports[report.status] ?? "نیازمند بررسی"}
         {report.stageTerms && <dl><dt>تعهد</dt><dd>{report.stageTerms.deliverable}</dd>
@@ -136,10 +144,13 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
         </details> : null}
         {panel === "startup" && !report.history?.length && report.rejectionReason && <p>دلیل رد: {report.rejectionReason}</p>}
         {panel === "startup" && data.reportVersionId && data.reportPlanDigest && report.canUploadArtifact &&
-          <StartupReportArtifactForm key={JSON.stringify([projectId, data.reportVersionId, data.reportPlanDigest, report.stage, report.revision])}
-            projectId={projectId} versionId={data.reportVersionId} planDigest={data.reportPlanDigest}
-            stage={report.stage} revision={report.revision} canSubmit={report.canSubmit} requiredEvidence={report.stageTerms?.requiredEvidence}
-            onComplete={() => setAttempt(value => value + 1)} />}
+          <details className="aineh-plan-section">
+            <summary>{report.stage === null ? "ثبت گزارش نهایی" : `ثبت گزارش مرحلهٔ ${number.format(report.stage)}`}</summary>
+            <StartupReportArtifactForm key={JSON.stringify([projectId, data.reportVersionId, data.reportPlanDigest, report.stage, report.revision])}
+              projectId={projectId} versionId={data.reportVersionId} planDigest={data.reportPlanDigest}
+              stage={report.stage} revision={report.revision} canSubmit={report.canSubmit} requiredEvidence={report.stageTerms?.requiredEvidence}
+              onComplete={() => setAttempt(value => value + 1)} />
+          </details>}
         {panel === "startup" && report.canSubmit && !report.canUploadArtifact &&
           <p>مسیر دریافت فایل گزارش در دسترس نیست.</p>}
         {panel === "aineh" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject || report.canDownloadArtifact) &&
