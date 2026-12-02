@@ -6,9 +6,41 @@ import {createStartupProject,currentProjectVersion,getStartupOrganizationId,getS
 import {ApiError} from "../../../lib/api/client";
 import {VerifiedProjectCover} from "../../../components/VerifiedProjectCover";
 import {ProjectPrivateDocumentDownload} from "../../../components/ProjectPrivateDocumentDownload";
-import {basicFields,phaseFields,phaseLabels,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,draftError,submissionError,publicPreview,type Steps} from "./plan-model";
+import {basicFields,phaseFields,phaseLabels,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,validateForm,publicPreview,type Steps} from "./plan-model";
 import {formatMoney} from "../../projects/public-api";
 import "./editor.css";
+
+const examples: Record<string, string> = {
+  "عنوان پروژه": "آموزش مهارت دیجیتال به نوجوانان",
+  "حوزه اثر اجتماعی": "آموزش و توانمندسازی",
+  "موقعیت / منطقه اجرا": "استان تهران، شهرستان ری",
+  "جامعه هدف": "۵۰ نوجوان ۱۵ تا ۱۸ ساله از خانوارهای کم‌درآمد",
+  "مسئله مشخص": "در شهرستان ری، ۵۰ نوجوان به دوره عملی مهارت دیجیتال دسترسی ندارند.",
+  "راهکار اجرایی": "برگزاری ۸ کارگاه حضوری و تمرین عملی برای ۵۰ نوجوان",
+  "عنوان فاز": "ثبت‌نام و ارزیابی اولیه",
+  "خروجی قابل تحویل فاز": "فهرست ثبت‌نام و نتایج ارزیابی اولیه",
+  "شاخص فاز": "تعداد نوجوانان ثبت‌نام‌شده",
+  "هدف و واحد شاخص فاز": "۵۰ نفر",
+  "روش سنجش فاز": "شمارش ثبت‌نام‌های تأییدشده",
+  "شواهد و مستندات موردنیاز فاز": "فهرست حضور و گزارش ارزیابی",
+  "بودجه فاز (تومان)": "۲۰٬۰۰۰٬۰۰۰",
+  "پرداخت فاز (تومان)": "۱۰٬۰۰۰٬۰۰۰",
+  "زمان و شرایط پرداخت فاز": "پس از تأیید گزارش ثبت‌نام",
+  "عنوان شاخص": "تعداد شرکت‌کنندگان تکمیل‌کننده دوره",
+  "مقدار هدف": "۴۰",
+  "واحد سنجش": "نفر",
+  "روش سنجش": "بررسی حضور در حداقل ۶ جلسه",
+  "بودجه کل پروژه (تومان)": "۸۰٬۰۰۰٬۰۰۰",
+  "توضیح بودجه": "هزینه مربی، فضای آموزشی و تجهیزات",
+  "شرایط پیش‌پرداخت پروژه": "بدون پیش‌پرداخت",
+  "شرح هزینه": "حق‌التدریس مربی",
+  "مرحله مرتبط": "مرحله ۲",
+  "مبلغ (تومان)": "۳۰٬۰۰۰٬۰۰۰",
+  "ریسک‌های اصلی و راهکار کاهش": "ریسک غیبت شرکت‌کنندگان؛ جبران با جلسه تکمیلی",
+  "زمان ارسال گزارش": "تا ۵ روز پس از پایان هر مرحله",
+  "نوع مستندات": "فهرست حضور، گزارش پیشرفت و نتایج ارزیابی"
+};
+const fieldId = (step: number, field: string, row: number) => `startup-field-${step}-${row}-${encodeURIComponent(field)}`;
 
 const titles=["اطلاعات پایه","راهکار و زمان‌بندی","KPI و بودجه","ریسک و بازبینی"];
 const routeStep=(path:string)=>path.endsWith("/step-4")?4:path.endsWith("/step-3")?3:path.endsWith("/step-2")?2:1;
@@ -44,6 +76,17 @@ export default function StartupProjectCreate(){
  const [step,setStep]=useState(()=>routeStep(pathname)),[steps,setSteps]=useState<Steps>({});
  const [scope,setScope]=useState<Scope>(),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
  const [scheduleReference, setScheduleReference] = useState(localToday);
+ const [invalidField, setInvalidField] = useState<string>();
+ useEffect(() => {
+  if (!error) return;
+  if (invalidField) {
+   const field = document.getElementById(invalidField);
+   field?.focus();
+   field?.scrollIntoView({ block: "center" });
+  } else {
+   editorTop.current?.scrollIntoView({ block: "start" });
+  }
+ }, [error, invalidField, step]);
  const [documentFile, setDocumentFile] = useState<File | null>();
  const [cover,setCover]=useState<File|null|undefined>(undefined),[coverPreview,setCoverPreview]=useState<string>();
  useEffect(()=>{if(!cover){setCoverPreview(undefined);return;}const url=URL.createObjectURL(cover);setCoverPreview(url);return()=>URL.revokeObjectURL(url);},[cover]);
@@ -68,13 +111,16 @@ export default function StartupProjectCreate(){
  const field = (section: number, name: string, row = 0, multiline = false, label = name) => {
   const numeric = name.includes("تومان") || name === "تاریخ شروع" || name === "تاریخ پایان";
   const value = cell(steps, section, name, row);
+  const id = fieldId(section, name, row);
+  const fieldError = invalidField === id && error ? error : undefined;
+  const placeholder = examples[name] ? `مثلاً ${examples[name]}` : undefined;
   if (section === 2 && (name === "تاریخ شروع" || name === "تاریخ پایان")) {
     const start = name === "تاریخ شروع";
     const selected = calendarDate(scheduleReference, value);
     const other = calendarDate(scheduleReference, cell(steps, section, start ? "تاریخ پایان" : "تاریخ شروع", row));
     return <label key={name} className="startup-editor-field">
       <span>{start ? "تاریخ شروع" : "تاریخ پایان"}</span>
-      <input type="date" lang="fa-IR" value={selected}
+      <input id={id} aria-invalid={Boolean(fieldError)} type="date" lang="fa-IR" value={selected}
         min={start ? scheduleReference : other || scheduleReference}
         max={start ? other || undefined : undefined}
         onChange={event => {
@@ -86,13 +132,14 @@ export default function StartupProjectCreate(){
         }} />
       {selected && <small>{persianDate.format(new Date(selected))} · {Number((Date.parse(selected) - Date.parse(scheduleReference)) / dayMilliseconds).toLocaleString("fa-IR-u-nu-arabext")} روز از آغاز</small>}
       {!selected && value.trim() && <small>مقدار قبلی: {value}</small>}
+      {fieldError && <small role="alert">{fieldError}</small>}
     </label>;
   }
   return <label key={name} className="startup-editor-field">
     <span>{label}</span>
     {multiline
-      ? <textarea value={value} onChange={event => update(section, name, row, event.target.value)} />
-      : <input
+      ? <textarea id={id} aria-invalid={Boolean(fieldError)} placeholder={placeholder} value={value} onChange={event => update(section, name, row, event.target.value)} />
+      : <input id={id} aria-invalid={Boolean(fieldError)} placeholder={placeholder}
           value={numeric ? value.replace(/[0-9٠-٩]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[digit.charCodeAt(0) & 15]) : value}
           onChange={event => update(section, name, row, numeric
             ? event.target.value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
@@ -100,6 +147,7 @@ export default function StartupProjectCreate(){
           maxLength={name === "عنوان پروژه" ? 200 : undefined}
           inputMode={numeric ? "numeric" : undefined}
         />}
+    {fieldError && <small role="alert">{fieldError}</small>}
   </label>;
  };
  const rows=(s:number,fields:readonly string[],label:string)=> <div className="startup-editor-rows">
@@ -108,8 +156,21 @@ export default function StartupProjectCreate(){
  function move(n:number){setStep(n);setError("");editorTop.current?.scrollIntoView({block:"start"});}
  async function save(submit:boolean){
   if(!scope||uncertain||inFlight.current)return;
-  const validation=submit?submissionError(steps):draftError(steps);
-  if(validation){setError(validation);return;}
+  const validation = validateForm(steps, submit);
+  if (validation) {
+   setStep(validation.step);
+   setNotice("");
+   if (step === validation.step && error === validation.message) {
+    const field = document.getElementById(fieldId(validation.step, validation.field, validation.row));
+    field?.focus();
+    field?.scrollIntoView({ block: "center" });
+   } else {
+    setInvalidField(fieldId(validation.step, validation.field, validation.row));
+    setError(validation.message);
+   }
+   return;
+  }
+  setInvalidField(undefined);
   inFlight.current=true;setBusy(true);setError("");setNotice("");
   let writeStarted=false;
   try{
@@ -146,7 +207,7 @@ export default function StartupProjectCreate(){
  }
  const preview=publicPreview(steps);
  return <div ref={editorTop} className="startup-view startup-editor"><StartupHeader title={scope?.projectId?"ویرایش پیش‌نویس":"ثبت پروژه جدید"} subtitle="ثبت طرح هماهنگ‌شده با آینه و بازبینی اطلاعات قابل انتشار" actions={<Link className="aineh-action" to={startupRoot+"/projects"}>بازگشت به پروژه‌ها</Link>}/>
- {error&&<AinehNotice message={error} retry={!scope?()=>{loaded.current=null;setRetry(x=>x+1)}:undefined}/>}
+ {error&&!invalidField&&<AinehNotice message={error} retry={!scope?()=>{loaded.current=null;setRetry(x=>x+1)}:undefined}/>}
  {notice&&<p role="status" className="aineh-approval-success">{notice}</p>}
  {!scope?!error&&<p role="status">در حال دریافت اطلاعات…</p>:<>
  <nav className="startup-editor-stepper" aria-label="مراحل ثبت پروژه">{titles.map((title,i)=><button type="button" key={title} aria-current={step===i+1?"step":undefined} disabled={busy} onClick={()=>move(i+1)}><b>{(i+1).toLocaleString("fa-IR-u-nu-arabext")}</b>{title}</button>)}</nav>

@@ -62,27 +62,46 @@ export function makeInput(steps:Steps):ProjectDraftInput{
  const target=tomanToRial(cell(steps,3,"بودجه کل پروژه (تومان)"));
  return {title:cell(steps,1,"عنوان پروژه").trim(),description:[problem&&"مسئله: "+problem,solution&&"راهکار: "+solution].filter(Boolean).join("\n\n"),fundingTargetMinor:target&&target>0?target:null,fundingTargetCurrency:target&&target>0?"IRR":null,proposalData:{planSchemaVersion:2,steps}};
 }
-export function draftError(steps:Steps){
- const input=makeInput(steps);
- if(!input.title||input.title.length>200)return "عنوان پروژه را وارد کنید (حداکثر ۲۰۰ نویسه).";
- if(!input.description||input.description.length>8000)return "شرح مسئله یا راهکار را وارد کنید (حداکثر ۸۰۰۰ نویسه برای شرح کامل).";
- const budget=cell(steps,3,"بودجه کل پروژه (تومان)").trim();
- if(budget&&input.fundingTargetMinor===null)return "بودجه کل باید عدد صحیح مثبت و در محدوده مجاز باشد.";
- return null;
-}
-export function submissionError(steps:Steps){
- const draft=draftError(steps);if(draft)return draft;
- for(const field of ["عنوان پروژه","مسئله مشخص","جامعه هدف"])if(!cell(steps,1,field).trim())return "اطلاعات پایه: "+field+" را تکمیل کنید.";
- if(!cell(steps,2,"راهکار اجرایی").trim())return "راهکار اجرایی را تکمیل کنید.";
- for(let i=0;i<rowCount(steps,2,phaseFields);i++)for(const field of phaseFields){
-  const value=cell(steps,2,field,i);
-  if(!value.trim())return "مرحله "+(i+1).toLocaleString("fa-IR-u-nu-arabext")+": "+phaseLabels[field]+" را تکمیل کنید.";
-  if((field==="بودجه فاز (تومان)"||field==="پرداخت فاز (تومان)")&&tomanToRial(value)===null)return "مبلغ مرحله نامعتبر است.";
+type FormIssue = { step: number; field: string; row: number; message: string };
+
+export function validateForm(steps: Steps, submit: boolean): FormIssue | null {
+ const issue = (step: number, field: string, message: string, row = 0): FormIssue => ({ step, field, row, message });
+ const input = makeInput(steps);
+ const budgetField = "بودجه کل پروژه (تومان)";
+ if (!input.title || input.title.length > 200)
+  return issue(1, "عنوان پروژه", "عنوان پروژه را وارد کنید (حداکثر ۲۰۰ نویسه).");
+ if (!input.description || input.description.length > 8000)
+  return issue(1, "مسئله مشخص", "شرح مسئله یا راهکار را وارد کنید (حداکثر ۸۰۰۰ نویسه برای شرح کامل).");
+ if (!submit) {
+  return cell(steps, 3, budgetField).trim() && input.fundingTargetMinor === null
+   ? issue(3, budgetField, "بودجه کل باید عدد صحیح مثبت و در محدوده مجاز باشد.") : null;
  }
- if(makeInput(steps).fundingTargetMinor===null)return "بودجه کل پروژه را تکمیل کنید.";
- if(!cell(steps,3,"شرایط پیش‌پرداخت پروژه").trim())return "شرایط پیش‌پرداخت یا نبود آن را صریحاً ثبت کنید.";
+ for (const field of ["مسئله مشخص", "جامعه هدف"]) {
+  if (!cell(steps, 1, field).trim()) return issue(1, field, `«${field}» را تکمیل کنید.`);
+ }
+ if (!cell(steps, 2, "راهکار اجرایی").trim())
+  return issue(2, "راهکار اجرایی", "راهکار اجرایی را تکمیل کنید.");
+ for (let row = 0; row < rowCount(steps, 2, phaseFields); row++) {
+  for (const field of phaseFields) {
+   const value = cell(steps, 2, field, row);
+   const name = `مرحله ${(row + 1).toLocaleString("fa-IR-u-nu-arabext")}، ${phaseLabels[field]}`;
+   if (!value.trim()) return issue(2, field, `«${name}» را تکمیل کنید.`, row);
+   if (field.includes("تومان") && tomanToRial(value) === null)
+    return issue(2, field, `مبلغ «${name}» باید عدد صحیح و در محدوده مجاز باشد.`, row);
+  }
+ }
+ if (input.fundingTargetMinor === null)
+  return issue(3, budgetField, "بودجه کل را به صورت عدد صحیح مثبت وارد کنید.");
+ const advanceField = "شرایط پیش‌پرداخت پروژه";
+ if (!cell(steps, 3, advanceField).trim())
+  return issue(3, advanceField, "شرایط پیش‌پرداخت را بنویسید. اگر پیش‌پرداخت ندارید، بنویسید «بدون پیش‌پرداخت».");
  return null;
 }
+
+export function submissionError(steps: Steps) {
+ return validateForm(steps, true)?.message ?? null;
+}
+
 export function publicPreview(steps:Steps){
  const input=makeInput(steps);
  return {title:input.title,description:input.description,impactArea:cell(steps,1,"حوزه اثر اجتماعی").trim(),region:cell(steps,1,"موقعیت / منطقه اجرا").trim(),targetGroup:cell(steps,1,"جامعه هدف").trim(),targetMinor:input.fundingTargetMinor,currency:input.fundingTargetCurrency};
