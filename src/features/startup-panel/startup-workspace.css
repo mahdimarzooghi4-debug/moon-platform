@@ -59,7 +59,8 @@
 
 .startup-dashboard-metrics .startup-dashboard-metric {
   display: flex;
-  align-items: center;
+  flex-direction: row;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 10px;
   min-height: 96px;
@@ -73,12 +74,20 @@
   border-color: #93b9dd;
 }
 
+.startup-dashboard-metric .aineh-metric-icon {
+  width: 36px;
+  height: 36px;
+  flex: 0 0 36px;
+}
+
 .startup-dashboard-metric .aineh-metric-icon img {
   filter: brightness(0) saturate(100%) invert(27%) sepia(59%) saturate(1285%) hue-rotate(169deg);
 }
 
 .startup-dashboard-metric-content {
   display: grid;
+  text-align: start;
+  min-width: 0;
   gap: 6px;
   font-size: 13px;
 }
