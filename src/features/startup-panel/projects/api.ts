@@ -13,6 +13,7 @@ export type ProjectVersion = {
   proposalData?: ProjectProposalData | null;
   fundingTargetMinor?: number | null;
   fundingTargetCurrency?: string | null;
+  coverImageDigest?: string | null;
   isLocked: boolean;
   createdAtUtc: string;
 };
@@ -27,7 +28,10 @@ export type StartupProject = {
   versions: ProjectVersion[];
 };
 
+export type ProjectCoverChange = { contentType: string; dataBase64: string } | { remove: true };
+
 export type ProjectDraftInput = {
+  cover?: ProjectCoverChange;
   title: string;
   description: string;
   fundingTargetMinor: number | null;
@@ -62,11 +66,11 @@ export function createStartupProject(organizationId: string, input: ProjectDraft
   });
 }
 
-export function saveStartupProjectVersion(projectId: string, input: ProjectDraftInput, accessToken: string) {
+export function saveStartupProjectVersion(projectId: string, input: ProjectDraftInput, accessToken: string, expectedVersionId: string) {
   return apiRequest<StartupProject>(`/api/v1/projects/${encodeURIComponent(projectId)}/versions`, {
     method: "POST",
     accessToken,
-    body: input,
+    body: { ...input, expectedVersionId },
   });
 }
 

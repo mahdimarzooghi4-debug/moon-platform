@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {Link,useNavigate,useParams,useSearchParams} from "react-router-dom";
 import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
+import {VerifiedProjectCover} from "../../../components/VerifiedProjectCover";
 import {getValidSession} from "../../../auth/oidc";
 import {AinehShell,AinehNotice,AinehIcon,Metric,errorMessage} from "../AinehShell";
 import {AccessIssue} from "../ProjectWorkspaces";
@@ -17,7 +18,7 @@ type Page={items:Row[];total:number;page:number;pageSize:number};
 type PlanField={label:string;value:string|null};
 type PlanRow={number:number;fields:PlanField[]};
 type SubmittedPlan={versionId:string;versionNumber:number;structurallyComplete:boolean;validationMessage:string|null;planDigest:string|null;sections:{title:string;fields:PlanField[];rows:PlanRow[]}[]};
-type Review={actions?:{canApprove:boolean;canReject:boolean}|null;projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null;decisionAdmission:{approvalEnabled:boolean;publicationEnabled:boolean;associationMatchesVersion:boolean;blockers:string[]}};
+type Review={actions?:{canApprove:boolean;canReject:boolean}|null;projectId:string;startupOrganizationId:string;projectStatus:string;candidates:{organizationId:string;name:string}[];legacyEvidence:{hasCommitments:boolean;hasPaymentRecords:boolean;hasVerifiedStateOrTimestamp:boolean;hasReconciledStateOrTimestamp:boolean};assignmentEnabled:boolean;recordedAssociation:{associationId:string;registeredOrganizationId:string;reviewedVersionNumber:number}|null;currentVersion:{versionId:string;versionNumber:number;isLocked:boolean;coverImageDigest?:string|null}|null;assignmentBlockers:string[];submittedPlan:SubmittedPlan|null;decisionAdmission:{approvalEnabled:boolean;publicationEnabled:boolean;associationMatchesVersion:boolean;blockers:string[]}};
 class ReadError extends Error {constructor(readonly status:number){super(errorMessage(status));}}
 async function read<T>(path:string,signal:AbortSignal):Promise<T>{
   const session=await getValidSession();
@@ -214,6 +215,7 @@ function Detail({id}:{id:string}){
   return <section className="aineh-review-card aineh-review-dossier">
     {error instanceof ReadError&&error.status===403?<AccessIssue retry={retry}/>:error?<AinehNotice message="پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود." retry={retry}/>:!row||!review?<p role="status">در حال دریافت پرونده…</p>:<>
       <div className="aineh-review-hero"><span><AinehIcon name="kpi-projects"/></span><div><p className="aineh-muted">{row.startupName}</p><h2>{row.title}</h2><p>نسخه قفل‌شده {fa.format(row.versionNumber)}</p></div><span className="aineh-status">در انتظار بررسی</span></div><div className="aineh-review-facts"><div><small>هدف مالی ثبت‌شده</small><strong>{amount(row)}</strong></div><div><small>شناسه نسخه</small><bdi>{row.versionId}</bdi></div></div><section className="aineh-plan-section"><h3>شرح طرح</h3><p className="whitespace-pre-wrap break-words">{row.description}</p></section>
+      {review.currentVersion?.coverImageDigest&&<section className="aineh-plan-section"><h3>تصویر اصلی نسخه ارسالی</h3><VerifiedProjectCover projectId={id} versionId={review.currentVersion.versionId} digest={review.currentVersion.coverImageDigest} panel="aineh"/></section>}
       {review.submittedPlan&&<PlanReview plan={review.submittedPlan}/>}
       <h2>سازمان‌های ثبت‌شده قابل بررسی</h2>{review.candidates.length===0?<p>موردی ثبت نشده است.</p>:<ul>{review.candidates.map(x=><li key={x.organizationId}>{x.name}</li>)}</ul>}
       <h2>انتساب ثبت‌شده سازمان</h2>{review.recordedAssociation?<dl><dt>سازمان</dt><dd>{review.candidates.find(x=>x.organizationId===review.recordedAssociation!.registeredOrganizationId)?.name??review.recordedAssociation.registeredOrganizationId}</dd><dt>نسخه مبنای انتساب</dt><dd>{fa.format(review.recordedAssociation.reviewedVersionNumber)}</dd><dt>شناسه انتساب</dt><dd><bdi>{review.recordedAssociation.associationId}</bdi></dd></dl>:<p>رکورد انتساب یافت نشد؛ وضعیت تاریخی نامعلوم است.</p>}

@@ -11,7 +11,7 @@ public sealed record ProjectOrganizationCandidate(Guid OrganizationId, string Na
 public sealed record LegacyParticipationEvidence(bool HasCommitments, bool HasPaymentRecords,
     bool HasVerifiedStateOrTimestamp, bool HasReconciledStateOrTimestamp);
 public sealed record RecordedReceivingOrganization(Guid AssociationId, Guid RegisteredOrganizationId, int ReviewedVersionNumber);
-public sealed record OrganizationReviewVersion(Guid VersionId, int VersionNumber, bool IsLocked);
+public sealed record OrganizationReviewVersion(Guid VersionId, int VersionNumber, bool IsLocked, string? CoverImageDigest = null);
 public sealed record ProjectOrganizationReviewView(Guid ProjectId, Guid StartupOrganizationId, string ProjectStatus,
     IReadOnlyList<ProjectOrganizationCandidate> Candidates, LegacyParticipationEvidence LegacyEvidence,
     bool AssignmentEnabled, RecordedReceivingOrganization? RecordedAssociation = null,
@@ -106,7 +106,7 @@ public static class ProjectOrganizationReviewEndpoints
         var versionRow = await db.ProjectVersions.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ProjectId == projectId && x.VersionNumber == project.CurrentVersionNumber, ct);
         var version = versionRow is null ? null :
-            new OrganizationReviewVersion(versionRow.Id, versionRow.VersionNumber, versionRow.IsLocked && versionRow.LockedAtUtc != null);
+            new OrganizationReviewVersion(versionRow.Id, versionRow.VersionNumber, versionRow.IsLocked && versionRow.LockedAtUtc != null, versionRow.CoverImageDigest);
         var submittedPlan = versionRow is not null && version is { IsLocked: true }
             && project.Status == ProjectStatuses.Submitted && project.SubmittedAtUtc != null
             ? CompleteProjectPlan.BuildReview(versionRow) : null;

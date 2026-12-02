@@ -4,13 +4,15 @@ import {StartupHeader,startupRoot} from "../StartupLayout";
 import {AinehNotice} from "../../../panels/creative-house/AinehShell";
 import {createStartupProject,currentProjectVersion,getStartupOrganizationId,getStartupProject,saveStartupProjectVersion,submitStartupProject,type StartupProject} from "../projects/api";
 import {ApiError} from "../../../lib/api/client";
+import {VerifiedProjectCover} from "../../../components/VerifiedProjectCover";
 import {basicFields,phaseFields,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,draftError,submissionError,publicPreview,type Steps} from "./plan-model";
 import {formatMoney} from "../../projects/public-api";
 import "./editor.css";
 
 const titles=["اطلاعات پایه","راهکار و زمان‌بندی","KPI و بودجه","ریسک و بازبینی"];
 const routeStep=(path:string)=>path.endsWith("/step-4")?4:path.endsWith("/step-3")?3:path.endsWith("/step-2")?2:1;
-type Scope={organizationId:string;organizationName:string;projectId:string;versionId:string};
+type Scope={organizationId:string;organizationName:string;projectId:string;versionId:string;coverImageDigest?:string|null};
+async function fileBase64(file:File){const bytes=new Uint8Array(await file.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary)}
 function verifiedDraft(p:StartupProject,org:string,id?:string){
  const v=currentProjectVersion(p);
  if(p.organizationId!==org||(id&&p.projectId!==id)||p.status!=="draft"||!v||v.isLocked)throw Error("not_editable");
@@ -21,19 +23,21 @@ export default function StartupProjectCreate(){
  const [params,setParams]=useSearchParams();const requested=params.get("projectId")??"";
  const [step,setStep]=useState(()=>routeStep(pathname)),[steps,setSteps]=useState<Steps>({});
  const [scope,setScope]=useState<Scope>(),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
+ const [cover,setCover]=useState<File|null|undefined>(undefined),[coverPreview,setCoverPreview]=useState<string>();
+ useEffect(()=>{if(!cover){setCoverPreview(undefined);return;}const url=URL.createObjectURL(cover);setCoverPreview(url);return()=>URL.revokeObjectURL(url);},[cover]);
  const [retry,setRetry]=useState(0);const inFlight=useRef(false),editorTop=useRef<HTMLDivElement>(null);
  // Only a specifically selected server draft can be resumed. A new project never
  // picks up another project from browser storage. Updating the URL after a save
  // does not change the route or reset unsaved fields.
  const loaded=useRef<string|null>(null);
  useEffect(()=>{if(loaded.current===requested)return;let active=true;
-  setScope(undefined);setError("");setNotice("");setSteps({});setUncertain(false);
+  setScope(undefined);setError("");setNotice("");setSteps({});setCover(undefined);setUncertain(false);
   void(async()=>{
    const ctx=await getStartupOrganizationId();
    if(requested){
     const p=await getStartupProject(requested,ctx.accessToken);const v=verifiedDraft(p,ctx.organizationId,requested);
     const data=readSteps(v);
-    if(active){setSteps(data);setScope({...ctx,projectId:p.projectId,versionId:v.versionId});loaded.current=requested;}
+    if(active){setSteps(data);setScope({...ctx,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest});loaded.current=requested;}
    }else if(active){setScope({...ctx,projectId:"",versionId:""});loaded.current=requested;}
   })().catch(()=>{if(active)setError("دریافت پیش‌نویس یا دسترسی حساب تأیید نشد. فقط نسخه جاری و قابل ویرایش پروژه‌های همین استارتاپ مجاز است.");});
   return()=>{active=false;};
@@ -56,12 +60,15 @@ export default function StartupProjectCreate(){
     const latest=await getStartupProject(scope.projectId,ctx.accessToken);
     if(verifiedDraft(latest,ctx.organizationId,scope.projectId).versionId!==scope.versionId)throw Error("version_changed");
    }
-   writeStarted=true;
    const input=makeInput(steps);
-   const p=scope.projectId?await saveStartupProjectVersion(scope.projectId,input,ctx.accessToken):await createStartupProject(ctx.organizationId,input,ctx.accessToken);
+   if(cover===null)input.cover={remove:true};
+   else if(cover)input.cover={contentType:cover.type,dataBase64:await fileBase64(cover)};
+   writeStarted=true;
+   const p=scope.projectId?await saveStartupProjectVersion(scope.projectId,input,ctx.accessToken,scope.versionId):await createStartupProject(ctx.organizationId,input,ctx.accessToken);
    const v=verifiedDraft(p,ctx.organizationId,scope.projectId||undefined);
    loaded.current=p.projectId;
-   setScope({...scope,projectId:p.projectId,versionId:v.versionId});
+   setScope({...scope,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest});
+   setCover(undefined);
    setParams({projectId:p.projectId},{replace:true});
    setNotice("پیش‌نویس در سرور ذخیره شد؛ نسخه "+v.versionNumber.toLocaleString("fa-IR"));
    if(submit){
@@ -82,12 +89,20 @@ export default function StartupProjectCreate(){
  {!scope?!error&&<p role="status">در حال دریافت اطلاعات…</p>:<>
  <nav className="startup-editor-stepper" aria-label="مراحل ثبت پروژه">{titles.map((title,i)=><button type="button" key={title} aria-current={step===i+1?"step":undefined} disabled={busy} onClick={()=>move(i+1)}><b>{(i+1).toLocaleString("fa-IR")}</b>{title}</button>)}</nav>
  <section className="aineh-review-card"><fieldset disabled={busy||uncertain} className="startup-editor-fields"><legend>{titles[step-1]}</legend>
- {step===1&&<><p className="aineh-muted">عنوان، حوزه اثر، منطقه و جامعه هدف در صفحه عمومی پروژه نمایش داده می‌شوند. شرح مسئله و راهکار نیز متن معرفی پروژه را تشکیل می‌دهند.</p><div className="startup-editor-grid">{basicFields.slice(0,4).map(f=>field(1,f))}</div>{field(1,"مسئله مشخص",0,true)}<p className="aineh-scope-note">تصویر اصلی: مسیر ذخیره و انتشار تصویر پروژه هنوز فعال نیست. انتخاب فایل تا تکمیل این قابلیت غیرفعال است.</p></>}
+ {step===1&&<><p className="aineh-muted">عنوان، حوزه اثر، منطقه و جامعه هدف در صفحه عمومی پروژه نمایش داده می‌شوند. شرح مسئله و راهکار نیز متن معرفی پروژه را تشکیل می‌دهند.</p><div className="startup-editor-grid">{basicFields.slice(0,4).map(f=>field(1,f))}</div>{field(1,"مسئله مشخص",0,true)}<section className="startup-editor-row startup-cover-editor">
+ <h3>تصویر اصلی پروژه</h3>
+ <p className="aineh-muted">JPG، PNG یا WebP ثابت؛ حداکثر ۵ مگابایت. تصویر فقط پس از تأیید و انتشار نسخه مصوب در سایت عمومی نمایش داده می‌شود.</p>
+ <label className="startup-editor-field">انتخاب تصویر<input type="file" accept="image/jpeg,image/png,image/webp" disabled={busy||uncertain} onChange={event=>{const file=event.currentTarget.files?.[0];if(!file)return;if(!["image/jpeg","image/png","image/webp"].includes(file.type)||file.size<=0||file.size>5*1024*1024){setError("نوع یا حجم تصویر معتبر نیست؛ JPG، PNG یا WebP تا ۵ مگابایت مجاز است.");event.currentTarget.value="";return;}setCover(file);setError("");setNotice("");}}/></label>
+ {cover?<><img className="startup-cover-preview" src={coverPreview} alt="پیش‌نمایش تصویر انتخاب‌شده"/><p className="aineh-muted">تصویر جدید هنوز در سرور ذخیره نشده است.</p></>:cover===null?<p className="aineh-muted">تصویر پس از ذخیره نسخه جدید حذف خواهد شد.</p>:scope.coverImageDigest?<VerifiedProjectCover projectId={scope.projectId} versionId={scope.versionId} digest={scope.coverImageDigest} panel="startup"/>:<p className="aineh-muted">هنوز تصویری برای این پروژه ثبت نشده است.</p>}
+ {cover!==undefined&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(undefined)}>لغو تغییر تصویر</button>}
+ {cover===undefined&&scope.coverImageDigest&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(null)}>حذف تصویر ذخیره‌شده</button>}
+ {cover===null&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(undefined)}>لغو حذف تصویر</button>}
+ </section></>}
  {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>فازهای اجرایی و تعهدات هر فاز</h3>{rows(2,phaseFields,"فاز")}<p className="aineh-muted">تاریخ رسمی آغاز اجرا فقط با مجوز آینه تعیین می‌شود.</p></>}
  {step===3&&<><h3>شاخص‌های تکمیلی پروژه</h3>{rows(3,kpiFields,"شاخص")}<h3>بودجه کل و شرایط پرداخت</h3><div className="startup-editor-grid">{["بودجه کل پروژه (تومان)","توضیح بودجه","شرایط پیش‌پرداخت پروژه"].map(f=>field(3,f))}</div><h3>ردیف‌های هزینه</h3>{rows(3,costFields,"ردیف هزینه")}</>}
  {step===4&&<>{field(4,"ریسک‌های اصلی و راهکار کاهش",0,true)}<div className="startup-editor-grid">{field(4,"زمان ارسال گزارش")}{field(4,"نوع مستندات")}</div><p className="aineh-scope-note">بارگذاری مستندات پشتیبان طرح هنوز فعال نیست. نیازمندی شواهد هر فاز را در مرحله دوم ثبت کنید؛ فایل گزارش اجرایی از مسیر گزارش‌ها و طبق مجوز مرحله دریافت می‌شود.</p></>}
  </fieldset></section>
- {step===4&&<section className="aineh-review-card startup-editor-preview"><div className="aineh-section-title"><h2>پیش‌نمایش اطلاعات عمومی</h2><span className="aineh-status">منتشر نشده</span></div><p className="aineh-muted">پیش‌نمایش داده‌های پیشنهادی، نه تأیید یا انتشار. فقط نسخه مصوب ممکن است در سایت نمایش داده شود.</p><h3>{preview.title||"عنوان ثبت نشده"}</h3><dl><dt>استارتاپ</dt><dd>{scope.organizationName}</dd><dt>حوزه اثر</dt><dd>{preview.impactArea||"ثبت نشده"}</dd><dt>منطقه اجرا</dt><dd>{preview.region||"ثبت نشده"}</dd><dt>جامعه هدف</dt><dd>{preview.targetGroup||"ثبت نشده"}</dd><dt>هدف مالی</dt><dd>{formatMoney(preview.targetMinor===null?null:String(preview.targetMinor),preview.currency)}</dd></dl><p className="startup-editor-description">{preview.description||"شرح ثبت نشده"}</p><p className="aineh-muted">وضعیت، مبلغ جذب‌شده، زمان انتشار و گزارش‌های منتشرشده توسط سامانه تعیین می‌شوند. جزئیات داخلی و شواهد خصوصی در این پیش‌نمایش نیستند.</p></section>}
+ {step===4&&<section className="aineh-review-card startup-editor-preview"><div className="aineh-section-title"><h2>پیش‌نمایش اطلاعات عمومی</h2><span className="aineh-status">منتشر نشده</span></div><p className="aineh-muted">پیش‌نمایش داده‌های پیشنهادی، نه تأیید یا انتشار. فقط نسخه مصوب ممکن است در سایت نمایش داده شود.</p>{cover?<img className="startup-cover-preview" src={coverPreview} alt="پیش‌نمایش تصویر پروژه"/>:cover!==null&&scope.coverImageDigest?<VerifiedProjectCover projectId={scope.projectId} versionId={scope.versionId} digest={scope.coverImageDigest} panel="startup"/>:null}<h3>{preview.title||"عنوان ثبت نشده"}</h3><dl><dt>استارتاپ</dt><dd>{scope.organizationName}</dd><dt>حوزه اثر</dt><dd>{preview.impactArea||"ثبت نشده"}</dd><dt>منطقه اجرا</dt><dd>{preview.region||"ثبت نشده"}</dd><dt>جامعه هدف</dt><dd>{preview.targetGroup||"ثبت نشده"}</dd><dt>هدف مالی</dt><dd>{formatMoney(preview.targetMinor===null?null:String(preview.targetMinor),preview.currency)}</dd></dl><p className="startup-editor-description">{preview.description||"شرح ثبت نشده"}</p><p className="aineh-muted">وضعیت، مبلغ جذب‌شده، زمان انتشار و گزارش‌های منتشرشده توسط سامانه تعیین می‌شوند. جزئیات داخلی و شواهد خصوصی در این پیش‌نمایش نیستند.</p></section>}
  <div className="startup-editor-actions"><button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>void save(false)}>ذخیره پیش‌نویس در سرور</button>{step>1&&<button type="button" className="aineh-action" disabled={busy} onClick={()=>move(step-1)}>مرحله قبل</button>}{step<4?<button className="aineh-action primary" type="button" disabled={busy} onClick={()=>move(step+1)}>مرحله بعد</button>:<button className="aineh-action primary" type="button" disabled={busy||uncertain} onClick={()=>void save(true)}>{busy?"در حال ثبت…":"ارسال پروژه برای ارزیابی"}</button>}</div>
  </>}</div>;
 }
