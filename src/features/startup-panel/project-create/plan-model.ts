@@ -64,42 +64,44 @@ export function makeInput(steps:Steps):ProjectDraftInput{
 }
 type FormIssue = { step: number; field: string; row: number; message: string };
 
-export function validateForm(steps: Steps, submit: boolean): FormIssue | null {
- const issue = (step: number, field: string, message: string, row = 0): FormIssue => ({ step, field, row, message });
+export function formIssues(steps: Steps, submit: boolean): FormIssue[] {
+ const issues: FormIssue[] = [];
+ const issue = (step: number, field: string, message: string, row = 0) => { issues.push({ step, field, row, message }); };
  const input = makeInput(steps);
  const budgetField = "بودجه کل پروژه (تومان)";
  if (!input.title || input.title.length > 200)
-  return issue(1, "عنوان پروژه", "عنوان پروژه را وارد کنید (حداکثر ۲۰۰ نویسه).");
- if (!input.description || input.description.length > 8000)
-  return issue(1, "مسئله مشخص", "شرح مسئله یا راهکار را وارد کنید (حداکثر ۸۰۰۰ نویسه برای شرح کامل).");
+  issue(1, "عنوان پروژه", "عنوان پروژه را وارد کنید (حداکثر ۲۰۰ نویسه).");
+ if ((!submit && !input.description) || input.description.length > 8000)
+  issue(1, "مسئله مشخص", "شرح مسئله یا راهکار را وارد کنید (حداکثر ۸۰۰۰ نویسه برای شرح کامل).");
  if (!submit) {
-  return cell(steps, 3, budgetField).trim() && input.fundingTargetMinor === null
-   ? issue(3, budgetField, "بودجه کل باید عدد صحیح مثبت و در محدوده مجاز باشد.") : null;
+  if (cell(steps, 3, budgetField).trim() && input.fundingTargetMinor === null)
+   issue(3, budgetField, "بودجه کل باید عدد صحیح مثبت و در محدوده مجاز باشد.");
+  return issues;
  }
  for (const field of ["مسئله مشخص", "جامعه هدف"]) {
-  if (!cell(steps, 1, field).trim()) return issue(1, field, `«${field}» را تکمیل کنید.`);
+  if (!cell(steps, 1, field).trim()) issue(1, field, `«${field}» را تکمیل کنید.`);
  }
  if (!cell(steps, 2, "راهکار اجرایی").trim())
-  return issue(2, "راهکار اجرایی", "راهکار اجرایی را تکمیل کنید.");
+  issue(2, "راهکار اجرایی", "راهکار اجرایی را تکمیل کنید.");
  for (let row = 0; row < rowCount(steps, 2, phaseFields); row++) {
   for (const field of phaseFields) {
    const value = cell(steps, 2, field, row);
    const name = `مرحله ${(row + 1).toLocaleString("fa-IR-u-nu-arabext")}، ${phaseLabels[field]}`;
-   if (!value.trim()) return issue(2, field, `«${name}» را تکمیل کنید.`, row);
-   if (field.includes("تومان") && tomanToRial(value) === null)
-    return issue(2, field, `مبلغ «${name}» باید عدد صحیح و در محدوده مجاز باشد.`, row);
+   if (!value.trim()) issue(2, field, `«${name}» را تکمیل کنید.`, row);
+   else if (field.includes("تومان") && tomanToRial(value) === null)
+    issue(2, field, `مبلغ «${name}» باید عدد صحیح و در محدوده مجاز باشد.`, row);
   }
  }
  if (input.fundingTargetMinor === null)
-  return issue(3, budgetField, "بودجه کل را به صورت عدد صحیح مثبت وارد کنید.");
+  issue(3, budgetField, "بودجه کل را به صورت عدد صحیح مثبت وارد کنید.");
  const advanceField = "شرایط پیش‌پرداخت پروژه";
  if (!cell(steps, 3, advanceField).trim())
-  return issue(3, advanceField, "شرایط پیش‌پرداخت را بنویسید. اگر پیش‌پرداخت ندارید، بنویسید «بدون پیش‌پرداخت».");
- return null;
+  issue(3, advanceField, "شرایط پیش‌پرداخت را بنویسید. اگر پیش‌پرداخت ندارید، بنویسید «بدون پیش‌پرداخت».");
+ return issues;
 }
 
 export function submissionError(steps: Steps) {
- return validateForm(steps, true)?.message ?? null;
+ return formIssues(steps, true)[0]?.message ?? null;
 }
 
 export function publicPreview(steps:Steps){

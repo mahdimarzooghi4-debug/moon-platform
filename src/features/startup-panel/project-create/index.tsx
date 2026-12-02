@@ -6,7 +6,7 @@ import {createStartupProject,currentProjectVersion,getStartupOrganizationId,getS
 import {ApiError} from "../../../lib/api/client";
 import {VerifiedProjectCover} from "../../../components/VerifiedProjectCover";
 import {ProjectPrivateDocumentDownload} from "../../../components/ProjectPrivateDocumentDownload";
-import {basicFields,phaseFields,phaseLabels,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,validateForm,publicPreview,type Steps} from "./plan-model";
+import {basicFields,phaseFields,phaseLabels,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,formIssues,publicPreview,type Steps} from "./plan-model";
 import {formatMoney} from "../../projects/public-api";
 import "./editor.css";
 
@@ -76,17 +76,18 @@ export default function StartupProjectCreate(){
  const [step,setStep]=useState(()=>routeStep(pathname)),[steps,setSteps]=useState<Steps>({});
  const [scope,setScope]=useState<Scope>(),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
  const [scheduleReference, setScheduleReference] = useState(localToday);
- const [invalidField, setInvalidField] = useState<string>();
+ const [validationMode, setValidationMode] = useState<"draft" | "submit">();
+ const issues = validationMode ? formIssues(steps, validationMode === "submit") : [];
+ const validationSummary = useRef<HTMLDivElement>(null);
+ const fieldToFocus = useRef<string | null>(null);
  useEffect(() => {
-  if (!error) return;
-  if (invalidField) {
-   const field = document.getElementById(invalidField);
-   field?.focus();
-   field?.scrollIntoView({ block: "center" });
-  } else {
-   editorTop.current?.scrollIntoView({ block: "start" });
-  }
- }, [error, invalidField, step]);
+  if (!fieldToFocus.current) return;
+  document.getElementById(fieldToFocus.current)?.focus();
+  fieldToFocus.current = null;
+ }, [step]);
+ useEffect(() => {
+  if (error) editorTop.current?.scrollIntoView({ block: "start" });
+ }, [error]);
  const [documentFile, setDocumentFile] = useState<File | null>();
  const coverInput = useRef<HTMLInputElement>(null);
  const [cover,setCover]=useState<File|null|undefined>(undefined),[coverPreview,setCoverPreview]=useState<string>();
@@ -97,7 +98,7 @@ export default function StartupProjectCreate(){
  // does not change the route or reset unsaved fields.
  const loaded=useRef<string|null>(null);
  useEffect(()=>{if(loaded.current===requested)return;let active=true;
-  setScope(undefined);setError("");setNotice("");setSteps({});setCover(undefined);setDocumentFile(undefined);setUncertain(false);
+  setScope(undefined);setError("");setNotice("");setValidationMode(undefined);setSteps({});setCover(undefined);setDocumentFile(undefined);setUncertain(false);
   void(async()=>{
    const ctx=await getStartupOrganizationId();
    if(requested){
@@ -113,7 +114,7 @@ export default function StartupProjectCreate(){
   const numeric = name.includes("تومان") || name === "تاریخ شروع" || name === "تاریخ پایان";
   const value = cell(steps, section, name, row);
   const id = fieldId(section, name, row);
-  const fieldError = invalidField === id && error ? error : undefined;
+  const fieldError = issues.find(issue => issue.step === section && issue.field === name && issue.row === row)?.message;
   const placeholder = examples[name] ? `مثلاً ${examples[name]}` : undefined;
   if (section === 2 && (name === "تاریخ شروع" || name === "تاریخ پایان")) {
     const start = name === "تاریخ شروع";
@@ -157,21 +158,16 @@ export default function StartupProjectCreate(){
  function move(n:number){setStep(n);setError("");editorTop.current?.scrollIntoView({block:"start"});}
  async function save(submit:boolean){
   if(!scope||uncertain||inFlight.current)return;
-  const validation = validateForm(steps, submit);
-  if (validation) {
-   setStep(validation.step);
+  const invalid = formIssues(steps, submit);
+  if (invalid.length) {
+   setValidationMode(submit ? "submit" : "draft");
+   setError("");
    setNotice("");
-   if (step === validation.step && error === validation.message) {
-    const field = document.getElementById(fieldId(validation.step, validation.field, validation.row));
-    field?.focus();
-    field?.scrollIntoView({ block: "center" });
-   } else {
-    setInvalidField(fieldId(validation.step, validation.field, validation.row));
-    setError(validation.message);
-   }
+   if (validationSummary.current) validationSummary.current.focus();
+   else editorTop.current?.scrollIntoView({ block: "start" });
    return;
   }
-  setInvalidField(undefined);
+  setValidationMode(undefined);
   inFlight.current=true;setBusy(true);setError("");setNotice("");
   let writeStarted=false;
   try{
@@ -209,7 +205,21 @@ export default function StartupProjectCreate(){
  }
  const preview=publicPreview(steps);
  return <div ref={editorTop} className="startup-view startup-editor"><StartupHeader title={scope?.projectId?"ویرایش پیش‌نویس":"ثبت پروژه جدید"} subtitle="ثبت طرح هماهنگ‌شده با آینه و بازبینی اطلاعات قابل انتشار" actions={<Link className="aineh-action" to={startupRoot+"/projects"}>بازگشت به پروژه‌ها</Link>}/>
- {error&&!invalidField&&<AinehNotice message={error} retry={!scope?()=>{loaded.current=null;setRetry(x=>x+1)}:undefined}/>}
+ {issues.length > 0 && <div ref={validationSummary} tabIndex={-1} className="aineh-review-card">
+   <h2>{validationMode === "submit" ? "برای ارسال پروژه این موارد را تکمیل کنید" : "برای ذخیره پیش‌نویس این موارد را تکمیل کنید"}</h2>
+   <ul>
+     {issues.map((issue, index) => {
+       const id = fieldId(issue.step, issue.field, issue.row);
+       return <li key={id + index}>
+         <button type="button" className="aineh-action" onClick={() => {
+           if (step === issue.step) document.getElementById(id)?.focus();
+           else { fieldToFocus.current = id; setStep(issue.step); }
+         }}>{titles[issue.step - 1]} · {issue.message}</button>
+       </li>;
+     })}
+   </ul>
+ </div>}
+ {error&&<AinehNotice message={error} retry={!scope?()=>{loaded.current=null;setRetry(x=>x+1)}:undefined}/>}
  {notice&&<p role="status" className="aineh-approval-success">{notice}</p>}
  {!scope?!error&&<p role="status">در حال دریافت اطلاعات…</p>:<>
  <nav className="startup-editor-stepper" aria-label="مراحل ثبت پروژه">{titles.map((title,i)=><button type="button" key={title} aria-current={step===i+1?"step":undefined} disabled={busy} onClick={()=>move(i+1)}><b>{(i+1).toLocaleString("fa-IR-u-nu-arabext")}</b>{title}</button>)}</nav>
@@ -229,7 +239,6 @@ export default function StartupProjectCreate(){
      event.currentTarget.value = "";
      if (!file) return;
      if (!["image/jpeg", "image/png", "image/webp"].includes(file.type) || file.size <= 0 || file.size > 5 * 1024 * 1024) {
-       setInvalidField(undefined);
        setError("نوع یا حجم تصویر معتبر نیست. JPG، PNG یا WebP تا ۵ مگابایت انتخاب کنید.");
        return;
      }
