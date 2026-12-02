@@ -13,8 +13,11 @@ using Moon.Platform.Api.Modules.Execution;
 
 namespace Moon.Platform.Api.Modules.Projects;
 
+public sealed record ProjectReportHistoryEntry(int Revision, string Status, string? RejectionReason);
+
 public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revision = 0, Guid? ReportId = null,
-    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false, ProposedStageTerms? StageTerms = null, string? EvidenceManifestDigest = null, bool CanRecordStageFindings = false, bool CanRecordFinalFindings = false);
+    string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false, ProposedStageTerms? StageTerms = null, string? EvidenceManifestDigest = null, bool CanRecordStageFindings = false, bool CanRecordFinalFindings = false,
+    IReadOnlyList<ProjectReportHistoryEntry>? History = null);
 public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId, StageEvidenceSubmission? StageEvidence = null,
     FinalReportEvidenceSubmission? FinalReportEvidence = null);
@@ -580,7 +583,8 @@ public static class ProjectLifecyclePanelEndpoints
                         if (report.Identity.ApprovedVersionId == executionVersion.Id)
                             events.Add(report);
                     }
-                    var reportState = ApprovedReportingBoundary.Replay(identity, events.OrderBy(x => x.Revision));
+                    var orderedEvents = events.OrderBy(x => x.Revision).ToArray();
+                    var reportState = ApprovedReportingBoundary.Replay(identity, orderedEvents);
                     var pendingReview = reportState.State == ApprovedReportingBoundary.Submitted;
                     var canSubmit = reportActionsAvailable && state == "started" && admission?.Supports(ApprovedReportingBoundary.Submitted) == true && includeDraft
                         && (reportState.State == ApprovedReportingBoundary.Empty || reportState.State == ApprovedReportingBoundary.Rejected);
@@ -608,7 +612,9 @@ public static class ProjectLifecyclePanelEndpoints
                         includeDraft && reportState.State == ApprovedReportingBoundary.Rejected ? events.MaxBy(e=>e.Revision)?.RejectionReason : null, canPrepare, terms,
                         canDownload && ApprovedReportingBoundary.ValidDigest(manifestDigest) ? manifestDigest : null,
                         canPrepare && stage is not null && terms?.RequiredEvidence is not null && ApprovedReportingBoundary.ValidDigest(manifestDigest),
-                        canPrepare && stage is null && ApprovedReportingBoundary.ValidDigest(manifestDigest)));
+                        canPrepare && stage is null && ApprovedReportingBoundary.ValidDigest(manifestDigest),
+                        orderedEvents.Select(e => new ProjectReportHistoryEntry(e.Revision, e.Kind,
+                            includeDraft ? e.RejectionReason : null)).ToArray()));
                 }
                 catch (Exception e) when (e is InvalidOperationException or JsonException or OverflowException)
                 {

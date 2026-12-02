@@ -5,7 +5,10 @@ import { StartupReportArtifactForm } from "./StartupReportArtifactForm";
 
 type StageTerms = { deliverable:string; indicator:string; targetAndUnit:string; measurementMethod:string; requiredEvidence?:string | null };
 type EvidenceManifest = { identity:{projectId:string;approvedVersionId:string;planDigest:string;stageSequence:number|null}; reportId:string; reportDigest:string; revision:number; observedResult?:string; outcomesSummary?:string; kpiSummary?:string; socialEffectsSummary?:string; planComparisonSummary?:string; operationalSummary?:string; financialSummary?:string; evidenceSummary?:string; attachmentDigests:string[]; reportContainsEvidence:boolean };
+type ReportHistoryEntry = { revision: number; status: string; rejectionReason?: string | null };
+
 type LifecycleReport = {
+  history?: ReportHistoryEntry[] | null;
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
   canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean; stageTerms?:StageTerms; evidenceManifestDigest?:string; canRecordStageFindings?:boolean; canRecordFinalFindings?:boolean;
@@ -96,7 +99,7 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
     <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>;
   const data = current.data;
   if (!data) return null;
-  const visibleReports = view === "stages" ? data.reports.filter(report => report.stage !== null) : view === "reports" ? data.reports.filter(report => report.reportId != null || (panel === "startup" && (report.canUploadArtifact || report.canSubmit))) : data.reports;
+  const visibleReports = view === "stages" ? data.reports.filter(report => report.stage !== null) : view === "reports" ? data.reports.filter(report => report.reportId != null || Boolean(report.history?.length) || (panel === "startup" && (report.canUploadArtifact || report.canSubmit))) : data.reports;
   return <>
     {panel === "aineh" && <h2>{data.title}</h2>}
     {view !== "reports" && panel === "aineh" && data.status === "stopped" && <ResidualDestinationForm key={projectId} projectId={projectId} />}
@@ -122,7 +125,16 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
           <dt>شاخص و هدف مصوب</dt><dd>{report.stageTerms.indicator} · {report.stageTerms.targetAndUnit}</dd>
           <dt>روش سنجش</dt><dd>{report.stageTerms.measurementMethod}</dd>
           <dt>شواهد مصوب</dt><dd>{report.stageTerms.requiredEvidence??"در نسخه طرح ثبت نشده است"}</dd></dl>}
-        {panel === "startup" && report.rejectionReason && <p>دلیل رد: {report.rejectionReason}</p>}
+        {report.history?.length ? <details>
+          <summary>تاریخچه گزارش</summary>
+          <ol>
+            {report.history.map(entry => <li key={entry.revision}>
+              {reports[entry.status] ?? "نیازمند بررسی"}
+              {entry.rejectionReason && <p>دلیل رد: {entry.rejectionReason}</p>}
+            </li>)}
+          </ol>
+        </details> : null}
+        {panel === "startup" && !report.history?.length && report.rejectionReason && <p>دلیل رد: {report.rejectionReason}</p>}
         {panel === "startup" && data.reportVersionId && data.reportPlanDigest && report.canUploadArtifact &&
           <StartupReportArtifactForm key={JSON.stringify([projectId, data.reportVersionId, data.reportPlanDigest, report.stage, report.revision])}
             projectId={projectId} versionId={data.reportVersionId} planDigest={data.reportPlanDigest}
