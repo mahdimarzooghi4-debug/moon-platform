@@ -174,7 +174,7 @@ try {
       await page.route("**/api/v1/public/startup-applications/mobile-verification/confirm",route=>route.fulfill({json:{token:"fixture-mobile-verification"}}));
       await page.route("**/api/v1/public/startup-applications/track",route=>{
         const body=route.request().postDataJSON();
-        assert.equal(body.trackingCode,"1234567890");
+        assert.equal(body.trackingCode,"۱۲۳۴۵۶۷۸۹۰");
         assert.equal(body.mobile,"09123456789");
         assert.equal(body.mobileVerification,"fixture-mobile-verification");
         return route.fulfill({json:{status:"rejected",submittedAtUtc:"2026-12-02T10:00:00Z",rejectionReason:reason}});
