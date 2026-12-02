@@ -6,7 +6,7 @@ import {createStartupProject,currentProjectVersion,getStartupOrganizationId,getS
 import {ApiError} from "../../../lib/api/client";
 import {VerifiedProjectCover} from "../../../components/VerifiedProjectCover";
 import {ProjectPrivateDocumentDownload} from "../../../components/ProjectPrivateDocumentDownload";
-import {basicFields,phaseFields,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,draftError,submissionError,publicPreview,type Steps} from "./plan-model";
+import {basicFields,phaseFields,phaseLabels,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,draftError,submissionError,publicPreview,type Steps} from "./plan-model";
 import {formatMoney} from "../../projects/public-api";
 import "./editor.css";
 
@@ -45,9 +45,25 @@ export default function StartupProjectCreate(){
   return()=>{active=false;};
  },[requested,retry]);
  const update=(s:number,f:string,i:number,v:string)=>{setSteps(old=>setCell(old,s,f,i,v));setNotice("");};
- const field=(s:number,f:string,i=0,multiline=false,label=f)=> <label key={f} className="startup-editor-field"><span>{label}</span>{multiline?<textarea value={cell(steps,s,f,i)} onChange={e=>update(s,f,i,e.target.value)}/>:<input value={cell(steps,s,f,i)} onChange={e=>update(s,f,i,e.target.value)} maxLength={f==="عنوان پروژه"?200:undefined} inputMode={f.includes("تومان")||f==="تاریخ شروع"||f==="تاریخ پایان"?"numeric":undefined}/>}</label>;
+ const field = (section: number, name: string, row = 0, multiline = false, label = name) => {
+  const numeric = name.includes("تومان") || name === "تاریخ شروع" || name === "تاریخ پایان";
+  const value = cell(steps, section, name, row);
+  return <label key={name} className="startup-editor-field">
+    <span>{label}</span>
+    {multiline
+      ? <textarea value={value} onChange={event => update(section, name, row, event.target.value)} />
+      : <input
+          value={numeric ? value.replace(/[0-9٠-٩]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[digit.charCodeAt(0) & 15]) : value}
+          onChange={event => update(section, name, row, numeric
+            ? event.target.value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
+            : event.target.value)}
+          maxLength={name === "عنوان پروژه" ? 200 : undefined}
+          inputMode={numeric ? "numeric" : undefined}
+        />}
+  </label>;
+ };
  const rows=(s:number,fields:readonly string[],label:string)=> <div className="startup-editor-rows">
- {Array.from({length:rowCount(steps,s,fields)},(_,i)=><section className="startup-editor-row" key={i}><div className="aineh-section-title"><h3>{label} {(i+1).toLocaleString("fa-IR")}</h3>{rowCount(steps,s,fields)>1&&<button type="button" className="aineh-action" onClick={()=>{setSteps(old=>resizeRows(old,s,fields,i));setNotice("");}}>حذف {label}</button>}</div><div className="startup-editor-grid">{fields.map(f=>field(s,f,i,false,f==="تاریخ شروع"?"روز شروع از آغاز رسمی پروژه":f==="تاریخ پایان"?"روز پایان از آغاز رسمی پروژه":f))}</div></section>)}
+ {Array.from({length:rowCount(steps,s,fields)},(_,i)=><section className="startup-editor-row" key={i}><div className="aineh-section-title"><h3>{label} {(i+1).toLocaleString("fa-IR-u-nu-arabext")}</h3>{rowCount(steps,s,fields)>1&&<button type="button" className="aineh-action" onClick={()=>{setSteps(old=>resizeRows(old,s,fields,i));setNotice("");}}>حذف {label}</button>}</div><div className="startup-editor-grid">{fields.map(f=>field(s,f,i,false,s===2?phaseLabels[f]??f:f))}</div></section>)}
  <button type="button" className="aineh-action" onClick={()=>{setSteps(old=>resizeRows(old,s,fields));setNotice("");}}>افزودن {label}</button></div>;
  function move(n:number){setStep(n);setError("");editorTop.current?.scrollIntoView({block:"start"});}
  async function save(submit:boolean){
@@ -93,7 +109,7 @@ export default function StartupProjectCreate(){
  {error&&<AinehNotice message={error} retry={!scope?()=>{loaded.current=null;setRetry(x=>x+1)}:undefined}/>}
  {notice&&<p role="status" className="aineh-approval-success">{notice}</p>}
  {!scope?!error&&<p role="status">در حال دریافت اطلاعات…</p>:<>
- <nav className="startup-editor-stepper" aria-label="مراحل ثبت پروژه">{titles.map((title,i)=><button type="button" key={title} aria-current={step===i+1?"step":undefined} disabled={busy} onClick={()=>move(i+1)}><b>{(i+1).toLocaleString("fa-IR")}</b>{title}</button>)}</nav>
+ <nav className="startup-editor-stepper" aria-label="مراحل ثبت پروژه">{titles.map((title,i)=><button type="button" key={title} aria-current={step===i+1?"step":undefined} disabled={busy} onClick={()=>move(i+1)}><b>{(i+1).toLocaleString("fa-IR-u-nu-arabext")}</b>{title}</button>)}</nav>
  <section className="aineh-review-card"><fieldset disabled={busy||uncertain} className="startup-editor-fields"><legend>{titles[step-1]}</legend>
  {step===1&&<><p className="aineh-muted">عنوان، حوزه اثر، منطقه و جامعه هدف در صفحه عمومی پروژه نمایش داده می‌شوند. شرح مسئله و راهکار نیز متن معرفی پروژه را تشکیل می‌دهند.</p><div className="startup-editor-grid">{basicFields.slice(0,4).map(f=>field(1,f))}</div>{field(1,"مسئله مشخص",0,true)}<section className="startup-editor-row startup-cover-editor">
  <h3>تصویر اصلی پروژه</h3>
@@ -104,7 +120,7 @@ export default function StartupProjectCreate(){
  {cover===undefined&&scope.coverImageDigest&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(null)}>حذف تصویر ذخیره‌شده</button>}
  {cover===null&&<button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>setCover(undefined)}>لغو حذف تصویر</button>}
  </section></>}
- {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>فازهای اجرایی و تعهدات هر فاز</h3>{rows(2,phaseFields,"فاز")}<p className="aineh-muted">تاریخ رسمی آغاز اجرا فقط با مجوز آینه تعیین می‌شود.</p></>}
+ {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>مراحل اجرا</h3>{rows(2,phaseFields,"مرحله")}<p className="aineh-muted">تاریخ رسمی آغاز اجرا فقط با مجوز آینه تعیین می‌شود.</p></>}
  {step===3&&<><h3>شاخص‌های تکمیلی پروژه</h3>{rows(3,kpiFields,"شاخص")}<h3>بودجه کل و شرایط پرداخت</h3><div className="startup-editor-grid">{["بودجه کل پروژه (تومان)","توضیح بودجه","شرایط پیش‌پرداخت پروژه"].map(f=>field(3,f))}</div><h3>ردیف‌های هزینه</h3>{rows(3,costFields,"ردیف هزینه")}</>}
  {step===4&&<>{field(4,"ریسک‌های اصلی و راهکار کاهش",0,true)}<div className="startup-editor-grid">{field(4,"زمان ارسال گزارش")}{field(4,"نوع مستندات")}</div><section className="startup-editor-row">
    <h3>مستندات خصوصی طرح</h3>

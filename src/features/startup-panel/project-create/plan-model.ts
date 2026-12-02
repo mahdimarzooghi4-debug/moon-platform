@@ -1,6 +1,19 @@
 import type {ProjectDraftInput,ProjectVersion} from "../projects/api";
 export type Steps=Record<string,Record<string,string[]>>;
 export const phaseFields=["عنوان فاز","تاریخ شروع","تاریخ پایان","خروجی قابل تحویل فاز","شاخص فاز","هدف و واحد شاخص فاز","روش سنجش فاز","شواهد و مستندات موردنیاز فاز","بودجه فاز (تومان)","پرداخت فاز (تومان)","زمان و شرایط پرداخت فاز"] as const;
+export const phaseLabels: Record<string, string> = {
+  "عنوان فاز": "عنوان",
+  "تاریخ شروع": "روز شروع از آغاز پروژه",
+  "تاریخ پایان": "روز پایان از آغاز پروژه",
+  "خروجی قابل تحویل فاز": "خروجی قابل تحویل",
+  "شاخص فاز": "شاخص",
+  "هدف و واحد شاخص فاز": "هدف و واحد شاخص",
+  "روش سنجش فاز": "روش سنجش",
+  "شواهد و مستندات موردنیاز فاز": "شواهد و مستندات موردنیاز",
+  "بودجه فاز (تومان)": "بودجه (تومان)",
+  "پرداخت فاز (تومان)": "مبلغ پرداخت (تومان)",
+  "زمان و شرایط پرداخت فاز": "زمان و شرایط پرداخت",
+};
 export const kpiFields=["عنوان شاخص","مقدار هدف","واحد سنجش","روش سنجش"] as const;
 export const costFields=["شرح هزینه","مرحله مرتبط","مبلغ (تومان)"] as const;
 export const basicFields=["عنوان پروژه","حوزه اثر اجتماعی","موقعیت / منطقه اجرا","جامعه هدف","مسئله مشخص"] as const;
@@ -63,8 +76,8 @@ export function submissionError(steps:Steps){
  if(!cell(steps,2,"راهکار اجرایی").trim())return "راهکار اجرایی را تکمیل کنید.";
  for(let i=0;i<rowCount(steps,2,phaseFields);i++)for(const field of phaseFields){
   const value=cell(steps,2,field,i);
-  if(!value.trim())return "فاز "+(i+1).toLocaleString("fa-IR")+": "+field+" را تکمیل کنید.";
-  if((field==="بودجه فاز (تومان)"||field==="پرداخت فاز (تومان)")&&tomanToRial(value)===null)return "مبلغ فاز نامعتبر است.";
+  if(!value.trim())return "مرحله "+(i+1).toLocaleString("fa-IR-u-nu-arabext")+": "+phaseLabels[field]+" را تکمیل کنید.";
+  if((field==="بودجه فاز (تومان)"||field==="پرداخت فاز (تومان)")&&tomanToRial(value)===null)return "مبلغ مرحله نامعتبر است.";
  }
  if(makeInput(steps).fundingTargetMinor===null)return "بودجه کل پروژه را تکمیل کنید.";
  if(!cell(steps,3,"شرایط پیش‌پرداخت پروژه").trim())return "شرایط پیش‌پرداخت یا نبود آن را صریحاً ثبت کنید.";
