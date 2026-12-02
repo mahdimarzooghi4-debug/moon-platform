@@ -53,6 +53,8 @@ function verifiedDraft(p:StartupProject,org:string,id?:string){
  return v;
 }
 const dayMilliseconds = 86_400_000;
+const toPersianDigits = (value: string) => value.replace(/[0-9٠-٩]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[digit.charCodeAt(0) & 15]);
+const toAsciiDigits = (value: string) => value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
 
 function localToday() {
   const now = new Date();
@@ -63,7 +65,7 @@ function localToday() {
 }
 
 function calendarDate(reference: string, offset: string) {
-  const normalized = offset.trim().replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15));
+  const normalized = toAsciiDigits(offset.trim());
   if (!reference || !/^\d+$/.test(normalized)) return "";
   const time = Date.parse(reference) + Number(normalized) * dayMilliseconds;
   const date = new Date(time);
@@ -117,7 +119,7 @@ export default function StartupProjectCreate(){
  },[requested,retry]);
  const update=(s:number,f:string,i:number,v:string)=>{setSteps(old=>setCell(old,s,f,i,v));setNotice("");};
  const field = (section: number, name: string, row = 0, multiline = false, label = name) => {
-  const numeric = name.includes("تومان") || name === "تاریخ شروع" || name === "تاریخ پایان";
+  const numeric = name.includes("تومان") || name === "مقدار هدف";
   const value = cell(steps, section, name, row);
   const id = fieldId(section, name, row);
   const fieldError = issues.find(issue => issue.step === section && issue.field === name && issue.row === row)?.message;
@@ -136,19 +138,19 @@ export default function StartupProjectCreate(){
           const days = (Date.parse(picked) - Date.parse(scheduleReference)) / dayMilliseconds;
           update(section, name, row, picked ? String(days) : "");
         }} />
-      {!selected && value.trim() && <small>مقدار قبلی: {value}</small>}
+      {!selected && value.trim() && <small>مقدار قبلی: {toPersianDigits(value)}</small>}
       {fieldError && <small role="alert">{fieldError}</small>}
     </div>;
   }
   return <label key={name} className="startup-editor-field">
     <span>{label}</span>
     {multiline
-      ? <textarea id={id} aria-invalid={Boolean(fieldError)} placeholder={placeholder} value={value} onChange={event => update(section, name, row, event.target.value)} />
+      ? <textarea id={id} aria-invalid={Boolean(fieldError)} placeholder={placeholder} value={toPersianDigits(value)} onChange={event => update(section, name, row, toPersianDigits(event.target.value))} />
       : <input id={id} aria-invalid={Boolean(fieldError)} placeholder={placeholder}
-          value={numeric ? value.replace(/[0-9٠-٩]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[digit.charCodeAt(0) & 15]) : value}
+          value={toPersianDigits(value)}
           onChange={event => update(section, name, row, numeric
-            ? event.target.value.replace(/[۰-۹٠-٩]/g, digit => String(digit.charCodeAt(0) & 15))
-            : event.target.value)}
+            ? toAsciiDigits(event.target.value)
+            : toPersianDigits(event.target.value))}
           maxLength={name === "عنوان پروژه" ? 200 : undefined}
           inputMode={numeric ? "numeric" : undefined}
         />}
