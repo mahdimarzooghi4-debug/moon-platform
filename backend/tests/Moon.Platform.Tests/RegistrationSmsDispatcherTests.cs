@@ -139,7 +139,7 @@ public sealed class RegistrationSmsDispatcherTests : IAsyncLifetime
         await using var verify = CreateDb();
         var messages = await verify.OutboxMessages.ToListAsync();
         Assert.Equal(7, messages.Count(x => x.PublishedAtUtc.HasValue && x.PublishAttempts == 1));
-        var invalidMessage = Assert.Single(messages.Where(x => x.DeadLetteredAtUtc.HasValue));
+        var invalidMessage = Assert.Single(messages, x => x.DeadLetteredAtUtc.HasValue);
         Assert.Equal("sms_source_invalid", invalidMessage.LastError);
         Assert.All(messages, x => Assert.Equal("{}", x.PayloadJson));
     }
