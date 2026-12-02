@@ -2,7 +2,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
 import { CorrectionRequest, correctionLabel } from "./FinancialCorrections";
 
-type Project = { projectId: string; title: string; status: string; assignedAtUtc: string; canRecordPayout?: boolean };
+type Project = { projectId: string; title: string; status: string; assignedAtUtc: string; canRecordPayout?: boolean; canReadPayoutDestination?: boolean };
 type Payout = { auditId: string; projectId: string; title: string; amountRial: string; paidAtUtc: string;
   isAdvance: boolean; stageSequence: number | null; correctionStatus: string; canRequestCorrection: boolean };
 type StoppedProject = { projectId: string; title: string; stoppedAtUtc: string; reconciliationStatus: string;
@@ -109,6 +109,7 @@ export function OrganizationProjectActivity({ organizationId, section }: {
           <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
           <td>{date.format(new Date(row.assignedAtUtc))}</td>
           <td>{status[row.status] ?? "نیازمند بررسی"}
+            {row.canReadPayoutDestination && <PayoutDestination key={row.projectId} organizationId={organizationId} projectId={row.projectId} />}
             {row.canRecordPayout && <PayoutEvidenceForm organizationId={organizationId} projectId={row.projectId} />}
           </td>
         </tr>)}</tbody>
@@ -120,6 +121,48 @@ export function OrganizationProjectActivity({ organizationId, section }: {
       <button type="button" disabled={!data?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>
     </nav>}
   </>;
+}
+
+function PayoutDestination({ organizationId, projectId }: { organizationId: string; projectId: string }) {
+  const [destination, setDestination] = useState<{ startupName: string; sheba: string | null }>();
+  const [message, setMessage] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  async function reveal() {
+    setBusy(true);
+    setDestination(undefined);
+    setMessage("");
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error("session");
+      const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/projects/${encodeURIComponent(projectId)}/payout-destination`;
+      const response = await fetch(base + path, {
+        cache: "no-store",
+        headers: { Accept: "application/json", Authorization: `Bearer ${session.accessToken}` },
+      });
+      if (!response.ok) throw new Error("destination");
+      setDestination(await response.json());
+    } catch {
+      setMessage("دریافت شبای مقصد برای این پروژه تأیید نشد.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div>
+    {!destination && <button type="button" disabled={busy} onClick={() => void reveal()}>
+      {busy ? "در حال دریافت…" : "مشاهده شبای مقصد"}
+    </button>}
+    {destination && <>
+      <p>استارتاپ: {destination.startupName}</p>
+      {destination.sheba ? <>
+        <p>شبای ثبت‌شده: <bdi dir="ltr">{destination.sheba}</bdi></p>
+        <p>مالکیت حساب بانکی را پیش از واریز بررسی کنید.</p>
+      </> : <p>استارتاپ هنوز شماره شبا ثبت نکرده است.</p>}
+      <button type="button" onClick={() => setDestination(undefined)}>بستن اطلاعات مقصد</button>
+    </>}
+    {message && <p role="alert">{message}</p>}
+  </div>;
 }
 
 function PayoutEvidenceForm({ organizationId, projectId }: { organizationId: string; projectId: string }) {

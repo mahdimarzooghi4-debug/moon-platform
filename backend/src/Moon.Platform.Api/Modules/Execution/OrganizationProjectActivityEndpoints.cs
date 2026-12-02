@@ -9,7 +9,7 @@ using Moon.Platform.Api.Modules.Projects;
 
 namespace Moon.Platform.Api.Modules.Execution;
 
-public sealed record OrganizationProjectEntry(Guid ProjectId, string Title, string Status, DateTimeOffset AssignedAtUtc, bool CanRecordPayout = false);
+public sealed record OrganizationProjectEntry(Guid ProjectId, string Title, string Status, DateTimeOffset AssignedAtUtc, bool CanRecordPayout = false, bool CanReadPayoutDestination = false);
 public sealed record SubmitOrganizationPayout(Guid EvidenceId, Guid CommandId, Guid? AdvanceAuditId, int? StageSequence);
 public sealed record OrganizationPayoutEntry(Guid AuditId, Guid ProjectId, string Title, string AmountRial,
     DateTimeOffset PaidAtUtc, bool IsAdvance, int? StageSequence, string CorrectionStatus = "none", bool CanRequestCorrection = false);
@@ -31,6 +31,7 @@ public static class OrganizationProjectActivityEndpoints
     {
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects", ListProjectsAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/payouts", ListPayoutsAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects/{projectId:guid}/payout-destination", ReadPayoutDestinationAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/projects/{projectId:guid}/payouts", RecordPayoutAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/stopped-projects", ListStoppedAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/stopped-projects/{projectId:guid}/reconcile",
@@ -78,9 +79,45 @@ public static class OrganizationProjectActivityEndpoints
             var status = actions.Contains(Stopped) ? "stopped"
                 : actions.Contains(OperationallyClosed) ? "operationally_closed"
                 : actions.Contains(Started) ? "started" : project.Status;
-            return new OrganizationProjectEntry(project.Id, project.Title, status, project.SelectedAtUtc, payoutEnabled && status == "started");
+            return new OrganizationProjectEntry(project.Id, project.Title, status, project.SelectedAtUtc,
+                payoutEnabled && status == "started", payoutAuthority.Allowed && status == "started");
         }).ToArray();
         return Results.Ok(new OrganizationActivityPage<OrganizationProjectEntry>(items, projects.Count > PageSize));
+    }
+
+    private static async Task<IResult> ReadPayoutDestinationAsync(Guid organizationId, Guid projectId, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var auth = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.payout.record", ct);
+        if (!auth.Allowed) return Results.Forbid();
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+        if (!await db.ProjectReceivingOrganizations.AsNoTracking().AnyAsync(row =>
+            row.ProjectId == projectId && row.RegisteredOrganizationId == organizationId, ct))
+            return Results.NotFound();
+
+        var identity = await ExecutionStartIdentity.ReadAsync(db, projectId, organizationId, ct);
+        var projectKey = projectId.ToString("D");
+        var closed = await db.AuditEvents.AsNoTracking().AnyAsync(row => row.ProjectId == projectKey
+            && row.SubjectType == "project" && row.SubjectId == projectKey
+            && (row.Action == Stopped || row.Action == OperationallyClosed), ct);
+        if (identity is null || closed)
+            return Results.Conflict(new { code = "payout_destination_unavailable" });
+
+        var startup = await (from project in db.Projects.AsNoTracking()
+            join organization in db.Organizations on project.OrganizationId equals organization.Id
+            where project.Id == projectId && organization.Type == "startup" && organization.Status == "active"
+            select new { organization.Id, organization.Name }).SingleOrDefaultAsync(ct);
+        if (startup is null) return Results.NotFound();
+
+        var sheba = await db.Database.SqlQuery<string>($"""
+            SELECT "Sheba" AS "Value" FROM moon.startup_bank_accounts WHERE "OrganizationId" = {startup.Id}
+            """).SingleOrDefaultAsync(ct);
+        return Results.Ok(new { startupName = startup.Name, sheba });
     }
 
     public static async Task<IResult> RecordPayoutAsync(Guid organizationId, Guid projectId, SubmitOrganizationPayout input,
