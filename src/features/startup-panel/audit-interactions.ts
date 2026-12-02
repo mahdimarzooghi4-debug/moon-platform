@@ -1,7 +1,6 @@
 import { clearSession } from "../../auth/oidc";
 
 const STARTUP_ROOT = ".startup-panel-page";
-const CREATE_DRAFT_KEY = "mah.startup.projectDraft.v1";
 const STAGE_REPORT_DRAFT_KEY = "mah.startup.stageReportDraft.v1";
 const SETTINGS_KEY = "mah.startup.notificationSettings.v1";
 
@@ -103,18 +102,6 @@ document.addEventListener("click", (event) => {
     sessionStorage.removeItem("moon.auth.dev-panel-preview");
     localStorage.removeItem("moon.auth.dev-panel-preview");
     window.location.assign("/auth");
-    return;
-  }
-
-  const createSave = target.closest<HTMLButtonElement>("button.startup-create-save");
-  if (createSave) {
-    event.preventDefault();
-    localStorage.setItem(CREATE_DRAFT_KEY, JSON.stringify({
-      path: window.location.pathname,
-      savedAt: new Date().toISOString(),
-      values: serializeFields(root),
-    }));
-    showSavedFeedback(createSave, "پیش‌نویس ذخیره شد");
     return;
   }
 

@@ -27,7 +27,6 @@ import "./contact-support/interactions";
 import "./project-impact-report/interactions";
 import "./features/startup-registration/states/step2/interactions";
 import "./features/company-registration/interactions";
-import "./features/startup-panel/project-create/interactions";
 import "./features/startup-panel/audit-interactions";
 
 import "./app/five-panel-layout.css";

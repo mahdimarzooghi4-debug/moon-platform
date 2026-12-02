@@ -64,7 +64,6 @@ const StartupPanelDashboardPage = lazy(() => import("../features/startup-panel")
 const StartupPanelProjectsPage = lazy(() => import("../features/startup-panel/projects"));
 const StartupExecutionWorkspacePage = lazy(() => import("../features/startup-panel/execution-workspace"));
 const StartupProjectCreatePage = lazy(() => import("../features/startup-panel/project-create"));
-const StartupProjectSubmittedPage = lazy(() => import("../features/startup-panel/project-submitted"));
 const StartupProjectDetailPage = lazy(() => import("../features/startup-panel/project-detail"));
 const StartupSettingsPage = lazy(() => import("../features/startup-panel/settings"));
 
@@ -229,7 +228,7 @@ export function AppRouter() {
         <Route path="/panel/startup/projects/new/step-2" element={lazyElement(StartupProjectCreatePage)} />
         <Route path="/panel/startup/projects/new/step-3" element={lazyElement(StartupProjectCreatePage)} />
         <Route path="/panel/startup/projects/new/step-4" element={lazyElement(StartupProjectCreatePage)} />
-        <Route path="/panel/startup/projects/submitted" element={lazyElement(StartupProjectSubmittedPage)} />
+        <Route path="/panel/startup/projects/submitted" element={<Navigate to="/panel/startup/projects" replace />} />
         <Route path="/panel/startup/stages" element={lazyElement(StartupExecutionWorkspacePage)} />
         <Route path="/panel/startup/reports/:reportId" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/startup/reports" element={lazyElement(StartupExecutionWorkspacePage)} />
