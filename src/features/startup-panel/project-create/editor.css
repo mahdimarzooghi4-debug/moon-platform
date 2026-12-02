@@ -18,3 +18,50 @@
 .startup-editor-description{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9}
 @media(max-width:900px){.startup-editor-stepper{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:600px){.startup-editor-grid{grid-template-columns:1fr}}
+
+.startup-date-trigger,
+.startup-date-calendar {
+  width: 100%;
+  border: 1px solid #d5e4ef;
+  border-radius: 10px;
+  background: #fff;
+  color: #17324d;
+}
+
+.startup-date-trigger {
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: start;
+}
+
+.startup-date-calendar {
+  box-sizing: border-box;
+  max-width: 340px;
+  padding: 10px;
+  margin-top: 6px;
+}
+
+.startup-date-calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.startup-date-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+}
+
+.startup-editor .startup-date-calendar button {
+  min-height: 32px;
+  min-width: 0;
+  padding: 2px 4px;
+}
+
+.startup-editor .startup-date-calendar button[aria-pressed="true"] {
+  background: #1267a5;
+  color: #fff;
+}

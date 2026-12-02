@@ -8,6 +8,7 @@ import {VerifiedProjectCover} from "../../../components/VerifiedProjectCover";
 import {ProjectPrivateDocumentDownload} from "../../../components/ProjectPrivateDocumentDownload";
 import {basicFields,phaseFields,phaseLabels,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,formIssues,publicPreview,type Steps} from "./plan-model";
 import {formatMoney} from "../../projects/public-api";
+import { PersianDatePicker } from "./PersianDatePicker";
 import "./editor.css";
 
 const examples: Record<string, string> = {
@@ -52,7 +53,6 @@ function verifiedDraft(p:StartupProject,org:string,id?:string){
  return v;
 }
 const dayMilliseconds = 86_400_000;
-const persianDate = new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext", { dateStyle: "long", timeZone: "UTC" });
 
 function localToday() {
   const now = new Date();
@@ -104,8 +104,13 @@ export default function StartupProjectCreate(){
    if(requested){
     const p=await getStartupProject(requested,ctx.accessToken);const v=verifiedDraft(p,ctx.organizationId,requested);
     const data=readSteps(v);
-    if(active){setSteps(data);setScope({...ctx,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest,privateDocumentDigest:v.privateDocumentDigest});loaded.current=requested;}
-   }else if(active){setScope({...ctx,projectId:"",versionId:""});loaded.current=requested;}
+    if(active){
+     const savedReference = v.proposalData?.scheduleReferenceDate;
+     const fallback = p.createdAtUtc.slice(0, 10);
+     const validDay = (value: unknown): value is string => typeof value === "string" && /^\d{4}-\d{2}-\d{2}$/.test(value) && Number.isFinite(Date.parse(value));
+     setScheduleReference(validDay(savedReference) ? savedReference : validDay(fallback) ? fallback : localToday());
+     setSteps(data);setScope({...ctx,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest,privateDocumentDigest:v.privateDocumentDigest});loaded.current=requested;}
+   }else if(active){setScheduleReference(localToday());setScope({...ctx,projectId:"",versionId:""});loaded.current=requested;}
   })().catch(()=>{if(active)setError("دریافت پیش‌نویس یا دسترسی حساب تأیید نشد. فقط نسخه جاری و قابل ویرایش پروژه‌های همین استارتاپ مجاز است.");});
   return()=>{active=false;};
  },[requested,retry]);
@@ -120,22 +125,19 @@ export default function StartupProjectCreate(){
     const start = name === "تاریخ شروع";
     const selected = calendarDate(scheduleReference, value);
     const other = calendarDate(scheduleReference, cell(steps, section, start ? "تاریخ پایان" : "تاریخ شروع", row));
-    return <label key={name} className="startup-editor-field">
-      <span>{start ? "تاریخ شروع" : "تاریخ پایان"}</span>
-      <input id={id} aria-invalid={Boolean(fieldError)} type="date" lang="fa-IR" value={selected}
+    const label = start ? "تاریخ شروع" : "تاریخ پایان";
+    return <div key={name} className="startup-editor-field">
+      <span>{label}</span>
+      <PersianDatePicker id={id} label={label} value={selected} invalid={Boolean(fieldError)} disabled={busy || uncertain}
         min={start ? scheduleReference : other || scheduleReference}
         max={start ? other || undefined : undefined}
-        onChange={event => {
-          const picked = event.currentTarget.value;
-          if (!picked) { update(section, name, row, ""); return; }
-          if (!event.currentTarget.validity.valid) return;
+        onChange={picked => {
           const days = (Date.parse(picked) - Date.parse(scheduleReference)) / dayMilliseconds;
-          if (Number.isInteger(days) && days >= 0) update(section, name, row, String(days));
+          update(section, name, row, picked ? String(days) : "");
         }} />
-      {selected && <small>{persianDate.format(new Date(selected))} · {Number((Date.parse(selected) - Date.parse(scheduleReference)) / dayMilliseconds).toLocaleString("fa-IR-u-nu-arabext")} روز از آغاز</small>}
       {!selected && value.trim() && <small>مقدار قبلی: {value}</small>}
       {fieldError && <small role="alert">{fieldError}</small>}
-    </label>;
+    </div>;
   }
   return <label key={name} className="startup-editor-field">
     <span>{label}</span>
@@ -177,6 +179,7 @@ export default function StartupProjectCreate(){
     if(verifiedDraft(latest,ctx.organizationId,scope.projectId).versionId!==scope.versionId)throw Error("version_changed");
    }
    const input=makeInput(steps);
+   input.proposalData.scheduleReferenceDate = scheduleReference;
    if(cover===null)input.cover={remove:true};
    else if(cover)input.cover={contentType:cover.type,dataBase64:await fileBase64(cover)};
    writeStarted=true;
@@ -267,15 +270,6 @@ export default function StartupProjectCreate(){
  </div>
  </section></>}
  {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>مراحل اجرا</h3>
-  <div className="startup-editor-row">
-    <label className="startup-editor-field">
-      <span>تاریخ مبنای برنامه‌ریزی</span>
-      <input type="date" lang="fa-IR" value={scheduleReference}
-        onChange={event => { if (event.currentTarget.value) setScheduleReference(event.currentTarget.value); }} />
-      <small>{persianDate.format(new Date(scheduleReference))}</small>
-    </label>
-    <p className="aineh-muted">روز آغاز مبدأ محاسبه است. فاصله روزها ذخیره می‌شود و آینه تاریخ رسمی آغاز پروژه را تعیین می‌کند.</p>
-  </div>
   {rows(2,phaseFields,"مرحله")}</>}
  {step===3&&<><h3>شاخص‌های تکمیلی پروژه</h3>{rows(3,kpiFields,"شاخص")}<h3>بودجه کل و شرایط پرداخت</h3><div className="startup-editor-grid">{["بودجه کل پروژه (تومان)","توضیح بودجه","شرایط پیش‌پرداخت پروژه"].map(f=>field(3,f))}</div><h3>ردیف‌های هزینه</h3>{rows(3,costFields,"ردیف هزینه")}</>}
  {step===4&&<>{field(4,"ریسک‌های اصلی و راهکار کاهش",0,true)}<div className="startup-editor-grid">{field(4,"زمان ارسال گزارش")}{field(4,"نوع مستندات")}</div><section className="startup-editor-row">
