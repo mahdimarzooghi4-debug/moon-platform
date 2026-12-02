@@ -1,0 +1,107 @@
+name: Moon startup Web cutover 20e17a1
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-web-cutover-20e17a1.yml'
+permissions: {}
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  cutover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RELEASE_SHA: 20e17a16ec4fa941e79c7d87539038bf714ff4ae
+      VERIFIED_WEB_DIGEST: 3e8fa393df024cd1e4281212954f8863fd9aeb4460110a3780fd61e0190ae4bd
+    steps:
+      - name: Install the previously tested and verified Web archive
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/moon/.startup-web-release-$RELEASE_SHA"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$RELEASE_SHA' '$VERIFIED_WEB_DIGEST'" <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          dir="$1"
+          sha="$2"
+          digest="$3"
+          old="moon-platform/web:5df87f73cf5928ea9b843f7abc654c2da1c30af9"
+          next="moon-platform/web:$sha"
+          cd "$dir"
+          test -f web.tar.gz.partial && test ! -L web.tar.gz.partial
+          printf '%s  web.tar.gz.partial\n' "$digest" | sha256sum -c -
+          mapfile -t ids < <(docker ps -q --filter label=com.docker.compose.service=web)
+          test "${#ids[@]}" -eq 1
+          id="${ids[0]}"
+          actual=$(docker inspect -f '{{.Config.Image}}' "$id")
+          if [ "$actual" = "$next" ]; then
+            curl -fsS --max-time 10 https://mahcsr.ir/ -o /dev/null
+            echo STARTUP_WEB_ALREADY_INSTALLED
+            exit 0
+          fi
+          test "$actual" = "$old"
+          previous_id=$(docker inspect -f '{{.Image}}' "$id")
+          docker image inspect "$old" >/dev/null
+          echo ACTIVE_WEB_BASELINE_VERIFIED
+          label() { docker inspect -f "{{index .Config.Labels \"$1\"}}" "$id"; }
+          project=$(label com.docker.compose.project)
+          workdir=$(label com.docker.compose.project.working_dir)
+          configs=$(label com.docker.compose.project.config_files)
+          envs=$(label com.docker.compose.project.environment_file)
+          test -n "$project" && test -d "$workdir"
+          test -n "$configs" && test "$configs" != '<no value>'
+          test -n "$envs" && test "$envs" != '<no value>'
+          base=(docker compose --project-name "$project" --project-directory "$workdir")
+          IFS=, read -r -a env_files <<< "$envs"
+          for f in "${env_files[@]}"; do test -f "$f"; base+=(--env-file "$f"); done
+          IFS=, read -r -a config_files <<< "$configs"
+          for f in "${config_files[@]}"; do test -f "$f"; base+=(-f "$f"); done
+          test "$("${base[@]}" ps -q web)" = "$id"
+          test "$("${base[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["web"]["image"])')" = "$old"
+          echo ACTIVE_COMPOSE_VERIFIED
+          docker load -i web.tar.gz.partial
+          docker image inspect "$next" >/dev/null
+          stage=$(mktemp -d "$dir/release.XXXXXX")
+          printf '{"services":{"web":{"image":"%s"}}}\n' "$next" > "$stage/web-overlay.json"
+          next_compose=("${base[@]}" -f "$stage/web-overlay.json")
+          test "$("${next_compose[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["web"]["image"])')" = "$next"
+          rollback() {
+            result=$?
+            trap - ERR
+            if "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 web \
+              && test "$(docker inspect -f '{{.Image}}' "$("${base[@]}" ps -q web)")" = "$previous_id"; then
+              echo WEB_ROLLBACK_COMPLETED
+            else
+              echo WEB_ROLLBACK_FAILED >&2
+            fi
+            exit "$result"
+          }
+          trap rollback ERR
+          "${next_compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 web
+          test "$(docker inspect -f '{{.Config.Image}}' "$("${next_compose[@]}" ps -q web)")" = "$next"
+          for url in / /panel/startup /health/ready; do
+            curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$url" -o /dev/null
+          done
+          trap - ERR
+          echo STARTUP_WEB_INSTALL_VERIFIED
+          REMOTE
