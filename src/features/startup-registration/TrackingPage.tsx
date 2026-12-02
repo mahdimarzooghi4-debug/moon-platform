@@ -20,7 +20,7 @@ export default function TrackingPage() {
     event.preventDefault();
     if (lock.current) return;
     lock.current = true;
-    setBusy(true); setError(""); setStatus("");
+    setBusy(true); setError(""); setStatus(""); setRejectionReason("");
     try {
       const canonicalMobile = normalizeIranMobile(mobile);
       if (!/^09[0-9]{9}$/.test(canonicalMobile)) throw new Error("شماره موبایل را درست وارد کنید.");
