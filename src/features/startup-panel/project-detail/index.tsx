@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
+import { ProjectPrivateDocumentDownload } from "../../../components/ProjectPrivateDocumentDownload";
 import { ProjectLifecycle } from "../../../components/ProjectLifecycle";
 import { StartupSidebar } from "../components/StartupSidebar";
 import { currentProjectVersion, formatProjectStatus, getStartupOrganizationId, getStartupProject } from "../projects/api";
@@ -84,6 +85,11 @@ export default function StartupProjectDetail() {
               </div>
             </div>
           </section>
+
+          {version.privateDocumentDigest && <section className="startup-project-detail-execution">
+            <h2>مستندات خصوصی طرح</h2>
+            <ProjectPrivateDocumentDownload key={version.versionId} projectId={projectId} versionId={version.versionId} digest={version.privateDocumentDigest} panel="startup" />
+          </section>}
 
           <div className="startup-project-detail-row">
             <section className="startup-project-detail-evaluation" data-name="evaluation-status">

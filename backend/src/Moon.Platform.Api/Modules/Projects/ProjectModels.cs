@@ -39,6 +39,7 @@ public sealed class ProjectVersion
     public string Description { get; init; } = string.Empty;
     public string? ProposalDataJson { get; init; }
     public string? CoverImageDigest { get; init; }
+    public string? PrivateDocumentDigest { get; init; }
     public long? FundingTargetMinor { get; init; }
     public string? FundingTargetCurrency { get; init; }
     public bool IsLocked { get; set; }
@@ -59,7 +60,7 @@ public sealed record ProjectVersionView(
     string CreatedBySubject,
     DateTimeOffset CreatedAtUtc,
     DateTimeOffset? LockedAtUtc,
-    string? CoverImageDigest = null);
+    string? CoverImageDigest = null, string? PrivateDocumentDigest = null);
 
 public sealed record ProjectView(
     Guid ProjectId,

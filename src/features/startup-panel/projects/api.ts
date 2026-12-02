@@ -14,6 +14,7 @@ export type ProjectVersion = {
   fundingTargetMinor?: number | null;
   fundingTargetCurrency?: string | null;
   coverImageDigest?: string | null;
+  privateDocumentDigest?: string | null;
   isLocked: boolean;
   createdAtUtc: string;
 };
@@ -32,6 +33,7 @@ export type ProjectCoverChange = { contentType: string; dataBase64: string } | {
 
 export type ProjectDraftInput = {
   cover?: ProjectCoverChange;
+  privateDocument?: { dataBase64: string } | { remove: true };
   title: string;
   description: string;
   fundingTargetMinor: number | null;

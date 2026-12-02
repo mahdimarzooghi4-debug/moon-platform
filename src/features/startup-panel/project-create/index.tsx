@@ -5,13 +5,14 @@ import {AinehNotice} from "../../../panels/creative-house/AinehShell";
 import {createStartupProject,currentProjectVersion,getStartupOrganizationId,getStartupProject,saveStartupProjectVersion,submitStartupProject,type StartupProject} from "../projects/api";
 import {ApiError} from "../../../lib/api/client";
 import {VerifiedProjectCover} from "../../../components/VerifiedProjectCover";
+import {ProjectPrivateDocumentDownload} from "../../../components/ProjectPrivateDocumentDownload";
 import {basicFields,phaseFields,kpiFields,costFields,cell,setCell,rowCount,resizeRows,readSteps,makeInput,draftError,submissionError,publicPreview,type Steps} from "./plan-model";
 import {formatMoney} from "../../projects/public-api";
 import "./editor.css";
 
 const titles=["اطلاعات پایه","راهکار و زمان‌بندی","KPI و بودجه","ریسک و بازبینی"];
 const routeStep=(path:string)=>path.endsWith("/step-4")?4:path.endsWith("/step-3")?3:path.endsWith("/step-2")?2:1;
-type Scope={organizationId:string;organizationName:string;projectId:string;versionId:string;coverImageDigest?:string|null};
+type Scope={organizationId:string;organizationName:string;projectId:string;versionId:string;coverImageDigest?:string|null;privateDocumentDigest?:string|null};
 async function fileBase64(file:File){const bytes=new Uint8Array(await file.arrayBuffer());let binary="";for(let i=0;i<bytes.length;i+=0x8000)binary+=String.fromCharCode(...bytes.subarray(i,i+0x8000));return btoa(binary)}
 function verifiedDraft(p:StartupProject,org:string,id?:string){
  const v=currentProjectVersion(p);
@@ -23,6 +24,7 @@ export default function StartupProjectCreate(){
  const [params,setParams]=useSearchParams();const requested=params.get("projectId")??"";
  const [step,setStep]=useState(()=>routeStep(pathname)),[steps,setSteps]=useState<Steps>({});
  const [scope,setScope]=useState<Scope>(),[error,setError]=useState(""),[notice,setNotice]=useState(""),[busy,setBusy]=useState(false),[uncertain,setUncertain]=useState(false);
+ const [documentFile, setDocumentFile] = useState<File | null>();
  const [cover,setCover]=useState<File|null|undefined>(undefined),[coverPreview,setCoverPreview]=useState<string>();
  useEffect(()=>{if(!cover){setCoverPreview(undefined);return;}const url=URL.createObjectURL(cover);setCoverPreview(url);return()=>URL.revokeObjectURL(url);},[cover]);
  const [retry,setRetry]=useState(0);const inFlight=useRef(false),editorTop=useRef<HTMLDivElement>(null);
@@ -31,13 +33,13 @@ export default function StartupProjectCreate(){
  // does not change the route or reset unsaved fields.
  const loaded=useRef<string|null>(null);
  useEffect(()=>{if(loaded.current===requested)return;let active=true;
-  setScope(undefined);setError("");setNotice("");setSteps({});setCover(undefined);setUncertain(false);
+  setScope(undefined);setError("");setNotice("");setSteps({});setCover(undefined);setDocumentFile(undefined);setUncertain(false);
   void(async()=>{
    const ctx=await getStartupOrganizationId();
    if(requested){
     const p=await getStartupProject(requested,ctx.accessToken);const v=verifiedDraft(p,ctx.organizationId,requested);
     const data=readSteps(v);
-    if(active){setSteps(data);setScope({...ctx,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest});loaded.current=requested;}
+    if(active){setSteps(data);setScope({...ctx,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest,privateDocumentDigest:v.privateDocumentDigest});loaded.current=requested;}
    }else if(active){setScope({...ctx,projectId:"",versionId:""});loaded.current=requested;}
   })().catch(()=>{if(active)setError("دریافت پیش‌نویس یا دسترسی حساب تأیید نشد. فقط نسخه جاری و قابل ویرایش پروژه‌های همین استارتاپ مجاز است.");});
   return()=>{active=false;};
@@ -64,11 +66,14 @@ export default function StartupProjectCreate(){
    if(cover===null)input.cover={remove:true};
    else if(cover)input.cover={contentType:cover.type,dataBase64:await fileBase64(cover)};
    writeStarted=true;
+   if (documentFile === null) input.privateDocument = { remove: true };
+   else if (documentFile) input.privateDocument = { dataBase64: await fileBase64(documentFile) };
    const p=scope.projectId?await saveStartupProjectVersion(scope.projectId,input,ctx.accessToken,scope.versionId):await createStartupProject(ctx.organizationId,input,ctx.accessToken);
    const v=verifiedDraft(p,ctx.organizationId,scope.projectId||undefined);
    loaded.current=p.projectId;
-   setScope({...scope,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest});
+   setScope({...scope,projectId:p.projectId,versionId:v.versionId,coverImageDigest:v.coverImageDigest,privateDocumentDigest:v.privateDocumentDigest});
    setCover(undefined);
+   setDocumentFile(undefined);
    setParams({projectId:p.projectId},{replace:true});
    setNotice("پیش‌نویس در سرور ذخیره شد؛ نسخه "+v.versionNumber.toLocaleString("fa-IR"));
    if(submit){
@@ -78,6 +83,7 @@ export default function StartupProjectCreate(){
    }
   }catch(e){
    if(e instanceof ApiError&&e.code==="project_plan_incomplete")setError("پیش‌نویس ذخیره شد؛ "+e.message);
+   else if(e instanceof ApiError&&e.code==="invalid_project_private_document")setError("فایل مستندات باید PDF معتبر و حداکثر ۲ مگابایت باشد.");
    else if(e instanceof Error&&e.message==="version_changed"){setUncertain(true);setError("نسخه سرور تغییر کرده است. قبل از ادامه، پیش‌نویس را دوباره از فهرست پروژه‌ها باز کنید.");}
    else{if(writeStarted)setUncertain(true);setError(writeStarted?"نتیجه عملیات تأیید نشد. برای جلوگیری از ثبت تکراری، ابتدا وضعیت پروژه را در فهرست بررسی کنید.":"دسترسی یا دریافت نسخه جاری تأیید نشد.");}
   }finally{inFlight.current=false;setBusy(false);}
@@ -100,7 +106,29 @@ export default function StartupProjectCreate(){
  </section></>}
  {step===2&&<>{field(2,"راهکار اجرایی",0,true)}<h3>فازهای اجرایی و تعهدات هر فاز</h3>{rows(2,phaseFields,"فاز")}<p className="aineh-muted">تاریخ رسمی آغاز اجرا فقط با مجوز آینه تعیین می‌شود.</p></>}
  {step===3&&<><h3>شاخص‌های تکمیلی پروژه</h3>{rows(3,kpiFields,"شاخص")}<h3>بودجه کل و شرایط پرداخت</h3><div className="startup-editor-grid">{["بودجه کل پروژه (تومان)","توضیح بودجه","شرایط پیش‌پرداخت پروژه"].map(f=>field(3,f))}</div><h3>ردیف‌های هزینه</h3>{rows(3,costFields,"ردیف هزینه")}</>}
- {step===4&&<>{field(4,"ریسک‌های اصلی و راهکار کاهش",0,true)}<div className="startup-editor-grid">{field(4,"زمان ارسال گزارش")}{field(4,"نوع مستندات")}</div><p className="aineh-scope-note">بارگذاری مستندات پشتیبان طرح هنوز فعال نیست. نیازمندی شواهد هر فاز را در مرحله دوم ثبت کنید؛ فایل گزارش اجرایی از مسیر گزارش‌ها و طبق مجوز مرحله دریافت می‌شود.</p></>}
+ {step===4&&<>{field(4,"ریسک‌های اصلی و راهکار کاهش",0,true)}<div className="startup-editor-grid">{field(4,"زمان ارسال گزارش")}{field(4,"نوع مستندات")}</div><section className="startup-editor-row">
+   <h3>مستندات خصوصی طرح</h3>
+   <label className="startup-editor-field">فایل PDF، حداکثر ۲ مگابایت
+     <input type="file" accept=".pdf,application/pdf" disabled={busy || uncertain} onChange={event => {
+       const file = event.currentTarget.files?.[0];
+       event.currentTarget.value = "";
+       if (!file) return;
+       if (!file.name.toLowerCase().endsWith(".pdf") || file.size <= 5 || file.size > 2 * 1024 * 1024) {
+         setError("فایل مستندات باید PDF و حداکثر ۲ مگابایت باشد.");
+         return;
+       }
+       setDocumentFile(file);
+       setError("");
+       setNotice("");
+     }} />
+   </label>
+   {documentFile ? <p>{documentFile.name} · آماده ذخیره</p> : documentFile === null
+     ? <p>مدرک از نسخه جدید حذف می‌شود.</p> : scope.privateDocumentDigest
+     ? <ProjectPrivateDocumentDownload key={scope.versionId} projectId={scope.projectId} versionId={scope.versionId} digest={scope.privateDocumentDigest} panel="startup" />
+     : <p>مدرکی ثبت نشده است.</p>}
+   {documentFile !== undefined && <button type="button" className="aineh-action" disabled={busy || uncertain} onClick={() => setDocumentFile(undefined)}>لغو تغییر مدرک</button>}
+   {documentFile === undefined && scope.privateDocumentDigest && <button type="button" className="aineh-action" disabled={busy || uncertain} onClick={() => setDocumentFile(null)}>حذف مدرک</button>}
+ </section></>}
  </fieldset></section>
  {step===4&&<section className="aineh-review-card startup-editor-preview"><div className="aineh-section-title"><h2>پیش‌نمایش اطلاعات عمومی</h2><span className="aineh-status">منتشر نشده</span></div><p className="aineh-muted">پیش‌نمایش داده‌های پیشنهادی، نه تأیید یا انتشار. فقط نسخه مصوب ممکن است در سایت نمایش داده شود.</p>{cover?<img className="startup-cover-preview" src={coverPreview} alt="پیش‌نمایش تصویر پروژه"/>:cover!==null&&scope.coverImageDigest?<VerifiedProjectCover projectId={scope.projectId} versionId={scope.versionId} digest={scope.coverImageDigest} panel="startup"/>:null}<h3>{preview.title||"عنوان ثبت نشده"}</h3><dl><dt>استارتاپ</dt><dd>{scope.organizationName}</dd><dt>حوزه اثر</dt><dd>{preview.impactArea||"ثبت نشده"}</dd><dt>منطقه اجرا</dt><dd>{preview.region||"ثبت نشده"}</dd><dt>جامعه هدف</dt><dd>{preview.targetGroup||"ثبت نشده"}</dd><dt>هدف مالی</dt><dd>{formatMoney(preview.targetMinor===null?null:String(preview.targetMinor),preview.currency)}</dd></dl><p className="startup-editor-description">{preview.description||"شرح ثبت نشده"}</p><p className="aineh-muted">وضعیت، مبلغ جذب‌شده، زمان انتشار و گزارش‌های منتشرشده توسط سامانه تعیین می‌شوند. جزئیات داخلی و شواهد خصوصی در این پیش‌نمایش نیستند.</p></section>}
  <div className="startup-editor-actions"><button type="button" className="aineh-action" disabled={busy||uncertain} onClick={()=>void save(false)}>ذخیره پیش‌نویس در سرور</button>{step>1&&<button type="button" className="aineh-action" disabled={busy} onClick={()=>move(step-1)}>مرحله قبل</button>}{step<4?<button className="aineh-action primary" type="button" disabled={busy} onClick={()=>move(step+1)}>مرحله بعد</button>:<button className="aineh-action primary" type="button" disabled={busy||uncertain} onClick={()=>void save(true)}>{busy?"در حال ثبت…":"ارسال پروژه برای ارزیابی"}</button>}</div>

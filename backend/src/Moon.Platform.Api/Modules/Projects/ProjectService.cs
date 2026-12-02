@@ -29,7 +29,7 @@ public interface IProjectService
         string? ipAddress,
         CancellationToken cancellationToken = default,
         string? proposalDataJson = null,
-        ProjectCoverChange? cover = null);
+        ProjectCoverChange? cover = null, ProjectPrivateDocumentChange? privateDocument = null);
 
     Task<ProjectOperationResult> AddVersionAsync(
         Guid projectId,
@@ -51,7 +51,7 @@ public interface IProjectService
         string? ipAddress,
         CancellationToken cancellationToken = default,
         string? proposalDataJson = null,
-        ProjectCoverChange? cover = null, Guid? expectedVersionId = null);
+        ProjectCoverChange? cover = null, Guid? expectedVersionId = null, ProjectPrivateDocumentChange? privateDocument = null);
 
     Task<IReadOnlyList<ProjectView>> ListForOrganizationAsync(
         Guid organizationId,
@@ -114,7 +114,7 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         string? ipAddress,
         CancellationToken cancellationToken = default,
         string? proposalDataJson = null,
-        ProjectCoverChange? cover = null)
+        ProjectCoverChange? cover = null, ProjectPrivateDocumentChange? privateDocument = null)
     {
         var validation = ValidateVersionInput(title, description, fundingTargetMinor, fundingTargetCurrency, out var normalizedCurrency);
         if (validation is not null)
@@ -131,6 +131,8 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
 
         var prepared = cover is null ? (Valid: true, Data: (byte[]?)null) : await ProjectCover.PrepareAsync(cover, cancellationToken);
         if (!prepared.Valid) return ProjectOperationResult.Failure("invalid_project_cover", "Invalid project cover image.");
+        var document = ProjectPrivateDocument.Prepare(privateDocument);
+        if (!document.Valid) return InvalidPrivateDocument();
         var project = new Project
         {
             OrganizationId = organizationId,
@@ -143,6 +145,7 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             Title = title.Trim(),
             Description = description.Trim(),
             ProposalDataJson = proposalDataJson,
+            PrivateDocumentDigest = document.Data is null ? null : ProjectCover.Digest(document.Data),
             CoverImageDigest = prepared.Data is null ? null : ProjectCover.Digest(prepared.Data),
             FundingTargetMinor = fundingTargetMinor,
             FundingTargetCurrency = normalizedCurrency,
@@ -153,10 +156,10 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         dbContext.ProjectVersions.Add(version);
         await dbContext.SaveChangesAsync(cancellationToken);
         if (prepared.Data is not null)
-        {
             dbContext.Set<ProjectCoverImage>().Add(new() { VersionId = version.Id, Data = prepared.Data });
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+        if (document.Data is not null)
+            dbContext.Set<ProjectPrivateDocument>().Add(new() { VersionId = version.Id, Data = document.Data });
+        await dbContext.SaveChangesAsync(cancellationToken);
 
         await auditWriter.AppendAsync(new AuditWriteRequest(
             actorSubject,
@@ -214,7 +217,7 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         string? ipAddress,
         CancellationToken cancellationToken = default,
         string? proposalDataJson = null,
-        ProjectCoverChange? cover = null, Guid? expectedVersionId = null)
+        ProjectCoverChange? cover = null, Guid? expectedVersionId = null, ProjectPrivateDocumentChange? privateDocument = null)
     {
         var validation = ValidateVersionInput(title, description, fundingTargetMinor, fundingTargetCurrency, out var normalizedCurrency);
         if (validation is not null)
@@ -266,6 +269,16 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             currentVersion.LockedAtUtc = DateTimeOffset.UtcNow;
         }
 
+        var document = ProjectPrivateDocument.Prepare(privateDocument);
+        if (!document.Valid) return InvalidPrivateDocument();
+        var documentData = document.Data;
+        if (privateDocument is null && currentVersion.PrivateDocumentDigest is not null)
+        {
+            documentData = await ReadPrivateDocumentAsync(currentVersion.Id, cancellationToken);
+            if (!ProjectPrivateDocument.Matches(currentVersion.PrivateDocumentDigest, documentData))
+                return PrivateDocumentIntegrityFailure();
+        }
+
         var nextVersionNumber = project.CurrentVersionNumber + 1;
         var nextVersion = new ProjectVersion
         {
@@ -274,6 +287,7 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             Title = title.Trim(),
             Description = description.Trim(),
             ProposalDataJson = proposalDataJson,
+            PrivateDocumentDigest = documentData is null ? null : ProjectCover.Digest(documentData),
             CoverImageDigest = coverData is null ? null : ProjectCover.Digest(coverData),
             FundingTargetMinor = fundingTargetMinor,
             FundingTargetCurrency = normalizedCurrency,
@@ -283,10 +297,10 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         dbContext.ProjectVersions.Add(nextVersion);
         await dbContext.SaveChangesAsync(cancellationToken);
         if (coverData is not null)
-        {
             dbContext.Set<ProjectCoverImage>().Add(new() { VersionId = nextVersion.Id, Data = coverData });
-            await dbContext.SaveChangesAsync(cancellationToken);
-        }
+        if (documentData is not null)
+            dbContext.Set<ProjectPrivateDocument>().Add(new() { VersionId = nextVersion.Id, Data = documentData });
+        await dbContext.SaveChangesAsync(cancellationToken);
 
         await auditWriter.AppendAsync(new AuditWriteRequest(
             actorSubject,
@@ -353,6 +367,10 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             await dbContext.Entry(currentVersion).ReloadAsync(cancellationToken);
             if (currentVersion.Id != expectedVersionId)
                 return ProjectOperationResult.Failure("project_version_changed", "The reviewed draft version has changed.");
+            if (currentVersion.PrivateDocumentDigest is not null
+                && !ProjectPrivateDocument.Matches(currentVersion.PrivateDocumentDigest,
+                    await ReadPrivateDocumentAsync(currentVersion.Id, cancellationToken)))
+                return PrivateDocumentIntegrityFailure();
             if (currentVersion.CoverImageDigest is not null)
             {
                 var bytes = await dbContext.Set<ProjectCoverImage>().AsNoTracking().Where(x => x.VersionId == currentVersion.Id)
@@ -581,7 +599,8 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             x.CreatedBySubject,
             x.CreatedAtUtc,
             x.LockedAtUtc,
-            x.CoverImageDigest)).ToList();
+            x.CoverImageDigest,
+            x.PrivateDocumentDigest)).ToList();
 
         return new ProjectView(
             project.Id,
@@ -652,4 +671,14 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
 
         return null;
     }
+    private Task<byte[]?> ReadPrivateDocumentAsync(Guid versionId, CancellationToken ct) =>
+        dbContext.Set<ProjectPrivateDocument>().AsNoTracking().Where(x => x.VersionId == versionId)
+            .Select(x => (byte[]?)x.Data).SingleOrDefaultAsync(ct);
+
+    private static ProjectOperationResult InvalidPrivateDocument() =>
+        ProjectOperationResult.Failure("invalid_project_private_document", "Invalid project PDF document.");
+
+    private static ProjectOperationResult PrivateDocumentIntegrityFailure() =>
+        ProjectOperationResult.Failure("project_private_document_integrity_failed", "Project PDF document could not be verified.");
+
 }

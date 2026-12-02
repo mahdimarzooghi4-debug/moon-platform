@@ -227,6 +227,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.Property(x => x.Description).HasMaxLength(8000).IsRequired();
             entity.Property(x => x.ProposalDataJson).HasColumnType("jsonb");
             entity.Property(x => x.CoverImageDigest).HasMaxLength(64);
+            entity.Property(x => x.PrivateDocumentDigest).HasMaxLength(64);
             entity.Property(x => x.FundingTargetCurrency).HasMaxLength(3);
             entity.Property(x => x.CreatedBySubject).HasMaxLength(200).IsRequired();
             entity.HasIndex(x => new { x.ProjectId, x.VersionNumber }).IsUnique();
@@ -236,6 +237,15 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
         modelBuilder.Entity<ProjectCoverImage>(entity =>
         {
             entity.ToTable("project_cover_images");
+            entity.HasKey(x => x.VersionId);
+            entity.Property(x => x.VersionId).ValueGeneratedNever();
+            entity.Property(x => x.Data).IsRequired();
+            entity.HasOne<ProjectVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<ProjectPrivateDocument>(entity =>
+        {
+            entity.ToTable("project_private_documents");
             entity.HasKey(x => x.VersionId);
             entity.Property(x => x.VersionId).ValueGeneratedNever();
             entity.Property(x => x.Data).IsRequired();

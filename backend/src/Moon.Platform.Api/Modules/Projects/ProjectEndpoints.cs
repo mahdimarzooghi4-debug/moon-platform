@@ -11,7 +11,7 @@ public sealed record CreateProjectRequest(
     long? FundingTargetMinor = null,
     string? FundingTargetCurrency = null,
     JsonElement? ProposalData = null,
-    ProjectCoverChange? Cover = null);
+    ProjectCoverChange? Cover = null, ProjectPrivateDocumentChange? PrivateDocument = null);
 
 public sealed record CreateProjectVersionRequest(
     string Title,
@@ -20,7 +20,7 @@ public sealed record CreateProjectVersionRequest(
     string? FundingTargetCurrency = null,
     JsonElement? ProposalData = null,
     ProjectCoverChange? Cover = null,
-    Guid? ExpectedVersionId = null);
+    Guid? ExpectedVersionId = null, ProjectPrivateDocumentChange? PrivateDocument = null);
 
 public sealed record SubmitCompleteProjectRequest(Guid ExpectedVersionId);
 
@@ -47,7 +47,7 @@ public static class ProjectEndpoints
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
                 cancellationToken,
-                request.ProposalData?.GetRawText(), request.Cover);
+                request.ProposalData?.GetRawText(), request.Cover, request.PrivateDocument);
 
             return ToHttpResult(result, context, created: true);
         });
@@ -104,7 +104,7 @@ public static class ProjectEndpoints
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
                 cancellationToken,
-                request.ProposalData?.GetRawText(), request.Cover, request.ExpectedVersionId);
+                request.ProposalData?.GetRawText(), request.Cover, request.ExpectedVersionId, request.PrivateDocument);
 
             return ToHttpResult(result, context);
         });
@@ -133,6 +133,7 @@ public static class ProjectEndpoints
             .RequireAuthorization(ProjectPolicies.Publisher);
 
         endpoints.MapProjectCoverEndpoints();
+        endpoints.MapProjectPrivateDocumentEndpoints();
         var publicProjects = endpoints.MapGroup("/api/v1/public/projects");
         publicProjects.MapGet("", async (MoonDbContext db, CancellationToken ct) =>
             Results.Ok(await PublicProjectCatalog.ListAsync(db, null, ct)));
