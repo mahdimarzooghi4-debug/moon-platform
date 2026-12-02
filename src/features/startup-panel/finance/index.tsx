@@ -3,7 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { AinehNotice } from "../../../panels/creative-house/AinehShell";
 import { apiRequest } from "../../../lib/api/client";
 import { StartupHeader } from "../StartupLayout";
-import { currentProjectVersion, getStartupOrganizationId, listStartupProjects, type StartupProject } from "../projects/api";
+import { currentProjectVersion, formatProjectStatus, getStartupOrganizationId, listStartupProjects, type StartupProject } from "../projects/api";
 import { requireOwnedProjects } from "../projects/read-model";
 
 type Finance = {
@@ -19,7 +19,7 @@ const statuses: Record<string, string> = {
   correction_pending: "اصلاح مالی پروژه در انتظار تأیید است.",
   requires_review: "سوابق مالی پروژه نیاز به بررسی دارد.",
 };
-const number = new Intl.NumberFormat("fa-IR");
+const number = new Intl.NumberFormat("fa-IR-u-nu-arabext");
 function rial(amount?: string | null) {
   return amount != null && /^\d+$/.test(amount) ? number.format(BigInt(amount)) + " ریال" : "—";
 }
@@ -47,19 +47,30 @@ export default function StartupFinancePage() {
     <StartupHeader title="امور مالی" subtitle="دریافتی‌ها، کارمزد و سوابق مالی هر پروژه" />
     {error ? <AinehNotice message="دریافت پروژه‌ها انجام نشد." retry={() => setRetry(value => value + 1)} />
       : !projects ? <p role="status">در حال دریافت پروژه‌ها…</p>
-      : projects.length === 0 ? <section className="aineh-review-card"><p>هنوز پروژه‌ای ثبت نشده است.</p></section>
       : <section className="aineh-review-card">
-        <div className="startup-filters"><label>انتخاب پروژه
-          <select value={selected?.projectId ?? ""} onChange={event => {
-            const id = event.currentTarget.value;
-            setSearch(id ? { projectId: id } : {});
-          }}>
-            <option value="">یک پروژه انتخاب کنید</option>
-            {projects.map(project => <option key={project.projectId} value={project.projectId}>
-              {currentProjectVersion(project)?.title ?? project.projectId}
-            </option>)}
-          </select>
-        </label></div>
+        <h2>پرونده‌های مالی پروژه‌ها</h2>
+        <div className="aineh-project-table" style={{ overflowX: "auto" }}>
+          <table>
+            <thead>
+              <tr><th scope="col">پروژه</th><th scope="col">وضعیت پروژه</th><th scope="col">پرونده مالی</th></tr>
+            </thead>
+            <tbody>
+              {projects.length === 0 ? <tr><td colSpan={3}>هنوز پروژه‌ای ثبت نشده است.</td></tr>
+                : projects.map(project => {
+                  const title = currentProjectVersion(project)?.title ?? "پروژه بدون عنوان";
+                  const active = selected?.projectId === project.projectId;
+                  return <tr key={project.projectId}>
+                    <th scope="row">{title}</th>
+                    <td>{formatProjectStatus(project.status)}</td>
+                    <td><button type="button" className="aineh-action" aria-pressed={active}
+                      onClick={() => setSearch({ projectId: project.projectId })}>
+                      {active ? "در حال نمایش" : "مشاهده جزئیات"}
+                    </button></td>
+                  </tr>;
+                })}
+            </tbody>
+          </table>
+        </div>
         {requested && !selected && <AinehNotice message="پروژه در محدوده حساب شما یافت نشد." />}
       </section>}
     {!error && selected && <ProjectFinance key={selected.projectId} projectId={selected.projectId} />}
@@ -90,10 +101,16 @@ function ProjectFinance({ projectId }: { projectId: string }) {
   return <>
     <section className="aineh-review-card">
       <h2>تأمین مالی و دریافتی استارتاپ</h2>
-      {finance.status === "recorded" ? <dl className="aineh-review-facts">
-        <div><dt>تأمین مالی ثبت‌شده</dt><dd>{rial(finance.receiptsRial)}</dd></div>
-        <div><dt>دریافتی ثبت‌شده استارتاپ</dt><dd>{rial(finance.payoutsRial)}</dd></div>
-      </dl> : <p>{statuses[finance.status] ?? statuses.requires_review}</p>}
+      <div className="aineh-project-table">
+        <table>
+          <thead><tr><th scope="col">شرح</th><th scope="col">مبلغ</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">تأمین مالی ثبت‌شده</th><td>{rial(finance.receiptsRial)}</td></tr>
+            <tr><th scope="row">دریافتی ثبت‌شده استارتاپ</th><td>{rial(finance.payoutsRial)}</td></tr>
+          </tbody>
+        </table>
+      </div>
+      {finance.status !== "recorded" && <p>{statuses[finance.status] ?? statuses.requires_review}</p>}
     </section>
     <section className="aineh-review-card">
       <h2>کارمزد توافقی پروژه</h2>
