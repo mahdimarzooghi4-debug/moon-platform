@@ -27,12 +27,14 @@ public sealed class StartupApplication
     public byte[]? LegalDocument { get; init; }
     public byte[]? IdentityDocument { get; init; }
     [MaxLength(32)] public string Status { get; set; } = "pending_review";
+    [MaxLength(2000)] public string? RejectionReason { get; set; }
     [MaxLength(36)] public string? ActivationSubject { get; set; }
     public Guid? ActivatedOrganizationId { get; set; }
     public DateTimeOffset SubmittedAtUtc { get; init; } = DateTimeOffset.UtcNow;
 }
 
 public sealed record ApproveStartupApplicationRequest(bool ConfirmReview);
+public sealed record RejectStartupApplicationRequest(bool ConfirmReview, string? Reason, Guid CommandId);
 
 internal sealed record StartupMobileRequest(string? Mobile, string? Code);
 internal sealed record TrackStartupApplicationRequest(string? TrackingCode, string? Mobile, string? MobileVerification);
@@ -174,7 +176,7 @@ public static class StartupRegistrationEndpoints
             if (!StartupTrackingCode.IsLegacyBearerCode(code)) return Results.NotFound();
             var result = await db.StartupApplications.AsNoTracking()
                 .Where(application => application.TrackingCode == code)
-                .Select(application => new { application.Status, application.SubmittedAtUtc })
+                .Select(application => new { application.Status, application.SubmittedAtUtc, application.RejectionReason })
                 .SingleOrDefaultAsync(ct);
             return result is null ? Results.NotFound() : Results.Ok(result);
         });
@@ -197,7 +199,7 @@ public static class StartupRegistrationEndpoints
             {
                 var result = await db.StartupApplications.AsNoTracking()
                     .Where(application => application.TrackingCode == code && application.Mobile == mobile)
-                    .Select(application => new { application.Status, application.SubmittedAtUtc })
+                    .Select(application => new { application.Status, application.SubmittedAtUtc, application.RejectionReason })
                     .SingleOrDefaultAsync(ct);
                 return result is null ? Results.NotFound() : Results.Ok(result);
             }
@@ -246,6 +248,7 @@ public static class StartupRegistrationEndpoints
                     HasLegalDocument = application.LegalDocument != null,
                     HasIdentityDocument = application.IdentityDocument != null,
                     application.Status,
+                    application.RejectionReason,
                     application.SubmittedAtUtc
                 })
                 .ToListAsync(ct);
@@ -290,6 +293,8 @@ public static class StartupRegistrationEndpoints
         }).RequireAuthorization();
 
         endpoints.MapPost("/api/v1/creative-house/startup-applications/{id:guid}/approve", ApproveAsync)
+            .RequireAuthorization();
+        endpoints.MapPost("/api/v1/creative-house/startup-applications/{id:guid}/reject", RejectAsync)
             .RequireAuthorization();
     }
 
@@ -397,6 +402,61 @@ public static class StartupRegistrationEndpoints
             "startup_application", id.ToString("D"), context.TraceIdentifier, OrganizationId: organizationId.ToString("D")), ct);
         await db.SaveChangesAsync(ct);
         await finish.CommitAsync(ct);
+        return Results.NoContent();
+    }
+
+
+    public static async Task<IResult> RejectAsync(Guid id, RejectStartupApplicationRequest request,
+        ClaimsPrincipal principal, HttpContext context, IIdentitySyncService identity, MoonDbContext db,
+        IAuditWriter audit, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var actor = await identity.GetCurrentAsync(principal, ct);
+        var expectedRole = AinehWorkspaceAdmission.UsesStagedRole(principal)
+            ? AccountRoleContract.CreativeHouseManager : SystemRoles.ProductOwner;
+        if (actor is not { IsActive: true } || actor.ExternalSubject != principal.FindFirstValue("sub")
+            || !AinehWorkspaceAdmission.HasProjectRole(principal)
+            || !actor.IdentityRoles.Contains(expectedRole, StringComparer.Ordinal)
+            || !actor.Memberships.Any(m => m.OrganizationType == "creative_house" && m.RoleCode == expectedRole))
+            return Results.Forbid();
+        if (!request.ConfirmReview)
+            return Results.BadRequest(new { code = "explicit_review_required" });
+        var reason = request.Reason?.Trim();
+        if (id == Guid.Empty || request.CommandId == Guid.Empty || reason is not { Length: > 0 and <= 2000 })
+            return Results.BadRequest(new { code = "invalid_rejection_request" });
+        await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+            AccountApprovalTarget.StartupRepresentative, null, ct)).Allowed)
+            return Results.Forbid();
+        var application = (await db.StartupApplications
+            .FromSqlInterpolated($"SELECT * FROM moon.startup_applications WHERE \"Id\" = {id} FOR UPDATE")
+            .ToListAsync(ct)).SingleOrDefault();
+        if (application is null) return Results.NotFound();
+        var correlation = $"startup-reject:{id:D}:{request.CommandId:D}";
+        var prior = await db.AuditEvents.AsNoTracking().Where(item => item.CorrelationId == correlation).ToListAsync(ct);
+        if (prior.Count > 0)
+        {
+            if (prior.Count == 1 && prior[0].Action == "startup_application.rejected"
+                && prior[0].SubjectType == "startup_application" && prior[0].SubjectId == id.ToString("D")
+                && prior[0].ActorSubject == actor.ExternalSubject
+                && application.Status == "rejected" && application.RejectionReason == reason)
+            {
+                await transaction.CommitAsync(ct);
+                return Results.NoContent();
+            }
+            return Results.Conflict(new { code = "command_already_recorded" });
+        }
+        if (application.Status != "pending_review" || application.ActivationSubject is not null
+            || application.ActivatedOrganizationId is not null)
+            return Results.Conflict(new { code = "rejection_not_allowed" });
+        application.Status = "rejected";
+        application.RejectionReason = reason;
+        await audit.AppendAsync(new AuditWriteRequest(actor.ExternalSubject, "startup_application.rejected",
+            "startup_application", id.ToString("D"), correlation,
+            BeforeJson: System.Text.Json.JsonSerializer.Serialize(new { Status = "pending_review" }),
+            AfterJson: System.Text.Json.JsonSerializer.Serialize(new { Status = "rejected", RejectionReason = reason }),
+            IpAddress: context.Connection.RemoteIpAddress?.ToString()), ct);
+        await transaction.CommitAsync(ct);
         return Results.NoContent();
     }
 

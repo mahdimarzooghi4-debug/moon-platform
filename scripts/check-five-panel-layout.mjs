@@ -234,7 +234,7 @@ try {
         assert.deepEqual(route.request().postDataJSON(),{confirmReview:true});
         approvalPosts++;caseStatus="approved";return route.fulfill({status:204});
       }
-      return route.fulfill({json:[{id:caseId,name:"Fixture startup",contactName:"Fixture representative",mobile:"09000000000",email:"fixture@example.invalid",description:"Fixture solution",team:"Fixture team",product:"Fixture product",audience:"Fixture audience",hasPitchDeck:true,status:caseStatus,submittedAtUtc:"2026-11-30T12:00:00Z"}]});
+      return route.fulfill({json:[{id:caseId,name:"Fixture startup",contactName:"Fixture representative",mobile:"09000000000",email:"fixture@example.invalid",description:"Fixture solution",team:"Fixture team",product:"Fixture product",audience:"Fixture audience",hasPitchDeck:true,status:caseStatus,rejectionReason:null,submittedAtUtc:"2026-11-30T12:00:00Z"}]});
     });
     await aineh.goto(base+root+"/startup-evaluations",{waitUntil:"domcontentloaded"});
     await aineh.getByRole("link",{name:"مشاهده پرونده"}).waitFor({state:"visible"});
@@ -255,6 +255,39 @@ try {
     await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
     await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
     await aineh.getByRole("table").getByText("تأیید و فعال شده",{exact:true}).waitFor({state:"visible"});
+    await aineh.unroute("**/api/v1/creative-house/startup-applications**");
+    // Rejection is a real manager-authorized command: reason and explicit confirmation are required.
+    const rejectedCaseId="00000000-0000-4000-8000-000000000457";
+    let rejectedStatus="pending_review", rejectionPosts=0, savedRejectionReason=null;
+    await aineh.route("**/api/v1/creative-house/startup-applications**",route=>{
+      const url=new URL(route.request().url());
+      if(url.pathname.endsWith("/reject")){
+        assert.equal(route.request().method(),"POST");
+        const body=route.request().postDataJSON();
+        assert.equal(body.confirmReview,true);
+        assert.equal(body.reason,"مدارک برای احراز شرایط اولیه کافی نیست.");
+        assert.match(body.commandId,/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i);
+        rejectionPosts++;savedRejectionReason=body.reason;rejectedStatus="rejected";
+        return route.fulfill({status:204});
+      }
+      return route.fulfill({json:[{id:rejectedCaseId,name:"Fixture rejected startup",contactName:"Fixture representative",mobile:"09000000000",email:"fixture@example.invalid",description:"Fixture solution",team:"Fixture team",product:"Fixture product",audience:"Fixture audience",hasPitchDeck:true,status:rejectedStatus,rejectionReason:savedRejectionReason,submittedAtUtc:"2026-11-30T12:00:00Z"}]});
+    });
+    await aineh.goto(base+root+"/startup-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("link",{name:"مشاهده پرونده"}).waitFor({state:"visible"});
+    await aineh.getByRole("link",{name:"مشاهده پرونده"}).click();
+    await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
+    const rejectButton=aineh.getByRole("button",{name:"رد درخواست استارتاپ",exact:true});
+    await rejectButton.waitFor({state:"visible"});
+    assert.equal(await rejectButton.isDisabled(),true);
+    await aineh.locator('textarea[name="rejectionReason"]').fill("مدارک برای احراز شرایط اولیه کافی نیست.");
+    await aineh.locator('input[name="confirmReject"]').check();
+    await rejectButton.click();
+    await aineh.getByText("درخواست رد شده است.",{exact:true}).waitFor({state:"visible"});
+    await aineh.getByText("مدارک برای احراز شرایط اولیه کافی نیست.",{exact:true}).waitFor({state:"visible"});
+    assert.equal(rejectionPosts,1);
+    await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
+    await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
+    await aineh.getByRole("table").getByText("رد شده",{exact:true}).waitFor({state:"visible"});
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
     // History filters use server query parameters; denied access remains distinct from empty data.
     await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{

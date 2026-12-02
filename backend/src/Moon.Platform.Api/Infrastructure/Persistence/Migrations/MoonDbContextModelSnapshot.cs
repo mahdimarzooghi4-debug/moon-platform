@@ -108,6 +108,7 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("Email").IsRequired().HasMaxLength(254).HasColumnType("character varying(254)");
                     b.Property<string>("Description").IsRequired().HasMaxLength(4000).HasColumnType("character varying(4000)");
                     b.Property<string>("Status").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
+                    b.Property<string>("RejectionReason").HasMaxLength(2000).HasColumnType("character varying(2000)");
                     b.HasKey("Id");
                     b.HasIndex("TrackingCode").IsUnique();
                     b.ToTable("startup_applications", "moon");

@@ -46,6 +46,7 @@ export type StartupApplicationInput = {
 export type StartupApplicationStatus = {
   status: string;
   submittedAtUtc: string;
+  rejectionReason?: string | null;
 };
 
 export type StartupApplication = StartupApplicationInput & StartupApplicationStatus & { id: string };
@@ -114,8 +115,28 @@ export async function approveStartupApplication(id: string, confirmReview: boole
   }
 }
 
+export async function rejectStartupApplication(id: string, reason: string, commandId: string) {
+  const session = await getValidSession();
+  if (!session) throw new Error("نشست شما پایان یافته است.");
+  const response = await fetch(baseUrl + "/api/v1/creative-house/startup-applications/" + encodeURIComponent(id) + "/reject", {
+    method: "POST",
+    headers: { Authorization: `Bearer ${session.accessToken}`, "Content-Type": "application/json" },
+    body: JSON.stringify({ confirmReview: true, reason, commandId }),
+  });
+  if (!response.ok) {
+    const body = await response.json().catch(() => null);
+    if (response.status === 403) throw new Error("مجوز رد پرونده استارتاپ برای حساب شما احراز نشد.");
+    if (body?.code === "explicit_review_required") throw new Error("ثبت رد درخواست باید صریحاً تأیید شود.");
+    if (body?.code === "invalid_rejection_request") throw new Error("دلیل رد الزامی است و نباید بیش از ۲۰۰۰ نویسه باشد.");
+    if (body?.code === "rejection_not_allowed") throw new Error("این پرونده وارد مرحله فعال‌سازی حساب شده یا وضعیت آن تغییر کرده است؛ رد مستقیم مجاز نیست.");
+    if (body?.code === "command_already_recorded") throw new Error("شناسه فرمان قبلاً برای تصمیم دیگری استفاده شده است.");
+    throw new Error("رد درخواست ثبت نشد؛ وضعیت پرونده را دوباره بررسی کنید.");
+  }
+}
+
 export function startupApplicationStatus(status: string) {
   if (status === "approved") return "تأیید و فعال شده";
+  if (status === "rejected") return "رد شده";
   if (status === "pending_activation") return "در انتظار فعال‌سازی حساب";
   return "در صف بررسی خانهٔ خلاق";
 }

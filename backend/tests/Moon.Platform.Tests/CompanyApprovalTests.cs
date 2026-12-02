@@ -162,6 +162,81 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.Equal(8, audits.Count);
     }
 
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupApplicationCanBeRejectedWithReasonOnlyBeforeProvisioning(bool staged)
+    {
+        var managerRole = staged ? AccountRoleContract.CreativeHouseManager : SystemRoles.ProductOwner;
+        var managerRoleId = staged ? SystemRoles.CreativeHouseManagerId : SystemRoles.ProductOwnerId;
+        var internalRole = staged ? AccountRoleContract.CreativeHouseUser : SystemRoles.ProductOwner;
+        var internalRoleId = staged ? SystemRoles.CreativeHouseUserId : SystemRoles.ProductOwnerId;
+        var application = new StartupApplication { TrackingCode="startup-reject-fixture", Name="Fixture startup",
+            ContactName="Fixture Person", Mobile="09000000000", Email="startup@example.invalid", Description="Fixture" };
+        var pendingOrganization = new Organization { Name="Pending startup", Type="startup", Status="pending_activation" };
+        var pendingUser = new AppUser { ExternalSubject="startup-pending-subject", IsActive=false };
+        var pendingApplication = new StartupApplication { TrackingCode="startup-pending-fixture", Name="Pending startup",
+            ContactName="Pending Person", Mobile="09000000001", Email="pending@example.invalid", Description="Fixture",
+            Status="pending_activation", ActivationSubject=pendingUser.ExternalSubject, ActivatedOrganizationId=pendingOrganization.Id };
+        var manager = new AppUser { ExternalSubject="aineh-reject-manager" };
+        var internalUser = new AppUser { ExternalSubject="aineh-reject-internal" };
+        var house = new Organization { Name="Aineh", Type="creative_house", Status="active" };
+        var membership = new Membership { UserId=manager.Id, OrganizationId=house.Id, RoleId=managerRoleId };
+        var internalMembership = new Membership { UserId=internalUser.Id, OrganizationId=house.Id, RoleId=internalRoleId };
+        var pendingMembership = new Membership { UserId=pendingUser.Id, OrganizationId=pendingOrganization.Id, RoleId=SystemRoles.StartupId, IsActive=false };
+        await using (var seed=Db())
+        {
+            seed.StartupApplications.AddRange(application,pendingApplication);
+            seed.Users.AddRange(manager,internalUser,pendingUser);
+            seed.Organizations.AddRange(house,pendingOrganization);
+            seed.Memberships.AddRange(membership,internalMembership,pendingMembership);
+            await seed.SaveChangesAsync();
+            await PrincipalAcceptanceFixture.AcceptAsync(seed,"aineh",house.Id,manager);
+        }
+        var actor = new CurrentIdentity(manager.Id,manager.ExternalSubject,null,true,[managerRole],
+            [new CurrentMembership(membership.Id,house.Id,"Aineh","creative_house",managerRole,"Manager")]);
+        var subordinate = new CurrentIdentity(internalUser.Id,internalUser.ExternalSubject,null,true,[internalRole],
+            [new CurrentMembership(internalMembership.Id,house.Id,"Aineh","creative_house",internalRole,"Internal")]);
+        async Task<IResult> Reject(CurrentIdentity who,RejectStartupApplicationRequest input,Guid? target=null)
+        {
+            await using var db=Db();
+            return await StartupRegistrationEndpoints.RejectAsync(target??application.Id,input,Caller(who),
+                new DefaultHttpContext(),new FixedIdentity(who),db,new AuditWriter(db),CancellationToken.None);
+        }
+        var command = new RejectStartupApplicationRequest(true,"مدارک و اطلاعات طرح برای بررسی کافی نیست.",Guid.NewGuid());
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Reject(actor with {IdentityRoles=[SystemRoles.SystemAdmin]},command));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Reject(actor with {Memberships=[]},command));
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(await Reject(subordinate,command));
+        Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {ConfirmReview=false})).StatusCode);
+        Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {Reason="   " })).StatusCode);
+        Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {Reason=new string('x',2001)})).StatusCode);
+        Assert.Equal(400,((IStatusCodeHttpResult)await Reject(actor,command with {CommandId=Guid.Empty})).StatusCode);
+        Assert.Equal(204,((IStatusCodeHttpResult)await Reject(actor,command)).StatusCode);
+        Assert.Equal(204,((IStatusCodeHttpResult)await Reject(actor,command)).StatusCode);
+        Assert.Equal(409,((IStatusCodeHttpResult)await Reject(actor,command with {Reason="دلیل متفاوت"})).StatusCode);
+        Assert.Equal(409,((IStatusCodeHttpResult)await Reject(actor,command with {CommandId=Guid.NewGuid()})).StatusCode);
+        Assert.Equal(409,((IStatusCodeHttpResult)await Reject(actor,command with {CommandId=Guid.NewGuid()},pendingApplication.Id)).StatusCode);
+        await using var verify=Db();
+        var rejected=await verify.StartupApplications.SingleAsync(x=>x.Id==application.Id);
+        Assert.Equal("rejected",rejected.Status);
+        Assert.Equal(command.Reason,rejected.RejectionReason);
+        Assert.Null(rejected.ActivationSubject);
+        Assert.Null(rejected.ActivatedOrganizationId);
+        var pending=await verify.StartupApplications.SingleAsync(x=>x.Id==pendingApplication.Id);
+        Assert.Equal("pending_activation",pending.Status);
+        Assert.Null(pending.RejectionReason);
+        Assert.Equal(3,await verify.Users.CountAsync());
+        Assert.Equal(2,await verify.Organizations.CountAsync());
+        Assert.Equal(3,await verify.Memberships.CountAsync());
+        Assert.Empty(await verify.OutboxMessages.ToListAsync());
+        var audits=await verify.AuditEvents.Where(x=>x.Action=="startup_application.rejected").ToListAsync();
+        Assert.Single(audits);
+        Assert.Equal(manager.ExternalSubject,audits[0].ActorSubject);
+        Assert.Equal(application.Id.ToString("D"),audits[0].SubjectId);
+        Assert.Contains(command.Reason,audits[0].AfterJson);
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

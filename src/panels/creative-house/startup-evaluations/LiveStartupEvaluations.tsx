@@ -3,7 +3,7 @@ import { Link, useSearchParams } from "react-router-dom";
 import { AinehShell, AinehIcon, AinehNotice, Metric, ainehRoot } from "../AinehShell";
 import { getValidSession, toPersianLoginDigits } from "../../../auth/oidc";
 import { splitStartupDescription } from "./description-layout";
-import { approveStartupApplication, downloadStartupAttachment, listStartupApplications,
+import { approveStartupApplication, rejectStartupApplication, downloadStartupAttachment, listStartupApplications,
   startupApplicationStatus, type StartupApplication, type StartupAttachment } from "../../../features/startup-registration/api";
 import "./startup-workspace.css";
 
@@ -16,10 +16,10 @@ const attachments = [
   ["hasLegalDocument", "legalDocument", "مدرک حقوقی"],
   ["hasIdentityDocument", "identityDocument", "مدرک هویتی نماینده"],
 ] as const satisfies readonly (readonly [keyof StartupApplication, StartupAttachment | "pitchDeck", string])[];
-const knownStatuses = ["pending_review","pending_activation","approved"] as const;
+const knownStatuses = ["pending_review","pending_activation","approved","rejected"] as const;
 const statusLabel = (status:string) => knownStatuses.some(value=>value===status) ? startupApplicationStatus(status) : "وضعیت ثبت‌شده نامشخص";
 function Status({status}:{status:string}) {
-  const tone = status==="approved"?"green":status==="pending_review"?"gold":status==="pending_activation"?"blue":"neutral";
+  const tone = status==="approved"?"green":status==="rejected"?"red":status==="pending_review"?"gold":status==="pending_activation"?"blue":"neutral";
   return <span className={"aineh-case-status "+tone}><i aria-hidden="true"/>{statusLabel(status)}</span>;
 }
 function date(value:string){const d=new Date(value);return Number.isNaN(d.getTime())?"ناموجود":d.toLocaleDateString("fa-IR");}
@@ -95,6 +95,9 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
   const [permission,setPermission]=useState<"loading"|"allowed"|"denied"|"unavailable">("loading");
   const [pending,setPending]=useState(false);
   const [confirmed,setConfirmed]=useState(false);
+  const [rejectionReason,setRejectionReason]=useState("");
+  const [rejectConfirmed,setRejectConfirmed]=useState(false);
+  const [rejectCommandId,setRejectCommandId]=useState("");
   const [error,setError]=useState("");
   const [notice,setNotice]=useState("");
   const [downloading,setDownloading]=useState("");
@@ -112,6 +115,21 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
     })().catch(()=>{if(active)setPermission("unavailable");});
     return()=>{active=false};
   },[item.id]);
+  async function reject(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    const reason=rejectionReason.trim();
+    if(pending||permission!=="allowed"||item.status!=="pending_review"||!rejectConfirmed||!reason||reason.length>2000)return;
+    if(new FormData(event.currentTarget).get("confirmReject")!=="yes")return;
+    setError("");setNotice("");setPending(true);
+    const commandId=rejectCommandId||crypto.randomUUID();
+    setRejectCommandId(commandId);
+    try{
+      await rejectStartupApplication(item.id,reason,commandId);
+      setRejectCommandId("");setRejectConfirmed(false);setRejectionReason("");
+      setNotice("رد درخواست ثبت شد؛ وضعیت پرونده دوباره دریافت می‌شود.");refresh();
+    }catch(cause){setError(cause instanceof Error?cause.message:"رد درخواست انجام نشد.");}
+    finally{setPending(false);}
+  }
   async function approve(event:FormEvent<HTMLFormElement>){
     event.preventDefault();
     if(pending||permission!=="allowed"||!confirmed||!["pending_review","pending_activation"].includes(item.status))return;
@@ -140,12 +158,18 @@ function CaseDetail({item,refresh}:{item:StartupApplication;refresh:()=>void}){
     {notice&&<p role="status" className="aineh-approval-success">{notice}</p>}
     <section className="aineh-review-card aineh-case-decision" aria-label="تصمیم نهایی پرونده">
       <div className="aineh-case-decision-head"><span className="aineh-case-document-icon"><Glyph kind="shield"/></span><div><h2>تصمیم نهایی و فعال‌سازی حساب</h2><p className="aineh-muted">ورود استارتاپ با شماره موبایل ثبت‌شده و کد یک‌بارمصرف انجام می‌شود.</p></div><span className="aineh-case-status blue"><i/>ورود پیامکی</span></div>
-      {item.status==="approved"?<p className="aineh-case-approved" role="status">حساب استارتاپ تأیید و فعال شده است.</p>:!["pending_review","pending_activation"].includes(item.status)?<p className="aineh-muted">عملیات تأیید برای وضعیت فعلی پرونده در دسترس نیست.</p>:permission==="loading"?<p role="status">در حال بررسی مجوز تأیید…</p>:permission!=="allowed"?<p className="aineh-scope-note"> {permission==="denied"?"حساب شما مجوز مشاهده پرونده دارد؛ ثبت تصمیم نهایی به اختیار مدیر خانه خلاق نیاز دارد.":"مجوز ثبت تصمیم نهایی قابل بررسی نیست؛ صفحه را دوباره بارگذاری کنید."}</p>:<>
-      {item.status==="pending_activation"&&<p className="aineh-scope-note">درخواست تأیید قبلاً ثبت شده است. ادامه فعال‌سازی همان حساب را پیگیری می‌کند؛ حساب جدیدی ساخته نمی‌شود.</p>}
+      {item.status==="approved"?<p className="aineh-case-approved" role="status">حساب استارتاپ تأیید و فعال شده است.</p>:item.status==="rejected"?<div className="aineh-case-rejected" role="status"><strong>درخواست رد شده است.</strong><p>دلیل رد: {item.rejectionReason||"دلیل ثبت‌شده‌ای موجود نیست."}</p></div>:!["pending_review","pending_activation"].includes(item.status)?<p className="aineh-muted">عملیات تصمیم‌گیری برای وضعیت فعلی پرونده در دسترس نیست.</p>:permission==="loading"?<p role="status">در حال بررسی مجوز تصمیم‌گیری…</p>:permission!=="allowed"?<p className="aineh-scope-note"> {permission==="denied"?"حساب شما مجوز مشاهده پرونده دارد؛ ثبت تصمیم نهایی به اختیار مدیر خانه خلاق نیاز دارد.":"مجوز ثبت تصمیم نهایی قابل بررسی نیست؛ صفحه را دوباره بارگذاری کنید."}</p>:<>
+      {item.status==="pending_activation"&&<p className="aineh-scope-note">درخواست تأیید قبلاً ثبت شده و حساب در مرحله فعال‌سازی است. رد مستقیم در این مرحله مجاز نیست؛ حساب مرکزی و سوابق آن نباید بدون فرآیند مستقل تغییر کنند.</p>}
       <form className="aineh-case-decision-form" onSubmit={approve}>
         <label className="aineh-approval-confirm"><input name="confirmReview" type="checkbox" value="yes" required checked={confirmed} disabled={pending} onChange={event=>setConfirmed(event.target.checked)}/><span>{item.status==="pending_activation"?"ادامه فعال‌سازی همین پرونده را تأیید می‌کنم.":"اطلاعات و مدارک پرونده را بررسی کرده‌ام و تأیید نهایی را ثبت می‌کنم."}</span></label>
         <button type="submit" className="aineh-case-primary" disabled={pending||!confirmed}><Glyph kind="shield"/>{pending?"در حال ثبت و فعال‌سازی…":item.status==="pending_activation"?"ادامه فعال‌سازی":"تأیید و فعال‌سازی ورود پیامکی"}</button>
-      </form></>}
+      </form>
+      {item.status==="pending_review"&&<form className="aineh-case-rejection-form" onSubmit={reject}>
+        <label className="aineh-rejection-reason"><span>دلیل رد درخواست <b>(الزامی)</b></span><textarea name="rejectionReason" required minLength={1} maxLength={2000} rows={4} value={rejectionReason} disabled={pending} onChange={event=>setRejectionReason(event.target.value)} placeholder="دلیل روشن و قابل ارائه به متقاضی را بنویسید."/></label>
+        <label className="aineh-approval-confirm"><input name="confirmReject" type="checkbox" value="yes" required checked={rejectConfirmed} disabled={pending} onChange={event=>setRejectConfirmed(event.target.checked)}/><span>پرونده را بررسی کرده‌ام و رد درخواست را با همین دلیل ثبت می‌کنم.</span></label>
+        <button type="submit" className="aineh-case-danger" disabled={pending||!rejectConfirmed||!rejectionReason.trim()}>{pending?"در حال ثبت رد درخواست…":"رد درخواست استارتاپ"}</button>
+      </form>}
+      </>}
     </section>
   </>;
 }
