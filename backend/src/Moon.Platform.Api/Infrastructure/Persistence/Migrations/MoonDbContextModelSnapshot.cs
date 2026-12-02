@@ -1807,6 +1807,20 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("project_cover_images", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectPrivateDocument", b =>
+                {
+                    b.Property<Guid>("VersionId")
+                        .HasColumnType("uuid");
+
+                    b.Property<byte[]>("Data")
+                        .IsRequired()
+                        .HasColumnType("bytea");
+
+                    b.HasKey("VersionId");
+
+                    b.ToTable("project_private_documents", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectVersion", b =>
                 {
                     b.Property<Guid>("Id")
@@ -1814,6 +1828,10 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .HasColumnType("uuid");
 
                     b.Property<string>("CoverImageDigest")
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.Property<string>("PrivateDocumentDigest")
                         .HasMaxLength(64)
                         .HasColumnType("character varying(64)");
 
@@ -1868,6 +1886,15 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectCoverImage", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Projects.ProjectVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectPrivateDocument", b =>
                 {
                     b.HasOne("Moon.Platform.Api.Modules.Projects.ProjectVersion", null)
                         .WithMany()
