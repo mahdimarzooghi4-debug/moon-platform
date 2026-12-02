@@ -1,0 +1,174 @@
+name: Moon startup and Sheba install db1eaf2
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-sheba-install-db1eaf2.yml'
+permissions: {}
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      RELEASE_SHA: db1eaf22d70f1048a5f1605476a47684055624d5
+      VERIFIED_ZIP_DIGEST: 0091c660d202544f01d5dcc828cdf40f8495fd9c1c3ef98b86ea44b02b0ac5fd
+    steps:
+      - name: Apply the Sheba migration and replace API and Web
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$RELEASE_SHA' '$VERIFIED_ZIP_DIGEST'" <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          sha="$1"
+          digest="$2"
+          old_api="moon-platform/api:5df87f73cf5928ea9b843f7abc654c2da1c30af9"
+          old_web="moon-platform/web:b4bd869b44cd4646ea7541b6e797af833557401e"
+          new_api="moon-platform/api:$sha"
+          new_web="moon-platform/web:$sha"
+          directory="/opt/moon/.sms-transfer-gh-$sha"
+          bundle="$directory/artifact.zip"
+          backup="/opt/moon/backup-db1eaf2.HwowCX"
+          migration="20261202223000_StartupBankAccounts"
+          
+          one() {
+            local -a ids
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
+            test "${#ids[@]}" -eq 1
+            printf '%s\n' "${ids[0]}"
+          }
+          label() { docker inspect -f "{{index .Config.Labels \"$2\"}}" "$1"; }
+          probe() {
+            for route in / /panel/startup /health/live /health/ready; do
+              curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$route" -o /dev/null
+              printf 'HTTP OK %s\n' "$route"
+            done
+          }
+          
+          test -f "$bundle" && test ! -L "$bundle"
+          printf '%s  %s\n' "$digest" "$bundle" | sha256sum -c -
+          (cd "$backup" && sha256sum -c SHA256SUMS)
+          api=$(one api)
+          web=$(one web)
+          db=$(one moon-db)
+          api_tag=$(docker inspect -f '{{.Config.Image}}' "$api")
+          web_tag=$(docker inspect -f '{{.Config.Image}}' "$web")
+          if [ "$api_tag" = "$new_api" ] && [ "$web_tag" = "$new_web" ]; then
+            probe
+            echo MOON_STARTUP_ALREADY_INSTALLED
+            exit 0
+          fi
+          test "$api_tag" = "$old_api" && test "$web_tag" = "$old_web"
+          prior_api_id=$(docker inspect -f '{{.Image}}' "$api")
+          prior_web_id=$(docker inspect -f '{{.Image}}' "$web")
+          docker image inspect "$old_api" "$old_web" >/dev/null
+          project=$(label "$web" com.docker.compose.project)
+          workdir=$(label "$web" com.docker.compose.project.working_dir)
+          configs=$(label "$web" com.docker.compose.project.config_files)
+          envs=$(label "$web" com.docker.compose.project.environment_file)
+          test -n "$project" && test -d "$workdir"
+          test -n "$configs" && test "$configs" != '<no value>'
+          test -n "$envs" && test "$envs" != '<no value>'
+          base=(docker compose --project-name "$project" --project-directory "$workdir")
+          IFS=, read -r -a env_files <<< "$envs"
+          for f in "${env_files[@]}"; do test -f "$f"; base+=(--env-file "$f"); done
+          IFS=, read -r -a config_files <<< "$configs"
+          for f in "${config_files[@]}"; do test -f "$f"; base+=(-f "$f"); done
+          for service in api web moon-db; do
+            from_compose=$("${base[@]}" ps -q "$service")
+            test -n "$from_compose"
+            test "$(docker inspect -f '{{.Id}}' "$from_compose")" = "$(docker inspect -f '{{.Id}}' "$(one "$service")")"
+          done
+          "${base[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2]' "$old_api" "$old_web"
+          echo ACTIVE_COMPOSE_VERIFIED
+          
+          release=$(mktemp -d "$directory/release.XXXXXX")
+          scratch=$(mktemp -d "$directory/load.XXXXXX")
+          trap 'rm -rf -- "$scratch"' EXIT
+          archive="moon-sms-release-$sha.tar.gz"
+          unzip -p "$bundle" manifest.json > "$scratch/manifest.json"
+          unzip -p "$bundle" "$archive" > "$scratch/$archive"
+          python3 - "$sha" "$scratch" "$archive" <<'PY'
+          import hashlib, json, pathlib, sys
+          sha, directory, archive = sys.argv[1:]
+          directory = pathlib.Path(directory)
+          manifest = json.loads((directory / "manifest.json").read_text())
+          assert manifest["releaseSha"] == sha and manifest["archive"] == archive
+          with (directory / archive).open("rb") as file:
+              assert hashlib.file_digest(file, "sha256").hexdigest() == manifest["archiveSha256"]
+          PY
+          docker load -i "$scratch/$archive"
+          docker image save -o "$scratch/web-api.tar" "$new_api" "$new_web"
+          python3 - "$sha" "$scratch" <<'PY'
+          import hashlib, json, pathlib, sys, tarfile
+          sha, directory = sys.argv[1:]
+          directory = pathlib.Path(directory)
+          manifest = json.loads((directory / "manifest.json").read_text())
+          with tarfile.open(directory / "web-api.tar") as archive:
+              entries = json.load(archive.extractfile("manifest.json"))
+              for service in ("api", "web"):
+                  tag = f"moon-platform/{service}:{sha}"
+                  matches = [row for row in entries if tag in (row.get("RepoTags") or [])]
+                  assert len(matches) == 1, tag
+                  actual = "sha256:" + hashlib.sha256(archive.extractfile(matches[0]["Config"]).read()).hexdigest()
+                  assert manifest["images"][service] == {"tag": tag, "id": actual}, tag
+                  print("IMAGE CONFIG VERIFIED", tag)
+          PY
+          
+          printf '{"services":{"api":{"image":"%s"},"web":{"image":"%s"},"migrate":{"image":"%s"}}}\n' \
+            "$new_api" "$new_web" "$new_api" > "$release/release-overlay.json"
+          next=("${base[@]}" -f "$release/release-overlay.json" --profile migrations)
+          "${next[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==s["migrate"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2] and str(s["migrate"]["environment"]["Database__MigrateOnly"]).lower()=="true"' "$new_api" "$new_web"
+          
+          "${next[@]}" run --rm --no-deps --pull never migrate
+          migration_ok=$(docker exec -i "$db" psql -X -U moon -d moon -v ON_ERROR_STOP=1 -At <<'SQL'
+          SELECT EXISTS (SELECT 1 FROM public."__EFMigrationsHistory"
+            WHERE "MigrationId" = '20261202223000_StartupBankAccounts')
+            AND to_regclass('moon.startup_bank_accounts') IS NOT NULL;
+          SQL
+          )
+          test "$migration_ok" = 't'
+          echo STARTUP_SHEBA_MIGRATION_VERIFIED
+          rollback() {
+            code=$?
+            trap - ERR
+            if "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web \
+              && test "$(docker inspect -f '{{.Image}}' "$(one api)")" = "$prior_api_id" \
+              && test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$prior_web_id" \
+              && probe; then
+              echo MOON_API_WEB_ROLLBACK_VERIFIED
+            else
+              echo MOON_API_WEB_ROLLBACK_REQUIRES_OPERATOR >&2
+            fi
+            exit "$code"
+          }
+          trap rollback ERR
+          "${next[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one api)")" = "$new_api"
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one web)")" = "$new_web"
+          probe
+          trap - ERR
+          printf 'RELEASE_OVERLAY: %s\n' "$release/release-overlay.json"
+          echo MOON_STARTUP_SHEBA_INSTALL_VERIFIED
+          REMOTE
