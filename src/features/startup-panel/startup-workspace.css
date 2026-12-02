@@ -32,3 +32,13 @@
 .startup-shared-workspace .startup-lifecycle-view textarea{min-height:100px;width:100%}
 .startup-shared-workspace .startup-lifecycle-view button{justify-self:start}
 @media(max-width:900px){#app .startup-shared-workspace .startup-sidebar{min-width:0!important;width:100%!important}.startup-shared-workspace .startup-filters label{flex:1 1 180px}.startup-shared-workspace .startup-lifecycle-view>dl,.startup-shared-workspace .startup-lifecycle-view li>dl{grid-template-columns:1fr}}
+
+.startup-shared-workspace .aineh-header-actions .aineh-action.primary {
+  color: #fff;
+}
+
+.startup-shared-workspace .aineh-header-actions .aineh-action.primary:hover {
+  background: #1267a5;
+  border-color: #1267a5;
+  color: #fff;
+}
