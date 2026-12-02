@@ -288,6 +288,12 @@ try {
     await aineh.getByRole("link",{name:"بازگشت به فهرست"}).click();
     await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor({state:"visible"});
     await aineh.getByRole("table").getByText("رد شده",{exact:true}).waitFor({state:"visible"});
+    // Applications already in Keycloak activation are not eligible for initial-review rejection.
+    rejectedStatus="pending_activation";savedRejectionReason=null;
+    await aineh.goto(base+root+"/startup-evaluations",{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("link",{name:"مشاهده پرونده"}).click();
+    await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
+    assert.equal(await aineh.getByRole("button",{name:"رد درخواست استارتاپ",exact:true}).count(),0);
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
     // History filters use server query parameters; denied access remains distinct from empty data.
     await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
