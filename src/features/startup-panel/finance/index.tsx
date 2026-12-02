@@ -5,6 +5,7 @@ import { apiRequest } from "../../../lib/api/client";
 import { StartupHeader } from "../StartupLayout";
 import { currentProjectVersion, formatProjectStatus, getStartupOrganizationId, listStartupProjects, type StartupProject } from "../projects/api";
 import { requireOwnedProjects } from "../projects/read-model";
+import "./finance-table.css";
 
 type Finance = {
   status: string;
@@ -50,7 +51,7 @@ export default function StartupFinancePage() {
       : !projects ? <p role="status">در حال دریافت پروژه‌ها…</p>
       : <section className="aineh-review-card">
         <h2>پرونده‌های مالی پروژه‌ها</h2>
-        <div className="aineh-project-table" style={{ overflowX: "auto" }}>
+        <div className="aineh-project-table startup-finance-table">
           <table>
             <thead>
               <tr><th scope="col">پروژه</th><th scope="col">وضعیت پروژه</th><th scope="col">پرونده مالی</th></tr>
@@ -60,10 +61,10 @@ export default function StartupFinancePage() {
                 : projects.map(project => {
                   const title = currentProjectVersion(project)?.title ?? "پروژه بدون عنوان";
                   const active = selected?.projectId === project.projectId;
-                  return <tr key={project.projectId}>
+                  return <tr key={project.projectId} data-selected={active}>
                     <th scope="row">{title}</th>
-                    <td>{formatProjectStatus(project.status)}</td>
-                    <td><button type="button" className="aineh-action" aria-pressed={active}
+                    <td><span className="aineh-status startup-status" data-status={project.status}>{formatProjectStatus(project.status)}</span></td>
+                    <td><button type="button" className={active ? "aineh-action primary" : "aineh-action"} aria-pressed={active}
                       onClick={() => setSearch({ projectId: project.projectId })}>
                       {active ? "در حال نمایش" : "مشاهده جزئیات"}
                     </button></td>
