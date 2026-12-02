@@ -7,6 +7,7 @@ import { StartupHeader } from "../StartupLayout";
 import { AinehNotice } from "../../../panels/creative-house/AinehShell";
 
 import { splitStartupDescription } from "../../../panels/creative-house/startup-evaluations/description-layout";
+import { StartupShebaCard } from "./StartupShebaCard";
 import "./settings.css";
 
 function SettingField({ label, children, wide = false }: { label: string; children: ReactNode; wide?: boolean }) {
@@ -36,7 +37,7 @@ type Profile = {
 };
 
 export default function StartupSettings() {
-  const [data, setData] = useState<{ name: string; representative?: string | null; profile?: Profile | null }>();
+  const [data, setData] = useState<{ organizationId: string; name: string; representative?: string | null; profile?: Profile | null }>();
   const [error, setError] = useState(false);
   const [retry, setRetry] = useState(0);
 
@@ -51,7 +52,7 @@ export default function StartupSettings() {
       const profile = await apiRequest<Profile | null>("/api/v1/startup-panel/profile", {
         accessToken: session.accessToken, cache: "no-store",
       });
-      if (active) setData({ name: member.organizationName, representative: identity.displayName, profile });
+      if (active) setData({ organizationId: member.organizationId, name: member.organizationName, representative: identity.displayName, profile });
     })().catch(() => { if (active) setError(true); });
     return () => { active = false; };
   }, [retry]);
@@ -98,6 +99,7 @@ export default function StartupSettings() {
             </dl>
           </section>
         </>}
+        <StartupShebaCard key={data.organizationId} organizationId={data.organizationId} />
         <section className="aineh-review-card startup-settings-card">
           <h2>امنیت حساب</h2>
           <dl className="startup-setting-fields">

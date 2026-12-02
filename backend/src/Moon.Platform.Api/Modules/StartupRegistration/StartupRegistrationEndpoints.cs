@@ -43,6 +43,7 @@ public static class StartupRegistrationEndpoints
 {
     public static void MapStartupRegistrationEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapStartupBankAccountEndpoints();
         endpoints.MapGet("/api/v1/startup-panel/profile", async Task<IResult> (
             ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct) =>
         {
