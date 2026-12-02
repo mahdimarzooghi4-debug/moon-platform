@@ -222,10 +222,10 @@ function readStoredSession(): AuthSession | null {
 
 let refreshing: Promise<AuthSession | null> | undefined;
 
-export async function getValidSession(): Promise<AuthSession | null> {
+export async function getValidSession(minValidityMs = 15_000): Promise<AuthSession | null> {
   const session = readStoredSession();
   if (!session?.accessToken) return null;
-  if (session.expiresAt > Date.now() + 15_000) return session;
+  if (session.expiresAt > Date.now() + minValidityMs) return session;
   if (!session.refreshToken) {
     if (session.expiresAt > Date.now()) return session;
     clearSession();
@@ -255,8 +255,11 @@ async function refreshSession(session: AuthSession, refreshToken: string): Promi
     });
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
-      if (failure?.error === "invalid_grant" && isSameSession()) clearSession();
-      return null;
+      if (failure?.error === "invalid_grant" && isSameSession()) {
+        clearSession();
+        return null;
+      }
+      return isSameSession() && session.expiresAt > Date.now() ? session : null;
     }
     const tokens = (await response.json()) as {
       access_token?: string;
@@ -285,6 +288,42 @@ async function refreshSession(session: AuthSession, refreshToken: string): Promi
   }
 }
 
+// Maintain the ordinary online session only while an admitted panel is visible.
+// No offline token, persistent login storage, or artificial access-token lifetime.
+export function maintainPanelSession(onEnded: () => void): () => void {
+  let stopped = false;
+  let running = false;
+  let ended = false;
+  const tick = async () => {
+    if (stopped || running || ended || document.visibilityState !== "visible") return;
+    if (!readStoredSession()?.accessToken) return;
+    running = true;
+    try {
+      // The same single-flight refresh is used by ordinary authenticated requests.
+      await getValidSession(60_000);
+      if (!stopped && !readStoredSession()?.accessToken && !loggingOut) {
+        ended = true;
+        onEnded();
+      }
+      // A temporary network failure must not clear storage or navigate away
+      // from the user's work. Requests still require valid server-issued tokens.
+    } finally {
+      running = false;
+    }
+  };
+  const check = () => { void tick(); };
+  const timer = window.setInterval(check, 10_000);
+  document.addEventListener("visibilitychange", check);
+  window.addEventListener("focus", check);
+  check();
+  return () => {
+    stopped = true;
+    window.clearInterval(timer);
+    document.removeEventListener("visibilitychange", check);
+    window.removeEventListener("focus", check);
+  };
+}
+
 export function setSessionPanelRoles(panelRoles: string[]) {
   const session = readStoredSession();
   if (!session) return null;
@@ -303,7 +342,9 @@ export function clearSession() {
 }
 
 // Explicit logout differs from clearSession(), which is also used for errors.
+let loggingOut = false;
 export function logout() {
+  loggingOut = true;
   const session = readStoredSession();
   clearSession();
   sessionStorage.removeItem("moon.auth.dev-panel-preview");

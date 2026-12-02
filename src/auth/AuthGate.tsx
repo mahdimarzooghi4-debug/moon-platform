@@ -13,6 +13,7 @@ import {
   completeLogin,
   defaultPanelForRoles,
   getValidSession,
+  maintainPanelSession,
   setSessionPanelRoles,
   safePanelReturnTo,
 } from "./oidc";
@@ -164,6 +165,13 @@ function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathn
   }, [pathname]);
 
   const allowed = approvedPath === pathname;
+  useEffect(() => {
+    if (!allowed) return;
+    return maintainPanelSession(() => {
+      const returnTo = window.location.pathname + window.location.search;
+      window.location.replace(`/auth?returnTo=${encodeURIComponent(returnTo)}`);
+    });
+  }, [allowed]);
   if (aineh && admitted) {
     return <AinehRouteAdmission.Provider value={allowed}>{children}</AinehRouteAdmission.Provider>;
   }
