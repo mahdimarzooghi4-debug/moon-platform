@@ -154,9 +154,12 @@ function DecisionForm({ id, review }: { id: string; review: Review }) {
     }
   }}>
     <h2>تصمیم آینه</h2>
-    {!review.candidates.length && <p className="aineh-review-decision-note">تأیید پس از فعال‌سازی سازمان دریافت‌کننده توسط مدیر ماه ممکن است.</p>}
+    {!review.actions.canApprove && <p id="project-approval-unavailable" className="aineh-review-decision-note">
+      {review.candidates.length ? "این حساب اختیار تأیید پروژه را ندارد." : "تأیید پس از فعال‌سازی سازمان دریافت‌کننده توسط مدیر ماه ممکن است."}
+    </p>}
     {decision === "" ? <div className="aineh-review-decision-actions">
-      {review.actions.canApprove && <button className="aineh-action primary" type="button" disabled={busy||uncertain} onClick={()=>setDecision("APPROVE")}>تأیید پروژه</button>}
+      <button className="aineh-action primary" type="button" disabled={busy||uncertain||!review.actions.canApprove}
+        aria-describedby={review.actions.canApprove ? undefined : "project-approval-unavailable"} onClick={()=>setDecision("APPROVE")}>تأیید پروژه</button>
       {review.actions.canReject && <button className="aineh-action" type="button" disabled={busy||uncertain} onClick={()=>setDecision("REJECT")}>رد پروژه</button>}
     </div> : <div className="aineh-review-decision-fields" key={decision}>
       {decision === "APPROVE" ? <>
