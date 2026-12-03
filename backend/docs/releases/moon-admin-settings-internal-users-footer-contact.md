@@ -14,6 +14,7 @@ This package extends the central Moon Settings workspace using existing approved
 - The canonical public footer reads phone, email, address and optional social links from `/api/v1/public/footer-contact`.
 - Only an active central system administrator can read/update the persisted singleton through `/api/v1/admin/settings/footer-contact`.
 - Updates are revision-checked and audited. Social URLs accept HTTPS only.
+- The pre-existing security/notification switches remain browser-local presentation preferences only; they do not mutate server-side authentication, authorization, or notification policy.
 - The migration seeds the exact phone, email and address already rendered in the current canonical footer; social URLs remain empty because no destinations were configured in the existing UI.
 - The footer retains current values as a visual fallback if the public settings endpoint is temporarily unavailable.
 
