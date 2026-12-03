@@ -26,6 +26,7 @@ public static class MoonOwnFinanceEndpoints
     private const string Status="submitted_unverified";
     public static void MapMoonOwnFinanceEndpoints(this IEndpointRouteBuilder app)
     {
+        app.MapGet("/api/v1/admin-panel/own-finance/{domain}/{id:guid}",ReadEntryAsync).RequireAuthorization();
         app.MapGet("/api/v1/admin-panel/own-finance/{domain}",ReadAsync).RequireAuthorization();
         app.MapPost("/api/v1/admin-panel/own-finance/{domain}",RecordAsync).RequireAuthorization();
     }
@@ -63,6 +64,20 @@ public static class MoonOwnFinanceEndpoints
         }
         catch(JsonException){return null;}
     }
+    private static async Task<IResult> ReadEntryAsync(string domain, Guid id, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (Domain(domain) == MoonOwnFinanceDomain.Unknown) return Results.NotFound();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!(await new ScopedCapabilityService(db).AuthorizeAsync(caller, "moon", null, ReadOperation, ct)).Allowed)
+            return Results.Forbid();
+        var row = await db.AuditEvents.AsNoTracking().SingleOrDefaultAsync(x => x.Id == id && x.Action == Action(domain), ct);
+        if (row is null) return Results.NotFound();
+        var entry = Parse(row, domain);
+        return entry is null ? Results.Conflict(new { code = "own_finance_history_invalid" }) : Results.Ok(entry);
+    }
+
     public static async Task<IResult> ReadAsync(string domain,int? page,ClaimsPrincipal caller,HttpContext context,
         MoonDbContext db,CancellationToken ct)
     {

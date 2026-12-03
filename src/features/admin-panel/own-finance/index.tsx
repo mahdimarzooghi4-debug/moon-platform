@@ -1,6 +1,6 @@
 import { downloadCsv } from "../export-csv";
 import {useEffect,useRef,useState,type FormEvent} from "react";
-import {Link,useLocation} from "react-router-dom";
+import {Link,useLocation,useParams} from "react-router-dom";
 import {getValidSession} from "../../../auth/oidc";
 import {AdminSidebar} from "../components/AdminSidebar";
 import "../index.css";
@@ -33,7 +33,9 @@ const errorText=(e:unknown)=>({
  project_reference_unknown:"شناسه پروژه یافت نشد.",own_finance_history_invalid:"سوابق نیازمند بررسی هستند."
 } as Record<string,string>)[e instanceof Error?e.message:""]??"عملیات انجام نشد؛ دوباره بررسی کنید.";
 export default function MoonOwnFinancePage(){
- const domain:Domain=useLocation().pathname==="/panel/admin/fund"?"fund":"revenues";
+ const {entryId}=useParams();
+ const domain:Domain=/^\/panel\/admin\/fund(?:\/|$)/.test(useLocation().pathname)?"fund":"revenues";
+ if(entryId)return <EntryDetail key={domain+":"+entryId} domain={domain} id={entryId}/>;
  return <Register key={domain} domain={domain}/>;
 }
 const fa=new Intl.NumberFormat("fa-IR");
@@ -71,7 +73,7 @@ function Register({domain}:{domain:Domain}){
    {label:"وضعیت",value:item=>item.status==="submitted_unverified"?"ثبت‌شده، تطبیق‌نشده":"نیازمند بررسی"},
  ],data.items)}>خروجی CSV این صفحه</button></div>
  {data.items.length===0?<p>هنوز سابقه‌ای ثبت نشده است.</p>:<div className="overflow-x-auto"><table aria-label="سوابق مالی"><thead><tr><th>نوع</th><th>مبلغ و ارز</th><th>تاریخ رویداد</th><th>طرف / مرجع</th><th>مستند</th><th>وضعیت</th></tr></thead><tbody>
- {data.items.map(({id,submission:s,status})=><tr key={id}><td>{labels.get(s.category)??"نامعتبر"}</td><td>{displayAmount(s.amount,s.currency)}</td><td><time dateTime={s.occurredOn}>{displayDate(s.occurredOn)}</time></td><td>{s.sourceRef}<br/><bdi>{s.transactionRef}</bdi>{s.projectId&&<><br/><Link to={"/panel/admin/projects/"+encodeURIComponent(s.projectId)}>پروندهٔ پروژه</Link></>}</td><td>{s.evidenceRef}{s.description&&<><br/>{s.description}</>}</td><td>{status==="submitted_unverified"?"ثبت‌شده؛ تطبیق نشده":"نیازمند بررسی"}</td></tr>)}
+ {data.items.map(({id,submission:s,status})=><tr key={id}><td>{labels.get(s.category)??"نامعتبر"}</td><td>{displayAmount(s.amount,s.currency)}</td><td><time dateTime={s.occurredOn}>{displayDate(s.occurredOn)}</time></td><td>{s.sourceRef}<br/><bdi>{s.transactionRef}</bdi>{s.projectId&&<><br/><Link to={"/panel/admin/projects/"+encodeURIComponent(s.projectId)}>پروندهٔ پروژه</Link></>}</td><td>{s.evidenceRef}{s.description&&<><br/>{s.description}</>}</td><td>{status==="submitted_unverified"?"ثبت‌شده؛ تطبیق نشده":"نیازمند بررسی"}<br/><Link to={"/panel/admin/"+domain+"/"+encodeURIComponent(id)}>مشاهدهٔ سابقه</Link></td></tr>)}
  </tbody></table></div>}
  <nav className="aineh-pager" aria-label="صفحه‌بندی"><button disabled={page===1} onClick={()=>setPage(x=>x-1)}>قبلی</button><span> صفحه {fa.format(page)} </span><button disabled={!data.hasNextPage} onClick={()=>setPage(x=>x+1)}>بعدی</button></nav>
  </section></>}
@@ -107,4 +109,34 @@ function EntryForm({domain,path,onSaved}:{domain:Domain;path:string;onSaved:()=>
  <label>توضیحات <textarea name="description" maxLength={2000}/></label>
  <p>شماره حساب کامل، رمز یا اطلاعات محرمانه بانکی را وارد نکنید. ثبت مستند به معنی احراز اصالت آن نیست.</p>
  <button type="submit" className="aineh-action primary">{busy?"در حال ثبت…":"ثبت برای بررسی"}</button></fieldset>{error&&<p role="alert">{error}</p>}</form>;
+}
+
+function EntryDetail({domain,id}:{domain:Domain;id:string}){
+ const [entry,setEntry]=useState<Entry>(),[error,setError]=useState("");
+ useEffect(()=>{
+  const controller=new AbortController();
+  void request("/api/v1/admin-panel/own-finance/"+domain+"/"+encodeURIComponent(id),undefined,controller.signal)
+   .then(value=>{if(!controller.signal.aborted)setEntry(value as Entry);})
+   .catch(reason=>{if(!controller.signal.aborted)setError(errorText(reason));});
+  return()=>controller.abort();
+ },[domain,id]);
+ const submission=entry?.submission;
+ const category=submission?new Map<string,string>(categories[domain]).get(submission.category):undefined;
+ return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+  <main data-name="Main Content" className="aineh-review-main admin-own-finance">
+   <header className="aineh-page-header"><div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>{domain==="fund"?"جزئیات سابقهٔ صندوق":"جزئیات سابقهٔ درآمد"}</h1></div><Link className="aineh-action" to={"/panel/admin/"+domain}>بازگشت به سوابق</Link></header>
+   {error?<p role="alert">{error}</p>:submission?<section className="aineh-review-card">
+    <h2>{category??"سابقهٔ مالی"}</h2><dl className="aineh-review-facts">
+     <div><dt>مبلغ ثبت‌شده</dt><dd>{displayAmount(submission.amount,submission.currency)}</dd></div>
+     <div><dt>تاریخ رویداد</dt><dd>{displayDate(submission.occurredOn)}</dd></div>
+     <div><dt>طرف یا مرجع</dt><dd>{submission.sourceRef}</dd></div>
+     <div><dt>شناسهٔ تراکنش</dt><dd>{submission.transactionRef}</dd></div>
+     <div><dt>مرجع مستند مالی</dt><dd>{submission.evidenceRef}</dd></div>
+     <div><dt>وضعیت</dt><dd>ثبت‌شده، در انتظار تطبیق</dd></div>
+    </dl>
+    {submission.description&&<p>{submission.description}</p>}
+    {submission.projectId&&<Link className="aineh-action" to={"/panel/admin/projects/"+encodeURIComponent(submission.projectId)}>مشاهدهٔ پروندهٔ پروژه</Link>}
+   </section>:<p role="status">در حال دریافت سابقه…</p>}
+  </main><AdminSidebar active={domain} shared/>
+ </div>;
 }

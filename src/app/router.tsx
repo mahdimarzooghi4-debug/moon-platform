@@ -280,10 +280,11 @@ export function AppRouter() {
         <Route path="/panel/admin/company-applications" element={lazyElement(CompanyApplicationsPage)} />
         <Route path="/panel/admin/projects/:projectId" element={lazyElement(AdminProjectDetailPage)} />
         <Route path="/panel/admin/projects" element={lazyElement(AdminProjectsPage)} />
-        <Route path="/panel/admin/funding/:fundingId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/funding/:projectId" element={lazyElement(AdminProjectsPage)} />
         <Route path="/panel/admin/funding" element={lazyElement(AdminProjectsPage)} />
-        <Route path="/panel/admin/revenues/:revenueId" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/revenues/:entryId" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/revenues" element={lazyElement(MoonOwnFinancePage)} />
+        <Route path="/panel/admin/fund/:entryId" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/fund" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/reports/:reportId" element={lazyElement(AdminRecordsPage)} />
         <Route path="/panel/admin/reports" element={lazyElement(AdminRecordsPage)} />
