@@ -625,12 +625,14 @@ try {
       }
       if(panel==="moon"){
         await page.getByRole("heading",{name:"تنظیمات سامانه",exact:true}).waitFor({state:"visible"});
+        await page.getByRole("button",{name:"اطلاعات تماس فوتر",exact:true}).click();
         const footerEmail=page.getByLabel("ایمیل",{exact:true});
         await footerEmail.fill("admin@example.org");
         await page.getByRole("button",{name:"ذخیره اطلاعات فوتر",exact:true}).click();
         await page.getByRole("status").filter({hasText:"اطلاعات تماس فوتر ذخیره شد"}).waitFor({state:"visible"});
         assert.equal(footerSettings.email,"admin@example.org");
         assert.equal(footerSettings.revision,2);
+        await page.getByRole("button",{name:"کاربران داخلی",exact:true}).click();
         await users.getByLabel("نام",{exact:true}).fill("نام");
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
         await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
@@ -645,6 +647,7 @@ try {
         await users.getByText("غیرفعال",{exact:true}).waitFor({state:"visible"});
         assert.equal(moonActive,false);
         denied=true;await page.reload({waitUntil:"domcontentloaded"});
+        await page.getByRole("button",{name:"کاربران داخلی",exact:true}).click();
         await users.getByRole("alert").waitFor({state:"visible"});
         assert.equal(await users.getByRole("button",{name:"ایجاد کاربر داخلی",exact:true}).count(),0);
         console.log("Unified Moon internal user creation");
