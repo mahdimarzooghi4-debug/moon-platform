@@ -69,7 +69,7 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
                 if (account is null)
                     return createdSubject is null
                         ? Conflict(normalized.RequestId, "account_exists_or_pending")
-                        : Pending(normalized.RequestId, "user_provisioning_pending");
+                        : PendingResult(normalized.RequestId, "user_provisioning_pending");
                 if (createdSubject is not null && account.Subject.ToString("D") != createdSubject)
                     return Conflict(normalized.RequestId, "provisioning_account_lineage_conflict");
             }
@@ -84,10 +84,10 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
             }
             catch (Exception lookupException) when (IsProviderFailure(lookupException, ct))
             {
-                return Pending(normalized.RequestId, "user_provisioning_pending");
+                return PendingResult(normalized.RequestId, "user_provisioning_pending");
             }
 
-            if (account is null) return Pending(normalized.RequestId, "user_provisioning_pending");
+            if (account is null) return PendingResult(normalized.RequestId, "user_provisioning_pending");
         }
 
         db.ChangeTracker.Clear();
@@ -133,11 +133,11 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
                 }
                 catch (Exception lookupException) when (IsProviderFailure(lookupException, ct))
                 {
-                    return Pending(normalized.RequestId, "user_activation_unconfirmed");
+                    return PendingResult(normalized.RequestId, "user_activation_unconfirmed");
                 }
 
                 if (account is null || !account.Enabled)
-                    return Pending(normalized.RequestId, "user_activation_unconfirmed");
+                    return PendingResult(normalized.RequestId, "user_activation_unconfirmed");
             }
         }
 
@@ -149,11 +149,11 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
         }
         catch (Exception exception) when (IsProviderFailure(exception, ct))
         {
-            return Pending(normalized.RequestId, "user_activation_unconfirmed");
+            return PendingResult(normalized.RequestId, "user_activation_unconfirmed");
         }
 
         if (account is null || !account.Enabled)
-            return Pending(normalized.RequestId, "user_activation_unconfirmed");
+            return PendingResult(normalized.RequestId, "user_activation_unconfirmed");
 
         var activationError = await ActivateLinkedAccountAsync(
             normalized, digest, actorSubject, subject, linked.UserId,
@@ -411,7 +411,7 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
     private static AdminUserProvisioningResult Conflict(Guid requestId, string code) =>
         new(AdminUserProvisioningOutcome.Conflict, requestId, Code: code);
 
-    private static AdminUserProvisioningResult Pending(Guid requestId, string code) =>
+    private static AdminUserProvisioningResult PendingResult(Guid requestId, string code) =>
         new(AdminUserProvisioningOutcome.Pending, requestId, Code: code);
 
     private sealed record EnsureRequestResult(
