@@ -1,3 +1,4 @@
+import { downloadCsv } from "../export-csv";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {Link,useLocation} from "react-router-dom";
 import {getValidSession} from "../../../auth/oidc";
@@ -63,6 +64,12 @@ function Register({domain}:{domain:Domain}){
  {error?<p role="alert">{error}</p>:!data?<p role="status">در حال دریافت سوابق…</p>:<>
  {data.canRecord&&<EntryForm domain={domain} path={path} onSaved={()=>{setPage(1);setAttempt(x=>x+1);}}/>}
  <section className="aineh-review-card"><h2>سوابق ثبت‌شده</h2>
+ <div className="aineh-header-actions"><button type="button" disabled={!data.items.length} onClick={()=>downloadCsv("moon-"+domain+"-"+page,[
+   {label:"نوع",value:item=>labels.get(item.submission.category)}, {label:"مبلغ",value:item=>item.submission.amount},
+   {label:"واحد",value:item=>item.submission.currency==="IRR"?"ریال":item.submission.currency}, {label:"تاریخ رویداد",value:item=>displayDate(item.submission.occurredOn)},
+   {label:"طرف یا مرجع",value:item=>item.submission.sourceRef}, {label:"شناسه تراکنش",value:item=>item.submission.transactionRef},
+   {label:"وضعیت",value:item=>item.status==="submitted_unverified"?"ثبت‌شده، تطبیق‌نشده":"نیازمند بررسی"},
+ ],data.items)}>خروجی CSV این صفحه</button></div>
  {data.items.length===0?<p>هنوز سابقه‌ای ثبت نشده است.</p>:<div className="overflow-x-auto"><table aria-label="سوابق مالی"><thead><tr><th>نوع</th><th>مبلغ و ارز</th><th>تاریخ رویداد</th><th>طرف / مرجع</th><th>مستند</th><th>وضعیت</th></tr></thead><tbody>
  {data.items.map(({id,submission:s,status})=><tr key={id}><td>{labels.get(s.category)??"نامعتبر"}</td><td>{displayAmount(s.amount,s.currency)}</td><td><time dateTime={s.occurredOn}>{displayDate(s.occurredOn)}</time></td><td>{s.sourceRef}<br/><bdi>{s.transactionRef}</bdi>{s.projectId&&<><br/><Link to={"/panel/admin/projects/"+encodeURIComponent(s.projectId)}>پروندهٔ پروژه</Link></>}</td><td>{s.evidenceRef}{s.description&&<><br/>{s.description}</>}</td><td>{status==="submitted_unverified"?"ثبت‌شده؛ تطبیق نشده":"نیازمند بررسی"}</td></tr>)}
  </tbody></table></div>}

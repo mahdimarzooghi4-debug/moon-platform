@@ -4,7 +4,8 @@ export type CsvColumn<T> = {
 };
 
 function escapeCell(value: string | number | null | undefined) {
-  const text = value == null ? "" : String(value);
+  const raw = value == null ? "" : String(value);
+  const text = typeof value === "string" && /^(?:[\s\uFEFF]*[=+\-@]|[\t\r\n])/.test(raw) ? "'"+raw : raw;
   return `"${text.replace(/"/g, '""')}"`;
 }
 

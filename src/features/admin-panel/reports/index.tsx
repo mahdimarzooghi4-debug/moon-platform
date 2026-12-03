@@ -1,3 +1,4 @@
+import { downloadCsv } from "../export-csv";
 import { useEffect, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession } from "../../../auth/oidc";
@@ -73,6 +74,10 @@ function RecordsView({ id }: { id?: string }) {
           <time dateTime={record.occurredAtUtc}>{date.format(new Date(record.occurredAtUtc))}</time>
           <Link className="aineh-action" to={"/panel/admin/projects/"+encodeURIComponent(record.projectId)}>مشاهدهٔ پروندهٔ پروژه</Link>
         </section> : data ? <section className="aineh-review-card">
+          <div className="aineh-header-actions"><button type="button" disabled={!data.items.length} onClick={()=>downloadCsv("moon-project-records-"+page,[
+            {label:"پروژه",value:item=>item.projectTitle}, {label:"رویداد",value:item=>actions[item.action]??"رویداد پروژه"},
+            {label:"زمان ثبت",value:item=>date.format(new Date(item.occurredAtUtc))},
+          ],data.items)}>خروجی CSV این صفحه</button></div>
           {data.items.length ? <div className="aineh-table-wrap"><table>
             <thead><tr><th scope="col">پروژه</th><th scope="col">رویداد</th><th scope="col">زمان ثبت</th><th scope="col">جزئیات</th></tr></thead>
             <tbody>{data.items.map(item => <tr key={item.id}>
