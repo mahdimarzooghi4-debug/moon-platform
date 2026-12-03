@@ -83,6 +83,8 @@ export default function AdminSettings() {
           <button className="admin-final-save" type="button" onClick={saveSettings}>ذخیره تغییرات</button>
         </header>
 
+        <InternalUserRequests panel="moon" />
+
         <section className="admin-settings-layout">
           <article className="admin-settings-card admin-settings-general">
             <h2>تنظیمات عمومی سامانه</h2>
@@ -124,8 +126,6 @@ export default function AdminSettings() {
             <FooterContactSettingsEditor />
           </article>
         </section>
-
-        <InternalUserRequests panel="moon" />
 
         <aside className="admin-settings-note"><strong>مرز تنظیمات</strong><span>مدیریت کاربران داخلی و اطلاعات فوتر از Backend مجاز و دارای ردپای حسابرسی انجام می‌شود. کلیدهای امنیت و اعلان این صفحه صرفاً محلی و نمایشی‌اند و هیچ سیاست واقعی ورود، دسترسی یا اعلان سمت سرور را تغییر نمی‌دهند.</span></aside>
 
