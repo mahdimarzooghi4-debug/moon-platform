@@ -59,7 +59,7 @@ public sealed class UnifiedMoonUserTests : IAsyncLifetime
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
             await Submit(command,Caller(manager.ExternalSubject,SystemRoles.Finance)));
         Assert.Equal(0,provider.Creations);
-        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Submit(command).ConfigureAwait(false)).StatusCode);
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(await Submit(command)).StatusCode);
 
         var row=await db.InternalUserRequests.SingleAsync();
         Assert.Equal("moon",row.Panel);Assert.Null(row.OrganizationId);
