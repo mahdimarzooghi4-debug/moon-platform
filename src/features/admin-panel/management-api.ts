@@ -253,15 +253,22 @@ export async function listPublicNews(): Promise<AdminManagedNews[]> {
   return response.json() as Promise<AdminManagedNews[]>;
 }
 
+export type AdminUserProvisioningResult = {
+  requestId: string;
+  status: "active" | "pending";
+  userId?: string;
+};
+
 export function provisionAdminUser(input: {
+  requestId: string;
   organizationId: string;
   roleCode: string;
   mobile: string;
   displayName: string;
   email: string;
-  temporaryPassword: string;
+  confirmAccess: boolean;
 }) {
-  return authorizedRequest<void>("/api/v1/admin/management/users", {
+  return authorizedRequest<AdminUserProvisioningResult>("/api/v1/admin/management/users", {
     method: "POST",
     body: JSON.stringify(input),
   });
