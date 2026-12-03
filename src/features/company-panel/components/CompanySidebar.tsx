@@ -13,7 +13,7 @@ const sidebarItems = [
   { key: "projects", label: "پروژه‌های اثر اجتماعی", to: "/panel/company/projects", icon: "nav-social-projects.svg" },
   { key: "participations", label: "مشارکت‌های شرکت", to: "/panel/company/participations", icon: "nav-participations.svg" },
   { key: "reports", label: "گزارش مالی و اثر", to: "/panel/company/reports", icon: "nav-reports.svg" },
-  { key: "certificates", label: "گواهی ماده ۱۷۲", to: "/panel/company/certificates", icon: "nav-certificate.svg" },
+  { key: "certificates", label: "گواهی مالیاتی", to: "/panel/company/certificates", icon: "nav-certificate.svg" },
   { key: "account", label: "حساب شرکت", to: "/panel/company/account", icon: "nav-account.svg" },
 ] as const;
 

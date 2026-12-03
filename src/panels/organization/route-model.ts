@@ -4,7 +4,7 @@ export const sections=[
  ["receipts","دریافت‌های مالی"],
  ["payouts","پرداخت به استارتاپ‌ها"],
  ["transactions","سوابق دریافت و پرداخت"],
- ["certificates","گواهی‌های رسمی"],
+ ["certificates","گواهی مالیاتی"],
  ["reports","گزارش‌ها"],
  ["stopped","پروژه‌های متوقف‌شده"],
  ["profile","هویت سازمان"],
