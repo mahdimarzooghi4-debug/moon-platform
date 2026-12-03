@@ -230,7 +230,7 @@ export default function AdminSupportRequests() {
                         tabIndex={0}
                         role="button"
                         aria-label={`نمایش جزئیات درخواست ${item.trackingCode}، ${item.title}`}
-                        aria-selected={isSelected}
+                        aria-pressed={isSelected}
                         onClick={() => openDetails(item.id)}
                         onKeyDown={(event) => handleRowKeyDown(event, item.id)}
                         className={`border-b border-[#e4ebf1] cursor-pointer transition-colors hover:bg-[#f6faff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2094e3] ${isSelected ? "bg-[#f0f8fe]" : ""}`}
