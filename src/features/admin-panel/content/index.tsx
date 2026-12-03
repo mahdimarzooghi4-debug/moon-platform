@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { AdminSidebar } from "../components/AdminSidebar";
 import {
   deleteAdminHeroVideo,
   deleteAdminManagedNews,
@@ -60,11 +59,7 @@ function toHeroMeta(item: Awaited<ReturnType<typeof getAdminHeroVideoMeta>>): He
   };
 }
 
-export default function AdminContentManagement() {
-  return <ContentWorkspace />;
-}
-
-export function ContentWorkspace({ embedded = false }: { embedded?: boolean }) {
+export function ContentWorkspace() {
   const localInitial = isDevelopment ? readAdminNews() : [];
   const titleInputRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<ContentTab>("news");
@@ -457,7 +452,7 @@ export function ContentWorkspace({ embedded = false }: { embedded?: boolean }) {
     }
   };
 
-  const content = <>
+  return <>
         <section className="admin-users-kpis" aria-label="شاخص‌های مدیریت محتوا">
           {summaryCards.map((card) => (
             <article className="admin-users-kpi" key={card.label}>
@@ -512,20 +507,4 @@ export function ContentWorkspace({ embedded = false }: { embedded?: boolean }) {
         )}
 
   </>;
-  if (embedded) return content;
-  return (
-    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" data-node-id="2357:2">
-      <main data-name="Main Content" className="aineh-review-main admin-final-main admin-content-main" dir="rtl">
-        <header className="admin-final-header">
-          <div className="admin-final-heading">
-            <h1>مدیریت محتوا</h1>
-            <p>مدیریت دائمی ویدئوی هیرو و اخبار عمومی از یک صفحه مدیریتی مشترک</p>
-          </div>
-        </header>
-
-        {content}
-      </main>
-      <AdminSidebar active="content" shared />
-    </div>
-  );
 }

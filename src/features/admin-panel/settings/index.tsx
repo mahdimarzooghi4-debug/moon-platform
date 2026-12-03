@@ -25,7 +25,7 @@ export default function AdminSettings() {
           aria-pressed={section===key} onClick={()=>setSection(key)}>{label}</button>)}
       </div></nav>
       <div hidden={section!=="content"} className="admin-content-main moon-settings-content">
-        <ContentWorkspace embedded />
+        <ContentWorkspace />
       </div>
       <div hidden={section!=="footer"}>
         <section className="aineh-review-card"><h2>اطلاعات تماس فوتر</h2><FooterContactSettingsEditor /></section>

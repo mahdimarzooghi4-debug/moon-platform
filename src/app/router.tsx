@@ -95,7 +95,6 @@ const AdminProjectDetailPage = AdminProjectsPage;
 const AdminRecordsPage = lazy(() => import("../features/admin-panel/reports"));
 const AdminIndividualParticipationsPage = lazy(() => import("../features/admin-panel/individual-participations"));
 const AdminSupportPage = lazy(() => import("../features/admin-panel/support-requests"));
-const AdminContentManagementPage = lazy(() => import("../features/admin-panel/content"));
 const AdminSettingsPage = lazy(() => import("../features/admin-panel/settings"));
 const AdminAccessPolicyPage = lazy(() => import("../features/admin-panel/access-policy"));
 
@@ -289,7 +288,7 @@ export function AppRouter() {
         <Route path="/panel/admin/reports/:reportId" element={lazyElement(AdminRecordsPage)} />
         <Route path="/panel/admin/reports" element={lazyElement(AdminRecordsPage)} />
         <Route path="/panel/admin/support-requests" element={lazyElement(AdminSupportPage)} />
-        <Route path="/panel/admin/content" element={lazyElement(AdminContentManagementPage)} />
+        <Route path="/panel/admin/content" element={<Navigate to="/panel/admin/settings" replace />} />
         <Route path="/panel/admin/settings/access-policy" element={lazyElement(AdminAccessPolicyPage)} />
         <Route path="/panel/admin/settings/principal-appointments" element={<Navigate to="/panel/admin/users#manager-appointments" replace />} />
         <Route path="/panel/admin/settings" element={lazyElement(AdminSettingsPage)} />
