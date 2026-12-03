@@ -1,6 +1,6 @@
 /* Common action colors across authenticated panels. */
 body.mah-panel-actions :is(
-  button:not([role="switch"], [role="tab"], [aria-pressed], [aria-haspopup]),
+  button:not([role="switch"], [role="tab"], [aria-pressed], [aria-haspopup], [data-name="logout-nav"], .admin-logout, .company-logout, .startup-logout),
   input[type="submit"],
   a[role="button"],
   a[class*="-button"],
@@ -12,7 +12,7 @@ body.mah-panel-actions :is(
 }
 
 body.mah-panel-actions :is(
-  button:not([role="switch"], [role="tab"], [aria-pressed], [aria-haspopup]),
+  button:not([role="switch"], [role="tab"], [aria-pressed], [aria-haspopup], [data-name="logout-nav"], .admin-logout, .company-logout, .startup-logout),
   input[type="submit"],
   a[role="button"],
   a[class*="-button"],
@@ -23,7 +23,7 @@ body.mah-panel-actions :is(
 }
 
 body.mah-panel-actions :is(
-  button:not([role="switch"], [role="tab"], [aria-pressed], [aria-haspopup]),
+  button:not([role="switch"], [role="tab"], [aria-pressed], [aria-haspopup], [data-name="logout-nav"], .admin-logout, .company-logout, .startup-logout),
   input[type="submit"],
   a[role="button"],
   a[class*="-button"],

@@ -42,7 +42,7 @@ export default function OrganizationPanel(){
  },[revision,mode]);
  const current=contexts?.find(x=>x.organizationId===selected);
  return <div className="moon-organization-shell" dir="rtl">
-  <aside className="moon-organization-sidebar"><Link to={root} className="moon-organization-brand"><img src="/assets/emdad/dashboard/logo.png" alt="سامانه ماه"/></Link><strong>پنل سازمان</strong>{current&&<span className="break-words">{current.name}</span>}<nav aria-label="منوی سازمان">{sections.map(([id,label])=><Link key={id} to={id?root+"/"+id:root} aria-current={mode===id?"page":undefined}>{label}</Link>)}</nav><button type="button" onClick={logout}>خروج از سیستم</button></aside>
+  <aside className="moon-organization-sidebar"><Link to={root} className="moon-organization-brand"><img src="/assets/emdad/dashboard/logo.png" alt="سامانه ماه"/></Link><strong>پنل سازمان</strong>{current&&<span className="break-words">{current.name}</span>}<nav aria-label="منوی سازمان">{sections.map(([id,label])=><Link key={id} to={id?root+"/"+id:root} aria-current={mode===id?"page":undefined}>{label}</Link>)}</nav><button type="button" data-name="logout-nav" onClick={logout}>خروج از سیستم</button></aside>
   <main className="moon-organization-main">
    <header><h1>{sectionTitle(mode)}</h1><p>پنل مشترک سازمان‌ها — اطلاعات ثبت‌شده و دسترسی کنترل‌شده</p></header>
    {error?<div role="alert">{error}<button type="button" onClick={()=>setRevision(x=>x+1)}>تلاش مجدد</button></div>:contexts===null?<p role="status">در حال بررسی دسترسی سازمانی…</p>:contexts.length===0?<p>سازمان مجاز یافت نشد.</p>:<>
