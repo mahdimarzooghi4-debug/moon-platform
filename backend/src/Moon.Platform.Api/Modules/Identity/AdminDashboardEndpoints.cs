@@ -68,12 +68,14 @@ public static class AdminDashboardEndpoints
         if (transaction is not null) await transaction.CommitAsync(ct);
         return Results.Ok(result);
     }
-    private static readonly string[] ProjectRecordActions =
-    [
-        "project.submitted", "project.initial_approval", "project.initial_rejection", "project.publication_completed",
-        "project.fee.record", "execution.report.recorded", "execution.operational_closed",
-        "finance.correction.requested", "finance.correction.approved"
-    ];
+    private static readonly Dictionary<string, string[]> ReportActions = new(StringComparer.Ordinal)
+    {
+        ["evaluation"] = ["project.submitted", "project.initial_approval", "project.initial_rejection"],
+        ["execution"] = ["project.publication_completed", "execution.operational_closed"],
+        ["reports"] = ["execution.report.recorded"],
+        ["finance"] = ["project.fee.record", "finance.correction.requested", "finance.correction.approved"]
+    };
+    private static readonly string[] ProjectRecordActions = ReportActions.Values.SelectMany(actions => actions).ToArray();
 
     private static IQueryable<AdminProjectRecord> ProjectRecords(MoonDbContext db) =>
         from audit in db.AuditEvents.AsNoTracking()
@@ -84,12 +86,26 @@ public static class AdminDashboardEndpoints
         where ProjectRecordActions.Contains(audit.Action)
         select new AdminProjectRecord(audit.Id, project.Id, version.Title, audit.Action, audit.OccurredAtUtc);
 
-    private static async Task<IResult> ListProjectRecordsAsync(int? page, HttpContext context, MoonDbContext db, CancellationToken ct)
+    private static async Task<IResult> ListProjectRecordsAsync(int? page, string? category, string? q, int? days, HttpContext context, MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (page is < 1 or > 10000) return Results.BadRequest();
+        var query = q?.Trim() ?? "";
+        if (page is < 1 or > 10000 || query.Length > 200 || days is not (null or 7 or 30 or 90))
+            return Results.BadRequest();
+        var records = ProjectRecords(db);
+        if (!string.IsNullOrEmpty(category))
+        {
+            if (!ReportActions.TryGetValue(category, out var actions)) return Results.BadRequest();
+            records = records.Where(row => actions.Contains(row.Action));
+        }
+        if (query.Length > 0) records = records.Where(row => row.ProjectTitle.Contains(query));
+        if (days is int period)
+        {
+            var cutoff = DateTimeOffset.UtcNow.AddDays(-period);
+            records = records.Where(row => row.OccurredAtUtc >= cutoff);
+        }
         const int pageSize = 25;
-        var rows = await ProjectRecords(db).OrderByDescending(row => row.OccurredAtUtc).ThenBy(row => row.Id)
+        var rows = await records.OrderByDescending(row => row.OccurredAtUtc).ThenBy(row => row.Id)
             .Skip(((page ?? 1) - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct);
         return Results.Ok(new { items = rows.Take(pageSize), hasNextPage = rows.Count > pageSize });
     }
