@@ -4,6 +4,7 @@ import { AdminSidebar } from "../components/AdminSidebar";
 import { FooterContactSettingsEditor } from "./FooterContactSettingsEditor";
 import "../index.css";
 import "../final-flow.css";
+import "./settings.css";
 
 const ASSET_ROOT = "/assets/admin-panel";
 const SETTINGS_KEY = "mah.admin.settings.v1";
