@@ -1,0 +1,38 @@
+name: Moon direct artifact transfer probe
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths: ['.github/workflows/moon-direct-artifact-probe.yml']
+permissions:
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Measure artifact download on Moon server
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          signed_url=$(curl -fsS -D - -o /dev/null -H "Authorization: Bearer $GH_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/15757573486/zip" | awk 'tolower($1)=="location:" {sub(/\r$/,""); print $2}')
+          [[ "$signed_url" == https://* ]]
+          printf '%s\n' "$signed_url" | ssh "${ssh_args[@]}" "$target" 'IFS= read -r url; printf "url = \"%s\"\n" "$url" | curl --config - --silent --fail --range 0-2097151 --max-filesize 2097152 --max-time 45 --output /dev/null --write-out "status=%{http_code} bytes=%{size_download} speed=%{speed_download}\n"'
