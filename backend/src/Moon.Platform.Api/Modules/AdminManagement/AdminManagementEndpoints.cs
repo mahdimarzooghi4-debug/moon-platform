@@ -23,53 +23,43 @@ public static class AdminManagementEndpoints
 
         admin.MapPost("/users", async Task<IResult> (
             ProvisionAdminUser request,
+            ClaimsPrincipal principal,
+            HttpContext context,
             KeycloakAccountClient keycloak,
             MoonDbContext database,
             CancellationToken cancellationToken) =>
         {
-            var organization = await database.Organizations.AsNoTracking()
-                .SingleOrDefaultAsync(item => item.Id == request.OrganizationId && item.Status == "active", cancellationToken);
+            var actor = principal.FindFirst("sub")?.Value;
+            if (!Guid.TryParseExact(actor, "D", out _)) return Results.Forbid();
 
-            if (organization is null)
-                return Results.BadRequest(new { code = "active_organization_required" });
-
-            // Generic provisioning is not a registration or replacement workflow.
-            var allowed = PanelMembershipAdmission.AllowsGenericRoleCode(organization.Type, request.RoleCode);
-
-            if (!allowed)
-                return Results.BadRequest(new { code = "role_organization_mismatch" });
-
-            var mobile = request.Mobile;
-            if (string.IsNullOrEmpty(mobile) ||
-                !System.Text.RegularExpressions.Regex.IsMatch(mobile, @"\A09[0-9]{9}\z") ||
-                string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Length > 120 ||
-                !System.Net.Mail.MailAddress.TryCreate(request.Email, out var address) ||
-                address.Address != request.Email || !request.ConfirmAccess)
-                return Results.BadRequest(new { code = "invalid_account_details" });
-
-            var role = await database.Roles.SingleAsync(item => item.Code == request.RoleCode, cancellationToken);
-            if (!PanelMembershipAdmission.AllowsGenericGrant(organization.Type, role.Id, role.Code))
-                return Results.BadRequest(new { code = "role_organization_mismatch" });
-            var names = request.DisplayName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            if (names.Length != 2)
-                return Results.BadRequest(new { code = "full_name_required" });
-
-            var subject = await keycloak.CreateSmsOnlyDisabledAsync(
-                mobile, names[0], names[1], address.Address, cancellationToken);
-            if (subject is null)
-                return Results.Conflict(new { code = "account_exists_or_pending" });
-
-            var user = new AppUser { ExternalSubject = subject, DisplayName = request.DisplayName.Trim() };
-            database.Users.Add(user);
-            database.Memberships.Add(new Membership
+            var result = await new AdminUserProvisioningService(database, keycloak).ProvisionAsync(
+                request, actor!, context.TraceIdentifier,
+                context.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+            return result.Outcome switch
             {
-                UserId = user.Id,
-                OrganizationId = organization.Id,
-                RoleId = role.Id
-            });
-            await database.SaveChangesAsync(cancellationToken);
-            await keycloak.EnableAsync(subject, cancellationToken);
-            return Results.NoContent();
+                AdminUserProvisioningOutcome.Active => Results.Ok(new
+                {
+                    requestId = result.RequestId,
+                    status = "active",
+                    userId = result.UserId
+                }),
+                AdminUserProvisioningOutcome.Pending => Results.Json(new
+                {
+                    requestId = result.RequestId,
+                    status = "pending",
+                    code = result.Code
+                }, statusCode: StatusCodes.Status503ServiceUnavailable),
+                AdminUserProvisioningOutcome.Conflict => Results.Conflict(new
+                {
+                    requestId = result.RequestId,
+                    code = result.Code
+                }),
+                _ => Results.BadRequest(new
+                {
+                    requestId = result.RequestId,
+                    code = result.Code
+                })
+            };
         });
 
         admin.MapGet("/organization-profiles", async Task<IResult> (
@@ -413,4 +403,3 @@ public static class AdminManagementEndpoints
     }
 }
 
-public sealed record ProvisionAdminUser(Guid OrganizationId, string RoleCode, string Mobile, string DisplayName, string Email, bool ConfirmAccess);

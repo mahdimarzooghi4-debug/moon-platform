@@ -63,6 +63,27 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
 
 
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.AdminManagement.AdminUserProvisioningRequest", b =>
+                {
+                    b.Property<Guid>("Id").ValueGeneratedNever().HasColumnType("uuid");
+                    b.Property<string>("PayloadDigest").IsRequired().HasMaxLength(64).HasColumnType("character varying(64)");
+                    b.Property<string>("CreatedBySubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("Status").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
+                    b.Property<string>("KeycloakSubject").HasMaxLength(36).HasColumnType("character varying(36)");
+                    b.Property<Guid?>("UserId").HasColumnType("uuid");
+                    b.Property<DateTimeOffset>("CreatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.HasKey("Id");
+                    b.HasIndex("KeycloakSubject").IsUnique();
+                    b.HasIndex("UserId").IsUnique();
+                    b.HasIndex("Status");
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict);
+                    b.ToTable("admin_user_provisioning_requests", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.CompanyRegistration.CompanyApplication", b =>
                 {
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");

@@ -52,3 +52,16 @@ test("footer revision conflict exposes an explicit latest-version reload action"
   assert.match(editor, /revisionConflict && <button/);
   assert.match(editor, /بارگذاری آخرین نسخه/);
 });
+
+test("generic admin user creation preserves a request id for safe Keycloak recovery", () => {
+  const form = read("src/features/admin-panel/users-new/index.tsx");
+  const api = read("src/features/admin-panel/management-api.ts");
+  assert.match(form, /window\.crypto\.randomUUID\(\)/);
+  assert.match(form, /window\.sessionStorage\.setItem\(PENDING_ADMIN_USER_REQUEST_KEY, activeRequestId\)/);
+  assert.match(form, /requestId: activeRequestId/);
+  assert.match(form, /requestId\?"بررسی نتیجه ساخت حساب"/);
+  assert.match(api, /requestId: string/);
+  assert.match(api, /AdminUserProvisioningResult/);
+  assert.doesNotMatch(form, /readApprovedStartupAccessQueue|setRoleCode\("startup"\)/);
+  assert.match(form, /ورود پیامکی فعال می‌شود/);
+});
