@@ -6,7 +6,7 @@ body.mah-panel-actions :is(
   a[class*="-button"],
   a[class*="-action"]
 ):not([aria-current="page"]) {
-  background: #1265b8 !important;
+  background: linear-gradient(135deg, #156abc, #0b54a3) !important;
   border-color: #1265b8 !important;
   color: #fff !important;
 }
