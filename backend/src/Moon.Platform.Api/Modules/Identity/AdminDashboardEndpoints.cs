@@ -6,6 +6,7 @@ using Moon.Platform.Api.Modules.CompanyRegistration;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
+public sealed record AdminProjectRecord(Guid Id, Guid ProjectId, string ProjectTitle, string Action, DateTimeOffset OccurredAtUtc);
 public sealed record AdminDashboardActivity(Guid Id, string Action, DateTimeOffset OccurredAtUtc);
 
 public sealed record AdminDashboardSnapshot(
@@ -21,6 +22,10 @@ public static class AdminDashboardEndpoints
         endpoints.MapGet("/api/v1/admin/dashboard", ReadAsync)
             .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
             .AddEndpointFilter<ActiveMoonAdminFilter>();
+        var records = endpoints.MapGroup("/api/v1/admin/project-records")
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin).AddEndpointFilter<ActiveMoonAdminFilter>();
+        records.MapGet("", ListProjectRecordsAsync);
+        records.MapGet("/{id:guid}", ReadProjectRecordAsync);
     }
 
     public static async Task<IResult> ReadAsync(ClaimsPrincipal principal, HttpContext context,
@@ -63,4 +68,37 @@ public static class AdminDashboardEndpoints
         if (transaction is not null) await transaction.CommitAsync(ct);
         return Results.Ok(result);
     }
+    private static readonly string[] ProjectRecordActions =
+    [
+        "project.submitted", "project.initial_approval", "project.initial_rejection", "project.publication_completed",
+        "project.fee.record", "execution.report.recorded", "execution.operational_closed",
+        "finance.correction.requested", "finance.correction.approved"
+    ];
+
+    private static IQueryable<AdminProjectRecord> ProjectRecords(MoonDbContext db) =>
+        from audit in db.AuditEvents.AsNoTracking()
+        join project in db.Projects.AsNoTracking() on audit.ProjectId equals project.Id.ToString()
+        join version in db.ProjectVersions.AsNoTracking()
+            on new { ProjectId = project.Id, VersionNumber = project.CurrentVersionNumber }
+            equals new { version.ProjectId, version.VersionNumber }
+        where ProjectRecordActions.Contains(audit.Action)
+        select new AdminProjectRecord(audit.Id, project.Id, version.Title, audit.Action, audit.OccurredAtUtc);
+
+    private static async Task<IResult> ListProjectRecordsAsync(int? page, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (page is < 1 or > 10000) return Results.BadRequest();
+        const int pageSize = 25;
+        var rows = await ProjectRecords(db).OrderByDescending(row => row.OccurredAtUtc).ThenBy(row => row.Id)
+            .Skip(((page ?? 1) - 1) * pageSize).Take(pageSize + 1).ToListAsync(ct);
+        return Results.Ok(new { items = rows.Take(pageSize), hasNextPage = rows.Count > pageSize });
+    }
+
+    private static async Task<IResult> ReadProjectRecordAsync(Guid id, HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var row = await ProjectRecords(db).SingleOrDefaultAsync(item => item.Id == id, ct);
+        return row is null ? Results.NotFound() : Results.Ok(row);
+    }
+
 }

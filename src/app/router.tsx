@@ -93,6 +93,7 @@ const CompanyApplicationsPage = lazy(() => import("../features/admin-panel/compa
 const AdminOrganizationDetailPage = lazy(() => import("../features/admin-panel/organization-detail"));
 const AdminProjectsPage = lazy(() => import("../features/admin-panel/projects"));
 const AdminProjectDetailPage = AdminProjectsPage;
+const AdminRecordsPage = lazy(() => import("../features/admin-panel/reports"));
 const AdminSupportPage = lazy(() => import("../features/admin-panel/support-requests"));
 const AdminContentManagementPage = lazy(() => import("../features/admin-panel/content"));
 const AdminSettingsPage = lazy(() => import("../features/admin-panel/settings"));
@@ -284,8 +285,8 @@ export function AppRouter() {
         <Route path="/panel/admin/revenues/:revenueId" element={lazyElement(OperationalUnavailablePage)} />
         <Route path="/panel/admin/revenues" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/fund" element={lazyElement(MoonOwnFinancePage)} />
-        <Route path="/panel/admin/reports/:reportId" element={lazyElement(OperationalUnavailablePage)} />
-        <Route path="/panel/admin/reports" element={lazyElement(OperationalUnavailablePage)} />
+        <Route path="/panel/admin/reports/:reportId" element={lazyElement(AdminRecordsPage)} />
+        <Route path="/panel/admin/reports" element={lazyElement(AdminRecordsPage)} />
         <Route path="/panel/admin/support-requests" element={lazyElement(AdminSupportPage)} />
         <Route path="/panel/admin/content" element={lazyElement(AdminContentManagementPage)} />
         <Route path="/panel/admin/settings/access-policy" element={lazyElement(AdminAccessPolicyPage)} />
