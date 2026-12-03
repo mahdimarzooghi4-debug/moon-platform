@@ -12,7 +12,8 @@ namespace Moon.Platform.Tests;
 
 public sealed class AdminUserProvisioningTests : IAsyncLifetime
 {
-    private readonly string connection = TestPostgresDatabase.CreateConnectionString();
+    private readonly string connection = Environment.GetEnvironmentVariable("TEST_POSTGRES")
+        ?? "Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-local-only";
     private MoonDbContext Db() => new(new DbContextOptionsBuilder<MoonDbContext>().UseNpgsql(connection).Options);
 
     public async Task InitializeAsync()
@@ -24,7 +25,7 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
     public async Task DisposeAsync()
     {
         await using var db = Db();
-        await TestPostgresDatabase.DeleteAsync(db);
+        await db.Database.EnsureDeletedAsync();
     }
 
     [Fact]
