@@ -45,6 +45,23 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.HasIndex("SubmittedAtUtc");
                     b.ToTable("support_tickets", "moon");
                 });
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Support.PublicFooterContactSettings", b =>
+                {
+                    b.Property<int>("Id").ValueGeneratedNever().HasColumnType("integer");
+                    b.Property<string>("Phone").HasMaxLength(40).HasColumnType("character varying(40)");
+                    b.Property<string>("Email").HasMaxLength(254).HasColumnType("character varying(254)");
+                    b.Property<string>("Address").HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<string>("InstagramUrl").HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<string>("LinkedInUrl").HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<string>("TelegramUrl").HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<string>("BaleUrl").HasMaxLength(500).HasColumnType("character varying(500)");
+                    b.Property<int>("Revision").IsConcurrencyToken().HasColumnType("integer");
+                    b.Property<DateTimeOffset>("UpdatedAtUtc").HasColumnType("timestamp with time zone");
+                    b.HasKey("Id");
+                    b.ToTable("public_footer_contact_settings", "moon");
+                });
+
+
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.CompanyRegistration.CompanyApplication", b =>
                 {

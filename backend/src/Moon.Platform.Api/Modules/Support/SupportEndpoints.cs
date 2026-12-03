@@ -15,6 +15,14 @@ public static class SupportEndpoints
 
     public static void MapSupportEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/v1/public/footer-contact", async Task<IResult> (
+            MoonDbContext db,HttpContext context,CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl="no-store";
+            var value=await db.PublicFooterContactSettings.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==1,ct);
+            return value is null?Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+                :Results.Ok(PublicFooterContactSettingsView.From(value));
+        });
         endpoints.MapPost("/api/v1/public/support-requests", async Task<IResult> (SubmitSupportRequest request,
             StartupMobileVerification verification, MoonDbContext db, IAuditWriter audit, HttpContext context, CancellationToken ct) =>
         {
@@ -41,6 +49,59 @@ public static class SupportEndpoints
                 return Results.Json(new { ticket.TrackingCode, status = "received" }, statusCode: 201);
             }
             finally { verification.Complete(ticket.Mobile, committed); }
+        });
+        var footerAdmin=endpoints.MapGroup("/api/v1/admin/settings")
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin).AddEndpointFilter<ActiveMoonAdminFilter>();
+        footerAdmin.MapGet("/footer-contact",async Task<IResult>(
+            ClaimsPrincipal principal,IIdentitySyncService identity,MoonDbContext db,HttpContext context,CancellationToken ct)=>
+        {
+            var actor=await identity.GetCurrentAsync(principal,ct);
+            if(!MayManage(actor))return Results.Forbid();
+            context.Response.Headers.CacheControl="no-store";
+            var value=await db.PublicFooterContactSettings.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==1,ct);
+            return value is null?Results.StatusCode(StatusCodes.Status503ServiceUnavailable)
+                :Results.Ok(PublicFooterContactSettingsView.From(value));
+        });
+        footerAdmin.MapPut("/footer-contact",async Task<IResult>(
+            UpdatePublicFooterContactSettings request,ClaimsPrincipal principal,IIdentitySyncService identity,
+            MoonDbContext db,IAuditWriter audit,HttpContext context,CancellationToken ct)=>
+        {
+            var actor=await identity.GetCurrentAsync(principal,ct);
+            if(!MayManage(actor))return Results.Forbid();
+            if(!FooterContactSettingsValidation.TryNormalize(request,out var normalized))
+                return Results.BadRequest(new{code="invalid_footer_contact_settings"});
+            await using var tx=await db.Database.BeginTransactionAsync(ct);
+            var value=await db.PublicFooterContactSettings.SingleOrDefaultAsync(x=>x.Id==1,ct);
+            if(value is null)return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            if(value.Revision!=normalized.Revision||value.Revision==int.MaxValue)
+                return Results.Conflict(new{code="footer_contact_revision_conflict"});
+            var before=JsonSerializer.Serialize(new
+            {
+                value.Phone,value.Email,value.Address,value.InstagramUrl,value.LinkedInUrl,
+                value.TelegramUrl,value.BaleUrl,value.Revision
+            });
+            value.Phone=normalized.Phone;value.Email=normalized.Email;value.Address=normalized.Address;
+            value.InstagramUrl=normalized.InstagramUrl;value.LinkedInUrl=normalized.LinkedInUrl;
+            value.TelegramUrl=normalized.TelegramUrl;value.BaleUrl=normalized.BaleUrl;
+            value.Revision++;
+            value.UpdatedAtUtc=DateTimeOffset.UtcNow;
+            try
+            {
+                await audit.AppendAsync(new AuditWriteRequest(actor!.ExternalSubject,"public_footer_contact.updated",
+                    "public_footer_contact_settings","1",context.TraceIdentifier,BeforeJson:before,
+                    AfterJson:JsonSerializer.Serialize(new
+                    {
+                        value.Phone,value.Email,value.Address,value.InstagramUrl,value.LinkedInUrl,
+                        value.TelegramUrl,value.BaleUrl,value.Revision
+                    })),ct);
+                await tx.CommitAsync(ct);
+            }
+            catch(DbUpdateConcurrencyException)
+            {
+                return Results.Conflict(new{code="footer_contact_revision_conflict"});
+            }
+            context.Response.Headers.CacheControl="no-store";
+            return Results.Ok(PublicFooterContactSettingsView.From(value));
         });
         var admin = endpoints.MapGroup("/api/v1/admin/support-requests").RequireAuthorization(AdminAccessPolicies.SystemAdmin);
         admin.MapGet("", async Task<IResult> (int? page, ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db, IAuditWriter audit, HttpContext context, CancellationToken ct) =>

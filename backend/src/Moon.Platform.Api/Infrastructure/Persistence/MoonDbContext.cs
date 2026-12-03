@@ -19,6 +19,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<CompanyApplication> CompanyApplications => Set<CompanyApplication>();
     public DbSet<Organization> Organizations => Set<Organization>();
     public DbSet<InternalUserRequest> InternalUserRequests => Set<InternalUserRequest>();
+    public DbSet<PublicFooterContactSettings> PublicFooterContactSettings => Set<PublicFooterContactSettings>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -120,6 +121,20 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.Property(x => x.Revision).IsConcurrencyToken();
             entity.HasIndex(x => x.TrackingCode).IsUnique();
             entity.HasIndex(x => x.SubmittedAtUtc);
+        });
+        modelBuilder.Entity<PublicFooterContactSettings>(entity =>
+        {
+            entity.ToTable("public_footer_contact_settings", "moon");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.Phone).HasMaxLength(40);
+            entity.Property(x => x.Email).HasMaxLength(254);
+            entity.Property(x => x.Address).HasMaxLength(500);
+            entity.Property(x => x.InstagramUrl).HasMaxLength(500);
+            entity.Property(x => x.LinkedInUrl).HasMaxLength(500);
+            entity.Property(x => x.TelegramUrl).HasMaxLength(500);
+            entity.Property(x => x.BaleUrl).HasMaxLength(500);
+            entity.Property(x => x.Revision).IsConcurrencyToken();
         });
         modelBuilder.Entity<CompanyApplication>(entity =>
         {

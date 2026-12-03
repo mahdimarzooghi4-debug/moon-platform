@@ -40,6 +40,7 @@ public sealed class InternalUserRequest
 
 public sealed record DefineInternalUser(Guid CommandId, string? Mobile);
 public sealed record DefineUnifiedAinehUser(Guid CommandId,string? Mobile,string? FirstName,string? LastName,string[]? Operations);
+public sealed record DefineUnifiedMoonUser(Guid CommandId,string? Mobile,string? FirstName,string? LastName);
 public sealed record ApproveInternalUser(Guid CommandId);
 public sealed record DeactivateAinehUser(Guid CommandId);
 public sealed record CancelAinehUserRequest(Guid CommandId);
@@ -76,6 +77,10 @@ public static class InternalUserRequestEndpoints
             (string panel,Guid? organizationId,DefineUnifiedAinehUser input,ClaimsPrincipal caller,HttpContext http,
                 MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)=>
                 CreateUnifiedAsync(panel,organizationId,input,caller,http,db,keycloak,ct));
+        group.MapPost("/unified-moon",
+            (string panel,Guid? organizationId,DefineUnifiedMoonUser input,ClaimsPrincipal caller,HttpContext http,
+                MoonDbContext db,KeycloakAccountClient keycloak,CancellationToken ct)=>
+                CreateUnifiedMoonAsync(panel,organizationId,input,caller,http,db,keycloak,ct));
         group.MapPost("/{id:guid}/approve", ApproveAsync);
         group.MapPost("/{id:guid}/provision-disabled",
             (string panel, Guid? organizationId, Guid id, ClaimsPrincipal caller, HttpContext http,
@@ -180,6 +185,28 @@ public static class InternalUserRequestEndpoints
             }
             await tx.CommitAsync(ct);
             return Results.Ok(new{items,hasNextPage=rows.Count>pageSize,operations=UnifiedAinehOperations});
+        }
+        if(panel=="moon"&&organizationId is null)
+        {
+            var items=new List<InternalUserRequestView>();
+            foreach(var row in rows.Take(pageSize))
+            {
+                var view=View(row);
+                if(row.ActivatedAtUtc is not null)
+                {
+                    var account=await db.Users.AsNoTracking().SingleOrDefaultAsync(u=>u.Id==row.ActivationUserId,ct);
+                    var exact=account is not null&&account.ExternalSubject==row.KeycloakSubject?.ToString("D");
+                    view=view with
+                    {
+                        State=exact?(account!.IsActive?"active":"inactive"):"account_unavailable",
+                        UserId=exact?account!.Id:null,
+                        DisplayName=exact?account!.DisplayName:null
+                    };
+                }
+                items.Add(view);
+            }
+            await tx.CommitAsync(ct);
+            return Results.Ok(new{items,hasNextPage=rows.Count>pageSize});
         }
         await tx.CommitAsync(ct);
         return Results.Ok(new { items = rows.Take(pageSize).Select(View).ToArray(), hasNextPage = rows.Count > pageSize });
@@ -456,6 +483,10 @@ public static class InternalUserRequestEndpoints
     {
         if(row.CancelledAtUtc is not null)return null;
         if(!HasUnifiedMetadata(row))return [];
+        if(row.Panel=="moon")
+            return row.OrganizationId is null&&row.FirstName is not null&&row.LastName is not null
+                &&Name(row.FirstName)==row.FirstName&&Name(row.LastName)==row.LastName
+                &&row.InitialOperationsJson is null&&row.ApprovalAcceptanceEventId is null?[]:null;
         if(row.Panel!="aineh"||row.OrganizationId is not Guid org||
             row.FirstName is null||row.LastName is null||Name(row.FirstName)!=row.FirstName||Name(row.LastName)!=row.LastName||
             row.InitialOperationsJson is null||row.ApprovalAcceptanceEventId is not Guid acceptance||
@@ -505,6 +536,59 @@ public static class InternalUserRequestEndpoints
         ClaimsPrincipal caller,HttpContext http,MoonDbContext db,IInternalUserAccountCreation provider,CancellationToken ct)
     {
         var defined=await DefineUnifiedAsync(panel,organizationId,input,caller,http,db,ct);
+        if(defined is not IValueHttpResult { Value: InternalUserRequestView row }||
+            defined is not IStatusCodeHttpResult { StatusCode: 200 })return defined;
+        if(row.State=="active")return defined;
+        db.ChangeTracker.Clear();
+        if(row.State is not ("disabled_account_verified" or "activation_pending"))
+        {
+            var prepared=await ProvisionDisabledAsync(panel,organizationId,row.Id,caller,http,db,provider,ct);
+            if(prepared is not IStatusCodeHttpResult { StatusCode: 200 })return prepared;
+            db.ChangeTracker.Clear();
+        }
+        return await ActivateAsync(panel,organizationId,row.Id,caller,http,db,provider,ct);
+    }
+
+    public static async Task<IResult> DefineUnifiedMoonAsync(string panel,Guid? organizationId,DefineUnifiedMoonUser input,
+        ClaimsPrincipal caller,HttpContext http,MoonDbContext db,CancellationToken ct)
+    {
+        http.Response.Headers.CacheControl="no-store";
+        var first=Name(input.FirstName);var last=Name(input.LastName);
+        var mobile=KeycloakAccountClient.NormalizeMobile(input.Mobile);
+        if(panel!="moon"||organizationId is not null||input.CommandId==Guid.Empty||first is null||last is null||mobile is null)
+            return Results.BadRequest();
+        await using var tx=await db.Database.BeginTransactionAsync(ct);
+        if(await ManagerAsync(panel,null,caller,db,ct) is not string actor)return Results.Forbid();
+        await LockWritesAsync(db,ct);
+        var existing=await db.InternalUserRequests.AsNoTracking().SingleOrDefaultAsync(r=>r.Id==input.CommandId,ct);
+        if(existing is not null)
+        {
+            if(existing.CancelledAtUtc is not null||existing.Panel!="moon"||existing.OrganizationId is not null||
+                existing.DefinedBy!=actor||existing.ApprovedBy!=actor||existing.ApprovalCommandId!=input.CommandId||
+                existing.Mobile!=mobile||existing.FirstName!=first||existing.LastName!=last||
+                existing.InitialOperationsJson is not null||existing.ApprovalAcceptanceEventId is not null)
+                return Results.Conflict();
+            return Results.Ok(View(existing));
+        }
+        if(await db.InternalUserRequests.AnyAsync(r=>r.Mobile==mobile||r.ApprovalCommandId==input.CommandId,ct))
+            return Results.Conflict();
+        var now=DateTimeOffset.UtcNow;
+        var row=new InternalUserRequest
+        {
+            Id=input.CommandId,Panel="moon",OrganizationId=null,Mobile=mobile,
+            FirstName=first,LastName=last,DefinedBy=actor,DefinedAtUtc=now
+        };
+        row.Approve(input.CommandId,actor,now);
+        db.InternalUserRequests.Add(row);
+        await db.SaveChangesAsync(ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(View(row));
+    }
+
+    public static async Task<IResult> CreateUnifiedMoonAsync(string panel,Guid? organizationId,DefineUnifiedMoonUser input,
+        ClaimsPrincipal caller,HttpContext http,MoonDbContext db,IInternalUserAccountCreation provider,CancellationToken ct)
+    {
+        var defined=await DefineUnifiedMoonAsync(panel,organizationId,input,caller,http,db,ct);
         if(defined is not IValueHttpResult { Value: InternalUserRequestView row }||
             defined is not IStatusCodeHttpResult { StatusCode: 200 })return defined;
         if(row.State=="active")return defined;
@@ -689,18 +773,29 @@ public static class InternalUserRequestEndpoints
         var grants=new List<DelegatedCapabilityEvent>();
         if(HasUnifiedMetadata(current))
         {
-            if(current.OrganizationId is not Guid house||current.ApprovalAcceptanceEventId is not Guid accepted||
-                pending.DisplayName!=current.FirstName+" "+current.LastName||
-                await db.DelegatedCapabilityEvents.AnyAsync(e=>e.TargetUserId==userId,ct))
+            if(pending.DisplayName!=current.FirstName+" "+current.LastName)
                 return Results.Conflict(View(current));
-            foreach(var operation in initial)
+            if(current.Panel=="aineh")
             {
-                var e=new DelegatedCapabilityEvent{ScopeKey="aineh",OrganizationId=house,TargetUserId=userId,
-                    TargetSubject=pending.ExternalSubject,Operation=operation,Revision=1,Kind=DelegatedCapabilityHistory.Grant,
-                    ActorAcceptanceEventId=accepted,ActorSubject=approver,CorrelationId=current.Id.ToString("D")+":"+operation,
-                    OccurredAtUtc=activatedAt};
-                db.DelegatedCapabilityEvents.Add(e);grants.Add(e);
+                if(current.OrganizationId is not Guid house||current.ApprovalAcceptanceEventId is not Guid accepted||
+                    await db.DelegatedCapabilityEvents.AnyAsync(e=>e.TargetUserId==userId,ct))
+                    return Results.Conflict(View(current));
+                foreach(var operation in initial)
+                {
+                    var e=new DelegatedCapabilityEvent{ScopeKey="aineh",OrganizationId=house,TargetUserId=userId,
+                        TargetSubject=pending.ExternalSubject,Operation=operation,Revision=1,Kind=DelegatedCapabilityHistory.Grant,
+                        ActorAcceptanceEventId=accepted,ActorSubject=approver,CorrelationId=current.Id.ToString("D")+":"+operation,
+                        OccurredAtUtc=activatedAt};
+                    db.DelegatedCapabilityEvents.Add(e);grants.Add(e);
+                }
             }
+            else if(current.Panel=="moon")
+            {
+                if(current.OrganizationId is not null||current.InitialOperationsJson is not null
+                    ||current.ApprovalAcceptanceEventId is not null)
+                    return Results.Conflict(View(current));
+            }
+            else return Results.Conflict(View(current));
         }
         pending.IsActive = true;
         current.ActivatedAtUtc = activatedAt;
