@@ -266,13 +266,13 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
         }
 
         var changed = row.KeycloakSubject != subject || row.UserId != user.Id || row.Status == Pending;
-        row.KeycloakSubject = subject;
-        row.UserId = user.Id;
-        if (row.Status != Active) row.Status = AccountLinked;
-        row.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        await db.SaveChangesAsync(ct);
         if (changed)
         {
+            row.KeycloakSubject = subject;
+            row.UserId = user.Id;
+            if (row.Status != Active) row.Status = AccountLinked;
+            row.UpdatedAtUtc = DateTimeOffset.UtcNow;
+            await db.SaveChangesAsync(ct);
             await new AuditWriter(db).AppendAsync(new AuditWriteRequest(
                 actorSubject, "admin.user.provisioning_linked", "admin_user_provisioning_request",
                 request.RequestId.ToString("D"), correlationId,
@@ -335,20 +335,16 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
         membership.IsActive = true;
         row.Status = Active;
         row.UpdatedAtUtc = DateTimeOffset.UtcNow;
-        var changed = true;
-        if (changed)
-        {
-            await db.SaveChangesAsync(ct);
-            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(
-                actorSubject, "admin.user.provisioning_activated", "admin_user_provisioning_request",
-                request.RequestId.ToString("D"), correlationId,
-                OrganizationId: organization.Id.ToString("D"),
-                AfterJson: JsonSerializer.Serialize(new
-                {
-                    requestId = request.RequestId, userId = user.Id, roleCode = role.Code, status = Active
-                }),
-                IpAddress: ipAddress), ct);
-        }
+        await db.SaveChangesAsync(ct);
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(
+            actorSubject, "admin.user.provisioning_activated", "admin_user_provisioning_request",
+            request.RequestId.ToString("D"), correlationId,
+            OrganizationId: organization.Id.ToString("D"),
+            AfterJson: JsonSerializer.Serialize(new
+            {
+                requestId = request.RequestId, userId = user.Id, roleCode = role.Code, status = Active
+            }),
+            IpAddress: ipAddress), ct);
         await transaction.CommitAsync(ct);
         return null;
     }

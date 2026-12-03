@@ -106,8 +106,13 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
 
         var first = await service.ProvisionAsync(request, actor, "trace-first", null, CancellationToken.None);
         Assert.Equal(AdminUserProvisioningOutcome.Active, first.Outcome);
+        var firstUpdatedAt = await db.AdminUserProvisioningRequests.AsNoTracking()
+            .Select(x => x.UpdatedAtUtc).SingleAsync();
         var replay = await service.ProvisionAsync(request, actor, "trace-replay", null, CancellationToken.None);
         Assert.Equal(AdminUserProvisioningOutcome.Active, replay.Outcome);
+        var replayUpdatedAt = await db.AdminUserProvisioningRequests.AsNoTracking()
+            .Select(x => x.UpdatedAtUtc).SingleAsync();
+        Assert.Equal(firstUpdatedAt, replayUpdatedAt);
         Assert.Equal(first.UserId, replay.UserId);
         Assert.Equal(1, handler.CreateCount);
         Assert.Equal(1, handler.EnableCount);
