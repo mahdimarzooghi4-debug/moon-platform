@@ -3,6 +3,42 @@ import "./PublicFooter.css";
 
 const HIDDEN_PATHS = new Set(["/"]);
 const HIDDEN_PREFIXES = ["/panel/", "/auth", "/register/"];
+const env = import.meta.env as Record<string, string | undefined>;
+const apiBaseUrl = (env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+
+type FooterContact = {
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  instagramUrl: string | null;
+  linkedInUrl: string | null;
+  telegramUrl: string | null;
+  baleUrl: string | null;
+};
+
+const DEFAULT_FOOTER_CONTACT: FooterContact = {
+  phone: "021-66485374",
+  email: "info@mahcsr.ir",
+  address: "تهران، خیابان انقلاب، خیابان رازی، کوچه شهبازیان، پلاک ۲۲",
+  instagramUrl: null,
+  linkedInUrl: null,
+  telegramUrl: null,
+  baleUrl: null,
+};
+
+function toPersianDigits(value: string) {
+  return value.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+}
+
+function phoneHref(value: string) {
+  const latin = value.replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
+  const compact = latin.replace(/[^\d+]/g, "");
+  if (!compact) return "";
+  if (compact.startsWith("+")) return "tel:" + compact;
+  if (compact.startsWith("0")) return "tel:+98" + compact.slice(1);
+  return "tel:+" + compact;
+}
 
 function usePathname() {
   const [pathname, setPathname] = useState(() => window.location.pathname);
@@ -94,6 +130,27 @@ export default function PublicFooter() {
   const pathname = usePathname();
   const routeContentReady = useRouteContentReady();
   const visible = shouldShowFooter(pathname) && routeContentReady;
+  const [contact, setContact] = useState<FooterContact>(DEFAULT_FOOTER_CONTACT);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void fetch(apiBaseUrl + "/api/v1/public/footer-contact", {
+      signal: controller.signal,
+      cache: "no-store",
+      headers: { Accept: "application/json" },
+    })
+      .then(response => {
+        if (!response.ok) throw new Error("footer_contact_unavailable");
+        return response.json() as Promise<FooterContact>;
+      })
+      .then(value => {
+        if (!controller.signal.aborted) setContact({ ...DEFAULT_FOOTER_CONTACT, ...value });
+      })
+      .catch(() => {
+        // Keep the existing public footer values as a safe visual fallback.
+      });
+    return () => controller.abort();
+  }, []);
 
   useEffect(() => {
     document.documentElement.classList.toggle("moon-public-footer-active", visible);
@@ -102,17 +159,19 @@ export default function PublicFooter() {
 
   if (!visible) return null;
 
+  const socialItems = [
+    { key: "instagram", url: contact.instagramUrl, src: "/assets/startups/icons/instagram.svg", label: "اینستاگرام" },
+    { key: "linkedin", url: contact.linkedInUrl, src: "/assets/startups/icons/linkedin.svg", label: "لینکدین" },
+    { key: "telegram", url: contact.telegramUrl, src: "/assets/telegram-brand.png", label: "تلگرام", className: "moon-footer-social-telegram" },
+    { key: "bale", url: contact.baleUrl, src: "/assets/bale-brand.png", label: "بله", className: "moon-footer-social-bale" },
+  ];
+
   return (
     <footer className="moon-shared-footer" dir="rtl">
       <div className="moon-shared-footer__inner">
         <div className="moon-shared-footer__grid">
           <section className="moon-footer-brand">
-            <a
-              className="moon-footer-logo-lockup"
-              href="/"
-              aria-label="بازگشت به صفحه اصلی سامانه ماه"
-              style={{ display: "block" }}
-            >
+            <a className="moon-footer-logo-lockup" href="/" aria-label="بازگشت به صفحه اصلی سامانه ماه" style={{ display: "block" }}>
               <img className="moon-footer-logo" src="/assets/codia/2u7HsAp67E.png" alt="سامانه ماه" />
               <span className="moon-footer-logo-tagline">مسئولیت اجتماعی هوشمند</span>
             </a>
@@ -142,24 +201,25 @@ export default function PublicFooter() {
 
           <section className="moon-footer-contact">
             <strong>ارتباط با ما</strong>
-            <div className="moon-footer-contact-row">
+            {contact.phone && <div className="moon-footer-contact-row">
               <span>تلفن:</span>
-              <a className="moon-footer-link" href="tel:+982166485374" aria-label="تماس با سامانه ماه">
-                <bdi dir="ltr">۰۲۱-۶۶۴۸۵۳۷۴</bdi>
+              <a className="moon-footer-link" href={phoneHref(contact.phone)} aria-label="تماس با سامانه ماه">
+                <bdi dir="ltr">{toPersianDigits(contact.phone)}</bdi>
               </a>
-            </div>
-            <div className="moon-footer-contact-row">
+            </div>}
+            {contact.email && <div className="moon-footer-contact-row">
               <span>ایمیل:</span>
-              <a className="moon-footer-link" href="mailto:info@mahcsr.ir">
-                <bdi dir="ltr">info@mahcsr.ir</bdi>
+              <a className="moon-footer-link" href={"mailto:" + contact.email}>
+                <bdi dir="ltr">{contact.email}</bdi>
               </a>
-            </div>
-            <p className="moon-footer-address">آدرس: تهران، خیابان انقلاب، خیابان رازی، کوچه شهبازیان، پلاک ۲۲</p>
+            </div>}
+            {contact.address && <p className="moon-footer-address">آدرس: {contact.address}</p>}
             <div className="moon-footer-socials" aria-label="شبکه‌های اجتماعی">
-              <img src="/assets/startups/icons/instagram.svg" alt="اینستاگرام" />
-              <img src="/assets/startups/icons/linkedin.svg" alt="لینکدین" />
-              <img className="moon-footer-social-telegram" src="/assets/telegram-brand.png" alt="تلگرام" />
-              <img className="moon-footer-social-bale" src="/assets/bale-brand.png" alt="بله" />
+              {socialItems.map(item => item.url
+                ? <a key={item.key} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={item.label} style={{ display: "inline-flex" }}>
+                    <img className={item.className} src={item.src} alt={item.label} />
+                  </a>
+                : <img key={item.key} className={item.className} src={item.src} alt={item.label} />)}
             </div>
           </section>
         </div>

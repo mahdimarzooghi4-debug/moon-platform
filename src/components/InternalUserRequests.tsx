@@ -5,7 +5,15 @@ import "./internal-user-requests.css";
 
 type Panel = "moon" | "aineh" | "organization";
 type RequestState = keyof typeof stateLabels;
-type UserRequest = { id: string; mobile: string; state: RequestState };
+type UserRequest = {
+  id: string;
+  mobile: string;
+  state: RequestState;
+  firstName?: string | null;
+  lastName?: string | null;
+  userId?: string | null;
+  displayName?: string | null;
+};
 type RequestPage = { items: UserRequest[]; hasNextPage: boolean };
 
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -17,19 +25,31 @@ const stateLabels = {
   disabled_account_verified: "آماده فعال‌سازی",
   activation_pending: "در انتظار تکمیل فعال‌سازی",
   active: "فعال",
+  inactive: "غیرفعال",
+  account_unavailable: "حساب نیازمند بررسی",
+  cancelled: "لغو شده",
 } as const;
+const moonResumableStates: ReadonlySet<string> = new Set([
+  "approved_pending_provisioning", "disabled_account_pending_verification",
+  "disabled_account_verified", "activation_pending",
+]);
 
 class RequestError extends Error {
   constructor(public readonly status: number) { super(String(status)); }
 }
 
-async function request<T>(path: string, signal?: AbortSignal, body?: object): Promise<T> {
+async function request<T>(
+  path: string,
+  signal?: AbortSignal,
+  body?: object,
+  method?: "POST" | "PATCH",
+): Promise<T> {
   const session = await getValidSession();
   if (!session) throw new RequestError(401);
   const response = await fetch(apiBase + path, {
     signal,
     cache: "no-store",
-    method: body === undefined ? "GET" : "POST",
+    method: method ?? (body === undefined ? "GET" : "POST"),
     headers: {
       Authorization: "Bearer " + session.accessToken,
       ...(body === undefined ? {} : { "Content-Type": "application/json" }),
@@ -37,6 +57,7 @@ async function request<T>(path: string, signal?: AbortSignal, body?: object): Pr
     body: body === undefined ? undefined : JSON.stringify(body),
   });
   if (!response.ok) throw new RequestError(response.status);
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -45,6 +66,7 @@ function errorMessage(error: unknown, fallback: string) {
     if (error.status === 401) return "نشست ورود منقضی شده است.";
     if (error.status === 403) return "فقط مدیر تأییدشدهٔ این پنل به مدیریت کاربران داخلی دسترسی دارد.";
     if (error.status === 409) return "درخواست تکراری است یا وضعیت فعلی آن اجازهٔ این عملیات را نمی‌دهد.";
+    if (error.status === 503) return "سرویس هویت پاسخ قطعی نداد؛ با همان مشخصات دوباره وضعیت را بررسی کنید.";
   }
   return fallback;
 }
@@ -57,8 +79,11 @@ function Requests({ panel, organizationId }: { panel: Panel; organizationId?: st
   const [notice, setNotice] = useState("");
   const [actionError, setActionError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [firstName, setFirstName] = useState("");
+  const [lastName, setLastName] = useState("");
   const [mobile, setMobile] = useState("");
   const [confirmation, setConfirmation] = useState<UserRequest>();
+  const [deactivationConfirmation, setDeactivationConfirmation] = useState<UserRequest>();
   const defineKeys = useRef(new Map<string, string>());
   const approvalKeys = useRef(new Map<string, string>());
   const prefix = "/api/v1/panel-access/" + panel + "/internal-user-requests";
@@ -87,6 +112,7 @@ function Requests({ panel, organizationId }: { panel: Panel; organizationId?: st
       setActionError(errorMessage(error, "نتیجهٔ عملیات دریافت نشد. وضعیت تازهٔ درخواست را بررسی کنید."));
     } finally {
       setConfirmation(undefined);
+      setDeactivationConfirmation(undefined);
       setData(undefined);
       setRefresh(value => value + 1);
       setBusy(false);
@@ -100,14 +126,59 @@ function Requests({ panel, organizationId }: { panel: Panel; organizationId?: st
       setActionError("شماره موبایل را با ۰۹ و در ۱۱ رقم وارد کنید.");
       return;
     }
+    const first = firstName.trim();
+    const last = lastName.trim();
+    if (panel === "moon" && (!first || !last || first.length > 99 || last.length > 99)) {
+      setActionError("نام و نام خانوادگی را حداکثر در ۹۹ نویسه وارد کنید.");
+      return;
+    }
+    const commandKey = panel === "moon" ? [canonical, first, last].join("|") : canonical;
     void perform(async () => {
-      const commandId = defineKeys.current.get(canonical) ?? crypto.randomUUID();
-      defineKeys.current.set(canonical, commandId);
-      await request<UserRequest>(prefix + "/" + scope, undefined, { commandId, mobile: canonical });
-      defineKeys.current.delete(canonical);
+      const commandId = defineKeys.current.get(commandKey) ?? crypto.randomUUID();
+      defineKeys.current.set(commandKey, commandId);
+      if (panel === "moon") {
+        const result = await request<UserRequest>(prefix + "/unified-moon" + scope, undefined, {
+          commandId, mobile: canonical, firstName: first, lastName: last,
+        });
+        if (result.id !== commandId || result.state !== "active") {
+          throw new Error("moon_internal_user_activation_unverified");
+        }
+      } else {
+        await request<UserRequest>(prefix + "/" + scope, undefined, { commandId, mobile: canonical });
+      }
+      defineKeys.current.delete(commandKey);
+      setFirstName("");
+      setLastName("");
       setMobile("");
       setPage(1);
-      setNotice("درخواست کاربر داخلی ثبت شد.");
+      setNotice(panel === "moon" ? "کاربر داخلی ماه ایجاد و فعال شد." : "درخواست کاربر داخلی ثبت شد.");
+    });
+  }
+
+  function resumeMoon(row: UserRequest) {
+    if (panel !== "moon" || !row.firstName || !row.lastName) return;
+    void perform(async () => {
+      const result = await request<UserRequest>(prefix + "/unified-moon" + scope, undefined, {
+        commandId: row.id, mobile: normalizeIranMobile(row.mobile),
+        firstName: row.firstName, lastName: row.lastName,
+      });
+      if (result.id !== row.id || result.state !== "active") {
+        throw new Error("moon_internal_user_activation_unverified");
+      }
+      setNotice("فرایند ایجاد و فعال‌سازی کاربر تکمیل شد.");
+    });
+  }
+
+  function deactivateMoon(row: UserRequest) {
+    if (panel !== "moon" || !row.userId) return;
+    void perform(async () => {
+      await request<void>(
+        "/api/v1/admin/users/" + encodeURIComponent(row.userId!) + "/status",
+        undefined,
+        { isActive: false },
+        "PATCH",
+      );
+      setNotice("دسترسی کاربر داخلی به سامانه ماه غیرفعال شد.");
     });
   }
 
@@ -143,20 +214,44 @@ function Requests({ panel, organizationId }: { panel: Panel; organizationId?: st
       <p role="alert">{loadError}</p>
       <button type="button" onClick={() => setRefresh(value => value + 1)}>تلاش مجدد</button>
     </> : !data ? <p role="status">در حال دریافت کاربران داخلی…</p> : <>
-      <form className="internal-user-form" onSubmit={define}>
+      <form className={"internal-user-form" + (panel === "moon" ? " is-moon" : "")} onSubmit={define}>
+        {panel === "moon" && <>
+          <label>نام
+            <input required autoComplete="given-name" value={firstName} maxLength={99}
+              onChange={event => setFirstName(event.target.value)} disabled={busy || !!confirmation || !!deactivationConfirmation} />
+          </label>
+          <label>نام خانوادگی
+            <input required autoComplete="family-name" value={lastName} maxLength={99}
+              onChange={event => setLastName(event.target.value)} disabled={busy || !!confirmation || !!deactivationConfirmation} />
+          </label>
+        </>}
         <label>شماره موبایل کاربر
           <input required inputMode="tel" type="tel" dir="ltr" value={mobile} maxLength={25}
-            onChange={event => setMobile(toPersianLoginDigits(event.target.value))} disabled={busy || !!confirmation} />
+            onChange={event => setMobile(toPersianLoginDigits(event.target.value))} disabled={busy || !!confirmation || !!deactivationConfirmation} />
         </label>
-        <button type="submit" disabled={busy || !!confirmation}>ثبت درخواست</button>
+        <button type="submit" disabled={busy || !!confirmation || !!deactivationConfirmation}>
+          {panel === "moon" ? "ایجاد کاربر داخلی" : "ثبت درخواست"}
+        </button>
       </form>
-      {data.items.length === 0 ? <p>درخواستی ثبت نشده است.</p> : <ul className="internal-user-list">
+      {data.items.length === 0 ? <p>کاربر داخلی ثبت نشده است.</p> : <ul className="internal-user-list">
         {data.items.map(row => {
-          const canAct = row.state !== "active" && row.state !== "creation_unconfirmed";
+          const canLegacyAct = panel !== "moon" && row.state !== "active" && row.state !== "inactive"
+            && row.state !== "account_unavailable" && row.state !== "creation_unconfirmed" && row.state !== "cancelled";
+          const canResumeMoon = panel === "moon" && moonResumableStates.has(row.state)
+            && !!row.firstName && !!row.lastName;
+          const displayName = [row.firstName, row.lastName].filter(Boolean).join(" ") || row.displayName || "کاربر داخلی";
           return <li key={row.id}>
-            <bdi>{toPersianLoginDigits(row.mobile)}</bdi>
+            <div className="internal-user-person">
+              <strong>{displayName}</strong>
+              <bdi>{toPersianLoginDigits(row.mobile)}</bdi>
+            </div>
             <span>{stateLabels[row.state] ?? "وضعیت نامشخص"}</span>
-            {canAct && stateLabels[row.state] && <button type="button" disabled={busy || !!confirmation}
+            {canResumeMoon && <button type="button" disabled={busy || !!confirmation || !!deactivationConfirmation}
+              onClick={() => resumeMoon(row)}>تکمیل فعال‌سازی</button>}
+            {panel === "moon" && row.state === "active" && row.userId && <button className="is-danger" type="button"
+              disabled={busy || !!confirmation || !!deactivationConfirmation}
+              onClick={() => setDeactivationConfirmation(row)}>غیرفعال‌سازی</button>}
+            {canLegacyAct && <button type="button" disabled={busy || !!confirmation || !!deactivationConfirmation}
               onClick={() => setConfirmation(row)}>{row.state === "defined" ? "تأیید درخواست" : "فعال‌سازی حساب"}</button>}
           </li>;
         })}
@@ -166,9 +261,16 @@ function Requests({ panel, organizationId }: { panel: Panel; organizationId?: st
         <button type="button" disabled={busy} onClick={() => decide(confirmation)}>تأیید نهایی</button>
         <button type="button" disabled={busy} onClick={() => setConfirmation(undefined)}>انصراف</button>
       </div>}
+      {deactivationConfirmation && <div className="internal-user-confirm">
+        <p>دسترسی <strong>{[deactivationConfirmation.firstName, deactivationConfirmation.lastName].filter(Boolean).join(" ")}</strong> غیرفعال شود؟</p>
+        <button className="is-danger" type="button" disabled={busy} onClick={() => deactivateMoon(deactivationConfirmation)}>تأیید غیرفعال‌سازی</button>
+        <button type="button" disabled={busy} onClick={() => setDeactivationConfirmation(undefined)}>انصراف</button>
+      </div>}
       {(page > 1 || data.hasNextPage) && <nav aria-label="صفحه‌بندی کاربران داخلی">
-        <button type="button" disabled={page === 1 || busy || !!confirmation} onClick={() => { setData(undefined); setPage(page - 1); }}>قبلی</button>
-        <button type="button" disabled={!data.hasNextPage || busy || !!confirmation} onClick={() => { setData(undefined); setPage(page + 1); }}>بعدی</button>
+        <button type="button" disabled={page === 1 || busy || !!confirmation || !!deactivationConfirmation}
+          onClick={() => { setData(undefined); setPage(page - 1); }}>قبلی</button>
+        <button type="button" disabled={!data.hasNextPage || busy || !!confirmation || !!deactivationConfirmation}
+          onClick={() => { setData(undefined); setPage(page + 1); }}>بعدی</button>
       </nav>}
     </>}
   </section>;

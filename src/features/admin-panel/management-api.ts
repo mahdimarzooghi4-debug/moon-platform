@@ -273,3 +273,29 @@ export function registerReceivingOrganization(name: string) {
     body: JSON.stringify({ name, type: "supervisor" }),
   });
 }
+
+
+export type AdminFooterContactSettings = {
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  instagramUrl: string | null;
+  linkedInUrl: string | null;
+  telegramUrl: string | null;
+  baleUrl: string | null;
+  revision: number;
+  updatedAtUtc: string;
+};
+
+export function getAdminFooterContactSettings() {
+  return authorizedRequest<AdminFooterContactSettings>("/api/v1/admin/settings/footer-contact");
+}
+
+export function saveAdminFooterContactSettings(
+  input: Omit<AdminFooterContactSettings, "updatedAtUtc">,
+) {
+  return authorizedRequest<AdminFooterContactSettings>("/api/v1/admin/settings/footer-contact", {
+    method: "PUT",
+    body: JSON.stringify(input),
+  });
+}
