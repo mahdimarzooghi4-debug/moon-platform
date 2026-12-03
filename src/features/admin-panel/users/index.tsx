@@ -1,5 +1,4 @@
 import { adminRoleLabel, adminRoleOptions } from "../role-labels";
-import PrincipalAppointments from "../principal-appointments";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminSidebar } from "../components/AdminSidebar";
@@ -95,7 +94,7 @@ export default function AdminUsersRoles() {
       <main data-name="Main Content" className="aineh-review-main admin-user-workspace">
         <header className="aineh-page-header">
           <div ><h1>کاربران و نقش‌ها</h1><p>تعریف اشخاص، تخصیص نقش و مدیریت حساب‌های همگام‌شده سامانه ماه</p></div>
-          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportUsers}>خروجی کاربران</button><Link className="admin-users-button admin-users-button-primary" to="/panel/admin/users/new">تعریف کاربر</Link></div>
+          <div className="admin-users-actions"><Link className="admin-users-button" to="/panel/admin/settings/principal-appointments">انتصاب مدیران</Link><button className="admin-users-button" type="button" onClick={exportUsers}>خروجی کاربران</button><Link className="admin-users-button admin-users-button-primary" to="/panel/admin/users/new">تعریف کاربر</Link></div>
         </header>
 
         <section className="admin-users-kpis" aria-label="شاخص‌های کاربران">{kpis.map((kpi) => <article className="admin-users-kpi" key={kpi.label}><img src={`${ASSET_ROOT}/${kpi.icon}`} alt="" /><span>{kpi.label}</span><strong>{loading ? "…" : kpi.value}</strong><small>{kpi.detail}</small></article>)}</section>
@@ -117,8 +116,6 @@ export default function AdminUsersRoles() {
           </div>
           <div className="admin-pagination"><span>{loading ? "در حال دریافت…" : `نمایش ${numberFa.format(totalFiltered)} کاربر`}</span><div className="admin-pagination-controls"><button className="admin-page-control" type="button" disabled>‹</button><span className="admin-page-number">۱</span><button className="admin-page-control" type="button" disabled>›</button></div></div>
         </section>
-        <aside className="admin-info-note">شرکت‌ها مرحله تأیید مدیر سامانه ندارند. مدیر شخص و نقش را تعریف می‌کند و می‌تواند از همین فهرست خروجی فیلترشده بگیرد.</aside>
-        <details id="manager-appointments" className="aineh-review-card"><summary>انتصاب و عزل مدیران آینه و سازمان‌ها</summary><PrincipalAppointments embedded/></details>
       </main>
       <AdminSidebar active="users" shared />
     </div>

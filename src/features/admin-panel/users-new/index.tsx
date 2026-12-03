@@ -302,7 +302,7 @@ export default function AdminAddUser() {
             <button className="aineh-action primary" type="submit" disabled={loading || saving || !formIsValid}>{saving?"در حال بررسی…":requestId?"بررسی نتیجه ساخت حساب":"ثبت و تأیید دسترسی"}</button>
             <Link className="admin-users-button" to="/panel/admin/users">انصراف</Link>
             {requestId ? <p className="admin-form-actions-note" role="status">شناسه درخواست قبلی در این نشست حفظ شده است. برای بازیابی، همان مشخصات اولیه را وارد کنید.</p> : null}
-            <p className="admin-form-actions-note">برای تعیین مدیر آینه یا سازمان، از بخش <Link to="/panel/admin/users#manager-appointments">انتصاب مدیران</Link> استفاده کنید.</p>
+            <p className="admin-form-actions-note">برای تعیین مدیر آینه یا سازمان، از بخش <Link to="/panel/admin/settings/principal-appointments">انتصاب مدیران</Link> استفاده کنید.</p>
           </section>
         </form>
       </main>

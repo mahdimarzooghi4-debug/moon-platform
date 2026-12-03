@@ -12,7 +12,7 @@ public sealed record PrincipalContextItem(Guid OrganizationId,string Name,string
 public sealed record PrincipalContextPage(IReadOnlyList<PrincipalContextItem> Items,bool HasNextPage);
 public sealed record PrincipalCandidate(Guid UserId,string? DisplayName);
 public sealed record PrincipalPositionView(Guid OrganizationId,string Panel,int Revision,string State,Guid? RecordedUserId,
-    IReadOnlyList<PrincipalCandidate> Candidates,bool HasNextPage,Guid? PendingOnlineSessionCleanup);
+    IReadOnlyList<PrincipalCandidate> Candidates,bool HasNextPage,Guid? PendingOnlineSessionCleanup,string? RecordedUserName = null);
 public sealed record PrincipalAppointmentInput(Guid TargetUserId,int ExpectedRevision,Guid CommandId);
 
 public static class PrincipalAppointmentEndpoints
@@ -85,7 +85,11 @@ public static class PrincipalAppointmentEndpoints
             if(!await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.Action=="identity.principal.online_sessions_verified"&&x.SubjectType=="principal_revocation"&&x.SubjectId==refId,ct))
             {pending=revoked.Id;break;}
         }
-        return Results.Ok(new PrincipalPositionView(scope.Id,scope.Panel,state.Revision,state.State,state.RecordedUserId,rows.Take(PageSize).Select(x=>new PrincipalCandidate(x.UserId,x.DisplayName)).ToArray(),rows.Count>PageSize,pending));
+        var recordedUserName = state.RecordedUserId is Guid recordedUserId
+            ? await db.Users.AsNoTracking().Where(user => user.Id == recordedUserId)
+                .Select(user => user.DisplayName).SingleOrDefaultAsync(ct)
+            : null;
+        return Results.Ok(new PrincipalPositionView(scope.Id,scope.Panel,state.Revision,state.State,state.RecordedUserId,rows.Take(PageSize).Select(x=>new PrincipalCandidate(x.UserId,x.DisplayName)).ToArray(),rows.Count>PageSize,pending,recordedUserName));
     }
     // Explicit initial appointment; no activation without acceptance.
     public static async Task<IResult> AppointAsync(Guid organizationId,PrincipalAppointmentInput input,ClaimsPrincipal caller,HttpContext http,
