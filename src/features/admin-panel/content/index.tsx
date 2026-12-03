@@ -293,7 +293,7 @@ export default function AdminContentManagement() {
       const saved = await saveAdminManagedNews(input);
       if (newsImageFile) await saveAdminNewsImage(saved.id, newsImageFile);
       setBackendReady(true);
-      saveAdminNews({ id: saved.id, title: saved.title, summary: saved.summary, status: saved.status });
+      if (isDevelopment) saveAdminNews({ id: saved.id, title: saved.title, summary: saved.summary, status: saved.status });
       setSelectedId(saved.id);
       setCreatingNews(false);
       setNewsImageFile(null);
@@ -360,7 +360,7 @@ export default function AdminContentManagement() {
     setMessage("");
     try {
       await deleteAdminManagedNews(selectedId);
-      deleteAdminNews(selectedId);
+      if (isDevelopment) deleteAdminNews(selectedId);
       if (isDevelopment) await removeNewsImage(selectedId).catch(() => undefined);
       setNewsImageFile(null);
       setNewsImageUrl("");

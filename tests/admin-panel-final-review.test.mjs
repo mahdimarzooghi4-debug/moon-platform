@@ -30,6 +30,21 @@ test("Production CMS initial state does not flash local browser content", () => 
   assert.match(page, /CMS Backend: در دسترس نیست/);
 });
 
+test("Production CMS never reads or writes browser-local news or media stores", () => {
+  const page = read("src/features/admin-panel/content/index.tsx");
+  assert.match(page, /const localInitial = isDevelopment \? readAdminNews\(\) : \[\];/);
+  assert.match(page, /if \(isDevelopment\) saveAdminNews\(/);
+  assert.match(page, /if \(isDevelopment\) deleteAdminNews\(/);
+  assert.match(page, /if \(isDevelopment\) \{[\s\S]*saveNewsImage\(/);
+  assert.match(page, /if \(isDevelopment\) \{[\s\S]*removeNewsImage\(/);
+  assert.match(page, /if \(isDevelopment\) \{[\s\S]*saveHeroVideo\(/);
+  assert.match(page, /if \(isDevelopment\) \{[\s\S]*removeHeroVideo\(/);
+  assert.match(page, /if \(isDevelopment\) \{[\s\S]*loadNewsImage\(/);
+  assert.match(page, /if \(isDevelopment\) \{[\s\S]*loadHeroVideo\(/);
+  assert.match(page, /CMS Backend: در حال بررسی/);
+  assert.match(page, /CMS Backend: در دسترس نیست/);
+});
+
 test("admin user directory keeps local invitation previews out of Production and normalizes Persian digits", () => {
   const page = read("src/features/admin-panel/users/index.tsx");
   assert.match(page, /isDevelopment \? readAdminProvisioningRecords\(\) : \[\]/);
