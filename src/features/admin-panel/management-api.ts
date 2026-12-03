@@ -267,9 +267,9 @@ export function provisionAdminUser(input: {
   });
 }
 
-export function registerReceivingOrganization(name: string, type: "emdad" | "supervisor") {
+export function registerReceivingOrganization(name: string) {
   return authorizedRequest<{ organizationId: string }>("/api/v1/admin/management/receiving-organizations", {
     method: "POST",
-    body: JSON.stringify({ name, type }),
+    body: JSON.stringify({ name, type: "supervisor" }),
   });
 }

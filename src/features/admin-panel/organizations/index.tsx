@@ -10,6 +10,7 @@ import "../list-flow.css";
 import "../../../panels/creative-house/AinehShell";
 import "../../startup-panel/startup-workspace.css";
 import "../dashboard-live.css";
+import "./directory-workspace.css";
 
 const fa = new Intl.NumberFormat("fa-IR");
 export default function AdminOrganizations() {
@@ -40,15 +41,28 @@ function Directory({kind}:{kind:DirectoryKind}) {
         {kind==="companies"&&<Link className="admin-users-button" to="/panel/admin/company-applications">درخواست‌های ثبت‌نام شرکت‌ها</Link>}
       </header>
       {kind==="organizations"&&<ReceivingOrganizationForm onRegistered={()=>{setStatus("");setQuery("");setRevision(value=>value+1);}}/>}
-      <section className="admin-users-toolbar" aria-label="ابزارهای فهرست">
+      <section className="moon-directory-filters" aria-label="ابزارهای فهرست">
         <input aria-label="نام مجموعه" className="admin-users-control" placeholder="جست‌وجوی نام مجموعه" value={query} onChange={e=>setQuery(e.target.value)}/>
         <select aria-label="وضعیت" className="admin-users-control" value={status} onChange={e=>setStatus(e.target.value)}><option value="">همه وضعیت‌ها</option>{statuses.map(s=><option value={s} key={s}>{statusLabel(s)}</option>)}</select>
-        <div className="admin-users-count">{items?fa.format(filtered.length):"—"} مورد</div>
+        <span className="moon-directory-count">{items?fa.format(filtered.length):"—"} مورد</span>
       </section>
       <section className="aineh-review-card">
         <h2>فهرست {directoryLabels[kind]}</h2>
-        {error?<p role="alert">دریافت اطلاعات از سرور انجام نشد؛ هیچ داده نمونه‌ای نمایش داده نمی‌شود.</p>:items===null?<p role="status">در حال دریافت…</p>:filtered.length===0?<p>موردی یافت نشد.</p>:
-          <div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr className="border-b"><th className="p-3">نام</th><th className="p-3">وضعیت ثبت‌شده</th><th className="p-3">عضویت‌های فعال</th><th className="p-3">اقدام</th></tr></thead><tbody>{filtered.map(item=><tr key={item.organizationId} className="border-b"><td className="p-3">{item.name}</td><td className="p-3">{statusLabel(item.status)}</td><td className="p-3">{fa.format(item.activeMemberCount)}</td><td className="p-3"><Link className="admin-user-action" to={"/panel/admin/organizations/"+encodeURIComponent(item.organizationId)}>مشاهده</Link></td></tr>)}</tbody></table></div>}
+        <div className="aineh-table-wrap moon-directory-table">
+          <table>
+            <thead><tr><th scope="col">نام</th><th scope="col">وضعیت</th><th scope="col">عضویت‌های فعال</th><th scope="col">پرونده</th></tr></thead>
+            <tbody>{error||items===null||filtered.length===0
+              ? <tr><td colSpan={4} className="moon-directory-empty" role={error?"alert":"status"}>
+                  {error?"دریافت فهرست انجام نشد.":items===null?"در حال دریافت فهرست…":all.length===0?"هنوز موردی ثبت نشده است.":"نتیجه‌ای مطابق فیلترها یافت نشد."}
+                </td></tr>
+              : filtered.map(item=><tr key={item.organizationId}>
+                <th scope="row">{item.name}</th>
+                <td><span className="aineh-status moon-directory-status" data-status={item.status}>{statusLabel(item.status)}</span></td>
+                <td>{fa.format(item.activeMemberCount)}</td>
+                <td><Link className="aineh-action" to={"/panel/admin/organizations/"+encodeURIComponent(item.organizationId)}>مشاهدهٔ پرونده</Link></td>
+              </tr>)}</tbody>
+          </table>
+        </div>
       </section>
     </main>
     <AdminSidebar active={kind} shared/>
@@ -57,18 +71,17 @@ function Directory({kind}:{kind:DirectoryKind}) {
 
 function ReceivingOrganizationForm({onRegistered}:{onRegistered:()=>void}) {
   const [name,setName]=useState("");
-  const [type,setType]=useState<"emdad"|"supervisor">("supervisor");
   const [busy,setBusy]=useState(false);
   const [message,setMessage]=useState("");
   return <section className="aineh-review-card">
     <h2>تعریف سازمان دریافت‌کننده</h2>
-    <form className="admin-users-toolbar" onSubmit={async event=>{
+    <form className="moon-directory-register" onSubmit={async event=>{
       event.preventDefault();
       if(busy||!name.trim())return;
       setBusy(true);
       setMessage("");
       try {
-        await registerReceivingOrganization(name.trim(),type);
+        await registerReceivingOrganization(name.trim());
         setName("");
         setMessage("سازمان فعال است و آینه می‌تواند آن را هنگام تأیید پروژه انتخاب کند.");
         onRegistered();
@@ -79,10 +92,7 @@ function ReceivingOrganizationForm({onRegistered}:{onRegistered:()=>void}) {
       }
     }}>
       <label>نام سازمان<input className="admin-users-control" required maxLength={200} disabled={busy} value={name} onChange={event=>setName(event.target.value)} /></label>
-      <label>نوع سازمان<select className="admin-users-control" disabled={busy} value={type} onChange={event=>setType(event.target.value==="emdad"?"emdad":"supervisor")}>
-        <option value="supervisor">سازمان ناظر</option><option value="emdad">کمیته امداد</option>
-      </select></label>
-      <button className="admin-users-button" disabled={busy||!name.trim()}>{busy?"در حال ثبت…":"ثبت و فعال‌سازی"}</button>
+      <button className="aineh-action primary" type="submit" disabled={busy||!name.trim()}>{busy?"در حال ثبت…":"ثبت و فعال‌سازی"}</button>
     </form>
     {message&&<p role="status">{message}</p>}
   </section>;

@@ -1,0 +1,16 @@
+.moon-directory-filters,.moon-directory-register { display:flex; flex-wrap:wrap; align-items:end; gap:.75rem; min-width:0; }
+.moon-directory-register label { display:grid; gap:.375rem; flex:1 1 16rem; max-width:32rem; font-weight:600; }
+.moon-directory-filters input { flex:1 1 15rem; width:auto; min-width:0; }
+.moon-directory-filters select { flex:0 1 12rem; max-width:100%; }
+.moon-directory-count { align-self:center; color:#435b73; font-size:.875rem; white-space:nowrap; }
+.moon-directory-table { border:1px solid #dce7f3; border-radius:.875rem; }
+.moon-directory-table table { min-width:30rem; }
+.moon-directory-table tbody th { background:transparent; color:#17324d; }
+.moon-directory-table tbody tr:last-child :is(th,td) { border-bottom:0; }
+.moon-directory-table :is(th,td):last-child:not([colspan]) { text-align:end; }
+.moon-directory-table .aineh-action { display:inline-block; white-space:nowrap; }
+.moon-directory-table .moon-directory-empty { text-align:center; color:#435b73; padding:1.75rem .75rem; }
+.moon-directory-status[data-status="active"] { color:#12663e; background:#e9f7ef; }
+.moon-directory-status[data-status="inactive"] { color:#435b73; background:#eef2f6; }
+.moon-directory-status[data-status="pending_activation"] { color:#83520d; background:#fff3dc; }
+.moon-directory-register .aineh-action.primary { background:#2094e3; color:#fff; }

@@ -34,7 +34,7 @@ function Detail({id}:{id?:string}) {
   return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace"><main data-name="Main Content" className="aineh-review-main">
     <header className="aineh-page-header"><div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>جزئیات {directoryLabels[kind]}</h1></div><Link className="aineh-action" to={"/panel/admin/"+kind}>بازگشت به فهرست</Link></header>
     {loading?<p role="status">در حال دریافت…</p>:error?<p role="alert">{error}</p>:item&&<section className="aineh-review-card"><h2>{item.name}</h2><dl className="admin-form-grid">{[
-      ["نام",item.name],["نوع ثبت‌شده",item.type],["وضعیت",statusLabel(item.status)],["عضویت‌های فعال",new Intl.NumberFormat("fa-IR").format(item.activeMemberCount)],["تاریخ ایجاد",new Date(item.createdAtUtc).toLocaleDateString("fa-IR")],
+      ["نام",item.name],["وضعیت",statusLabel(item.status)],["عضویت‌های فعال",new Intl.NumberFormat("fa-IR").format(item.activeMemberCount)],["تاریخ ایجاد",new Date(item.createdAtUtc).toLocaleDateString("fa-IR")],
     ].map(([label,value])=><div className="admin-form-field" key={label}><dt>{label}</dt><dd className="admin-detail-value">{value}</dd></div>)}</dl>{(item.type==="emdad"||item.type==="supervisor")&&item.status==="active"&&<OfficialAccountStatus organizationId={item.organizationId} moon/>}</section>}
     </main><AdminSidebar active={kind} shared/></div>;
 }
