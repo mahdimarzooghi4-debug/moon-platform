@@ -176,6 +176,8 @@ export default function AdminAddUser() {
           ? "نام و نام خانوادگی، شمارهٔ موبایل، ایمیل و تأیید دسترسی را بررسی کنید."
         : message === "role_organization_mismatch" || message === "active_organization_required"
           ? "مجموعهٔ انتخاب‌شده باید فعال و با نوع دسترسی سازگار باشد."
+        : message === "organization_role_unconfirmed"
+          ? "دسترسی پنل سازمان در سرویس ورود هنوز تأیید نشده است. همین درخواست را دوباره بررسی کنید."
         : message === "provisioning_account_lineage_conflict"
           ? "سرویس هویت نتوانست تعلق حساب به همین درخواست را تأیید کند."
         : message === "admin_user_provisioning_request_conflict"

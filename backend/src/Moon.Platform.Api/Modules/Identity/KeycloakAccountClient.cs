@@ -123,6 +123,13 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         return new KeycloakAdminProvisioningAccount(subject, enabled);
     }
 
+    internal Task<bool> ActivateProvisionedOrganizationAccountAsync(string subject, string mobile,
+        CancellationToken ct, bool readOnly = false) =>
+        ActivateExactSmsAccountAsync(subject, mobile,
+            new AccountRoleDefinition(GovernedAccountKind.OrganizationManager, SystemRoles.Supervisor,
+                "organization", "دسترسی پنل سازمان", false),
+            checkAdditionalMappings: true, ct: ct, readOnly: readOnly);
+
     public async Task<bool> EnableAdminProvisioningAccountAsync(
         string subject, string username, string firstName, string lastName, string email,
         Guid requestId, string payloadDigest, CancellationToken cancellationToken)

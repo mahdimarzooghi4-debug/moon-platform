@@ -117,11 +117,15 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
         {
             try
             {
-                var enabled = await keycloak.EnableAdminProvisioningAccountAsync(
+                var enabled = normalized.RoleCode == SystemRoles.Supervisor
+                    ? await keycloak.ActivateProvisionedOrganizationAccountAsync(subject, normalized.Mobile, ct)
+                    : await keycloak.EnableAdminProvisioningAccountAsync(
                     subject, normalized.Mobile, firstName, lastName, normalized.Email,
                     normalized.RequestId, digest, ct);
                 if (!enabled)
-                    return Conflict(normalized.RequestId, "provisioning_account_lineage_conflict");
+                    return normalized.RoleCode == SystemRoles.Supervisor
+                        ? PendingResult(normalized.RequestId, "organization_role_unconfirmed")
+                        : Conflict(normalized.RequestId, "provisioning_account_lineage_conflict");
             }
             catch (Exception exception) when (IsProviderFailure(exception, ct))
             {
@@ -154,6 +158,19 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
 
         if (account is null || !account.Enabled)
             return PendingResult(normalized.RequestId, "user_activation_unconfirmed");
+
+        if (normalized.RoleCode == SystemRoles.Supervisor)
+        {
+            try
+            {
+                if (!await keycloak.ActivateProvisionedOrganizationAccountAsync(subject, normalized.Mobile, ct, readOnly: true))
+                    return PendingResult(normalized.RequestId, "organization_role_unconfirmed");
+            }
+            catch (Exception exception) when (IsProviderFailure(exception, ct))
+            {
+                return PendingResult(normalized.RequestId, "organization_role_unconfirmed");
+            }
+        }
 
         var activationError = await ActivateLinkedAccountAsync(
             normalized, digest, actorSubject, subject, linked.UserId,
