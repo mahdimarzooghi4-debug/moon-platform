@@ -1,4 +1,3 @@
-using Moon.Platform.Api.Modules.Funding;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
@@ -9,12 +8,11 @@ namespace Moon.Platform.Api.Modules.Identity;
 
 public sealed record AdminDashboardActivity(Guid Id, string Action, DateTimeOffset OccurredAtUtc);
 
-public sealed record AdminDashboardWorkItem(Guid Id, string Name, string Status);
 public sealed record AdminDashboardSnapshot(
     int ActiveRegisteredOrganizations, int ActiveRegisteredCompanies, int ActiveRegisteredStartups,
     int PublishedProjects, int? PendingCompanyApplications, int? PendingCompanyActivations,
     IReadOnlyList<AdminDashboardActivity> RecentActivity, DateTimeOffset AsOfUtc,
-    IReadOnlyList<AdminDashboardWorkItem> OrganizationsForAccountReview, int ProjectsAwaitingFee);
+    int ProjectsAwaitingFee);
 
 public static class AdminDashboardEndpoints
 {
@@ -56,23 +54,12 @@ public static class AdminDashboardEndpoints
         var activity = await db.AuditEvents.AsNoTracking().Where(x => actions.Contains(x.Action))
             .OrderByDescending(x => x.OccurredAtUtc).ThenBy(x => x.Id).Take(10)
             .Select(x => new AdminDashboardActivity(x.Id, x.Action, x.OccurredAtUtc)).ToListAsync(ct);
-        var receivingOrganizations = db.Organizations.AsNoTracking().Where(row => row.Status == "active"
-            && (row.Type == "supervisor" || row.Type == "emdad"));
-        var latestAccounts = db.OfficialAccountEvents.AsNoTracking().Where(row => !db.OfficialAccountEvents
-            .Any(next => next.OrganizationId == row.OrganizationId && next.Revision > row.Revision));
-        var accountsForReview = await (
-            from organization in receivingOrganizations
-            join account in latestAccounts on organization.Id equals account.OrganizationId
-            where account.Kind == OfficialAccountHistory.Registered
-            orderby account.OccurredAtUtc descending, organization.Id
-            select new AdminDashboardWorkItem(organization.Id, organization.Name, "registration_recorded"))
-            .Take(10).ToListAsync(ct);
         var projectsAwaitingFee = await db.Projects.AsNoTracking().CountAsync(project =>
             (project.Status == ProjectStatuses.Submitted || project.Status == ProjectStatuses.Approved)
             && !db.AuditEvents.Any(item => item.Action == "project.fee.record" && item.SubjectType == "project"
                 && item.SubjectId == project.Id.ToString()), ct);
         var result = new AdminDashboardSnapshot(Count("supervisor") + Count("emdad"),
-            Count("company"), Count("startup"), published, pending, activation, activity, DateTimeOffset.UtcNow, accountsForReview, projectsAwaitingFee);
+            Count("company"), Count("startup"), published, pending, activation, activity, DateTimeOffset.UtcNow, projectsAwaitingFee);
         if (transaction is not null) await transaction.CommitAsync(ct);
         return Results.Ok(result);
     }
