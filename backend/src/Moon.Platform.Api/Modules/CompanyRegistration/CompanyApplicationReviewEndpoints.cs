@@ -43,6 +43,7 @@ public static class CompanyApplicationReviewEndpoints
         });
 
         group.MapPost("/{id:guid}/approve", ApproveAsync);
+        group.MapPost("/{id:guid}/reject", RejectAsync);
 
         group.MapGet("/{id:guid}/documents/{kind}", async Task<IResult> (Guid id, string kind,
             ClaimsPrincipal principal, HttpContext context, IIdentitySyncService identity,
@@ -104,6 +105,37 @@ public static class CompanyApplicationReviewEndpoints
         await audit.AppendAsync(new AuditWriteRequest(actor!.ExternalSubject, "company_application.list_read",
             "company_application", "list", context.TraceIdentifier), ct);
         return Results.Ok(items);
+    }
+
+    private sealed record RejectCompanyApplication(string? Reason);
+
+    private static async Task<IResult> RejectAsync(Guid id, RejectCompanyApplication input, ClaimsPrincipal principal,
+        HttpContext context, IIdentitySyncService identity, IConfiguration config, MoonDbContext db, IAuditWriter audit,
+        CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var actor = await identity.GetCurrentAsync(principal, ct);
+        if (!MayRead(actor, config)) return Results.Forbid();
+        var reason = input.Reason?.Trim();
+        if (string.IsNullOrWhiteSpace(reason) || reason.Length > 2000)
+            return Results.BadRequest(new { code = "company_rejection_reason_required" });
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!(await new AccountApprovalAdmission(db).AuthorizeAsync(principal,
+            AccountApprovalTarget.CompanyRepresentative, null, ct)).Allowed)
+            return Results.Forbid();
+        var locked = await db.CompanyApplications
+            .FromSqlInterpolated($"SELECT * FROM moon.company_applications WHERE \"Id\" = {id} FOR UPDATE").ToListAsync(ct);
+        var application = locked.SingleOrDefault();
+        if (application is null) return Results.NotFound();
+        if (application.Status == "rejected") return Results.NoContent();
+        if (application.Status != "pending_review") return Results.Conflict();
+        application.Status = "rejected";
+        await audit.AppendAsync(new AuditWriteRequest(actor!.ExternalSubject, "company_application.rejected",
+            "company_application", id.ToString("D"), context.TraceIdentifier,
+            AfterJson: System.Text.Json.JsonSerializer.Serialize(new { reason })), ct);
+        await tx.CommitAsync(ct);
+        return Results.NoContent();
     }
 
     public static async Task<IResult> ApproveAsync(Guid id, CompanyApprovalRequest request,
