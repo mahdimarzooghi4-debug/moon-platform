@@ -85,7 +85,7 @@ export default function AdminUsersRoles() {
       <main className="admin-users-main" dir="rtl">
         <header className="admin-users-header">
           <div className="admin-users-heading"><h1>کاربران و نقش‌ها</h1><p>تعریف اشخاص، تخصیص نقش و مدیریت حساب‌های همگام‌شده سامانه ماه</p></div>
-          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportUsers}>خروجی کاربران</button><Link className="admin-users-button" to="/panel/admin/roles">مدیریت نقش‌ها</Link><Link className="admin-users-button admin-users-button-primary" to="/panel/admin/users/new">تعریف کاربر و نقش</Link></div>
+          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportUsers}>خروجی کاربران</button><Link className="admin-users-button" to="/panel/admin/settings/principal-appointments">مدیران آینه و سازمان‌ها</Link><Link className="admin-users-button" to="/panel/admin/roles">مدیریت نقش‌ها</Link><Link className="admin-users-button admin-users-button-primary" to="/panel/admin/users/new">تعریف کاربر و نقش</Link></div>
         </header>
 
         <section className="admin-users-kpis" aria-label="شاخص‌های کاربران">{kpis.map((kpi) => <article className="admin-users-kpi" key={kpi.label}><img src={`${ASSET_ROOT}/${kpi.icon}`} alt="" /><span>{kpi.label}</span><strong>{loading ? "…" : kpi.value}</strong><small>{kpi.detail}</small></article>)}</section>

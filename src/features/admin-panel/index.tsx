@@ -70,7 +70,8 @@ export default function AdminMainDashboard(){
         <h2>مدیریت و نظارت</h2>
         <div className="admin-overview-grid">
           {[
-            ["مدیران و دسترسی‌ها","تعیین مدیر و مدیریت دسترسی","/panel/admin/users"],
+            ["مدیران آینه و سازمان‌ها","انتصاب، جایگزینی و عزل مدیر","/panel/admin/settings/principal-appointments"],
+            ["کاربران و دسترسی‌ها","تعریف کاربر و مدیریت نقش","/panel/admin/users"],
             ["تأمین مالی","پرونده‌های مالی پروژه‌ها","/panel/admin/funding"],
             ["درآمدهای ماه","سوابق درآمد ثبت‌شده","/panel/admin/revenues"],
             ["صندوق","سرمایه، بازگشت اصل سرمایه و درآمد","/panel/admin/fund"],
