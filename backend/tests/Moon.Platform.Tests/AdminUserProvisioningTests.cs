@@ -39,7 +39,7 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
             LoseEnableAcknowledgementOnce = true
         };
         var service = CreateService(db, handler);
-        var request = Request(organization.Id);
+        var request = Request(organization);
         var actor = Guid.NewGuid().ToString("D");
 
         var first = await service.ProvisionAsync(request, actor, "trace-first", null, CancellationToken.None);
@@ -80,7 +80,7 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
             FailNextUserLookupOnce = true
         };
         var service = CreateService(db, handler);
-        var request = Request(organization.Id);
+        var request = Request(organization);
         var actor = Guid.NewGuid().ToString("D");
 
         var first = await service.ProvisionAsync(request, actor, "trace-first", null, CancellationToken.None);
@@ -101,7 +101,7 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
         var organization = await CreateOrganizationAsync(db);
         var handler = new FakeKeycloakHandler();
         var service = CreateService(db, handler);
-        var request = Request(organization.Id);
+        var request = Request(organization);
         var actor = Guid.NewGuid().ToString("D");
 
         var first = await service.ProvisionAsync(request, actor, "trace-first", null, CancellationToken.None);
@@ -134,7 +134,7 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
         await using var firstDb = Db();
         await using var secondDb = Db();
         var handler = new FakeKeycloakHandler();
-        var request = Request(organization.Id);
+        var request = Request(organization);
         var actor = Guid.NewGuid().ToString("D");
 
         var firstTask = CreateService(firstDb, handler).ProvisionAsync(
@@ -165,7 +165,7 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
             "09120000001", "Ali", "Rezaei", "ali@example.org",
             Guid.NewGuid(), new string('A', 64));
         var service = CreateService(db, handler);
-        var request = Request(organization.Id);
+        var request = Request(organization);
 
         var result = await service.ProvisionAsync(
             request, Guid.NewGuid().ToString("D"), "trace-other-account", null, CancellationToken.None);
