@@ -116,35 +116,7 @@ public static class AdminProjectFinanceEndpoints
         var receipts = await db.Database.SqlQuery<ContributionReceiptRow>($"""
             SELECT r."Id" AS "ReceiptId", r."ContributorKind" AS "Kind",
                 CASE WHEN r."ContributorKind" = 'COMPANY' THEN company."Name"
-                     WHEN contact."Mobile" ~ '^09[0-9]{{9}}(MoonDbContext db, Guid projectId, CancellationToken ct) =>
-        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
-
-    private static async Task<(AdminProjectFinanceView View, CorrectedProjectAmounts? Amounts)> ReadProjectAsync(
-        MoonDbContext db, Guid projectId, CancellationToken ct)
-    {
-        var receiving=await db.ProjectReceivingOrganizations.AsNoTracking().SingleOrDefaultAsync(x=>x.ProjectId==projectId,ct);
-        if(receiving is null)return (new(projectId, null, null, "not_assigned"), null);
-        var organization=await db.Organizations.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==receiving.RegisteredOrganizationId,ct);
-        if(organization is null||organization.Type is not ("supervisor" or "emdad"))
-            return (new(projectId, null, null, "requires_review"), null);
-        var projection=await DirectFinancialCorrectionProjection.ReadLockedAsync(db,projectId,organization.Id,ct);
-        if(projection.Code!="projected"||projection.Amounts is not { } amount)
-            return (new(projectId, organization.Id, organization.Name,
-                projection.Code == "correction_approval_pending" ? "correction_pending" : "requires_review"), null);
-        // Zero in a sum of no recorded rows is not an attestation of no bank
-        // activity. Distinguish an empty register from a populated projection.
-        var key=projectId.ToString("D");
-        var hasRows=await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.ProjectId==projectId,ct)
-            ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.ProjectId==key
-                &&x.Action==Moon.Platform.Api.Modules.Execution.DirectExecutionPayments.PaymentAction,ct);
-        if(!hasRows)return (new(projectId, organization.Id, organization.Name, "no_records"), null);
-        return (new(projectId, organization.Id, organization.Name, "recorded",
-            Format(amount.OriginalReceiptsRial),Format(amount.OriginalPayoutsRial),Format(amount.CorrectedReceiptsRial),
-            Format(amount.CorrectedPayoutsRial),amount.Corrections.Count), amount);
-    }
-    private static string Format(decimal amount)=>amount.ToString("0",CultureInfo.InvariantCulture);
-}
- AND LENGTH(contact."Mobile") = 11 AND NULLIF(BTRIM(contact."SourceRef"), '') IS NOT NULL
+                     WHEN contact."Mobile" ~ '^09[0-9]+$' AND LENGTH(contact."Mobile") = 11 AND NULLIF(BTRIM(contact."SourceRef"), '') IS NOT NULL
                      THEN '۰۹•••••' || RIGHT(contact."Mobile", 4)
                 END AS "Contributor",
                 r."AmountRial", r."ReceivedAtUtc"

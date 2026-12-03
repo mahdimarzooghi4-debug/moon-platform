@@ -4,38 +4,32 @@ import { test } from "node:test";
 
 const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
 
-test("admin individual-participation navigation uses its dedicated route", () => {
+test("old content and participation URLs redirect to their active panels", () => {
   const router = read("src/app/router.tsx");
   const sidebar = read("src/features/admin-panel/components/AdminSidebar.tsx");
-  assert.match(router, /AdminIndividualParticipationsPage = lazy\(\(\) => import\("\.\.\/features\/admin-panel\/individual-participations"\)\)/);
-  assert.match(router, /path="\/panel\/admin\/individual-participations" element=\{lazyElement\(AdminIndividualParticipationsPage\)\}/);
-  assert.match(sidebar, /to: "\/panel\/admin\/individual-participations"/);
-  assert.doesNotMatch(sidebar, /to: "\/panel\/admin\/reports\/individual-participations"/);
+  assert.match(router, /path="\/panel\/admin\/individual-participations" element=\{<Navigate to="\/panel\/admin\/funding" replace \/>\}/);
+  assert.match(router, /path="\/panel\/admin\/content" element=\{<Navigate to="\/panel\/admin\/settings" replace \/>\}/);
+  assert.doesNotMatch(sidebar, /to: "\/panel\/admin\/(?:content|individual-participations)"/);
 });
 
-test("individual participations never presents browser-local records as Production finance data", () => {
-  const page = read("src/features/admin-panel/individual-participations/index.tsx");
-  assert.match(page, /const isDevelopment = Boolean\(import\.meta\.env\.DEV\)/);
-  assert.match(page, /if \(!isDevelopment\) return;/);
-  assert.match(page, /if \(!isDevelopment\) \{/);
-  assert.match(page, /read model رسمی و قابل اتکای Backend/);
-  assert.match(page, /پیش‌نمایش توسعه؛ داده‌ها فقط از حافظه محلی همین مرورگر/);
+test("project contributions and export use the scoped finance response", () => {
+  const page = read("src/components/AdminProjectFinance.tsx");
+  assert.match(page, /data\.projectId !== projectId/);
+  assert.match(page, /data\.contributions/);
+  assert.match(page, /downloadCsv<Contribution>/);
+  assert.doesNotMatch(page, /localStorage|readIndividualParticipations/);
 });
 
 test("Production CMS initial state does not flash local browser content", () => {
   const page = read("src/features/admin-panel/content/index.tsx");
   assert.match(page, /const localInitial = isDevelopment \? readAdminNews\(\) : \[\];/);
   assert.match(page, /useState<HeroVideoMeta \| null>\(\(\) => isDevelopment \? readHeroVideoMeta\(\) : null\)/);
-  assert.match(page, /CMS Backend: در حال بررسی/);
-  assert.match(page, /CMS Backend: در دسترس نیست/);
 });
 
 test("all central Moon admin pages use the same responsive Aineh workspace shell", () => {
   const pages = [
-    ["src/features/admin-panel/content/index.tsx", "content"],
     ["src/features/admin-panel/settings/index.tsx", "settings"],
     ["src/features/admin-panel/access-policy/index.tsx", "settings"],
-    ["src/features/admin-panel/individual-participations/index.tsx", "individual-participations"],
     ["src/features/admin-panel/support-requests/index.tsx", "support"],
   ];
   for (const [path, active] of pages) {
@@ -64,8 +58,6 @@ test("Production CMS never reads or writes browser-local news or media stores", 
   assert.match(page, /if \(isDevelopment\) \{[\s\S]*removeHeroVideo\(/);
   assert.match(page, /if \(isDevelopment\) \{[\s\S]*loadNewsImage\(/);
   assert.match(page, /if \(isDevelopment\) \{[\s\S]*loadHeroVideo\(/);
-  assert.match(page, /CMS Backend: در حال بررسی/);
-  assert.match(page, /CMS Backend: در دسترس نیست/);
 });
 
 test("admin user directory keeps local invitation previews out of Production and normalizes Persian digits", () => {
