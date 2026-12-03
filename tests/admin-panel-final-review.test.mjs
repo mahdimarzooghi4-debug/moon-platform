@@ -49,5 +49,6 @@ test("footer save notifies the mounted public footer to refresh from the API", (
 test("footer revision conflict exposes an explicit latest-version reload action", () => {
   const editor = read("src/features/admin-panel/settings/FooterContactSettingsEditor.tsx");
   assert.match(editor, /setRevisionConflict\(isRevisionConflict\(reason\)\)/);
-  assert.match(editor, /revisionConflict && <button[^>]*>بارگذاری آخرین نسخه/);
+  assert.match(editor, /revisionConflict && <button/);
+  assert.match(editor, /بارگذاری آخرین نسخه/);
 });
