@@ -1,0 +1,7 @@
+.admin-own-finance fieldset { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,14rem),1fr)); gap: .875rem; min-width:0; }
+.admin-own-finance fieldset legend { font-weight:700; margin-block-end:.875rem; }
+.admin-own-finance fieldset label { display:grid; gap:.375rem; min-width:0; }
+.admin-own-finance fieldset p { grid-column:1/-1; color:#435b73; font-size:.875rem; }
+.admin-own-finance fieldset button { justify-self:start; }
+.admin-own-finance .aineh-review-card :is(td,th) { overflow-wrap:anywhere; }
+.admin-own-finance .aineh-review-card .aineh-action.primary { background:#2094e3; color:#fff; }
