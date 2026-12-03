@@ -6,7 +6,7 @@ const require = createRequire(resolve(process.env.MOON_BROWSER_TOOLS, "package.j
 const { chromium } = require("playwright");
 const base = "http://127.0.0.1:4174";
 const panels = [
-  ["internal", "/panel/admin", "/panel/admin/company-applications", ".admin-sidebar", ".admin-brand"],
+  ["internal", "/panel/admin", "/panel/admin/company-applications", ".admin-shared-sidebar", '[data-name="brand-logo"]'],
   ["internal", "/panel/creative-house", "/panel/creative-house/project-evaluations", '[data-name="colored-sidebar"]', '[data-name="brand-logo"]'],
   ["startup", "/panel/startup", "/panel/startup/projects", ".startup-sidebar", ".startup-brand"],
   ["company", "/panel/company", "/panel/company/projects", ".company-sidebar", ".company-brand"],
