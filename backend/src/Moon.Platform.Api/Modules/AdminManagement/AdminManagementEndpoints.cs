@@ -399,4 +399,4 @@ public static class AdminManagementEndpoints
     }
 }
 
-public sealed record ProvisionAdminUser(Guid OrganizationId, string RoleCode, string Mobile, string DisplayName, string Email, string TemporaryPassword);
+
