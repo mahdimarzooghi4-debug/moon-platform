@@ -393,6 +393,7 @@ try {
       let legacyState="active";
       const operations=["project.stop","project.reject"];
       let unifiedId,recordedGrant=true,revision=1;
+      let moonUserId;
       const identity = {
         userId: "fixture-manager", externalSubject: "fixture-manager", isActive: true, identityRoles: [role],
         memberships: organizationType ? [{
@@ -431,10 +432,19 @@ try {
               {id:legacyId,mobile:"09123456788",state:legacyState,userId:legacyId,displayName:"کاربر قدیمی",canDeactivate:legacyState==="active"},
               {id:"00000000-0000-4000-8000-000000000987",mobile:"09123456787",state:cancelledFixture?"cancelled":"creation_unconfirmed",firstName:"ثبت",lastName:"ناقص",canCancel:!cancelledFixture}
             ],hasNextPage:false,operations}});
+            if(panel==="moon")return route.fulfill({json:{items:state&&moonUserId?[{id:moonUserId,mobile,state,firstName:"نام",lastName:"خانوادگی",userId:moonUserId}]:[],hasNextPage:false}});
             return route.fulfill({ json: { items: state ? [{ id, mobile, state }] : [], hasNextPage: false } });
           }
           const end = url.pathname.slice(api.length);
           posts.push(end);
+          if(panel==="moon"){
+            assert.equal(end,"/unified-moon");
+            const body=route.request().postDataJSON();
+            assert.equal(body.mobile,mobile);assert.equal(body.firstName,"نام");assert.equal(body.lastName,"خانوادگی");
+            assert.match(body.commandId,/^[0-9a-f-]{36}$/);
+            moonUserId=body.commandId;state="active";
+            return route.fulfill({json:{id:moonUserId,mobile,state,firstName:body.firstName,lastName:body.lastName,userId:workerId}});
+          }
           if(panel==="aineh"){
             if(end==="/unified"){
               const body=route.request().postDataJSON();
@@ -518,6 +528,19 @@ try {
         await users.getByRole("alert").waitFor({state:"visible"});
         assert.equal(await users.getByRole("button",{name:"افزودن کاربر",exact:true}).count(),0);
         console.log("Unified Aineh user creation and permission editing");
+        continue;
+      }
+      if(panel==="moon"){
+        await users.getByLabel("نام",{exact:true}).fill("نام");
+        await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
+        await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
+        await users.getByRole("button",{name:"ایجاد کاربر داخلی",exact:true}).click();
+        await users.getByText("فعال",{exact:true}).waitFor({state:"visible"});
+        assert.deepEqual(posts,["/unified-moon"]);
+        denied=true;await page.reload({waitUntil:"domcontentloaded"});
+        await users.getByRole("alert").waitFor({state:"visible"});
+        assert.equal(await users.getByRole("button",{name:"ایجاد کاربر داخلی",exact:true}).count(),0);
+        console.log("Unified Moon internal user creation");
         continue;
       }
       await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
