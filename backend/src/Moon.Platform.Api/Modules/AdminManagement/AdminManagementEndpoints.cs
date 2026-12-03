@@ -16,61 +16,46 @@ public static class AdminManagementEndpoints
             .MapGroup("/api/v1/admin/management")
             .RequireAuthorization(AdminAccessPolicies.SystemAdmin);
 
+
         admin.MapPost("/users", async Task<IResult> (
             ProvisionAdminUser request,
+            ClaimsPrincipal principal,
+            HttpContext context,
             KeycloakAccountClient keycloak,
             MoonDbContext database,
             CancellationToken cancellationToken) =>
         {
-            var organization = await database.Organizations.AsNoTracking()
-                .SingleOrDefaultAsync(item => item.Id == request.OrganizationId && item.Status == "active", cancellationToken);
+            var actor = principal.FindFirst("sub")?.Value;
+            if (!Guid.TryParseExact(actor, "D", out _)) return Results.Forbid();
 
-            if (organization is null)
-                return Results.BadRequest(new { code = "active_organization_required" });
-
-            var allowed = request.RoleCode switch
+            var result = await new AdminUserProvisioningService(database, keycloak).ProvisionAsync(
+                request, actor!, context.TraceIdentifier,
+                context.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+            return result.Outcome switch
             {
-                SystemRoles.ProductOwner or SystemRoles.Evaluator => organization.Type == "creative_house",
-                SystemRoles.Supervisor => organization.Type is "emdad" or "supervisor",
-                SystemRoles.Finance => organization.Type is "fund" or "fund_manager",
-                SystemRoles.Company => organization.Type == "company",
-                SystemRoles.Startup => organization.Type == "startup",
-                _ => false
+                AdminUserProvisioningOutcome.Active => Results.Ok(new
+                {
+                    requestId = result.RequestId,
+                    status = "active",
+                    userId = result.UserId
+                }),
+                AdminUserProvisioningOutcome.Pending => Results.Json(new
+                {
+                    requestId = result.RequestId,
+                    status = "pending",
+                    code = result.Code
+                }, statusCode: StatusCodes.Status503ServiceUnavailable),
+                AdminUserProvisioningOutcome.Conflict => Results.Conflict(new
+                {
+                    requestId = result.RequestId,
+                    code = result.Code
+                }),
+                _ => Results.BadRequest(new
+                {
+                    requestId = result.RequestId,
+                    code = result.Code
+                })
             };
-
-            if (!allowed)
-                return Results.BadRequest(new { code = "role_organization_mismatch" });
-
-            var mobile = request.Mobile;
-            if (string.IsNullOrEmpty(mobile) ||
-                !System.Text.RegularExpressions.Regex.IsMatch(mobile, @"\A09[0-9]{9}\z") ||
-                string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Length > 120 ||
-                !System.Net.Mail.MailAddress.TryCreate(request.Email, out var address) ||
-                address.Address != request.Email ||
-                request.TemporaryPassword is not { Length: >= 12 and <= 128 })
-                return Results.BadRequest(new { code = "invalid_account_details" });
-
-            var role = await database.Roles.SingleAsync(item => item.Code == request.RoleCode, cancellationToken);
-            var names = request.DisplayName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            if (names.Length != 2)
-                return Results.BadRequest(new { code = "full_name_required" });
-
-            var subject = await keycloak.CreateDisabledAsync(
-                mobile, names[0], names[1], address.Address, request.TemporaryPassword, cancellationToken);
-            if (subject is null)
-                return Results.Conflict(new { code = "account_exists_or_pending" });
-
-            var user = new AppUser { ExternalSubject = subject, DisplayName = request.DisplayName.Trim() };
-            database.Users.Add(user);
-            database.Memberships.Add(new Membership
-            {
-                UserId = user.Id,
-                OrganizationId = organization.Id,
-                RoleId = role.Id
-            });
-            await database.SaveChangesAsync(cancellationToken);
-            await keycloak.EnableAsync(subject, cancellationToken);
-            return Results.NoContent();
         });
 
         admin.MapGet("/organization-profiles", async Task<IResult> (
