@@ -45,7 +45,7 @@ jobs:
             echo "deploy_product=true" >> "$GITHUB_OUTPUT"
           else
             echo "deploy_product=false" >> "$GITHUB_OUTPUT"
-            echo "Workflow-only change; production services will not be touched."
+            echo "No deployable app or runtime files changed; production services will not be touched."
           fi
       - name: Validate production Compose
         run: docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml config --quiet
@@ -155,12 +155,14 @@ jobs:
           web_id=$(one web)
           keycloak_id=$(one keycloak)
           database_id=$(one moon-db)
+          keycloak_database_id=$(one keycloak-db)
           api_ref=$(docker inspect -f '{{.Config.Image}}' "$api_id")
           web_ref=$(docker inspect -f '{{.Config.Image}}' "$web_id")
           api_image_id=$(docker inspect -f '{{.Image}}' "$api_id")
           old_web_image_id=$(docker inspect -f '{{.Image}}' "$web_id")
           keycloak_image_id=$(docker inspect -f '{{.Image}}' "$keycloak_id")
           database_image_id=$(docker inspect -f '{{.Image}}' "$database_id")
+          keycloak_database_image_id=$(docker inspect -f '{{.Image}}' "$keycloak_database_id")
           [[ "$API_TAG" =~ ^[a-f0-9]{40}$ ]]
           [[ "$IMAGE_TAG" =~ ^[a-f0-9]{40}$ ]]
           test "$api_ref" = "moon-platform/api:$API_TAG"
@@ -170,7 +172,7 @@ jobs:
           test "$(docker image inspect -f '{{.Id}}' "$web_ref")" = "$old_web_image_id"
 
           base=(docker compose --env-file "$env_file" -f "$compose_file")
-          for service in api web keycloak moon-db; do
+          for service in api web keycloak keycloak-db moon-db; do
             compose_id=$("${base[@]}" ps -q "$service")
             test -n "$compose_id"
             test "$(docker inspect -f '{{.Id}}' "$compose_id")" = "$(one "$service")"
@@ -198,8 +200,8 @@ jobs:
           install -d -m 700 "$backup_dir"
           cp --preserve=mode,timestamps "$env_file" "$backup_dir/env.production.before"
           chmod 600 "$backup_dir/env.production.before"
-          printf '{"releaseSha":"%s","previousWebTag":"%s","previousWebImageId":"%s","apiTag":"%s","apiImageId":"%s","keycloakImageId":"%s","databaseImageId":"%s"}\n' \
-            "$IMAGE_TAG" "$old_web_tag" "$old_web_image_id" "$API_TAG" "$api_image_id" "$keycloak_image_id" "$database_image_id" \
+          printf '{"releaseSha":"%s","previousWebTag":"%s","previousWebImageId":"%s","apiTag":"%s","apiImageId":"%s","keycloakImageId":"%s","keycloakDatabaseImageId":"%s","databaseImageId":"%s"}\n' \
+            "$IMAGE_TAG" "$old_web_tag" "$old_web_image_id" "$API_TAG" "$api_image_id" "$keycloak_image_id" "$keycloak_database_image_id" "$database_image_id" \
             > "$backup_dir/manifest.json"
           chmod 600 "$backup_dir/manifest.json"
           printf '{"services":{"web":{"image":"moon-platform/web:%s"}}}\n' "$IMAGE_TAG" > "$backup_dir/web-new.json"
@@ -227,6 +229,7 @@ jobs:
               && test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$old_web_image_id" \
               && test "$(one api)" = "$api_id" \
               && test "$(one keycloak)" = "$keycloak_id" \
+              && test "$(one keycloak-db)" = "$keycloak_database_id" \
               && test "$(one moon-db)" = "$database_id" \
               && probe_public_routes; then
               if [ "$env_restored" = true ]; then
@@ -245,6 +248,7 @@ jobs:
           test "$(one api)" = "$api_id"
           test "$(one web)" = "$web_id"
           test "$(one keycloak)" = "$keycloak_id"
+          test "$(one keycloak-db)" = "$keycloak_database_id"
           test "$(one moon-db)" = "$database_id"
           test "$(docker inspect -f '{{.Config.Image}}' "$web_id")" = "$web_ref"
           test "$(docker inspect -f '{{.Image}}' "$web_id")" = "$old_web_image_id"
@@ -260,6 +264,7 @@ jobs:
           test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$new_web_image_id"
           test "$(one api)" = "$api_id"
           test "$(one keycloak)" = "$keycloak_id"
+          test "$(one keycloak-db)" = "$keycloak_database_id"
           test "$(one moon-db)" = "$database_id"
           probe_public_routes
 
@@ -287,6 +292,7 @@ jobs:
           test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$new_web_image_id"
           test "$(one api)" = "$api_id"
           test "$(one keycloak)" = "$keycloak_id"
+          test "$(one keycloak-db)" = "$keycloak_database_id"
           test "$(one moon-db)" = "$database_id"
           probe_public_routes
           trap - ERR
