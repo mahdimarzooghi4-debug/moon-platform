@@ -7,6 +7,9 @@ import {directoryKind,directoryLabels,statusLabel} from "../organizations/direct
 import "../index.css";
 import "../users-flow.css";
 import "../list-flow.css";
+import "../../../panels/creative-house/AinehShell";
+import "../../startup-panel/startup-workspace.css";
+import "../dashboard-live.css";
 
 export default function AdminOrganizationDetail() {
   const {organizationId}=useParams();
@@ -28,10 +31,10 @@ function Detail({id}:{id?:string}) {
     return ()=>controller.abort();
   },[id]);
   const kind=item?directoryKind(item.type)??"organizations":"organizations";
-  return <div className="admin-panel-shell"><main className="admin-users-main" dir="rtl">
-    <header className="admin-users-header"><div className="admin-users-heading"><h1>جزئیات {directoryLabels[kind]}</h1><p>نمای فقط‌خواندنی اطلاعات ثبت‌شده</p></div><Link className="admin-users-button" to={"/panel/admin/"+kind}>بازگشت به فهرست</Link></header>
-    {loading?<p role="status">در حال دریافت…</p>:error?<p role="alert">{error}</p>:item&&<section className="admin-form-card"><h2>{item.name}</h2><dl className="admin-form-grid">{[
+  return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace"><main data-name="Main Content" className="aineh-review-main">
+    <header className="aineh-page-header"><div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>جزئیات {directoryLabels[kind]}</h1></div><Link className="aineh-action" to={"/panel/admin/"+kind}>بازگشت به فهرست</Link></header>
+    {loading?<p role="status">در حال دریافت…</p>:error?<p role="alert">{error}</p>:item&&<section className="aineh-review-card"><h2>{item.name}</h2><dl className="admin-form-grid">{[
       ["نام",item.name],["شناسه",item.organizationId],["نوع ثبت‌شده",item.type],["وضعیت",statusLabel(item.status)],["عضویت‌های فعال",new Intl.NumberFormat("fa-IR").format(item.activeMemberCount)],["تاریخ ایجاد",new Date(item.createdAtUtc).toLocaleDateString("fa-IR")],
     ].map(([label,value])=><div className="admin-form-field" key={label}><dt>{label}</dt><dd className="admin-detail-value">{value}</dd></div>)}</dl>{(item.type==="emdad"||item.type==="supervisor")&&item.status==="active"&&<OfficialAccountStatus organizationId={item.organizationId} moon/>}</section>}
-    </main><AdminSidebar active={kind}/></div>;
+    </main><AdminSidebar active={kind} shared/></div>;
 }
