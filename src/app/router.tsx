@@ -1,6 +1,7 @@
 import { lazy, Suspense, useLayoutEffect } from "react";
 import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
 import MobilePublicHeader from "../shared/MobilePublicHeader";
+import { AdminSidebar } from "../features/admin-panel/components/AdminSidebar";
 const CompanyRegistrationPage = lazy(() => import("../features/company-registration/LiveRegistration"));
 import StartupRegistrationPage from "../features/startup-registration";
 import AuthEntryPage from "../page";
@@ -158,9 +159,88 @@ const EmdadFundSynergySuccessPage = lazy(() => import("../panels/emdad/fund-syne
 const EmdadFundSynergyHistoryPage = lazy(() => import("../panels/emdad/fund-synergy-history"));
 const EmdadFundReturnsPage = lazy(() => import("../panels/emdad/fund-returns"));
 
+type AdminNavKey =
+  | "dashboard"
+  | "users"
+  | "organizations"
+  | "projects"
+  | "funding"
+  | "individual-participations"
+  | "revenues"
+  | "reports"
+  | "support"
+  | "content"
+  | "settings";
+
+function getAdminNavKey(pathname: string): AdminNavKey {
+  if (pathname === "/panel/admin") return "dashboard";
+  if (pathname.startsWith("/panel/admin/users") || pathname === "/panel/admin/roles") return "users";
+  if (pathname.startsWith("/panel/admin/organizations") || pathname === "/panel/admin/company-applications") return "organizations";
+  if (pathname.startsWith("/panel/admin/projects")) return "projects";
+  if (pathname.startsWith("/panel/admin/funding")) return "funding";
+  if (pathname === "/panel/admin/reports/individual-participations") return "individual-participations";
+  if (pathname.startsWith("/panel/admin/revenues")) return "revenues";
+  if (pathname.startsWith("/panel/admin/reports")) return "reports";
+  if (pathname.startsWith("/panel/admin/support-requests")) return "support";
+  if (pathname.startsWith("/panel/admin/content")) return "content";
+  return "settings";
+}
+
+function getAdminPageTitle(pathname: string) {
+  if (pathname === "/panel/admin") return "داشبورد مدیریت سامانه ماه";
+  if (pathname.startsWith("/panel/admin/users") || pathname === "/panel/admin/roles") return "کاربران و نقش‌ها";
+  if (pathname.startsWith("/panel/admin/organizations") || pathname === "/panel/admin/company-applications") return "شرکت‌ها و استارتاپ‌ها";
+  if (pathname.startsWith("/panel/admin/projects")) return "پروژه‌ها";
+  if (pathname.startsWith("/panel/admin/funding")) return "تأمین مالی";
+  if (pathname === "/panel/admin/reports/individual-participations") return "مشارکت افراد حقیقی";
+  if (pathname.startsWith("/panel/admin/revenues")) return "درآمدها";
+  if (pathname.startsWith("/panel/admin/reports")) return "گزارش‌ها";
+  if (pathname.startsWith("/panel/admin/support-requests")) return "درخواست‌های پشتیبانی";
+  if (pathname.startsWith("/panel/admin/content")) return "مدیریت محتوا";
+  return "تنظیمات";
+}
+
+function RouteLoadingFallback() {
+  const { pathname } = useLocation();
+
+  if (pathname.startsWith("/panel/admin")) {
+    return (
+      <div className="admin-panel-shell" aria-busy="true">
+        <main className="admin-dashboard" dir="rtl" aria-label="در حال بارگذاری بخش">
+          <header className="admin-topbar">
+            <div className="admin-page-title">
+              <h1>{getAdminPageTitle(pathname)}</h1>
+              <p>در حال بازشدن بخش؛ لطفاً لحظه‌ای صبر کنید.</p>
+            </div>
+          </header>
+          <section className="admin-card admin-funding-card flex flex-col justify-center gap-5" aria-hidden="true">
+            <div className="h-5 w-1/3 rounded bg-[#eef2f6]" />
+            <div className="h-12 w-full rounded-lg bg-[#f6f9fc]" />
+            <div className="h-12 w-full rounded-lg bg-[#f6f9fc]" />
+            <div className="h-12 w-full rounded-lg bg-[#f6f9fc]" />
+          </section>
+        </main>
+        <AdminSidebar active={getAdminNavKey(pathname)} />
+      </div>
+    );
+  }
+
+  return (
+    <main
+      dir="rtl"
+      aria-live="polite"
+      aria-busy="true"
+      className="min-h-screen flex items-center justify-center bg-[#f5f8fb] text-[#60758a]"
+      style={{ fontFamily: "'Vazirmatn', sans-serif" }}
+    >
+      در حال بارگذاری صفحه…
+    </main>
+  );
+}
+
 function lazyElement(Page: React.LazyExoticComponent<React.ComponentType>) {
   return (
-    <Suspense fallback={null}>
+    <Suspense fallback={<RouteLoadingFallback />}>
       <Page />
     </Suspense>
   );
