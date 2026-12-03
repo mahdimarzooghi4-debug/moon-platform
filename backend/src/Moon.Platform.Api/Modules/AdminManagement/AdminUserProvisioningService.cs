@@ -1,3 +1,4 @@
+using System.Security.Claims;
 using System.Net.Mail;
 using System.Security.Cryptography;
 using System.Text.Json;
@@ -23,7 +24,7 @@ public sealed record AdminUserProvisioningResult(
     Guid? UserId = null,
     string? Code = null);
 
-public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccountClient keycloak)
+public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccountClient keycloak, ClaimsPrincipal? caller = null)
 {
     private const string Pending = "PENDING";
     private const string AccountLinked = "ACCOUNT_LINKED";
@@ -182,11 +183,16 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
             AdminUserProvisioningOutcome.Active, normalized.RequestId, linked.UserId);
     }
 
+    private async Task<bool> CanProvisionAsync(CancellationToken ct) =>
+        caller is null || (await new ScopedCapabilityService(db).AuthorizeAsync(
+            caller, "moon", null, PrincipalCapabilityBoundary.ManageSubordinateAccess, ct)).Allowed;
+
     private async Task<EnsureRequestResult> EnsureRequestAsync(
         ProvisionAdminUser request, string digest, string actorSubject,
         string correlationId, string? ipAddress, CancellationToken ct)
     {
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await CanProvisionAsync(ct)) return new(null, BadRequest(request.RequestId, "admin_access_denied"));
         await LockWritesAsync(ct);
 
         var organization = await db.Organizations.FromSqlInterpolated(
@@ -236,6 +242,7 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await CanProvisionAsync(ct)) return new(Guid.Empty, "admin_access_denied");
         await LockWritesAsync(ct);
 
         var row = await db.AdminUserProvisioningRequests.SingleOrDefaultAsync(x => x.Id == request.RequestId, ct);
@@ -310,6 +317,7 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
     {
         db.ChangeTracker.Clear();
         await using var transaction = await db.Database.BeginTransactionAsync(ct);
+        if (!await CanProvisionAsync(ct)) return "admin_access_denied";
         await LockWritesAsync(ct);
 
         var row = await db.AdminUserProvisioningRequests.SingleOrDefaultAsync(x => x.Id == request.RequestId, ct);

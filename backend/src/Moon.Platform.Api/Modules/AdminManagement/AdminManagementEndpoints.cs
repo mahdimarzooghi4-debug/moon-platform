@@ -21,7 +21,7 @@ public static class AdminManagementEndpoints
 
         admin.MapPost("/receiving-organizations", RegisterReceivingOrganizationAsync);
 
-        admin.MapPost("/users", async Task<IResult> (
+        endpoints.MapPost("/api/v1/admin/management/users", async Task<IResult> (
             ProvisionAdminUser request,
             ClaimsPrincipal principal,
             HttpContext context,
@@ -29,12 +29,14 @@ public static class AdminManagementEndpoints
             MoonDbContext database,
             CancellationToken cancellationToken) =>
         {
+            context.Response.Headers.CacheControl = "no-store";
             var actor = principal.FindFirst("sub")?.Value;
             if (!Guid.TryParseExact(actor, "D", out _)) return Results.Forbid();
 
-            var result = await new AdminUserProvisioningService(database, keycloak).ProvisionAsync(
+            var result = await new AdminUserProvisioningService(database, keycloak, principal).ProvisionAsync(
                 request, actor!, context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+            if (result.Code == "admin_access_denied") return Results.Forbid();
             return result.Outcome switch
             {
                 AdminUserProvisioningOutcome.Active => Results.Ok(new
@@ -60,7 +62,7 @@ public static class AdminManagementEndpoints
                     code = result.Code
                 })
             };
-        });
+        }).RequireAuthorization(AdminAccessPolicies.SystemAdmin);
 
         admin.MapGet("/organization-profiles", async Task<IResult> (
             IAdminManagementService service,
