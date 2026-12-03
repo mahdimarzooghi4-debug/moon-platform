@@ -1,0 +1,44 @@
+.startup-view .startup-finance-table {
+  overflow-x: auto;
+  margin-block-start: 1rem;
+  border: 1px solid #dce7f3;
+  border-radius: 0.875rem;
+}
+
+.startup-view .startup-finance-table table {
+  width: 100%;
+  min-width: 24rem;
+  border-collapse: collapse;
+}
+
+.startup-view .startup-finance-table :is(th, td) {
+  padding: 0.875rem 1rem;
+  text-align: start;
+  vertical-align: middle;
+}
+
+.startup-view .startup-finance-table thead th {
+  background: #edf4fc;
+}
+
+.startup-view .startup-finance-table tbody :is(th, td) {
+  border-block-start: 1px solid #e4edf6;
+  background: #fff;
+}
+
+.startup-view .startup-finance-table tbody tr:is(:hover, [data-selected="true"]) :is(th, td) {
+  background: #f3f8ff;
+}
+
+.startup-view .startup-finance-table th:first-child {
+  width: 50%;
+  overflow-wrap: anywhere;
+}
+
+.startup-view .startup-finance-table :is(th, td):last-child:not([colspan]) {
+  text-align: end;
+}
+
+.startup-view .startup-finance-table .aineh-action {
+  white-space: nowrap;
+}

@@ -1,10 +1,11 @@
 import { Link } from "react-router-dom";
-import { clearSession } from "../../../auth/oidc";
+import { useContext } from "react";
+import { StartupFrameContext } from "./StartupFrameContext";
+import { logout } from "../../../auth/oidc";
 import "./startup-sidebar-figma.css";
 
 const ASSET_ROOT = "/assets/startup-panel";
 const SHARED_BRAND_LOGO = "/assets/creative-house/dashboard/logo.png";
-const DEV_PANEL_PREVIEW_KEY = "moon.auth.dev-panel-preview";
 
 type StartupSidebarProps = {
   active: "dashboard" | "projects" | "stages" | "reports" | "profile" | "financing" | "settings";
@@ -21,10 +22,10 @@ const sidebarItems = [
 ] as const;
 
 export function StartupSidebar({ active }: StartupSidebarProps) {
+  const framed = useContext(StartupFrameContext);
+  if (framed) return null;
   const handleLogout = () => {
-    clearSession();
-    sessionStorage.removeItem(DEV_PANEL_PREVIEW_KEY);
-    window.location.replace("/auth");
+    logout();
   };
 
   return (

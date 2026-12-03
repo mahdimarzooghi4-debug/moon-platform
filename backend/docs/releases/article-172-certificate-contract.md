@@ -31,3 +31,7 @@ No payment, tax eligibility criteria, external API, credential, signature techno
 
 ## Draft template safety increment
 The existing official-looking sample screens remain in source as design references, not live certificate or approval routes. Operational company and Emdad certificate routes display an honest unavailable state until the authoritative issuance API exists. The reusable draft letter component uses the existing logo and layout, accepts only supplied data, visibly marks the content as unofficial and unissued on screen and in print, and does not consume localStorage signer settings, a decorative stamp, or a fabricated letter number. It makes no legal eligibility assertion. This is presentation foundation only; there is no new public draft-generation or issuance endpoint.
+
+## Cross-organization tracking
+
+The shared navigation label is “گواهی مالیاتی”. Store the issuing organization and certificate type independently. Article 172 is the Emdad certificate type under this contract. Moon admin tracking and company access should read the same authoritative issuance record. The record must identify the issuer, company, participation, issuance date, official reference and final document evidence. A link to the Emdad letter may be included only when present in that record.

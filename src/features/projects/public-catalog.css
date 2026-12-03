@@ -2,6 +2,8 @@
 .mah-public-project-results{width:100%;padding:32px clamp(16px,8.33vw,120px);direction:rtl!important;box-sizing:border-box;color:#17324d;text-align:right}
 .mah-public-project-grid{display:grid!important;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;width:100%;direction:rtl!important}
 .mah-public-project-card{display:flex!important;flex-direction:column;align-items:stretch;gap:14px;border:1px solid #e4ebf1;background:#fcfbf8;border-radius:24px;padding:24px;min-width:0;direction:rtl!important;text-align:right;box-shadow:0 4px 16px #162d4714;overflow-wrap:anywhere}
+.mah-public-project-cover{width:100%;height:180px;object-fit:cover;border-radius:16px;background:#eef3f8}
+.mah-public-project-cover-detail{height:auto;max-height:420px;object-fit:contain}
 .mah-public-project-card h1,.mah-public-project-card h2{font-size:20px;font-weight:700;color:#17324d;text-align:right}
 .mah-public-project-card p{font-size:14px;color:#60758a;line-height:1.8;text-align:right}
 .mah-public-project-badges{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:#1476b9}

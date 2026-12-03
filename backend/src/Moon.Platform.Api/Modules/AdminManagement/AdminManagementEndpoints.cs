@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Moon.Platform.Api.Common.Auditing;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using System.Security.Claims;
@@ -14,64 +16,53 @@ public static class AdminManagementEndpoints
     {
         var admin = endpoints
             .MapGroup("/api/v1/admin/management")
-            .RequireAuthorization(AdminAccessPolicies.SystemAdmin);
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
+            .AddEndpointFilter<ActiveMoonAdminFilter>();
 
-        admin.MapPost("/users", async Task<IResult> (
+        admin.MapPost("/receiving-organizations", RegisterReceivingOrganizationAsync);
+
+        endpoints.MapPost("/api/v1/admin/management/users", async Task<IResult> (
             ProvisionAdminUser request,
+            ClaimsPrincipal principal,
+            HttpContext context,
             KeycloakAccountClient keycloak,
             MoonDbContext database,
             CancellationToken cancellationToken) =>
         {
-            var organization = await database.Organizations.AsNoTracking()
-                .SingleOrDefaultAsync(item => item.Id == request.OrganizationId && item.Status == "active", cancellationToken);
+            context.Response.Headers.CacheControl = "no-store";
+            var actor = principal.FindFirst("sub")?.Value;
+            if (!Guid.TryParseExact(actor, "D", out _)) return Results.Forbid();
 
-            if (organization is null)
-                return Results.BadRequest(new { code = "active_organization_required" });
-
-            var allowed = request.RoleCode switch
+            var result = await new AdminUserProvisioningService(database, keycloak, principal).ProvisionAsync(
+                request, actor!, context.TraceIdentifier,
+                context.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+            if (result.Code == "admin_access_denied") return Results.Forbid();
+            return result.Outcome switch
             {
-                SystemRoles.ProductOwner or SystemRoles.Evaluator => organization.Type == "creative_house",
-                SystemRoles.Supervisor => organization.Type is "emdad" or "supervisor",
-                SystemRoles.Finance => organization.Type is "fund" or "fund_manager",
-                SystemRoles.Company => organization.Type == "company",
-                SystemRoles.Startup => organization.Type == "startup",
-                _ => false
+                AdminUserProvisioningOutcome.Active => Results.Ok(new
+                {
+                    requestId = result.RequestId,
+                    status = "active",
+                    userId = result.UserId
+                }),
+                AdminUserProvisioningOutcome.Pending => Results.Json(new
+                {
+                    requestId = result.RequestId,
+                    status = "pending",
+                    code = result.Code
+                }, statusCode: StatusCodes.Status503ServiceUnavailable),
+                AdminUserProvisioningOutcome.Conflict => Results.Conflict(new
+                {
+                    requestId = result.RequestId,
+                    code = result.Code
+                }),
+                _ => Results.BadRequest(new
+                {
+                    requestId = result.RequestId,
+                    code = result.Code
+                })
             };
-
-            if (!allowed)
-                return Results.BadRequest(new { code = "role_organization_mismatch" });
-
-            var mobile = request.Mobile;
-            if (string.IsNullOrEmpty(mobile) ||
-                !System.Text.RegularExpressions.Regex.IsMatch(mobile, @"\A09[0-9]{9}\z") ||
-                string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Length > 120 ||
-                !System.Net.Mail.MailAddress.TryCreate(request.Email, out var address) ||
-                address.Address != request.Email ||
-                request.TemporaryPassword is not { Length: >= 12 and <= 128 })
-                return Results.BadRequest(new { code = "invalid_account_details" });
-
-            var role = await database.Roles.SingleAsync(item => item.Code == request.RoleCode, cancellationToken);
-            var names = request.DisplayName.Trim().Split(' ', 2, StringSplitOptions.RemoveEmptyEntries);
-            if (names.Length != 2)
-                return Results.BadRequest(new { code = "full_name_required" });
-
-            var subject = await keycloak.CreateDisabledAsync(
-                mobile, names[0], names[1], address.Address, request.TemporaryPassword, cancellationToken);
-            if (subject is null)
-                return Results.Conflict(new { code = "account_exists_or_pending" });
-
-            var user = new AppUser { ExternalSubject = subject, DisplayName = request.DisplayName.Trim() };
-            database.Users.Add(user);
-            database.Memberships.Add(new Membership
-            {
-                UserId = user.Id,
-                OrganizationId = organization.Id,
-                RoleId = role.Id
-            });
-            await database.SaveChangesAsync(cancellationToken);
-            await keycloak.EnableAsync(subject, cancellationToken);
-            return Results.NoContent();
-        });
+        }).RequireAuthorization(AdminAccessPolicies.SystemAdmin);
 
         admin.MapGet("/organization-profiles", async Task<IResult> (
             IAdminManagementService service,
@@ -114,44 +105,10 @@ public static class AdminManagementEndpoints
             }
         });
 
-        admin.MapGet("/projects", async Task<IResult> (
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-            Results.Ok(await service.ListProjectsAsync(cancellationToken)));
-
-        admin.MapGet("/projects/{id}", async Task<IResult> (
-            string id,
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-        {
-            var item = await service.GetProjectAsync(id, cancellationToken);
-            return item is null ? Results.NotFound() : Results.Ok(item);
-        });
-
-        admin.MapPut("/projects/{id}", async Task<IResult> (
-            string id,
-            SaveAdminManagedProjectRequest request,
-            ClaimsPrincipal principal,
-            HttpContext context,
-            IAdminManagementService service,
-            CancellationToken cancellationToken) =>
-        {
-            try
-            {
-                var item = await service.SaveProjectAsync(
-                    id,
-                    request,
-                    RequireActor(principal),
-                    context.TraceIdentifier,
-                    context.Connection.RemoteIpAddress?.ToString(),
-                    cancellationToken);
-                return item is null ? Results.NotFound() : Results.Ok(item);
-            }
-            catch (ArgumentException exception)
-            {
-                return Results.BadRequest(new { code = "invalid_admin_project", message = exception.Message });
-            }
-        });
+        // Central oversight is read-only; legacy shadow rows are not authoritative.
+        admin.MapGet("/projects", AdminProjectOversightEndpoints.ListAsync);
+        admin.MapGet("/projects/{id}", AdminProjectOversightEndpoints.DetailAsync);
+        admin.MapPut("/projects/{id}", AdminProjectOversightEndpoints.RejectMutation);
 
         admin.MapGet("/content/news", async Task<IResult> (
             IAdminManagementService service,
@@ -406,6 +363,40 @@ public static class AdminManagementEndpoints
         return endpoints;
     }
 
+    private static async Task<IResult> RegisterReceivingOrganizationAsync(
+        RegisterReceivingOrganizationRequest request, ClaimsPrincipal principal, HttpContext context,
+        MoonDbContext db, CancellationToken ct)
+    {
+        var name = request.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 200 || request.Type is not ("emdad" or "supervisor"))
+            return Results.BadRequest(new { code = "invalid_receiving_organization" });
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var authorization = await new ScopedCapabilityService(db).AuthorizeAsync(principal, "moon", null, "organization.register", ct);
+        if (!authorization.Allowed) return Results.Forbid();
+
+        var organization = await db.Organizations.FirstOrDefaultAsync(
+            row => row.Name == name && row.Type == request.Type && row.Status == "active", ct);
+        if (organization is not null)
+        {
+            await tx.CommitAsync(ct);
+            return Results.Ok(new { organizationId = organization.Id });
+        }
+        if (await db.Organizations.AnyAsync(row => row.Name == name && row.Type == request.Type, ct))
+            return Results.Conflict(new { code = "receiving_organization_exists" });
+
+        organization = new Organization { Name = name, Type = request.Type, Status = "active" };
+        db.Organizations.Add(organization);
+        await db.SaveChangesAsync(ct);
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(RequireActor(principal), "organization.registered",
+            "organization", organization.Id.ToString(), context.TraceIdentifier, OrganizationId: organization.Id.ToString(),
+            AfterJson: JsonSerializer.Serialize(new { organization.Name, organization.Type, organization.Status })), ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new { organizationId = organization.Id });
+    }
+
+    private sealed record RegisterReceivingOrganizationRequest(string? Name, string? Type);
+
     private static string RequireActor(ClaimsPrincipal principal)
     {
         var actor = principal.FindFirstValue("sub");
@@ -414,4 +405,3 @@ public static class AdminManagementEndpoints
     }
 }
 
-public sealed record ProvisionAdminUser(Guid OrganizationId, string RoleCode, string Mobile, string DisplayName, string Email, string TemporaryPassword);

@@ -5,18 +5,17 @@ import "../users-flow.css";
 import "../final-flow.css";
 
 const fields = [
-  ["شرکت", "پروژه‌ها، پرداخت‌ها و گواهی‌های خودش"],
-  ["استارتاپ", "پروژه‌ها و گزارش‌های اجرایی خودش"],
-  ["خانه خلاق", "ارزیابی و تأیید تخصصی"],
-  ["کمیته امداد", "وجوه، ماده ۱۷۲ و هم‌افزایی صندوق"],
-  ["مدیر صندوق", "مدیریت سرمایه، بازده و بازتخصیص"],
-  ["ادمین", "کاربران، تنظیمات و نظارت کلان"],
+  ["شرکت", "یک کاربر فعال؛ سوابق مشارکت و رسیدهای متعلق به شرکت"],
+  ["استارتاپ", "یک کاربر فعال؛ پروژه‌ها و گزارش‌های اجرایی خودش"],
+  ["آینه", "مدیر اصلی و اختیارات تفویض‌شده؛ ارزیابی و تأیید تخصصی"],
+  ["سازمان", "مدیر اصلی و اختیارات تفویض‌شده؛ ثبت دریافت و پرداخت مستقیم"],
+  ["مدیریت ماه", "مدیر اصلی، کاربران داخلی، صندوق، درآمد و نظارت کلان"],
 ] as const;
 
 export default function AdminAccessPolicy() {
   return (
-    <div className="admin-panel-shell" data-node-id="2273:674">
-      <main className="admin-users-main" dir="rtl">
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" data-node-id="2273:674">
+      <main data-name="Main Content" className="aineh-review-main admin-users-main admin-access-policy-main" dir="rtl">
         <header className="admin-users-header">
           <div className="admin-users-heading">
             <h1>سیاست سطح دسترسی</h1>
@@ -40,14 +39,15 @@ export default function AdminAccessPolicy() {
           </div>
         </section>
 
-        <aside className="admin-info-note admin-info-note-tall">اصل دسترسی حداقلی رعایت می‌شود؛ ادمین نباید جایگزین عملیات مالی کمیته امداد، تصمیم تخصصی خانه خلاق یا مدیریت سرمایه مدیر صندوق شود.</aside>
+        <aside className="admin-info-note admin-info-note-tall">تفویض اختیار به معنی ایجاد اختیار قانونی نیست. ماه جایگزین عملیات مالی سازمان یا تصمیم تخصصی آینه نمی‌شود. صندوق بخشی از مدیریت ماه است، نه پنل مستقل.</aside>
 
         <section className="admin-form-actions admin-access-actions">
           <Link className="admin-users-button" to="/panel/admin/settings">بازگشت تنظیمات</Link>
+          <Link className="admin-users-button" to="/panel/admin/settings/principal-appointments">انتصاب مدیران آینه و سازمان‌ها</Link>
           <p className="admin-form-actions-note">سیاست‌های دسترسی این صفحه فقط برای مرور مدیریتی نمایش داده می‌شوند و ویرایش policy در Backend انجام می‌شود.</p>
         </section>
       </main>
-      <AdminSidebar active="settings" />
+      <AdminSidebar active="settings" shared />
     </div>
   );
 }

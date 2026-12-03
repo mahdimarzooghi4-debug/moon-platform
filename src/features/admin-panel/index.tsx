@@ -1,122 +1,88 @@
+import { useEffect, useState } from "react";
+import { getValidSession } from "../../auth/oidc";
 import { Link } from "react-router-dom";
 import { AdminSidebar } from "./components/AdminSidebar";
+import { AinehNotice, Metric } from "../../panels/creative-house/AinehShell";
+import "../startup-panel/startup-workspace.css";
 import "./index.css";
+import "./dashboard-live.css";
 
-const ASSET_ROOT = "/assets/admin-panel";
+type Snapshot = {
+  activeRegisteredOrganizations: number; activeRegisteredCompanies: number; activeRegisteredStartups: number;
+  publishedProjects: number; pendingCompanyApplications: number | null; pendingCompanyActivations: number | null;
+  projectsAwaitingFee?: number;
+  recentActivity: {id:string; action:string; occurredAtUtc:string}[]; asOfUtc:string;
+};
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+const fa=new Intl.NumberFormat("fa-IR");
+const labels:Record<string,string>={
+  "organization.registered":"تعریف سازمان دریافت‌کننده",
+  "identity.organization.created":"ثبت مجموعه",
+  "identity.organization.activated":"فعال‌سازی مجموعه",
+  "identity.organization.deactivated":"غیرفعال‌سازی مجموعه",
+  "identity.membership.created":"ثبت عضویت",
+  "identity.membership.activated":"فعال‌سازی عضویت",
+  "identity.membership.deactivated":"غیرفعال‌سازی عضویت",
+};
+export default function AdminMainDashboard(){
+  const [data,setData]=useState<Snapshot|null>(null);
+  const [error,setError]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [revision,setRevision]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setData(null);setError(false);setLoading(true);
+    (async()=>{
+      const session=await getValidSession();
+      if(!session)throw new Error("missing_session");
+      const response=await fetch(base+"/api/v1/admin/dashboard",{headers:{Authorization:"Bearer "+session.accessToken},cache:"no-store",signal:controller.signal});
+      if(!response.ok)throw new Error("dashboard_unavailable");
+      const snapshot=await response.json() as Snapshot;
+      if(!controller.signal.aborted)setData(snapshot);
+    })().catch(()=>{if(!controller.signal.aborted)setError(true);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[revision]);
+  return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+    <main data-name="Main Content" className="aineh-review-main" aria-busy={loading}>
+      <header className="aineh-page-header">
+        <div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>داشبورد سامانه ماه</h1></div>
+        <div className="aineh-header-actions">
+          <Link className="aineh-action primary" to="/panel/admin/organizations">مدیریت سازمان‌ها</Link>
+          <button type="button" disabled={loading} onClick={()=>setRevision(value=>value+1)}>به‌روزرسانی</button>
+        </div>
+      </header>
+      {error&&<AinehNotice message="دریافت اطلاعات داشبورد انجام نشد." retry={()=>setRevision(value=>value+1)}/>}
+      <section className="aineh-review-card">
+        <h2>در انتظار اقدام</h2>
+        <div className="admin-overview-grid">
+          <Link to="/panel/admin/company-applications"><span>درخواست‌های ثبت‌نام شرکت</span><strong>{loading?"…":data?.pendingCompanyApplications==null?"—":fa.format(data.pendingCompanyApplications)}</strong><small>بررسی درخواست‌ها</small></Link>
+          <Link to="/panel/admin/companies"><span>شرکت‌های منتظر فعال‌سازی</span><strong>{loading?"…":data?.pendingCompanyActivations==null?"—":fa.format(data.pendingCompanyActivations)}</strong><small>مشاهدهٔ شرکت‌ها</small></Link>
+          <Link to="/panel/admin/organizations"><span>سازمان‌های دریافت‌کننده</span><strong>{loading?"…":data?fa.format(data.activeRegisteredOrganizations):"—"}</strong><small>تعریف و فعال‌سازی سازمان</small></Link>
+          <Link to="/panel/admin/funding"><span>پروژه‌های پیش از انتشار بدون کارمزد</span><strong>{loading?"…":data?.projectsAwaitingFee==null?"—":fa.format(data.projectsAwaitingFee)}</strong><small>مشاهدهٔ پرونده‌های مالی</small></Link>
+        </div>
+      </section>
+      <section className="aineh-metrics" aria-label="نمای کلی سامانه">
+        <Metric label="پروژه‌های منتشرشده" value={data?.publishedProjects??null} loading={loading} icon="kpi-projects" to="/panel/admin/projects"/>
+        <Metric label="استارتاپ‌های فعال" value={data?.activeRegisteredStartups??null} loading={loading} icon="kpi-projects" tone="green" to="/panel/admin/startups"/>
+        <Metric label="شرکت‌های فعال" value={data?.activeRegisteredCompanies??null} loading={loading} icon="kpi-projects" to="/panel/admin/companies"/>
+      </section>
+      <section className="aineh-review-card">
+        <h2>مدیریت و نظارت</h2>
+        <div className="admin-overview-grid">
+          {[
 
-const metrics = [
-  { label: "پروژه‌های فعال", value: "۲۴ پروژه", icon: "kpi-projects.svg", tone: "projects" },
-  { label: "استارتاپ‌های عضو", value: "۱٬۲۵۰ استارتاپ", icon: "kpi-startups.svg", tone: "startups" },
-  { label: "منابع جذب‌شده", value: "۱۸٫۴ میلیارد تومان", icon: "kpi-funds.svg", tone: "funds" },
-  { label: "افراد بهره‌مند", value: "۱۲٬۸۴۰ نفر", icon: "kpi-beneficiaries.svg", tone: "beneficiaries" },
-] as const;
-
-const activities = [
-  { event: "پرداخت نقدی شرکت", role: "شرکت", subject: "سلامت خانواده", status: "ثبت شد", time: "امروز", subjectTone: "green" },
-  { event: "تأیید ارزیابی پروژه", role: "خانه خلاق", subject: "مهارت نوجوانان", status: "تأیید شد", time: "۲ ساعت قبل", subjectTone: "green" },
-  { event: "ثبت آزادسازی وجه", role: "کمیته امداد", subject: "اشتغال زنان", status: "ثبت شد", time: "امروز", subjectTone: "slate" },
-] as const;
-
-const projects = [
-  { id: "family-health", title: "سلامت خانواده", domain: "سلامت و بهداشت", funded: "۵۱٪", target: "۳۵۰ میلیون تومان" },
-  { id: "teen-skills", title: "مهارت برای نوجوانان", domain: "آموزش و اشتغال", funded: "۷۴٪", target: "۴۰۰ میلیون تومان" },
-  { id: "rural-women-employment", title: "اشتغال زنان روستایی", domain: "کسب‌وکار و اشتغال", funded: "۵۸٪", target: "۴۰۰ میلیون تومان" },
-] as const;
-
-export default function AdminMainDashboard() {
-  return (
-    <div className="admin-panel-shell" data-node-id="2230:3">
-      <main className="admin-dashboard" dir="rtl">
-        <header className="admin-topbar">
-          <div className="admin-page-title">
-            <h1>داشبورد مدیریت سامانه ماه</h1>
-            <p>نظارت کلان بر کاربران، پروژه‌ها، تأمین مالی و عملیات سامانه</p>
-          </div>
-          <div className="admin-top-actions">
-            <Link className="admin-action admin-action-primary" to="/panel/admin/users">
-              مدیریت کاربران
-            </Link>
-            <Link className="admin-action admin-action-secondary" to="/panel/admin/reports">
-              گزارش مدیریتی
-            </Link>
-          </div>
-        </header>
-
-        <section className="admin-metrics" aria-label="نمای کلی سامانه">
-          {metrics.map((metric) => (
-            <article key={metric.label} className={`admin-metric admin-metric-${metric.tone}`}>
-              <span className="admin-metric-label">{metric.label}</span>
-              <strong>{metric.value}</strong>
-              <div className="admin-metric-accent" />
-              <div className="admin-metric-icon">
-                <img src={`${ASSET_ROOT}/${metric.icon}`} alt="" />
-              </div>
-            </article>
-          ))}
-        </section>
-
-        <section className="admin-card admin-activity-card">
-          <div className="admin-section-heading">
-            <div>
-              <h2>آخرین فعالیت‌های سامانه</h2>
-              <p>آخرین رویدادهای ثبت‌شده در نقش‌های مختلف سامانه</p>
-            </div>
-            <span className="admin-overview-chip">نمای کلی</span>
-          </div>
-
-          <div className="admin-activity-table" role="table" aria-label="آخرین فعالیت‌های سامانه">
-            <div className="admin-activity-row admin-table-header" role="row">
-              <span role="columnheader">رویداد</span>
-              <span role="columnheader">نقش</span>
-              <span role="columnheader">موضوع</span>
-              <span role="columnheader">وضعیت</span>
-              <span role="columnheader">زمان</span>
-            </div>
-            {activities.map((activity) => (
-              <div className="admin-activity-row" role="row" key={`${activity.event}-${activity.subject}`}>
-                <strong role="cell">{activity.event}</strong>
-                <span role="cell">{activity.role}</span>
-                <span role="cell" className={`admin-chip admin-chip-${activity.subjectTone}`}>{activity.subject}</span>
-                <span role="cell" className="admin-chip admin-chip-blue">{activity.status}</span>
-                <span role="cell" className="admin-chip admin-chip-gold">{activity.time}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="admin-card admin-funding-card">
-          <div className="admin-section-heading">
-            <div>
-              <h2>پروژه‌های در حال تأمین مالی</h2>
-              <p>نمای کلان از پروژه‌های فعال و میزان پیشرفت تأمین منابع</p>
-            </div>
-            <span className="admin-project-count">۳ پروژه شاخص</span>
-          </div>
-
-          <div className="admin-project-table" role="table" aria-label="پروژه‌های در حال تأمین مالی">
-            <div className="admin-project-row admin-table-header" role="row">
-              <span role="columnheader">پروژه</span>
-              <span role="columnheader">حوزه اثر</span>
-              <span role="columnheader">تأمین فعلی</span>
-              <span role="columnheader">هدف تأمین</span>
-              <span role="columnheader">اقدام</span>
-            </div>
-            {projects.map((project) => (
-              <div className="admin-project-row" role="row" key={project.id}>
-                <strong role="cell">{project.title}</strong>
-                <span role="cell">{project.domain}</span>
-                <span className="admin-funded" role="cell">{project.funded}</span>
-                <span role="cell">{project.target}</span>
-                <Link className="admin-detail-button" role="cell" to={`/panel/admin/projects/${project.id}`}>
-                  مشاهده جزئیات
-                </Link>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
-
-      <AdminSidebar active="dashboard" />
-    </div>
-  );
+            ["کاربران و دسترسی‌ها","تعریف کاربر و مدیریت نقش","/panel/admin/users"],
+            ["تأمین مالی","پرونده‌های مالی پروژه‌ها","/panel/admin/funding"],
+            ["درآمدهای ماه","سوابق درآمد ثبت‌شده","/panel/admin/revenues"],
+            ["گزارش‌ها","مشاهده گزارش‌های سامانه","/panel/admin/reports"],
+          ].map(([label,description,path])=><Link key={path} to={path}><strong>{label}</strong><small>{description}</small></Link>)}
+        </div>
+      </section>
+      {data&&<section className="aineh-review-card">
+        <h2>فعالیت‌های اخیر</h2>
+        {data.recentActivity.length===0?<p className="aineh-muted">فعالیتی ثبت نشده است.</p>:<ul className="admin-overview-activity">{data.recentActivity.map(event=><li key={event.id}><span>{labels[event.action]??"رویداد مدیریتی"}</span><time dateTime={event.occurredAtUtc}>{new Date(event.occurredAtUtc).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}</time></li>)}</ul>}
+      </section>}
+    </main>
+    <AdminSidebar active="dashboard" shared/>
+  </div>;
 }

@@ -1,6 +1,6 @@
 import type { FormEvent } from "react";
 import { useEffect, useMemo, useState } from "react";
-import { Link, useNavigate, useSearchParams } from "react-router-dom";
+import { Link, useNavigate } from "react-router-dom";
 import { AdminSidebar } from "../components/AdminSidebar";
 import {
   createAdminOrganization,
@@ -10,15 +10,26 @@ import {
   type AdminRole,
 } from "../api";
 import { provisionAdminUser } from "../management-api";
-import {
-  readApprovedStartupAccessQueue,
-  removeApprovedStartupAccess,
-  type ApprovedStartupAccessQueueItem,
-} from "../../../shared/approved-startup-access-queue";
 import "../index.css";
 import "../users-flow.css";
+import "../../../panels/creative-house/AinehShell";
+import "../../startup-panel/startup-workspace.css";
+import "../dashboard-live.css";
 import "./index.css";
 
+const PENDING_ADMIN_USER_REQUEST_KEY = "moon.admin-user-provisioning.request-id.v1";
+const faDigits = (value:string) => value.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+function readPendingAdminUserRequestId() {
+  try {
+    const value = window.sessionStorage.getItem(PENDING_ADMIN_USER_REQUEST_KEY) ?? "";
+    return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value) ? value : "";
+  } catch {
+    return "";
+  }
+}
+function clearPendingAdminUserRequestId() {
+  try { window.sessionStorage.removeItem(PENDING_ADMIN_USER_REQUEST_KEY); } catch { /* session storage may be unavailable */ }
+}
 function toLatinDigits(value: string) {
   return value
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
@@ -29,28 +40,25 @@ function normalizeMobile(value: string) {
   return toLatinDigits(value).replace(/\D/g, "").slice(0, 11);
 }
 
+const assignableRoleLabels: Readonly<Record<string, string>> = {
+  supervisor: "دسترسی پنل سازمان",
+};
+
 function organizationMatchesRole(organization: AdminOrganization, roleCode: string) {
   if (!roleCode) return true;
-  if (roleCode === "startup") return organization.type === "startup";
-  if (roleCode === "company") return organization.type === "company";
-  if (roleCode === "product_owner" || roleCode === "evaluator") return organization.type === "creative_house";
   if (roleCode === "supervisor") return organization.type === "emdad" || organization.type === "supervisor";
-  if (roleCode === "finance") return organization.type === "fund" || organization.type === "fund_manager";
-  if (roleCode === "system_admin") return organization.type === "platform";
-  return true;
+  return false;
 }
 
 export default function AdminAddUser() {
   const navigate = useNavigate();
-  const [searchParams] = useSearchParams();
-  const approvedStartupId = searchParams.get("approvedStartupId") ?? "";
   const [organizations, setOrganizations] = useState<AdminOrganization[]>([]);
   const [roles, setRoles] = useState<AdminRole[]>([]);
-  const [approvedStartup, setApprovedStartup] = useState<ApprovedStartupAccessQueueItem | null>(null);
+  const [requestId, setRequestId] = useState(readPendingAdminUserRequestId);
   const [displayName, setDisplayName] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
-  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const [roleCode, setRoleCode] = useState("");
   const [organizationId, setOrganizationId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -61,18 +69,6 @@ export default function AdminAddUser() {
 
   useEffect(() => {
     let active = true;
-
-    if (approvedStartupId) {
-      const queueItem = readApprovedStartupAccessQueue().find((item) => item.id === approvedStartupId) ?? null;
-      if (queueItem) {
-        setApprovedStartup(queueItem);
-        setDisplayName(queueItem.managerName);
-        setRoleCode("startup");
-      } else {
-        setError("این استارتاپ دیگر در صف تأییدهای خانه خلاق نیست.");
-      }
-    }
-
     Promise.allSettled([listAdminOrganizations(), listAdminRoles()])
       .then(([organizationsResult, rolesResult]) => {
         if (!active) return;
@@ -80,7 +76,7 @@ export default function AdminAddUser() {
           setOrganizations(organizationsResult.value.filter((item) => item.status === "active"));
         }
         if (rolesResult.status === "fulfilled") {
-          setRoles(rolesResult.value.filter((role) => ["product_owner", "evaluator", "supervisor", "finance", "company", "startup"].includes(role.code)));
+          setRoles(rolesResult.value.filter((role) => Object.hasOwn(assignableRoleLabels, role.code)));
         }
         if (rolesResult.status === "rejected") {
           setError("دریافت نقش‌های سامانه ناموفق بود.");
@@ -89,17 +85,13 @@ export default function AdminAddUser() {
       .finally(() => {
         if (active) setLoading(false);
       });
-
-    return () => {
-      active = false;
-    };
-  }, [approvedStartupId]);
+    return () => { active = false; };
+  }, []);
 
   const selectedRole = useMemo(
     () => roles.find((role) => role.code === roleCode),
     [roleCode, roles],
   );
-  const isStartupRole = roleCode === "startup";
   const organizationOptions = useMemo(
     () => organizations.filter((organization) => organizationMatchesRole(organization, roleCode)),
     [organizations, roleCode],
@@ -110,16 +102,14 @@ export default function AdminAddUser() {
   );
   const mobileIsValid = /^09\d{9}$/.test(mobile);
   const formIsValid = Boolean(
-    displayName.trim() &&
+    displayName.trim().split(/\s+/).length >= 2 &&
       mobileIsValid &&
       selectedRole &&
-      (isStartupRole ? selectedOrganization?.type === "startup" : selectedOrganization) &&
-      email.trim() && temporaryPassword.length >= 12,
+      selectedOrganization &&
+      email.trim() && confirmed,
   );
 
-  const newOrganizationType = roleCode === "product_owner" || roleCode === "evaluator"
-    ? "creative_house"
-    : roleCode === "supervisor" ? "supervisor" : roleCode === "finance" ? "fund_manager" : null;
+  const newOrganizationType = roleCode === "supervisor" ? "supervisor" : null;
 
   async function addOrganization() {
     if (!newOrganizationType || !organizationName.trim() || creatingOrganization) return;
@@ -152,39 +142,65 @@ export default function AdminAddUser() {
       return;
     }
 
+    let activeRequestId = requestId;
+    if (!activeRequestId) {
+      try {
+        activeRequestId = window.crypto.randomUUID();
+        window.sessionStorage.setItem(PENDING_ADMIN_USER_REQUEST_KEY, activeRequestId);
+        setRequestId(activeRequestId);
+      } catch {
+        setError("مرورگر نتوانست شناسه امن بازیابی درخواست را در این نشست نگه دارد.");
+        setSaving(false);
+        return;
+      }
+    }
+
     try {
-      await provisionAdminUser({
+      const result = await provisionAdminUser({
+        requestId: activeRequestId,
         displayName: displayName.trim(),
         mobile,
         email: email.trim(),
-        temporaryPassword,
+        confirmAccess: confirmed,
         roleCode: selectedRole.code,
         organizationId: selectedOrganization.organizationId,
       });
+      if (result.requestId !== activeRequestId || result.status !== "active") {
+        throw new Error("user_provisioning_result_unconfirmed");
+      }
     } catch (failure) {
       const message = failure instanceof Error ? failure.message : "";
-      setError(message === "account_exists_or_pending"
-        ? "برای این شماره حساب موجود است یا ساخت آن کامل نشده است."
-        : "ساخت حساب کامل نشد. اطلاعات حساب و تنظیمات سرویس هویت را بررسی کنید.");
+      const errorMessage = message === "account_exists_or_pending"
+        ? "این شماره به حساب یا درخواست دیگری تعلق دارد؛ حساب موجود به این درخواست متصل نمی‌شود."
+        : message === "invalid_account_details"
+          ? "نام و نام خانوادگی، شمارهٔ موبایل، ایمیل و تأیید دسترسی را بررسی کنید."
+        : message === "role_organization_mismatch" || message === "active_organization_required"
+          ? "مجموعهٔ انتخاب‌شده باید فعال و با نوع دسترسی سازگار باشد."
+        : message === "organization_role_unconfirmed"
+          ? "دسترسی پنل سازمان در سرویس ورود هنوز تأیید نشده است. همین درخواست را دوباره بررسی کنید."
+        : message === "provisioning_account_lineage_conflict"
+          ? "سرویس هویت نتوانست تعلق حساب به همین درخواست را تأیید کند."
+        : message === "admin_user_provisioning_request_conflict"
+          ? "شناسه بازیابی با اطلاعات یا مدیر درخواست اولیه مطابقت ندارد؛ برای بررسی، دقیقاً همان اطلاعات اولیه را وارد کنید."
+          : message === "user_provisioning_pending" || message === "user_activation_unconfirmed" || message === "user_provisioning_result_unconfirmed"
+            ? "پاسخ قطعی از سرویس هویت دریافت نشد. شناسه همین درخواست حفظ شده است؛ دوباره «بررسی نتیجه ساخت حساب» را انتخاب کنید."
+            : "ساخت حساب تأیید نشد. شناسه همین درخواست حفظ شده است؛ اطلاعات را تغییر ندهید و نتیجه را دوباره بررسی کنید.";
+      setError(errorMessage);
       setSaving(false);
       return;
     }
 
-    if (approvedStartup && isStartupRole) {
-      removeApprovedStartupAccess(approvedStartup.startupName, approvedStartup.managerName);
-      navigate("/panel/admin/organizations?accessCreated=1");
-      return;
-    }
-
+    clearPendingAdminUserRequestId();
+    setRequestId("");
     navigate("/panel/admin/users?provisioned=1");
   };
 
   return (
-    <div className="admin-panel-shell" data-node-id="2249:2">
-      <main className="admin-users-main" dir="rtl">
-        <header className="admin-users-header">
-          <div className="admin-users-heading">
-            <h1>تعریف کاربر و نقش</h1>
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+      <main data-name="Main Content" className="aineh-review-main admin-user-workspace">
+        <header className="aineh-page-header">
+          <div >
+            <h1>تعریف کاربر</h1>
             <p>مدیر سامانه ابتدا شخص را تعریف می‌کند، سپس نقش و مجموعه مرتبط را مشخص می‌کند.</p>
           </div>
           <div className="admin-users-actions">
@@ -193,7 +209,7 @@ export default function AdminAddUser() {
         </header>
 
         <form className="admin-users-create-form" onSubmit={submitUser}>
-          <section className="admin-form-card admin-access-assignment-card">
+          <section className="aineh-review-card admin-user-definition">
             <div className="admin-provisioning-heading">
               <div>
                 <h2>۱. مشخصات شخص</h2>
@@ -209,19 +225,12 @@ export default function AdminAddUser() {
               </div>
               <div className="admin-form-field">
                 <label htmlFor="admin-person-mobile">شماره موبایل</label>
-                <input id="admin-person-mobile" className="admin-form-input" value={mobile} onChange={(event) => setMobile(normalizeMobile(event.target.value))} placeholder="09xxxxxxxxx" inputMode="numeric" dir="ltr" disabled={saving} required />
-                {mobile && !mobileIsValid ? <small className="admin-field-error">شماره موبایل باید ۱۱ رقم و با 09 شروع شود.</small> : null}
+                <input id="admin-person-mobile" className="admin-form-input" value={faDigits(mobile)} onChange={(event) => setMobile(normalizeMobile(event.target.value))} placeholder="۰۹۱۲۳۴۵۶۷۸۹" inputMode="numeric" dir="ltr" disabled={saving} required />
+                {mobile && !mobileIsValid ? <small className="admin-field-error">شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.</small> : null}
               </div>
               <div className="admin-form-field">
                 <label htmlFor="admin-person-email">ایمیل</label>
                 <input id="admin-person-email" className="admin-form-input" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" type="email" dir="ltr" disabled={saving} required />
-              </div>
-              <div className="admin-form-field">
-                <label htmlFor="admin-person-password">رمز موقت (حداقل ۱۲ کاراکتر)</label>
-                <input id="admin-person-password" className="admin-form-input" type="password"
-                  autoComplete="new-password" value={temporaryPassword}
-                  onChange={(event) => setTemporaryPassword(event.target.value)}
-                  minLength={12} maxLength={128} disabled={saving} required />
               </div>
             </div>
 
@@ -230,7 +239,7 @@ export default function AdminAddUser() {
             <div className="admin-provisioning-heading">
               <div>
                 <h2>۲. نقش و مجموعه</h2>
-                <p>شرکت نیاز به تأیید جداگانه ندارد؛ نماینده مستقیماً به شرکت موجود متصل می‌شود.</p>
+                
               </div>
               <span>تخصیص دسترسی</span>
             </div>
@@ -246,17 +255,13 @@ export default function AdminAddUser() {
                     const nextRole = event.target.value;
                     setRoleCode(nextRole);
                     setOrganizationId("");
-                    if (nextRole !== "startup") {
-                      setStartupName("");
-                      setActivityArea("");
-                      setApprovedStartup(null);
-                    }
+
                   }}
                   disabled={loading || saving || roles.length === 0}
                   required
                 >
                   <option value="">انتخاب نقش</option>
-                  {roles.map((role) => <option value={role.code} key={role.roleId}>{role.name}</option>)}
+                  {roles.map((role) => <option value={role.code} key={role.roleId}>{assignableRoleLabels[role.code]}</option>)}
                 </select>
               </div>
 
@@ -290,16 +295,18 @@ export default function AdminAddUser() {
             {error ? <p className="admin-form-actions-note">{error}</p> : null}
           </section>
 
-          <aside className="admin-info-note admin-info-note-tall">کاربر در اولین ورود باید رمز موقت را تغییر دهد. رمز موقت را از طریق یک مسیر امن به کاربر برسانید.</aside>
+          <aside className="admin-info-note admin-info-note-tall">حساب با ورود پیامکی فعال می‌شود؛ در این مسیر رمز موقت تعریف یا ارسال نمی‌شود. مالکیت شماره موبایل در فرایند ورود پیامکی احراز خواهد شد.</aside>
 
           <section className="admin-form-actions">
-            <button className="admin-users-button admin-users-button-primary" type="submit" disabled={loading || saving || !formIsValid}>{saving ? "در حال ثبت…" : approvedStartup ? "ایجاد دسترسی استارتاپ" : "ساخت حساب و ثبت نقش"}</button>
-            <Link className="admin-users-button" to={approvedStartup ? "/panel/admin/organizations" : "/panel/admin/users"}>انصراف</Link>
-            <p className="admin-form-actions-note">برای استارتاپ تأییدشده، پس از ثبت شخص و نقش وضعیت آن در «شرکت‌ها و استارتاپ‌ها» به «در انتظار فعال‌سازی» تغییر می‌کند.</p>
+            <label className="admin-access-confirm"><input type="checkbox" checked={confirmed} disabled={saving} onChange={event=>setConfirmed(event.target.checked)} /> نقش و مجموعهٔ انتخاب‌شده را تأیید می‌کنم.</label>
+            <button className="aineh-action primary" type="submit" disabled={loading || saving || !formIsValid}>{saving?"در حال بررسی…":requestId?"بررسی نتیجه ساخت حساب":"ثبت و تأیید دسترسی"}</button>
+            <Link className="admin-users-button" to="/panel/admin/users">انصراف</Link>
+            {requestId ? <p className="admin-form-actions-note" role="status">شناسه درخواست قبلی در این نشست حفظ شده است. برای بازیابی، همان مشخصات اولیه را وارد کنید.</p> : null}
+            <p className="admin-form-actions-note">برای تعیین مدیر آینه یا سازمان، از بخش <Link to="/panel/admin/settings/principal-appointments">انتصاب مدیران</Link> استفاده کنید.</p>
           </section>
         </form>
       </main>
-      <AdminSidebar active="users" />
+      <AdminSidebar active="users" shared />
     </div>
   );
 }

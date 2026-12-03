@@ -1,56 +1,124 @@
-import { Link } from "react-router-dom";
-import { AdminSidebar } from "../components/AdminSidebar";
 import { downloadCsv } from "../export-csv";
-import "../index.css";
-import "../users-flow.css";
-import "../list-flow.css";
+import { useEffect, useState } from "react";
+import { Link, useParams, useSearchParams } from "react-router-dom";
+import { getValidSession } from "../../../auth/oidc";
+import { AinehNotice } from "../../../panels/creative-house/AinehShell";
+import { AdminSidebar } from "../components/AdminSidebar";
+import "../../startup-panel/startup-workspace.css";
+import "../dashboard-live.css";
+import "../organizations/directory-workspace.css";
 
-const ASSET_ROOT = "/assets/admin-panel";
-
-const reports = [
-  { title: "گزارش عملکرد پروژه‌ها", meta: "خلاصه وضعیت پروژه‌های سامانه", category: "پروژه‌ها", period: "ماه جاری", metric: "۲۴ پروژه فعال", updated: "امروز، ۱۰:۳۰" },
-  { title: "گزارش تأمین مالی", meta: "تجمیع منابع شرکت و صندوق", category: "مالی", period: "ماه جاری", metric: "۱۸٫۴ میلیارد تومان", updated: "امروز، ۰۹:۴۵" },
-  { title: "گزارش اثرگذاری", meta: "شاخص‌های خروجی و بهره‌مندی", category: "اثرگذاری", period: "تجمیعی", metric: "۱۲٬۸۴۰ بهره‌مند", updated: "دیروز، ۱۶:۲۰" },
-];
+type ProjectRecord = { id: string; projectId: string; projectTitle: string; action: string; occurredAtUtc: string };
+type Records = { items: ProjectRecord[]; hasNextPage: boolean };
+const root = "/panel/admin/reports";
+const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
+const number = new Intl.NumberFormat("fa-IR");
+const actions: Record<string, string> = {
+  "project.submitted": "ارسال پروژه به آینه",
+  "project.initial_approval": "تأیید پروژه توسط آینه",
+  "project.initial_rejection": "رد پروژه توسط آینه",
+  "project.publication_completed": "انتشار پروژه",
+  "project.fee.record": "ثبت کارمزد توافقی",
+  "execution.report.recorded": "ثبت رویداد گزارش پروژه",
+  "execution.operational_closed": "پایان اجرای پروژه",
+  "finance.correction.requested": "درخواست اصلاح مالی",
+  "finance.correction.approved": "تأیید اصلاح مالی",
+};
 
 export default function AdminReports() {
-  const exportReports = () => downloadCsv("admin-reports", [
-    { label: "عنوان گزارش", value: (item) => item.title },
-    { label: "توضیح", value: (item) => item.meta },
-    { label: "دسته", value: (item) => item.category },
-    { label: "بازه", value: (item) => item.period },
-    { label: "شاخص کلیدی", value: (item) => item.metric },
-    { label: "آخرین به‌روزرسانی", value: (item) => item.updated },
-  ], reports);
+  const { reportId } = useParams();
+  return <RecordsView key={reportId ?? root} id={reportId} />;
+}
+const reportKinds=[["","همهٔ گزارش‌ها"],["evaluation","ارزیابی آینه"],["execution","انتشار و اجرا"],["reports","گزارش‌های پروژه"],["finance","سوابق مالی"]] as const;
 
-  return (
-    <div className="admin-panel-shell" data-node-id="2262:2">
-      <main className="admin-users-main" dir="rtl">
-        <header className="admin-users-header">
-          <div className="admin-users-heading"><h1>گزارش‌ها</h1><p>گزارش‌های مدیریتی کلان از عملکرد، منابع و اثرگذاری سامانه ماه</p></div>
-          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportReports}>خروجی گزارش</button></div>
-        </header>
+function RecordsView({ id }: { id?: string }) {
+  const [filters,setFilters]=useSearchParams();
+  const category=filters.get("category")??"";
+  const query=filters.get("q")??"";
+  const days=filters.get("days")??"";
+  const [input,setInput]=useState(query);
+  const page=Math.min(10000,Math.max(1,Number(filters.get("page"))||1));
+  const search=filters.toString();
+  function update(key:string,value:string){
+    setFilters(previous=>{
+      const next=new URLSearchParams(previous);
+      if(key!=="page")next.delete("page");
+      if(value)next.set(key,value);else next.delete(key);
+      return next;
+    });
+  }
+  const [retry, setRetry] = useState(0);
+  const [data, setData] = useState<Records>();
+  const [record, setRecord] = useState<ProjectRecord>();
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setData(undefined);
+    setRecord(undefined);
+    setError("");
+    void (async () => {
+      const session = await getValidSession();
+      if (!session) throw new Error("403");
+      const suffix = id ? "/" + encodeURIComponent(id) : "?" + new URLSearchParams({page:String(page),...(category?{category}:{}),...(query?{q:query}:{}),...(days?{days}:{})});
+      const response = await fetch(apiBase + "/api/v1/admin/project-records" + suffix, {
+        signal: controller.signal, cache: "no-store", headers: { Authorization: "Bearer " + session.accessToken },
+      });
+      if (!response.ok) throw new Error(String(response.status));
+      if (id) {
+        const payload = await response.json() as ProjectRecord;
+        if (!controller.signal.aborted) setRecord(payload);
+      } else {
+        const payload = await response.json() as Records;
+        if (!controller.signal.aborted) setData(payload);
+      }
+    })().catch(reason => {
+      if (!controller.signal.aborted) setError(reason instanceof Error && reason.message === "404" ? "سابقه یافت نشد." : "دریافت سوابق انجام نشد.");
+    });
+    return () => controller.abort();
+  }, [id, page, retry, category, query, days]);
 
-        <section className="admin-users-kpis" aria-label="شاخص‌های گزارش">
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-active.svg`} alt="" /><span>پروژه‌های فعال</span><strong>۲۴</strong><small>پروژه فعال در سامانه</small></article>
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-roles.svg`} alt="" /><span>استارتاپ‌های فعال</span><strong>۱٬۲۵۰</strong><small>استارتاپ فعال در سامانه</small></article>
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-review.svg`} alt="" /><span>منابع جذب‌شده</span><strong>۱۸٫۴</strong><small>میلیارد تومان منابع جذب‌شده</small></article>
-          <article className="admin-users-kpi"><img src={`${ASSET_ROOT}/users-blocked.svg`} alt="" /><span>افراد بهره‌مند</span><strong>۱۲٬۸۴۰</strong><small>نفر بهره‌مند از پروژه‌ها</small></article>
-        </section>
-
-        <section className="admin-users-toolbar"><div className="admin-users-control admin-list-static-control">جستجو در عنوان گزارش یا شاخص</div><div className="admin-users-control admin-list-static-control">همه دسته‌ها</div><div className="admin-users-control admin-list-static-control">همه بازه‌ها</div><div className="admin-users-count">۱۲ گزارش</div></section>
-
-        <section className="admin-users-table-card admin-list-table-compact">
-          <h2>گزارش‌های مدیریتی سامانه</h2><p>گزارش‌های کلان سامانه را مشاهده و خروجی مدیریتی دریافت کنید</p>
-          <div className="admin-users-table">
-            <div className="admin-users-row admin-users-table-head"><span>عنوان گزارش</span><span>دسته</span><span>بازه</span><span>شاخص کلیدی</span><span>آخرین به‌روزرسانی</span><span>اقدام</span></div>
-            {reports.map((report, index) => <div className="admin-users-row" key={report.title}><div className="admin-user-cell"><strong>{report.title}</strong><small>{report.meta}</small></div><span>{report.category}</span><span className="admin-status-pill admin-status-active">{report.period}</span><span>{report.metric}</span><span className="admin-access-pill admin-access-full">{report.updated}</span><Link className="admin-user-action" to={`/panel/admin/reports/${index + 1}`}>مشاهده</Link></div>)}
-            <div className="admin-pagination"><span>نمایش ۱ تا ۳ از ۱۲ گزارش</span><div className="admin-pagination-controls"><button className="admin-page-control" type="button" disabled>‹</button><span className="admin-page-number">۱</span><button className="admin-page-control" type="button" disabled>›</button></div></div>
-          </div>
-        </section>
-        <aside className="admin-info-note">این صفحه گزارش‌های مدیریتی تجمیعی را نمایش می‌دهد؛ عملیات اجرایی و تصمیم‌گیری هر حوزه در پنل نقش مسئول همان فرآیند انجام می‌شود.</aside>
-      </main>
-      <AdminSidebar active="reports" />
-    </div>
-  );
+  return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+    <main data-name="Main Content" className="aineh-review-main">
+      <header className="aineh-page-header">
+        <div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>{id ? "جزئیات سابقه" : "گزارش‌ها و سوابق پروژه"}</h1></div>
+        {id && <Link className="aineh-action" to={root+(search?"?"+search:"")}>بازگشت به سوابق</Link>}
+      </header>
+      {!id&&<section className="aineh-review-card">
+        <form className="moon-directory-filters" onSubmit={event=>{event.preventDefault();update("q",input.trim());}}>
+          <select aria-label="نوع گزارش" value={category} onChange={event=>update("category",event.target.value)}>
+            {reportKinds.map(([value,label])=><option key={value} value={value}>{label}</option>)}
+          </select>
+          <select aria-label="بازه زمانی" value={days} onChange={event=>update("days",event.target.value)}>
+            <option value="">همهٔ تاریخ‌ها</option><option value="7">۷ روز اخیر</option><option value="30">۳۰ روز اخیر</option><option value="90">۹۰ روز اخیر</option>
+          </select>
+          <input aria-label="نام پروژه" placeholder="جست‌وجوی عنوان پروژه" maxLength={200} value={input} onChange={event=>setInput(event.target.value)} />
+          <button type="submit" className="aineh-action">جست‌وجو</button>
+          {(category||days||query||input)&&<button type="button" className="aineh-action" onClick={()=>{setInput("");setFilters({});}}>پاک کردن فیلترها</button>}
+        </form>
+      </section>}
+      {error ? <AinehNotice message={error} retry={()=>setRetry(value=>value+1)} /> :
+        record ? <section className="aineh-review-card">
+          <h2>{actions[record.action] ?? "رویداد پروژه"}</h2>
+          <p>پروژهٔ {record.projectTitle}</p>
+          <time dateTime={record.occurredAtUtc}>{date.format(new Date(record.occurredAtUtc))}</time>
+          <Link className="aineh-action" to={"/panel/admin/projects/"+encodeURIComponent(record.projectId)}>مشاهدهٔ پروندهٔ پروژه</Link>
+        </section> : data ? <section className="aineh-review-card">
+          <div className="aineh-header-actions"><button type="button" disabled={!data.items.length} onClick={()=>downloadCsv("moon-project-records-"+page,[
+            {label:"پروژه",value:item=>item.projectTitle}, {label:"رویداد",value:item=>actions[item.action]??"رویداد پروژه"},
+            {label:"زمان ثبت",value:item=>date.format(new Date(item.occurredAtUtc))},
+          ],data.items)}>خروجی CSV این صفحه</button></div>
+          {data.items.length ? <div className="aineh-table-wrap moon-directory-table"><table>
+            <thead><tr><th scope="col">پروژه</th><th scope="col">رویداد</th><th scope="col">زمان ثبت</th><th scope="col">جزئیات</th></tr></thead>
+            <tbody>{data.items.map(item => <tr key={item.id}>
+              <th scope="row">{item.projectTitle}</th><td>{actions[item.action] ?? "رویداد پروژه"}</td>
+              <td><time dateTime={item.occurredAtUtc}>{date.format(new Date(item.occurredAtUtc))}</time></td>
+              <td><Link to={root+"/"+encodeURIComponent(item.id)+(search?"?"+search:"")}>مشاهدهٔ سابقه</Link></td>
+            </tr>)}</tbody>
+          </table></div> : <p>سابقه‌ای مطابق فیلترها یافت نشد.</p>}
+          <nav aria-label="صفحه‌بندی" className="aineh-pager"><button type="button" disabled={page===1} onClick={()=>update("page",String(page-1))}>قبلی</button><span>صفحهٔ {number.format(page)}</span><button type="button" disabled={!data.hasNextPage||page>=10000} onClick={()=>update("page",String(page+1))}>بعدی</button></nav>
+        </section> : <p role="status">در حال دریافت سوابق…</p>}
+    </main>
+    <AdminSidebar active="reports" shared />
+  </div>;
 }

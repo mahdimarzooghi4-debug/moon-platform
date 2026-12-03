@@ -7,3 +7,5 @@ Provider acceptance is not proof of delivery to a handset. An ambiguous response
 No historical backfill, new schema, company registration or payment behavior. Company registration must integrate its own durable events when implemented.
 
 Only canonical ten-digit references are sent through these templates. Legacy bearer codes are retained unchanged for existing lookup compatibility; an attempted legacy notice is marked terminal before contacting SMS.ir. No truncation, substitution or automatic code replacement.
+
+Startup rejection: owner-supplied template 913751, parameter reason, using the seven fixed approved reason labels in StartupRejectionReasons (SMS values at most 25 characters). The event is startup-only, committed atomically with the decision. Rejection uses the registered mobile and does not depend on a tracking code or the submission/approval template IDs. Existing registration notification enablement and provider credential gates still apply.

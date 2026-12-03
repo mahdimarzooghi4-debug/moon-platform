@@ -1,0 +1,80 @@
+.startup-editor-stepper{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.startup-editor-stepper button{display:flex;align-items:center;gap:8px;min-width:0;background:#fff;border:1px solid #dce7f3;border-radius:12px;padding:12px;color:#435b73;font-size:13px;text-align:right}
+.startup-editor-stepper b{display:grid;place-items:center;flex:0 0 28px;height:28px;border-radius:50%;background:#eef4fc;color:#075db6}
+.startup-editor-stepper [aria-current=step]{background:#e8f2ff;border-color:#94bce8;color:#075db6;font-weight:700}
+.startup-editor-fields{display:grid;gap:20px;min-width:0;border:0;padding:0}
+.startup-editor-fields legend{font-size:19px;color:#102946;font-weight:800;margin-bottom:16px}
+.startup-editor-fields h3,.startup-editor-preview h3{font-size:16px;font-weight:750;color:#102946}
+.startup-editor-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}
+.startup-editor-field{display:grid;gap:7px;min-width:0;color:#435b73;font-size:13px;font-weight:600}
+.startup-editor-field input,.startup-editor-field textarea{width:100%;background:#fff;font-weight:400;color:#17324d;min-height:44px}
+.startup-editor-field textarea{min-height:120px;resize:vertical}
+.startup-editor-rows{display:grid;gap:14px}
+.startup-editor-row{padding:16px;border:1px solid #dce7f3;border-radius:12px;background:#f8fbff}
+.startup-editor-rows>button{justify-self:start}
+.startup-editor-actions{display:flex;gap:10px;justify-content:flex-end;flex-wrap:wrap}
+.startup-editor-preview dl{display:grid;grid-template-columns:minmax(90px,auto) minmax(0,1fr);gap:12px;font-size:14px}
+.startup-editor-preview dt{color:#60758a}.startup-editor-preview dd{margin:0;overflow-wrap:anywhere}
+.startup-editor-description{white-space:pre-wrap;overflow-wrap:anywhere;line-height:1.9}
+@media(max-width:900px){.startup-editor-stepper{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:600px){.startup-editor-grid{grid-template-columns:1fr}}
+
+.startup-date-trigger,
+.startup-date-calendar {
+  width: 100%;
+  border: 1px solid #d5e4ef;
+  border-radius: 10px;
+  background: #fff;
+  color: #17324d;
+}
+
+.startup-date-trigger {
+  min-height: 44px;
+  padding: 8px 12px;
+  text-align: start;
+}
+
+.startup-date-calendar {
+  box-sizing: border-box;
+  max-width: 340px;
+  padding: 10px;
+  margin-top: 6px;
+}
+
+.startup-date-calendar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 8px;
+}
+
+.startup-date-calendar-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 3px;
+  text-align: center;
+}
+
+.startup-editor .startup-date-calendar button {
+  min-height: 32px;
+  min-width: 0;
+  padding: 2px 4px;
+}
+
+.startup-editor .startup-date-calendar button[aria-pressed="true"] {
+  background: #1267a5;
+  color: #fff;
+}
+
+.startup-editor img.startup-cover-preview,
+.startup-editor img.moon-verified-project-cover {
+  display: block;
+  width: min(100%, 320px);
+  height: auto;
+  max-height: 200px;
+  object-fit: contain;
+  object-position: center;
+  align-self: flex-start;
+  border-radius: 12px;
+  background: #f2f5f8;
+}

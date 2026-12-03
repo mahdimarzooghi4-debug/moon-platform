@@ -253,16 +253,56 @@ export async function listPublicNews(): Promise<AdminManagedNews[]> {
   return response.json() as Promise<AdminManagedNews[]>;
 }
 
+export type AdminUserProvisioningResult = {
+  requestId: string;
+  status: "active" | "pending";
+  userId?: string;
+};
+
 export function provisionAdminUser(input: {
+  requestId: string;
   organizationId: string;
   roleCode: string;
   mobile: string;
   displayName: string;
   email: string;
-  temporaryPassword: string;
+  confirmAccess: boolean;
 }) {
-  return authorizedRequest<void>("/api/v1/admin/management/users", {
+  return authorizedRequest<AdminUserProvisioningResult>("/api/v1/admin/management/users", {
     method: "POST",
+    body: JSON.stringify(input),
+  });
+}
+
+export function registerReceivingOrganization(name: string) {
+  return authorizedRequest<{ organizationId: string }>("/api/v1/admin/management/receiving-organizations", {
+    method: "POST",
+    body: JSON.stringify({ name, type: "supervisor" }),
+  });
+}
+
+
+export type AdminFooterContactSettings = {
+  phone: string | null;
+  email: string | null;
+  address: string | null;
+  instagramUrl: string | null;
+  linkedInUrl: string | null;
+  telegramUrl: string | null;
+  baleUrl: string | null;
+  revision: number;
+  updatedAtUtc: string;
+};
+
+export function getAdminFooterContactSettings() {
+  return authorizedRequest<AdminFooterContactSettings>("/api/v1/admin/settings/footer-contact");
+}
+
+export function saveAdminFooterContactSettings(
+  input: Omit<AdminFooterContactSettings, "updatedAtUtc">,
+) {
+  return authorizedRequest<AdminFooterContactSettings>("/api/v1/admin/settings/footer-contact", {
+    method: "PUT",
     body: JSON.stringify(input),
   });
 }

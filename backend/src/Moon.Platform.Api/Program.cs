@@ -26,7 +26,10 @@ using OpenTelemetry.Metrics;
 using OpenTelemetry.Resources;
 using OpenTelemetry.Trace;
 
-var builder = WebApplication.CreateBuilder(args);
+// Private one-shot operator process, never a public HTTP route.
+// Strip the exact mode argument before configuration parsing.
+var ownerCommandMode = args.Length == 1 && args[0] == "--moon-owner-command";
+var builder = WebApplication.CreateBuilder(ownerCommandMode ? [] : args);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
@@ -118,6 +121,16 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
         RoleClaimType = "roles"
     };
     options.RequireHttpsMetadata = builder.Configuration.GetValue("Authentication:RequireHttpsMetadata", true);
+    options.Events = new JwtBearerEvents
+    {
+        OnTokenValidated = async context =>
+        {
+            var db = context.HttpContext.RequestServices.GetRequiredService<MoonDbContext>();
+            if (context.Principal is null || !await PrincipalSessionFence.AllowsAsync(db,
+                context.Principal, DateTimeOffset.UtcNow, context.HttpContext.RequestAborted))
+                context.Fail("Session authentication must be renewed.");
+        }
+    };
 });
 
 builder.Services.AddScoped<IAuditWriter, AuditWriter>();
@@ -127,6 +140,39 @@ builder.Services.AddScoped<IAdminAccessService, AdminAccessService>();
 builder.Services.AddScoped<IAdminManagementService, AdminManagementService>();
 builder.Services.AddScoped<IOrganizationAccessService, OrganizationAccessService>();
 builder.Services.AddScoped<IProjectService, ProjectService>();
+builder.Services.AddScoped<IInitialProjectDecisionAdmission, SubmittedProjectDecisionAdmission>();
+builder.Services.AddScoped<ApprovedProjectPublication>();
+builder.Services.AddScoped<IProjectStartAdmission, RecordedFundingStartAdmission>();
+if (builder.Configuration.GetValue<bool>("Funding:AutomaticClosureEnabled"))
+    builder.Services.AddHostedService<DirectFundingClosureWorker>();
+// Production uses the private API-only container volume. Development can use a local test path.
+var productionReports = builder.Environment.IsProduction()
+    && builder.Configuration.GetValue<bool>("Reports:ProductionStorageEnabled");
+var reportRoot = productionReports ? "/var/lib/moon/reports" : builder.Configuration["Reports:PrivateArtifactRoot"];
+if ((builder.Environment.IsDevelopment() || productionReports)
+    && !builder.Configuration.GetValue<bool>("Database:MigrateOnly")
+    && reportRoot is { Length: > 0 }
+    && builder.Configuration.GetValue<int?>("Reports:MaxArtifactBytes") is int reportLimit
+    && reportLimit > 0)
+{
+    builder.Services.AddSingleton<IReportArtifactStore>(new LocalReportArtifactStore(reportRoot));
+    builder.Services.AddSingleton(new ReportArtifactIntakeOptions(reportLimit));
+    builder.Services.AddScoped<IRecordedReportAdmission, StoredReportDraftAdmission>();
+    builder.Services.AddScoped<ApprovedReportPublication>();
+    builder.Services.AddScoped<StoppagePublication>();
+    builder.Services.AddScoped<IResidualChoiceAdmission, RecordedResidualChoiceAdmission>();
+    builder.Services.AddScoped<IProjectStoppageAdmission, StoredStoppageNoticeAdmission>();
+    if (builder.Configuration.GetValue<bool>("Reports:AutomaticPublicationEnabled"))
+        builder.Services.AddHostedService<ApprovedReportPublicationWorker>();
+    builder.Services.AddScoped<ReportNotificationPreparation>();
+    if (builder.Configuration.GetValue<bool>("Reports:NotificationPreparationEnabled"))
+        builder.Services.AddHostedService<ReportNotificationPreparationWorker>();
+    if (builder.Configuration.GetValue<bool>("ExternalServices:Sms:ReportNotificationsEnabled"))
+        builder.Services.AddHostedService<ReportSmsDispatcher>();
+}
+if (!builder.Configuration.GetValue<bool>("Database:MigrateOnly")
+    && builder.Configuration.GetValue("Projects:AutomaticPublicationEnabled", builder.Environment.IsProduction()))
+    builder.Services.AddHostedService<ApprovedProjectPublicationWorker>();
 builder.Services.AddScoped<IEvaluationService, EvaluationService>();
 builder.Services.AddScoped<IFundingService, FundingService>();
 builder.Services.AddScoped<IPaymentService, PaymentService>();
@@ -162,6 +208,11 @@ builder.Services.AddAuthorization(options =>
     {
         policy.RequireAuthenticatedUser();
         policy.RequireRole(SystemRoles.ProductOwner);
+    });
+    options.AddPolicy(AinehWorkspaceAdmission.Policy, policy =>
+    {
+        policy.RequireAuthenticatedUser();
+        policy.RequireAssertion(context => AinehWorkspaceAdmission.HasProjectRole(context.User));
     });
     options.AddPolicy(PaymentPolicies.Finance, policy =>
     {
@@ -223,6 +274,7 @@ builder.Services.AddScoped<ISmsProvider>(services =>
         ? services.GetRequiredService<SmsIrProvider>()
         : new DisabledSmsProvider());
 builder.Services.AddSingleton<StartupMobileVerification>();
+builder.Services.AddScoped<IDirectCheckoutStatusAccess, RecordedCheckoutStatusAccess>();
 builder.Services.AddHttpClient<KeycloakAccountClient>(client => client.Timeout = TimeSpan.FromSeconds(15));
 builder.Services.AddScoped<IPaymentGateway, DisabledPaymentGateway>();
 
@@ -241,6 +293,14 @@ builder.Services.AddOpenTelemetry()
     });
 
 var app = builder.Build();
+
+if (ownerCommandMode)
+{
+    // Retired central owner command: never fall through into host startup.
+    Console.Error.WriteLine("central_owner_command_retired");
+    Environment.ExitCode = 1;
+    return;
+}
 
 if (builder.Configuration.GetValue<bool>("Database:MigrateOnly"))
 {
@@ -306,11 +366,32 @@ app.MapCompanyRegistrationEndpoints();
 app.MapCompanyApplicationReviewEndpoints();
 app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
+app.MapPanelDelegationEndpoints();
+app.MapPrincipalAppointmentEndpoints();
+app.MapAinehManagerReconciliationEndpoints();
+app.MapInternalUserRequestEndpoints();
+app.MapPrincipalAcceptanceEndpoints();
+app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
+app.MapOrganizationPanelEndpoints();
+app.MapOfficialAccountPanelEndpoints();
+app.MapSettlementPanelEndpoints();
 app.MapProjectEndpoints();
+app.MapProjectOrganizationReviewEndpoints();
+app.MapProjectLifecyclePanelEndpoints();
+app.MapShortfallPlanEndpoints();
+app.MapReportArtifactIntakeEndpoints();
+app.MapApprovedReportPublicEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
+app.MapPublicContributionEndpoints();
+app.MapOrganizationReceiptEndpoints();
+app.MapFinancialCorrectionPanelEndpoints();
+app.MapAdminProjectFinanceEndpoints();
+app.MapMoonOwnFinanceEndpoints();
+app.MapCompanyReceiptEndpoints();
+app.MapOrganizationProjectActivityEndpoints();
 app.MapPaymentEndpoints();
 app.MapLedgerEndpoints();
 app.MapExecutionEndpoints();

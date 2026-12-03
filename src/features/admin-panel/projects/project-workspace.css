@@ -1,0 +1,10 @@
+.moon-project-workspace .moon-directory-table table { min-width:46rem; }
+.moon-project-workspace .aineh-section-title { flex-wrap:wrap; margin-block-end:0; }
+.moon-project-facts { display:grid; grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr)); gap:.625rem; margin:0; }
+.moon-project-facts>div { padding:.625rem .75rem; border:1px solid #e4edf6; border-radius:.625rem; background:#f7faff; min-width:0; }
+.moon-project-facts dt { color:#435b73; font-size:.8rem; }
+.moon-project-facts dd,.moon-project-description { margin:.25rem 0 0; overflow-wrap:anywhere; white-space:pre-wrap; }
+.moon-project-plan { border:1px solid #dce7f3; border-radius:.75rem; padding:.75rem; }
+.moon-project-plan summary { font-weight:700; cursor:pointer; }
+.moon-project-plan[open] summary,.moon-project-plan-row { margin-block-end:.625rem; }
+.moon-project-plan-row h3 { margin:.625rem 0; font-size:.875rem; }

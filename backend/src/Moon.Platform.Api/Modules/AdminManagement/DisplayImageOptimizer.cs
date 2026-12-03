@@ -2,7 +2,7 @@ using SkiaSharp;
 
 namespace Moon.Platform.Api.Modules.AdminManagement;
 
-public enum DisplayImageKind { News, Logo }
+public enum DisplayImageKind { News, Logo, ProjectCover }
 public sealed record OptimizedDisplayImage(string FileName, string ContentType, byte[] Data);
 
 /// <summary>Only for replaceable public display images. Never use for evidence or attachments.</summary>
@@ -18,6 +18,7 @@ public static class DisplayImageOptimizer
         var (maxBytes, maxSide, targetBytes) = kind switch
         {
             DisplayImageKind.News => (8 * 1024 * 1024, 1280, 100 * 1024),
+            DisplayImageKind.ProjectCover => (5 * 1024 * 1024, 1280, 100 * 1024),
             DisplayImageKind.Logo => (2 * 1024 * 1024, 384, 30 * 1024),
             _ => throw new ArgumentOutOfRangeException(nameof(kind))
         };

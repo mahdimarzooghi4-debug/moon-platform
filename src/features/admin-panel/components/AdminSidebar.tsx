@@ -1,42 +1,76 @@
-import { Link } from "react-router-dom";
-import { clearSession } from "../../../auth/oidc";
+import { useLayoutEffect, useRef } from "react";
+import { Link, useLocation } from "react-router-dom";
+import { logout } from "../../../auth/oidc";
+import "../../../panels/creative-house/index.css";
+import "../../../panels/creative-house/project-evaluations/live-review.css";
+import "../../../panels/creative-house/workspace.css";
+import "../dashboard-live.css";
+import "../shared-workspace.css";
 
 const ASSET_ROOT = "/assets/admin-panel";
 
 type AdminSidebarProps = {
+  shared?: boolean;
   active:
     | "dashboard"
     | "users"
+    | "companies"
+    | "startups"
     | "organizations"
     | "projects"
     | "funding"
-    | "individual-participations"
     | "revenues"
+    | "fund"
     | "reports"
     | "support"
-    | "content"
     | "settings";
 };
 
 const sidebarItems = [
   { key: "dashboard", label: "داشبورد", to: "/panel/admin", icon: "nav-dashboard.svg" },
-  { key: "users", label: "کاربران و نقش‌ها", to: "/panel/admin/users", icon: "nav-users.svg" },
-  { key: "organizations", label: "شرکت‌ها و استارتاپ‌ها", to: "/panel/admin/organizations", icon: "nav-organizations.svg" },
+  { key: "users", label: "کاربران و دسترسی‌ها", to: "/panel/admin/users", icon: "nav-users.svg" },
+  { key: "companies", label: "شرکت‌ها", to: "/panel/admin/companies", icon: "nav-organizations.svg" },
+  { key: "startups", label: "استارتاپ‌ها", to: "/panel/admin/startups", icon: "nav-organizations.svg" },
+  { key: "organizations", label: "سازمان‌ها", to: "/panel/admin/organizations", icon: "nav-organizations.svg" },
   { key: "projects", label: "پروژه‌ها", to: "/panel/admin/projects", icon: "nav-projects.svg" },
   { key: "funding", label: "تأمین مالی", to: "/panel/admin/funding", icon: "nav-funding.svg" },
-  { key: "individual-participations", label: "مشارکت افراد حقیقی", to: "/panel/admin/reports/individual-participations", icon: "nav-participations.svg" },
   { key: "revenues", label: "درآمدها", to: "/panel/admin/revenues", icon: "nav-revenues.svg" },
   { key: "reports", label: "گزارش‌ها", to: "/panel/admin/reports", icon: "nav-reports.svg" },
   { key: "support", label: "درخواست‌های پشتیبانی", to: "/panel/admin/support-requests", icon: null },
-  { key: "content", label: "مدیریت محتوا", to: "/panel/admin/content", icon: null },
   { key: "settings", label: "تنظیمات", to: "/panel/admin/settings", icon: "nav-settings.svg" },
 ] as const;
 
-export function AdminSidebar({ active }: AdminSidebarProps) {
+let adminMenuScrollTop = 0;
+
+export function AdminSidebar({ active, shared = false }: AdminSidebarProps) {
+  const { pathname } = useLocation();
+  const menuRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (menu && menu.scrollHeight > menu.clientHeight) {
+      menu.scrollTop = adminMenuScrollTop;
+    }
+  }, [shared]);
+  const selected = pathname === "/panel/admin/company-applications" ? "companies" : active;
   const handleLogout = () => {
-    clearSession();
-    window.location.assign("/auth");
+    adminMenuScrollTop = 0;
+    logout();
   };
+
+  if (shared) return <aside data-name="colored-sidebar" className="aineh-review-sidebar aineh-sidebar admin-shared-sidebar">
+    <Link to="/panel/admin" data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/dashboard/logo.png" alt="سامانه ماه" /></Link>
+    <div data-name="panel-identity"><p>مدیر سامانه ماه</p></div>
+    <nav ref={menuRef} aria-label="پنل مدیر ماه" onScroll={(event) => {
+      const menu = event.currentTarget;
+      if (menu.scrollHeight > menu.clientHeight) adminMenuScrollTop = menu.scrollTop;
+    }}>
+      {sidebarItems.map(item => <Link key={item.key} to={item.to} aria-current={item.key === selected ? "page" : undefined}>
+        <img src={ASSET_ROOT+"/"+(item.icon ?? "nav-projects.svg")} alt="" /><span>{item.label}</span>
+      </Link>)}
+    </nav>
+    <button type="button" data-name="logout-nav" onClick={handleLogout}>خروج از سیستم</button>
+  </aside>;
 
   return (
     <aside
@@ -55,7 +89,7 @@ export function AdminSidebar({ active }: AdminSidebarProps) {
           <Link
             key={item.key}
             to={item.to}
-            className={`admin-nav-item${item.key === active ? " is-active" : ""}`}
+            className={`admin-nav-item${item.key === selected ? " is-active" : ""}`}
             style={{ justifyContent: "flex-end", direction: "ltr" }}
           >
             <span style={{ direction: "rtl", textAlign: "right" }}>{item.label}</span>

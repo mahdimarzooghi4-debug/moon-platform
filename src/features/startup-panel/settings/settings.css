@@ -1,0 +1,71 @@
+.startup-settings-grid,
+.startup-setting-fields {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.startup-setting-fields {
+  gap: 12px;
+  margin: 0;
+}
+
+.startup-settings-card,
+.startup-setting-field {
+  min-width: 0;
+}
+
+.startup-settings-card.is-wide,
+.startup-setting-field.is-wide {
+  grid-column: 1 / -1;
+}
+
+.startup-setting-field {
+  padding: 12px 14px;
+  border: 1px solid #dce8f1;
+  border-radius: 12px;
+  background: #f5f9fc;
+}
+
+.startup-setting-field dt {
+  color: #48647b;
+  font-size: 13px;
+  margin-bottom: 6px;
+}
+
+.startup-setting-field dd {
+  margin: 0;
+  font-weight: 600;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.startup-setting-status {
+  display: inline-block;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: #e7eef4;
+  color: #344f65;
+  font-size: 12px;
+}
+
+.startup-setting-status.is-recorded {
+  background: #dff3ea;
+  color: #15583f;
+}
+
+.startup-settings-card .startup-settings-logout {
+  align-self: flex-start;
+  width: auto;
+  margin-top: 12px;
+}
+
+@media (max-width: 850px) {
+  .startup-settings-grid { grid-template-columns: minmax(0, 1fr); }
+}
+
+@media (max-width: 520px) {
+  .startup-setting-fields { grid-template-columns: minmax(0, 1fr); }
+}

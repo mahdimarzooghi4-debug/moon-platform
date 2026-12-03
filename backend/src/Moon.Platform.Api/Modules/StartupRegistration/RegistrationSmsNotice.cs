@@ -6,11 +6,13 @@ public static class RegistrationSmsNotice
 {
     public const string Submitted = "StartupRegistrationSmsSubmitted";
     public const string Approved = "StartupRegistrationSmsApproved";
+    public const string Rejected = "StartupRegistrationSmsRejected";
 
     public static OutboxMessage Create(Guid applicationId, string eventType, string aggregateType = "startup_application")
     {
-        if (applicationId == Guid.Empty || eventType is not (Submitted or Approved)
-            || aggregateType is not ("startup_application" or "company_application"))
+        if (applicationId == Guid.Empty || eventType is not (Submitted or Approved or Rejected)
+            || aggregateType is not ("startup_application" or "company_application")
+            || (eventType == Rejected && aggregateType != "startup_application"))
             throw new ArgumentException("Invalid registration notice");
         return new OutboxMessage
         {

@@ -219,3 +219,7 @@
 .admin-trusted-company-row.is-selected {
   background: #f1f8fd;
 }
+
+.admin-trusted-company-row .admin-content-title {
+  color: inherit;
+}

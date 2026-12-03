@@ -1,0 +1,17 @@
+.admin-shared-workspace .admin-shared-sidebar nav { overflow-y: auto; min-height: 0; scrollbar-width: none; overscroll-behavior-y: contain; }
+.admin-shared-workspace .admin-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
+.admin-shared-workspace .admin-overview-grid a { display: grid; gap: .375rem; padding: 1rem; border: 1px solid #dce7f3; border-radius: .75rem; color: #17324d; text-decoration: none; background: #f5f8fc; }
+.admin-shared-workspace .admin-overview-grid a:hover { border-color: #69a8d7; background: #eef6ff; }
+.admin-shared-workspace .admin-overview-grid small { color: #435b73; }
+.admin-shared-workspace .admin-overview-activity li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .5rem; border-block-end: 1px solid #e4ebf1; padding: .625rem 0; }
+.admin-shared-workspace .admin-users-toolbar { width: auto; max-width: 100%; flex-wrap: wrap; }
+.admin-shared-workspace form.admin-users-toolbar label { display: grid; gap: .375rem; }
+.admin-shared-workspace .aineh-metrics { grid-template-columns: repeat(auto-fit,minmax(min(100%,14rem),1fr)); }
+
+.admin-user-workspace .admin-users-create-form { display:grid; gap:1rem; width:100%; min-width:0; }
+.admin-user-workspace .admin-user-definition { width:100%; min-height:0; }
+.admin-user-workspace .admin-access-confirm { display:flex; gap:.625rem; align-items:center; }
+.admin-user-workspace .admin-users-kpis,.admin-user-workspace .admin-users-table-card,.admin-user-workspace .admin-form-card { width:100%; max-width:100%; min-width:0; height:auto; }
+.admin-user-workspace .admin-users-kpis { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
+.admin-user-workspace .admin-users-table { overflow-x:auto; }
+.admin-user-workspace .admin-users-table .admin-users-row { min-width:42rem; }

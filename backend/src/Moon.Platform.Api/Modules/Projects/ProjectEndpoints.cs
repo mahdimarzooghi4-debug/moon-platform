@@ -10,14 +10,19 @@ public sealed record CreateProjectRequest(
     string Description,
     long? FundingTargetMinor = null,
     string? FundingTargetCurrency = null,
-    JsonElement? ProposalData = null);
+    JsonElement? ProposalData = null,
+    ProjectCoverChange? Cover = null, ProjectPrivateDocumentChange? PrivateDocument = null);
 
 public sealed record CreateProjectVersionRequest(
     string Title,
     string Description,
     long? FundingTargetMinor = null,
     string? FundingTargetCurrency = null,
-    JsonElement? ProposalData = null);
+    JsonElement? ProposalData = null,
+    ProjectCoverChange? Cover = null,
+    Guid? ExpectedVersionId = null, ProjectPrivateDocumentChange? PrivateDocument = null);
+
+public sealed record SubmitCompleteProjectRequest(Guid ExpectedVersionId);
 
 public static class ProjectEndpoints
 {
@@ -42,7 +47,7 @@ public static class ProjectEndpoints
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
                 cancellationToken,
-                request.ProposalData?.GetRawText());
+                request.ProposalData?.GetRawText(), request.Cover, request.PrivateDocument);
 
             return ToHttpResult(result, context, created: true);
         });
@@ -99,20 +104,22 @@ public static class ProjectEndpoints
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
                 cancellationToken,
-                request.ProposalData?.GetRawText());
+                request.ProposalData?.GetRawText(), request.Cover, request.ExpectedVersionId, request.PrivateDocument);
 
             return ToHttpResult(result, context);
         });
 
         group.MapPost("/{projectId:guid}/submit", async Task<IResult> (
             Guid projectId,
+            SubmitCompleteProjectRequest request,
             ClaimsPrincipal principal,
             HttpContext context,
             IProjectService projectService,
             CancellationToken cancellationToken) =>
         {
-            var result = await projectService.SubmitAsync(
+            var result = await projectService.SubmitCompletePlanAsync(
                 projectId,
+                request.ExpectedVersionId,
                 RequireActor(principal),
                 context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(),
@@ -121,23 +128,12 @@ public static class ProjectEndpoints
             return ToHttpResult(result, context);
         });
 
-        group.MapPost("/{projectId:guid}/publish", async Task<IResult> (
-            Guid projectId,
-            ClaimsPrincipal principal,
-            HttpContext context,
-            IProjectService projectService,
-            CancellationToken cancellationToken) =>
-        {
-            var result = await projectService.PublishAsync(
-                projectId,
-                RequireActor(principal),
-                context.TraceIdentifier,
-                context.Connection.RemoteIpAddress?.ToString(),
-                cancellationToken);
+        // Publication requires the authoritative organization association, not the startup owner.
+        group.MapPost("/{projectId:guid}/publish", (HttpContext context) => ProjectReviewBoundary.Unavailable(context))
+            .RequireAuthorization(ProjectPolicies.Publisher);
 
-            return ToHttpResult(result, context);
-        }).RequireAuthorization(ProjectPolicies.Publisher);
-
+        endpoints.MapProjectCoverEndpoints();
+        endpoints.MapProjectPrivateDocumentEndpoints();
         var publicProjects = endpoints.MapGroup("/api/v1/public/projects");
         publicProjects.MapGet("", async (MoonDbContext db, CancellationToken ct) =>
             Results.Ok(await PublicProjectCatalog.ListAsync(db, null, ct)));
@@ -170,6 +166,7 @@ public static class ProjectEndpoints
             "project_not_found" => Results.NotFound(body),
             "project_access_denied" or "project_publish_actor_inactive" =>
                 Results.Json(body, statusCode: StatusCodes.Status403Forbidden),
+            "project_version_changed" or
             "project_version_locked" or
             "project_invalid_state" or
             "project_already_published" or

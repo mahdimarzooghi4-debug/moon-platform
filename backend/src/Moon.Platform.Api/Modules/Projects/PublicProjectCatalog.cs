@@ -13,7 +13,7 @@ public sealed record PublicProjectCard(
     Guid ProjectId, string Title, string Description, string Startup,
     string? ImpactArea, string? Region, string? TargetGroup,
     DateTimeOffset PublishedAtUtc, bool IsClosed, string? FundingCurrency,
-    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent);
+    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent, bool HasCoverImage = false);
 
 public static class PublicProjectCatalog
 {
@@ -33,8 +33,13 @@ public static class PublicProjectCatalog
             orderby project.PublishedAtUtc descending, project.Id
             select new { project.Id, project.PublishedAtUtc, version.Title, version.Description,
                 version.ProposalDataJson, version.FundingTargetMinor, version.FundingTargetCurrency,
+                version.CoverImageDigest,
                 Startup = organization.Name,
-                IsClosed = db.Set<ExecutionCloseout>().Any(x => x.ProjectId == project.Id) }
+                IsModern = db.AuditEvents.Any(a => a.SubjectType=="project" && a.SubjectId==project.Id.ToString()
+                    && a.Action==ApprovedProjectPublication.CompletedAction),
+                IsClosed = db.Set<ExecutionCloseout>().Any(x => x.ProjectId == project.Id)
+                    || db.AuditEvents.Any(a => a.SubjectType=="project" && a.SubjectId==project.Id.ToString()
+                        && (a.Action=="execution.project.stopped" || a.Action=="execution.operational_closed")) }
         ).ToListAsync(ct);
 
         var ids = rows.Select(x => x.Id).ToArray();
@@ -49,15 +54,17 @@ public static class PublicProjectCatalog
             var currency = x.FundingTargetCurrency;
             var target = x.FundingTargetMinor;
             var validTarget = target.HasValue && target.Value > 0 && !string.IsNullOrWhiteSpace(currency);
-            decimal? raised = validTarget ? amounts.GetValueOrDefault((x.Id, currency!)) : null;
-            decimal? percent = validTarget ? raised / target!.Value * 100m : null;
+            // Modern direct-payment reconciliation is not implemented yet. Do not
+            // project legacy totals or a fabricated zero as its funding evidence.
+            decimal? raised = validTarget && !x.IsModern ? amounts.GetValueOrDefault((x.Id, currency!)) : null;
+            decimal? percent = validTarget && raised.HasValue ? raised / target!.Value * 100m : null;
             return new PublicProjectCard(x.Id, x.Title, x.Description, x.Startup,
                 ReadPublishedField(x.ProposalDataJson, "حوزه اثر اجتماعی"),
                 ReadPublishedField(x.ProposalDataJson, "موقعیت / منطقه اجرا"),
                 ReadPublishedField(x.ProposalDataJson, "جامعه هدف"),
                 x.PublishedAtUtc!.Value, x.IsClosed, validTarget ? currency : null,
                 validTarget ? target!.Value.ToString(CultureInfo.InvariantCulture) : null,
-                raised?.ToString(CultureInfo.InvariantCulture), percent);
+                raised?.ToString(CultureInfo.InvariantCulture), percent, x.CoverImageDigest != null);
         }).ToArray();
     }
 

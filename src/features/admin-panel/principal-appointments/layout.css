@@ -1,0 +1,7 @@
+.moon-appointments-field { display: grid; gap: .4rem; width: min(100%, 24rem); }
+.moon-appointments-field select { width: 100%; }
+.moon-appointments-summary,
+.moon-appointments-actions { display: flex; flex-wrap: wrap; align-items: flex-end; gap: .75rem; }
+.moon-appointments-summary { align-items: center; justify-content: space-between; padding: 1rem; background: #f2f7fc; border-radius: .75rem; }
+.moon-appointments-summary button,
+.moon-appointments-actions button { width: auto; }

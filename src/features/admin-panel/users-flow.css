@@ -527,3 +527,7 @@ select.admin-users-control {
 .admin-action-disabled {
   cursor: default;
 }
+
+.admin-user-workspace .admin-membership-table .admin-users-row {
+  grid-template-columns: minmax(10rem, 1.4fr) minmax(7rem, 1fr) minmax(9rem, 1.2fr) minmax(5rem, .7fr) minmax(7rem, 1fr);
+}
