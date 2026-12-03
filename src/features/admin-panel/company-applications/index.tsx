@@ -6,6 +6,7 @@ import "../index.css";
 import "../../../panels/creative-house/AinehShell";
 import "../../startup-panel/startup-workspace.css";
 import "../dashboard-live.css";
+import "./layout.css";
 
 const path = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1/admin/company-applications";
 type Summary = { id: string; name: string; trackingCode: string; status: string; submittedAtUtc: string; representativeFirstName: string; representativeLastName: string; mobile: string };
@@ -17,6 +18,12 @@ const labels: Record<string,string> = {
  representativePosition:"سمت",mobile:"موبایل",email:"ایمیل",telephone:"تلفن",economicCode:"کد اقتصادی",
  taxIdentifier:"شناسه مالیاتی",taxFileStatus:"وضعیت پرونده مالیاتی",taxOfficeCode:"کد اداره امور مالیاتی",taxOffice:"نام اداره امور مالیاتی",notes:"توضیحات",trackingCode:"کد پیگیری"
 };
+const dossierGroups = [
+  ["مشخصات شرکت", ["name", "nationalIdentifier", "registrationNumber", "legalForm", "registrationDate", "activityField", "trackingCode"]],
+  ["نماینده و اطلاعات تماس", ["representativeFirstName", "representativeLastName", "representativeNationalId", "representativePosition", "mobile", "telephone", "email"]],
+  ["نشانی و وب‌سایت", ["province", "city", "address", "postalCode", "website"]],
+  ["اطلاعات مالیاتی", ["economicCode", "taxIdentifier", "taxFileStatus", "taxOfficeCode", "taxOffice", "notes"]],
+] as const;
 const numeric = new Set(["nationalIdentifier","registrationNumber","registrationDate","postalCode","representativeNationalId","mobile","telephone","economicCode","taxIdentifier","taxOfficeCode","trackingCode"]);
 const docs = { representativeLetter:"معرفی‌نامه نماینده",establishmentNotice:"آگهی تأسیس",articlesOfAssociation:"اساسنامه",latestChangesNotice:"آخرین آگهی تغییرات" };
 async function request(suffix:string, signal?:AbortSignal) {
@@ -110,7 +117,21 @@ export default function CompanyApplications() {
 
  <div className="mt-4 flex gap-4"><button disabled={page===1||loading||busy} onClick={()=>setPage(x=>x-1)}>صفحه قبل</button><span>{toPersianLoginDigits(String(page))}</span><button disabled={loading||busy||items.length<50} onClick={()=>setPage(x=>x+1)}>صفحه بعد</button></div></section>
  {selected&&!detail&&!error&&<p role="status" className="mt-4">در حال دریافت پرونده...</p>}
- {detail&&<section ref={dossier} tabIndex={-1} aria-label="پروندهٔ ثبت‌نام شرکت" className="aineh-review-card"><div className="flex justify-between"><h2 className="font-bold">{detail.name}</h2><button disabled={busy} onClick={()=>{setSelected("");setDetail(null);}}>بستن پرونده</button></div><dl className="my-5 grid gap-4 sm:grid-cols-2">{Object.entries(labels).map(([key,label])=><div key={key} className="min-w-0"><dt className="text-xs text-slate-500">{label}</dt><dd className="break-words">{numeric.has(key)?toPersianLoginDigits(detail[key]??"—"):detail[key]||"—"}</dd></div>)}</dl><h3 className="font-bold">مدارک ثبت‌شده</h3><div className="mt-3 grid gap-3 sm:grid-cols-2">{Object.entries(docs).map(([key,label])=><button key={key} disabled={busy} onClick={()=>void download(key)} className="rounded-lg border p-3 text-[#1476b9]">دریافت {label}</button>)}</div>{(detail.status==="pending_review"||detail.status==="pending_activation")&&rejection?.id!==detail.id&&<div className="mt-6 border-t pt-4"><label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={busy} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>بررسی اطلاعات و مدارک انجام شده و فعال‌سازی حساب شرکت را تأیید می‌کنم.</label><button type="button" disabled={busy||!confirmed} onClick={()=>void approve()} className="mt-3 rounded-xl bg-[#1476b9] px-5 py-3 text-white disabled:opacity-50">{detail.status==="pending_activation"?"تکمیل فعال‌سازی":"تأیید و فعال‌سازی حساب"}</button></div>}{detail.status==="pending_review"&&(rejection?.id===detail.id?<form className="grid gap-3" onSubmit={event=>{event.preventDefault();void reject();}}>
+ {detail&&<section ref={dossier} tabIndex={-1} aria-label="پروندهٔ ثبت‌نام شرکت" className="aineh-review-card"><div className="flex justify-between"><h2 className="font-bold">{detail.name}</h2><button disabled={busy} onClick={()=>{setSelected("");setDetail(null);}}>بستن پرونده</button></div><div className="admin-company-dossier-tables">
+  {dossierGroups.map(([title, keys]) => (
+    <table className="admin-company-dossier-table" key={title}>
+      <caption>{title}</caption>
+      <thead><tr><th scope="col">عنوان</th><th scope="col">اطلاعات ثبت‌شده</th></tr></thead>
+      <tbody>{keys.map(key => {
+        const value = detail[key]?.trim();
+        return <tr key={key}>
+          <th scope="row">{labels[key]}</th>
+          <td><bdi>{value ? numeric.has(key) || /^\d+$/.test(value) ? toPersianLoginDigits(value) : value : "—"}</bdi></td>
+        </tr>;
+      })}</tbody>
+    </table>
+  ))}
+</div><h3 className="font-bold">مدارک ثبت‌شده</h3><div className="mt-3 grid gap-3 sm:grid-cols-2">{Object.entries(docs).map(([key,label])=><button key={key} disabled={busy} onClick={()=>void download(key)} className="rounded-lg border p-3 text-[#1476b9]">دریافت {label}</button>)}</div>{(detail.status==="pending_review"||detail.status==="pending_activation")&&rejection?.id!==detail.id&&<div className="mt-6 border-t pt-4"><label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={busy} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>بررسی اطلاعات و مدارک انجام شده و فعال‌سازی حساب شرکت را تأیید می‌کنم.</label><button type="button" disabled={busy||!confirmed} onClick={()=>void approve()} className="mt-3 rounded-xl bg-[#1476b9] px-5 py-3 text-white disabled:opacity-50">{detail.status==="pending_activation"?"تکمیل فعال‌سازی":"تأیید و فعال‌سازی حساب"}</button></div>}{detail.status==="pending_review"&&(rejection?.id===detail.id?<form className="grid gap-3" onSubmit={event=>{event.preventDefault();void reject();}}>
  <label className="grid gap-2">دلیل رد درخواست<textarea required rows={3} maxLength={2000} disabled={busy} value={rejection.reason} onChange={event=>setRejection({id:detail.id,reason:event.target.value})}/></label>
  <div className="aineh-header-actions"><button type="submit" disabled={busy||!rejection.reason.trim()}>ثبت رد درخواست</button><button type="button" disabled={busy} onClick={()=>setRejection(undefined)}>بازگشت</button></div>
  </form>:<button type="button" className="aineh-action" disabled={busy} onClick={()=>{setConfirmed(false);setRejection({id:detail.id,reason:""});}}>رد درخواست</button>)}{detail.status==="rejected"&&<p role="status">درخواست شرکت رد شده است.</p>}{detail.status==="approved"&&<p role="status" className="mt-4 text-green-700">حساب سازمانی فعال شده است.</p>}</section>}

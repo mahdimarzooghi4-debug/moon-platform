@@ -1,3 +1,28 @@
 .admin-panel-shell.admin-company-review-shell { width: 100%; max-width: 1440px; display: flex; align-items: flex-start; direction: ltr; }
 .admin-company-review-main { flex: 1 1 0; min-width: 0; box-sizing: border-box; padding: 28px; text-align: right; direction: rtl; }
 @media (max-width: 720px) { .admin-panel-shell.admin-company-review-shell { flex-direction: column; } .admin-company-review-shell > .admin-sidebar { width: 100%; height: auto; flex: none !important; order: 0 !important; align-items: center; } .admin-company-review-main { width: 100%; padding: 16px; } }
+
+.admin-company-dossier-tables {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 22rem), 1fr));
+  align-items: start;
+  gap: 1rem;
+  margin-block: 1rem;
+}
+.aineh-workspace .admin-company-dossier-table {
+  table-layout: fixed;
+  border: 1px solid #dfe8f1;
+}
+.admin-company-dossier-table caption {
+  padding: .65rem .85rem;
+  background: #eaf3fc;
+  color: #173a5d;
+  font-weight: 700;
+  text-align: start;
+}
+.aineh-workspace .admin-company-dossier-table th:first-child { width: 43%; }
+.aineh-workspace .admin-company-dossier-table td {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.admin-company-dossier-table tbody tr:nth-child(even) td { background: #f7fafd; }
