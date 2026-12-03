@@ -56,12 +56,6 @@ public interface IInternalUserAccountCreation
 {
     Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct);
     Task<bool> IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct);
-    Task<Guid?> CreateDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
-        => CreateDisabledInternalUserAsync(mobile,ct);
-    Task<Guid?> FindDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
-        => Task.FromResult<Guid?>(null);
-    Task<bool> IsDisabledInternalUserAsync(Guid subject,string mobile,Guid requestId,CancellationToken ct)
-        => IsDisabledInternalUserAsync(subject,mobile,ct);
     Task<Guid?> CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,CancellationToken ct)
         => Task.FromResult<Guid?>(null);
     Task<Guid?> CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
@@ -644,6 +638,7 @@ public static class InternalUserRequestEndpoints
         if (id == Guid.Empty) return Results.BadRequest();
 
         InternalUserRequest row;
+        bool startCreation;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             if (await ManagerAsync(panel, organizationId, caller, db, ct) is not string manager) return Results.Forbid();
@@ -655,7 +650,8 @@ public static class InternalUserRequestEndpoints
 
             if (current.ActivationUserId is not null) return Results.Conflict(View(current));
             row = current;
-            if (row.ProvisioningStartedAtUtc is null)
+            startCreation = row.ProvisioningStartedAtUtc is null;
+            if (startCreation)
             {
                 row.ProvisioningStartedAtUtc = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
@@ -665,28 +661,39 @@ public static class InternalUserRequestEndpoints
 
         try
         {
-            var requestMarkerRequired = row.KeycloakSubject is null;
-            if (requestMarkerRequired)
+            var requestMarkerRequired = HasUnifiedMetadata(row) && row.KeycloakSubject is null;
+            if (row.KeycloakSubject is null)
             {
-                // Re-submit with the same request marker. Keycloak's unique username
-                // constraint makes concurrent retries single-account; a 409 is only
-                // reconciled when the exact account carries this request's marker.
-                var created = HasUnifiedMetadata(row)
-                    ? await provider.CreateNamedDisabledInternalUserAsync(row.Mobile,row.FirstName!,row.LastName!,row.Id,ct)
-                    : await provider.CreateDisabledInternalUserAsync(row.Mobile,row.Id,ct);
-                if (created is Guid createdSubject && createdSubject != Guid.Empty)
+                if (HasUnifiedMetadata(row))
                 {
-                    row.KeycloakSubject = createdSubject;
-                    await db.SaveChangesAsync(CancellationToken.None);
+                    // Re-submit with the same request marker. Keycloak's unique username
+                    // constraint makes concurrent retries single-account; a 409 is only
+                    // reconciled when the exact account carries this request's marker.
+                    var created = await provider.CreateNamedDisabledInternalUserAsync(
+                        row.Mobile,row.FirstName!,row.LastName!,row.Id,ct);
+                    if (created is Guid createdSubject && createdSubject != Guid.Empty)
+                    {
+                        row.KeycloakSubject = createdSubject;
+                        await db.SaveChangesAsync(CancellationToken.None);
+                    }
+                    else
+                    {
+                        var recovered = await provider.FindNamedDisabledInternalUserAsync(
+                            row.Mobile,row.FirstName!,row.LastName!,row.Id,ct);
+                        if (recovered is not Guid recoveredSubject || recoveredSubject == Guid.Empty)
+                            return Results.Conflict(View(row));
+                        row.KeycloakSubject = recoveredSubject;
+                        await db.SaveChangesAsync(CancellationToken.None);
+                    }
                 }
                 else
                 {
-                    var recovered = HasUnifiedMetadata(row)
-                        ? await provider.FindNamedDisabledInternalUserAsync(row.Mobile,row.FirstName!,row.LastName!,row.Id,ct)
-                        : await provider.FindDisabledInternalUserAsync(row.Mobile,row.Id,ct);
-                    if (recovered is not Guid recoveredSubject || recoveredSubject == Guid.Empty)
-                        return Results.Conflict(View(row));
-                    row.KeycloakSubject = recoveredSubject;
+                    // Preserve the legacy one-shot provisioning contract. It has no
+                    // request marker and therefore cannot safely reconcile an uncertain ACK.
+                    if (!startCreation) return Results.Conflict(View(row));
+                    var created = await provider.CreateDisabledInternalUserAsync(row.Mobile,ct);
+                    if (created is null || created == Guid.Empty) return Results.Conflict(View(row));
+                    row.KeycloakSubject = created;
                     await db.SaveChangesAsync(CancellationToken.None);
                 }
             }
@@ -695,9 +702,7 @@ public static class InternalUserRequestEndpoints
                 ? requestMarkerRequired
                     ? await provider.IsNamedDisabledInternalUserAsync(subject,row.Mobile,row.FirstName!,row.LastName!,row.Id,ct)
                     : await provider.IsNamedDisabledInternalUserAsync(subject,row.Mobile,row.FirstName!,row.LastName!,ct)
-                : requestMarkerRequired
-                    ? await provider.IsDisabledInternalUserAsync(subject,row.Mobile,row.Id,ct)
-                    : await provider.IsDisabledInternalUserAsync(subject,row.Mobile,ct);
+                : await provider.IsDisabledInternalUserAsync(subject,row.Mobile,ct);
             if (!verified) return Results.Conflict(View(row));
 
             row.DisabledAccountVerifiedAtUtc ??= DateTimeOffset.UtcNow;

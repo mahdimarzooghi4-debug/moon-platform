@@ -58,14 +58,8 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
 
     Task<Guid?> IInternalUserAccountCreation.CreateDisabledInternalUserAsync(string mobile,CancellationToken ct)
         => CreateInternalUserAsync(mobile,null,null,null,ct);
-    Task<Guid?> IInternalUserAccountCreation.CreateDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
-        => CreateInternalUserAsync(mobile,null,null,requestId,ct);
-    Task<Guid?> IInternalUserAccountCreation.FindDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
-        => FindInternalUserAsync(mobile,null,null,requestId,ct);
     Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject,string mobile,CancellationToken ct)
         => ReadDisabledInternalUserAsync(subject,mobile,null,null,null,ct);
-    Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject,string mobile,Guid requestId,CancellationToken ct)
-        => ReadDisabledInternalUserAsync(subject,mobile,null,null,requestId,ct);
     Task<Guid?> IInternalUserAccountCreation.CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,CancellationToken ct)
         => CreateInternalUserAsync(mobile,firstName,lastName,null,ct);
     Task<Guid?> IInternalUserAccountCreation.CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
