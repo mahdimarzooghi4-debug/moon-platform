@@ -93,7 +93,6 @@ const AdminOrganizationDetailPage = lazy(() => import("../features/admin-panel/o
 const AdminProjectsPage = lazy(() => import("../features/admin-panel/projects"));
 const AdminProjectDetailPage = AdminProjectsPage;
 const AdminRecordsPage = lazy(() => import("../features/admin-panel/reports"));
-const AdminIndividualParticipationsPage = lazy(() => import("../features/admin-panel/individual-participations"));
 const AdminSupportPage = lazy(() => import("../features/admin-panel/support-requests"));
 const AdminSettingsPage = lazy(() => import("../features/admin-panel/settings"));
 const AdminAccessPolicyPage = lazy(() => import("../features/admin-panel/access-policy"));
@@ -284,7 +283,7 @@ export function AppRouter() {
         <Route path="/panel/admin/revenues" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/fund/:entryId" element={lazyElement(MoonOwnFinancePage)} />
         <Route path="/panel/admin/fund" element={lazyElement(MoonOwnFinancePage)} />
-        <Route path="/panel/admin/individual-participations" element={lazyElement(AdminIndividualParticipationsPage)} />
+        <Route path="/panel/admin/individual-participations" element={<Navigate to="/panel/admin/funding" replace />} />
         <Route path="/panel/admin/reports/:reportId" element={lazyElement(AdminRecordsPage)} />
         <Route path="/panel/admin/reports" element={lazyElement(AdminRecordsPage)} />
         <Route path="/panel/admin/support-requests" element={lazyElement(AdminSupportPage)} />
