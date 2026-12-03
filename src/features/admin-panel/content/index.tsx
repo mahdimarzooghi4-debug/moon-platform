@@ -61,6 +61,10 @@ function toHeroMeta(item: Awaited<ReturnType<typeof getAdminHeroVideoMeta>>): He
 }
 
 export default function AdminContentManagement() {
+  return <ContentWorkspace />;
+}
+
+export function ContentWorkspace({ embedded = false }: { embedded?: boolean }) {
   const localInitial = isDevelopment ? readAdminNews() : [];
   const titleInputRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<ContentTab>("news");
@@ -453,16 +457,7 @@ export default function AdminContentManagement() {
     }
   };
 
-  return (
-    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" data-node-id="2357:2">
-      <main data-name="Main Content" className="aineh-review-main admin-final-main admin-content-main" dir="rtl">
-        <header className="admin-final-header">
-          <div className="admin-final-heading">
-            <h1>مدیریت محتوا</h1>
-            <p>مدیریت دائمی ویدئوی هیرو و اخبار عمومی از یک صفحه مدیریتی مشترک</p>
-          </div>
-        </header>
-
+  const content = <>
         <section className="admin-users-kpis" aria-label="شاخص‌های مدیریت محتوا">
           {summaryCards.map((card) => (
             <article className="admin-users-kpi" key={card.label}>
@@ -516,7 +511,19 @@ export default function AdminContentManagement() {
           </section>
         )}
 
-        <aside className="admin-content-note"><strong>مدیریت محتوا در یک صفحه</strong><span>اخبار، عکس خبر و ویدئوی هیرو در Backend ذخیره می‌شوند و endpoint عمومی برای مصرف سایت دارند؛ store مرورگر فقط fallback محیط توسعه است.</span></aside>
+  </>;
+  if (embedded) return content;
+  return (
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" data-node-id="2357:2">
+      <main data-name="Main Content" className="aineh-review-main admin-final-main admin-content-main" dir="rtl">
+        <header className="admin-final-header">
+          <div className="admin-final-heading">
+            <h1>مدیریت محتوا</h1>
+            <p>مدیریت دائمی ویدئوی هیرو و اخبار عمومی از یک صفحه مدیریتی مشترک</p>
+          </div>
+        </header>
+
+        {content}
       </main>
       <AdminSidebar active="content" shared />
     </div>

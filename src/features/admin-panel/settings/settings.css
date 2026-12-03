@@ -131,3 +131,6 @@
   .footer-contact-editor__divider,
   .footer-contact-editor__actions { grid-column: 1; }
 }
+
+.moon-settings-content:not([hidden]) { display:flex; flex-direction:column; gap:1rem; min-width:0; }
+.admin-settings-main .aineh-review-card .aineh-action.primary { background:#2094e3; color:#fff; }
