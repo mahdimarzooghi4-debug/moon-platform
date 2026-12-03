@@ -1,4 +1,3 @@
-import { InternalUserRequests } from "../../../components/InternalUserRequests";
 import { Link } from "react-router-dom";
 import { AdminSidebar } from "../components/AdminSidebar";
 import "../index.css";
@@ -39,8 +38,6 @@ export default function AdminAccessPolicy() {
             ))}
           </div>
         </section>
-
-        <InternalUserRequests panel="moon" />
 
         <aside className="admin-info-note admin-info-note-tall">تفویض اختیار به معنی ایجاد اختیار قانونی نیست. ماه جایگزین عملیات مالی سازمان یا تصمیم تخصصی آینه نمی‌شود. صندوق بخشی از مدیریت ماه است، نه پنل مستقل.</aside>
 
