@@ -1,3 +1,4 @@
+import { useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { logout } from "../../../auth/oidc";
 import "../../../panels/creative-house/index.css";
@@ -39,17 +40,31 @@ const sidebarItems = [
   { key: "settings", label: "تنظیمات", to: "/panel/admin/settings", icon: "nav-settings.svg" },
 ] as const;
 
+let adminMenuScrollTop = 0;
+
 export function AdminSidebar({ active, shared = false }: AdminSidebarProps) {
   const { pathname } = useLocation();
+  const menuRef = useRef<HTMLElement>(null);
+
+  useLayoutEffect(() => {
+    const menu = menuRef.current;
+    if (menu && menu.scrollHeight > menu.clientHeight) {
+      menu.scrollTop = adminMenuScrollTop;
+    }
+  }, [shared]);
   const selected = pathname === "/panel/admin/company-applications" ? "companies" : active;
   const handleLogout = () => {
+    adminMenuScrollTop = 0;
     logout();
   };
 
   if (shared) return <aside data-name="colored-sidebar" className="aineh-review-sidebar aineh-sidebar admin-shared-sidebar">
     <Link to="/panel/admin" data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/dashboard/logo.png" alt="سامانه ماه" /></Link>
     <div data-name="panel-identity"><p>مدیر سامانه ماه</p></div>
-    <nav aria-label="پنل مدیر ماه">
+    <nav ref={menuRef} aria-label="پنل مدیر ماه" onScroll={(event) => {
+      const menu = event.currentTarget;
+      if (menu.scrollHeight > menu.clientHeight) adminMenuScrollTop = menu.scrollTop;
+    }}>
       {sidebarItems.map(item => <Link key={item.key} to={item.to} aria-current={item.key === selected ? "page" : undefined}>
         <img src={ASSET_ROOT+"/"+(item.icon ?? "nav-projects.svg")} alt="" /><span>{item.label}</span>
       </Link>)}

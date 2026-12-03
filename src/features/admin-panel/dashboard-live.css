@@ -1,4 +1,4 @@
-.admin-shared-workspace .admin-shared-sidebar nav { overflow-y: auto; min-height: 0; scrollbar-width: none; }
+.admin-shared-workspace .admin-shared-sidebar nav { overflow-y: auto; min-height: 0; scrollbar-width: none; overscroll-behavior-y: contain; }
 .admin-shared-workspace .admin-overview-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr)); gap: .75rem; }
 .admin-shared-workspace .admin-overview-grid a { display: grid; gap: .375rem; padding: 1rem; border: 1px solid #dce7f3; border-radius: .75rem; color: #17324d; text-decoration: none; background: #f5f8fc; }
 .admin-shared-workspace .admin-overview-grid a:hover { border-color: #69a8d7; background: #eef6ff; }
