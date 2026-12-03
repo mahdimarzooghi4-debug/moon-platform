@@ -1,5 +1,7 @@
 import { Link, useLocation } from "react-router-dom";
 import { logout } from "../../../auth/oidc";
+import "../../../panels/creative-house/index.css";
+import "../../../panels/creative-house/project-evaluations/live-review.css";
 import "../../../panels/creative-house/workspace.css";
 import "../dashboard-live.css";
 import "../shared-workspace.css";
