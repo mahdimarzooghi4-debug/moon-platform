@@ -10,6 +10,8 @@ import "./dashboard-live.css";
 type Snapshot = {
   activeRegisteredOrganizations: number; activeRegisteredCompanies: number; activeRegisteredStartups: number;
   publishedProjects: number; pendingCompanyApplications: number | null; pendingCompanyActivations: number | null;
+  organizationsForAccountReview?: {id:string; name:string}[];
+  projectsAwaitingFee?: number;
   recentActivity: {id:string; action:string; occurredAtUtc:string}[]; asOfUtc:string;
 };
 const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
@@ -57,8 +59,17 @@ export default function AdminMainDashboard(){
           <Link to="/panel/admin/company-applications"><span>درخواست‌های ثبت‌نام شرکت</span><strong>{loading?"…":data?.pendingCompanyApplications==null?"—":fa.format(data.pendingCompanyApplications)}</strong><small>بررسی درخواست‌ها</small></Link>
           <Link to="/panel/admin/companies"><span>شرکت‌های منتظر فعال‌سازی</span><strong>{loading?"…":data?.pendingCompanyActivations==null?"—":fa.format(data.pendingCompanyActivations)}</strong><small>مشاهدهٔ شرکت‌ها</small></Link>
           <Link to="/panel/admin/organizations"><span>سازمان‌های دریافت‌کننده</span><strong>{loading?"…":data?fa.format(data.activeRegisteredOrganizations):"—"}</strong><small>تعریف و فعال‌سازی سازمان</small></Link>
+          <Link to="/panel/admin/funding"><span>پروژه‌های پیش از انتشار بدون کارمزد</span><strong>{loading?"…":data?.projectsAwaitingFee==null?"—":fa.format(data.projectsAwaitingFee)}</strong><small>مشاهدهٔ پرونده‌های مالی</small></Link>
         </div>
       </section>
+      {data?.organizationsForAccountReview&&<section className="aineh-review-card">
+        <h2>حساب‌های سازمانی در انتظار بررسی</h2>
+        {data.organizationsForAccountReview.length===0
+          ? <p className="aineh-muted">حساب ثبت‌شده‌ای در انتظار بررسی نیست.</p>
+          : <ul className="admin-overview-activity">{data.organizationsForAccountReview.map(organization=><li key={organization.id}>
+              <span>{organization.name}</span><Link className="aineh-action" to={"/panel/admin/organizations/"+encodeURIComponent(organization.id)}>بررسی حساب</Link>
+            </li>)}</ul>}
+      </section>}
       <section className="aineh-metrics" aria-label="نمای کلی سامانه">
         <Metric label="پروژه‌های منتشرشده" value={data?.publishedProjects??null} loading={loading} icon="kpi-projects" to="/panel/admin/projects"/>
         <Metric label="استارتاپ‌های فعال" value={data?.activeRegisteredStartups??null} loading={loading} icon="kpi-projects" tone="green" to="/panel/admin/startups"/>
