@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { getValidSession } from "../../auth/oidc";
 import { Link } from "react-router-dom";
 import { AdminSidebar } from "./components/AdminSidebar";
-import { AinehNotice } from "../../panels/creative-house/AinehShell";
+import { AinehNotice, Metric } from "../../panels/creative-house/AinehShell";
 import "../startup-panel/startup-workspace.css";
 import "./index.css";
 import "./dashboard-live.css";
@@ -42,20 +42,8 @@ export default function AdminMainDashboard(){
     })().catch(()=>{if(!controller.signal.aborted)setError(true);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   },[revision]);
-  const stats = [
-    {label:"پروژه‌های منتشرشده",value:data?.publishedProjects,path:"projects",icon:"nav-projects.svg"},
-    {label:"سازمان‌های فعال",value:data?.activeRegisteredOrganizations,path:"organizations",icon:"nav-organizations.svg"},
-    {label:"شرکت‌های فعال",value:data?.activeRegisteredCompanies,path:"companies",icon:"nav-organizations.svg"},
-    {label:"استارتاپ‌های فعال",value:data?.activeRegisteredStartups,path:"startups",icon:"kpi-startups.svg"},
-  ];
-  const tasks = [
-    {label:"درخواست‌های ثبت‌نام شرکت",value:data?.pendingCompanyApplications,path:"company-applications"},
-    {label:"شرکت‌های منتظر فعال‌سازی",value:data?.pendingCompanyActivations,path:"companies"},
-    {label:"پروژه‌های پیش از انتشار بدون کارمزد",value:data?.projectsAwaitingFee,path:"funding"},
-  ];
-  const count = (value?:number|null) => loading?"…":value==null?"—":fa.format(value);
   return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
-    <main data-name="Main Content" className="aineh-review-main moon-admin-dashboard" aria-busy={loading}>
+    <main data-name="Main Content" className="aineh-review-main" aria-busy={loading}>
       <header className="aineh-page-header">
         <div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>داشبورد سامانه ماه</h1></div>
         <div className="aineh-header-actions">
@@ -64,45 +52,37 @@ export default function AdminMainDashboard(){
         </div>
       </header>
       {error&&<AinehNotice message="دریافت اطلاعات داشبورد انجام نشد." retry={()=>setRevision(value=>value+1)}/>}
-      <section className="moon-admin-stats" aria-label="آمار سامانه">
-        {stats.map(item=><Link className="moon-admin-stat" key={item.path} to={"/panel/admin/"+item.path}>
-          <div><span>{item.label}</span><strong>{count(item.value)}</strong></div>
-          <span className="moon-admin-stat-icon"><img src={"/assets/admin-panel/"+item.icon} alt="" /></span>
-        </Link>)}
-      </section>
-      <div className="moon-admin-inbox">
-        <section className="aineh-review-card"><h2>در انتظار اقدام</h2>
-          <ul className="moon-admin-task-list">{tasks.map(item=><li key={item.path}>
-            <Link to={"/panel/admin/"+item.path}>
-              <span>{item.label}</span><strong className={item.value ? "has-items" : undefined}>{count(item.value)}</strong>
-              <span aria-hidden="true" className="moon-admin-arrow">‹</span>
-            </Link>
-          </li>)}</ul>
-        </section>
-        <section className="aineh-review-card"><h2>فعالیت‌های اخیر</h2>
-          {!data?<p className="aineh-muted">{loading?"در حال دریافت فعالیت‌ها…":"اطلاعات در دسترس نیست."}</p>:
-            data.recentActivity.length===0?<p className="aineh-muted">فعالیتی ثبت نشده است.</p>:
-            <ul className="moon-admin-activity">{data.recentActivity.map(event=><li key={event.id}>
-              <span>{labels[event.action]??"رویداد مدیریتی"}</span>
-              <time dateTime={event.occurredAtUtc}>{new Date(event.occurredAtUtc).toLocaleString("fa-IR",{timeZone:"Asia/Tehran",dateStyle:"medium",timeStyle:"short"})}</time>
-            </li>)}</ul>}
-        </section>
-      </div>
-      <section className="aineh-review-card"><h2>دسترسی سریع</h2>
-        <div className="moon-admin-shortcuts">
-          {[
-            ["مدیران آینه و سازمان‌ها","settings/principal-appointments","nav-users.svg"],
-            ["کاربران و دسترسی‌ها","users","nav-users.svg"],
-            ["تأمین مالی","funding","nav-funding.svg"],
-            ["درآمدهای ماه","revenues","nav-revenues.svg"],
-            ["صندوق","fund","nav-funding.svg"],
-            ["گزارش‌ها و سوابق","reports","nav-reports.svg"],
-          ].map(([label,path,icon])=><Link key={path} to={"/panel/admin/"+path}>
-            <img src={"/assets/admin-panel/"+icon} alt="" /><span>{label}</span>
-            <span aria-hidden="true" className="moon-admin-arrow">‹</span>
-          </Link>)}
+      <section className="aineh-review-card">
+        <h2>در انتظار اقدام</h2>
+        <div className="admin-overview-grid">
+          <Link to="/panel/admin/company-applications"><span>درخواست‌های ثبت‌نام شرکت</span><strong>{loading?"…":data?.pendingCompanyApplications==null?"—":fa.format(data.pendingCompanyApplications)}</strong><small>بررسی درخواست‌ها</small></Link>
+          <Link to="/panel/admin/companies"><span>شرکت‌های منتظر فعال‌سازی</span><strong>{loading?"…":data?.pendingCompanyActivations==null?"—":fa.format(data.pendingCompanyActivations)}</strong><small>مشاهدهٔ شرکت‌ها</small></Link>
+          <Link to="/panel/admin/organizations"><span>سازمان‌های دریافت‌کننده</span><strong>{loading?"…":data?fa.format(data.activeRegisteredOrganizations):"—"}</strong><small>تعریف و فعال‌سازی سازمان</small></Link>
+          <Link to="/panel/admin/funding"><span>پروژه‌های پیش از انتشار بدون کارمزد</span><strong>{loading?"…":data?.projectsAwaitingFee==null?"—":fa.format(data.projectsAwaitingFee)}</strong><small>مشاهدهٔ پرونده‌های مالی</small></Link>
         </div>
       </section>
+      <section className="aineh-metrics" aria-label="نمای کلی سامانه">
+        <Metric label="پروژه‌های منتشرشده" value={data?.publishedProjects??null} loading={loading} icon="kpi-projects" to="/panel/admin/projects"/>
+        <Metric label="استارتاپ‌های فعال" value={data?.activeRegisteredStartups??null} loading={loading} icon="kpi-projects" tone="green" to="/panel/admin/startups"/>
+        <Metric label="شرکت‌های فعال" value={data?.activeRegisteredCompanies??null} loading={loading} icon="kpi-projects" to="/panel/admin/companies"/>
+      </section>
+      <section className="aineh-review-card">
+        <h2>مدیریت و نظارت</h2>
+        <div className="admin-overview-grid">
+          {[
+
+            ["کاربران و دسترسی‌ها","تعریف کاربر و مدیریت نقش","/panel/admin/users"],
+            ["تأمین مالی","پرونده‌های مالی پروژه‌ها","/panel/admin/funding"],
+            ["درآمدهای ماه","سوابق درآمد ثبت‌شده","/panel/admin/revenues"],
+            ["صندوق","سرمایه، بازگشت اصل سرمایه و درآمد","/panel/admin/fund"],
+            ["گزارش‌ها","مشاهده گزارش‌های سامانه","/panel/admin/reports"],
+          ].map(([label,description,path])=><Link key={path} to={path}><strong>{label}</strong><small>{description}</small></Link>)}
+        </div>
+      </section>
+      {data&&<section className="aineh-review-card">
+        <h2>فعالیت‌های اخیر</h2>
+        {data.recentActivity.length===0?<p className="aineh-muted">فعالیتی ثبت نشده است.</p>:<ul className="admin-overview-activity">{data.recentActivity.map(event=><li key={event.id}><span>{labels[event.action]??"رویداد مدیریتی"}</span><time dateTime={event.occurredAtUtc}>{new Date(event.occurredAtUtc).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}</time></li>)}</ul>}
+      </section>}
     </main>
     <AdminSidebar active="dashboard" shared/>
   </div>;

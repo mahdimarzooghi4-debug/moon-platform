@@ -17,8 +17,12 @@ import {
 } from "../../../shared/approved-startup-access-queue";
 import "../index.css";
 import "../users-flow.css";
+import "../../../panels/creative-house/AinehShell";
+import "../../startup-panel/startup-workspace.css";
+import "../dashboard-live.css";
 import "./index.css";
 
+const faDigits = (value:string) => value.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
 function toLatinDigits(value: string) {
   return value
     .replace(/[۰-۹]/g, (digit) => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
@@ -50,7 +54,7 @@ export default function AdminAddUser() {
   const [displayName, setDisplayName] = useState("");
   const [mobile, setMobile] = useState("");
   const [email, setEmail] = useState("");
-  const [temporaryPassword, setTemporaryPassword] = useState("");
+  const [confirmed, setConfirmed] = useState(false);
   const [roleCode, setRoleCode] = useState("");
   const [organizationId, setOrganizationId] = useState("");
   const [loading, setLoading] = useState(true);
@@ -80,7 +84,7 @@ export default function AdminAddUser() {
           setOrganizations(organizationsResult.value.filter((item) => item.status === "active"));
         }
         if (rolesResult.status === "fulfilled") {
-          setRoles(rolesResult.value.filter((role) => ["product_owner", "evaluator", "supervisor", "finance", "company", "startup"].includes(role.code)));
+          setRoles(rolesResult.value.filter((role) => ["product_owner", "evaluator", "supervisor"].includes(role.code)));
         }
         if (rolesResult.status === "rejected") {
           setError("دریافت نقش‌های سامانه ناموفق بود.");
@@ -114,7 +118,7 @@ export default function AdminAddUser() {
       mobileIsValid &&
       selectedRole &&
       (isStartupRole ? selectedOrganization?.type === "startup" : selectedOrganization) &&
-      email.trim() && temporaryPassword.length >= 12,
+      email.trim() && confirmed,
   );
 
   const newOrganizationType = roleCode === "product_owner" || roleCode === "evaluator"
@@ -157,7 +161,7 @@ export default function AdminAddUser() {
         displayName: displayName.trim(),
         mobile,
         email: email.trim(),
-        temporaryPassword,
+        confirmAccess: confirmed,
         roleCode: selectedRole.code,
         organizationId: selectedOrganization.organizationId,
       });
@@ -180,11 +184,11 @@ export default function AdminAddUser() {
   };
 
   return (
-    <div className="admin-panel-shell" data-node-id="2249:2">
-      <main className="admin-users-main" dir="rtl">
-        <header className="admin-users-header">
-          <div className="admin-users-heading">
-            <h1>تعریف کاربر و نقش</h1>
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+      <main data-name="Main Content" className="aineh-review-main admin-user-workspace">
+        <header className="aineh-page-header">
+          <div >
+            <h1>تعریف کاربر</h1>
             <p>مدیر سامانه ابتدا شخص را تعریف می‌کند، سپس نقش و مجموعه مرتبط را مشخص می‌کند.</p>
           </div>
           <div className="admin-users-actions">
@@ -193,7 +197,7 @@ export default function AdminAddUser() {
         </header>
 
         <form className="admin-users-create-form" onSubmit={submitUser}>
-          <section className="admin-form-card admin-access-assignment-card">
+          <section className="aineh-review-card admin-user-definition">
             <div className="admin-provisioning-heading">
               <div>
                 <h2>۱. مشخصات شخص</h2>
@@ -209,19 +213,12 @@ export default function AdminAddUser() {
               </div>
               <div className="admin-form-field">
                 <label htmlFor="admin-person-mobile">شماره موبایل</label>
-                <input id="admin-person-mobile" className="admin-form-input" value={mobile} onChange={(event) => setMobile(normalizeMobile(event.target.value))} placeholder="09xxxxxxxxx" inputMode="numeric" dir="ltr" disabled={saving} required />
-                {mobile && !mobileIsValid ? <small className="admin-field-error">شماره موبایل باید ۱۱ رقم و با 09 شروع شود.</small> : null}
+                <input id="admin-person-mobile" className="admin-form-input" value={faDigits(mobile)} onChange={(event) => setMobile(normalizeMobile(event.target.value))} placeholder="۰۹۱۲۳۴۵۶۷۸۹" inputMode="numeric" dir="ltr" disabled={saving} required />
+                {mobile && !mobileIsValid ? <small className="admin-field-error">شماره موبایل باید ۱۱ رقم و با ۰۹ شروع شود.</small> : null}
               </div>
               <div className="admin-form-field">
                 <label htmlFor="admin-person-email">ایمیل</label>
                 <input id="admin-person-email" className="admin-form-input" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" type="email" dir="ltr" disabled={saving} required />
-              </div>
-              <div className="admin-form-field">
-                <label htmlFor="admin-person-password">رمز موقت (حداقل ۱۲ کاراکتر)</label>
-                <input id="admin-person-password" className="admin-form-input" type="password"
-                  autoComplete="new-password" value={temporaryPassword}
-                  onChange={(event) => setTemporaryPassword(event.target.value)}
-                  minLength={12} maxLength={128} disabled={saving} required />
               </div>
             </div>
 
@@ -230,7 +227,7 @@ export default function AdminAddUser() {
             <div className="admin-provisioning-heading">
               <div>
                 <h2>۲. نقش و مجموعه</h2>
-                <p>شرکت نیاز به تأیید جداگانه ندارد؛ نماینده مستقیماً به شرکت موجود متصل می‌شود.</p>
+                
               </div>
               <span>تخصیص دسترسی</span>
             </div>
@@ -293,13 +290,14 @@ export default function AdminAddUser() {
           <aside className="admin-info-note admin-info-note-tall">کاربر در اولین ورود باید رمز موقت را تغییر دهد. رمز موقت را از طریق یک مسیر امن به کاربر برسانید.</aside>
 
           <section className="admin-form-actions">
-            <button className="admin-users-button admin-users-button-primary" type="submit" disabled={loading || saving || !formIsValid}>{saving ? "در حال ثبت…" : approvedStartup ? "ایجاد دسترسی استارتاپ" : "ساخت حساب و ثبت نقش"}</button>
+            <label className="admin-access-confirm"><input type="checkbox" checked={confirmed} disabled={saving} onChange={event=>setConfirmed(event.target.checked)} /> نقش و مجموعهٔ انتخاب‌شده را تأیید می‌کنم.</label>
+            <button className="aineh-action primary" type="submit" disabled={loading || saving || !formIsValid}>{saving?"در حال ثبت…":"ثبت و تأیید دسترسی"}</button>
             <Link className="admin-users-button" to={approvedStartup ? "/panel/admin/organizations" : "/panel/admin/users"}>انصراف</Link>
             <p className="admin-form-actions-note">برای استارتاپ تأییدشده، پس از ثبت شخص و نقش وضعیت آن در «شرکت‌ها و استارتاپ‌ها» به «در انتظار فعال‌سازی» تغییر می‌کند.</p>
           </section>
         </form>
       </main>
-      <AdminSidebar active="users" />
+      <AdminSidebar active="users" shared />
     </div>
   );
 }

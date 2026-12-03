@@ -86,7 +86,6 @@ const CompanyEditTaxAndDocumentsPage = CompanyPanelDashboardPage;
 const AdminPanelDashboardPage = lazy(() => import("../features/admin-panel"));
 const AdminUsersRolesPage = lazy(() => import("../features/admin-panel/users"));
 const AdminAddUserPage = lazy(() => import("../features/admin-panel/users-new"));
-const AdminRoleManagementPage = lazy(() => import("../features/admin-panel/roles"));
 const AdminUserDetailPage = lazy(() => import("../features/admin-panel/user-detail"));
 const AdminOrganizationsPage = lazy(() => import("../features/admin-panel/organizations"));
 const CompanyApplicationsPage = lazy(() => import("../features/admin-panel/company-applications"));
@@ -98,7 +97,6 @@ const AdminSupportPage = lazy(() => import("../features/admin-panel/support-requ
 const AdminContentManagementPage = lazy(() => import("../features/admin-panel/content"));
 const AdminSettingsPage = lazy(() => import("../features/admin-panel/settings"));
 const AdminAccessPolicyPage = lazy(() => import("../features/admin-panel/access-policy"));
-const PrincipalAppointmentsPage = lazy(() => import("../features/admin-panel/principal-appointments"));
 
 const CreativeHouseDashboardPage = lazy(() => import("../panels/creative-house"));
 const CreativeHouseStartupEvaluationsPage = lazy(() => import("../panels/creative-house/startup-evaluations/LiveStartupEvaluations"));
@@ -270,7 +268,7 @@ export function AppRouter() {
 
         <Route path="/panel/admin" element={lazyElement(AdminPanelDashboardPage)} />
         <Route path="/panel/admin/users/new" element={lazyElement(AdminAddUserPage)} />
-        <Route path="/panel/admin/roles" element={lazyElement(AdminRoleManagementPage)} />
+        <Route path="/panel/admin/roles" element={<Navigate to="/panel/admin/users" replace />} />
         <Route path="/panel/admin/users/:userId" element={lazyElement(AdminUserDetailPage)} />
         <Route path="/panel/admin/users" element={lazyElement(AdminUsersRolesPage)} />
         <Route path="/panel/admin/organizations/:organizationId" element={lazyElement(AdminOrganizationDetailPage)} />
@@ -291,7 +289,7 @@ export function AppRouter() {
         <Route path="/panel/admin/support-requests" element={lazyElement(AdminSupportPage)} />
         <Route path="/panel/admin/content" element={lazyElement(AdminContentManagementPage)} />
         <Route path="/panel/admin/settings/access-policy" element={lazyElement(AdminAccessPolicyPage)} />
-        <Route path="/panel/admin/settings/principal-appointments" element={lazyElement(PrincipalAppointmentsPage)} />
+        <Route path="/panel/admin/settings/principal-appointments" element={<Navigate to="/panel/admin/users#manager-appointments" replace />} />
         <Route path="/panel/admin/settings" element={lazyElement(AdminSettingsPage)} />
 
         <Route path="/panel/creative-house" element={<AinehLayout />}>

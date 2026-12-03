@@ -259,7 +259,7 @@ export function provisionAdminUser(input: {
   mobile: string;
   displayName: string;
   email: string;
-  temporaryPassword: string;
+  confirmAccess: boolean;
 }) {
   return authorizedRequest<void>("/api/v1/admin/management/users", {
     method: "POST",

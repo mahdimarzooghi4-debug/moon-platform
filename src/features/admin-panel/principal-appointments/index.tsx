@@ -20,7 +20,7 @@ async function request(path:string,signal?:AbortSignal,body?:object){
  return response.json();
 }
 const states:Record<string,string>={VACANT:"بدون مدیر اصلی",PENDING_ACCEPTANCE:"در انتظار پذیرش",ACCEPTED_RECORD:"سابقه پذیرش ثبت شده"};
-export default function PrincipalAppointments(){
+export default function PrincipalAppointments({embedded=false}:{embedded?:boolean}={}){
  const [contexts,setContexts]=useState<ContextPage>(),[contextPage,setContextPage]=useState(1),[organization,setOrganization]=useState(""),[candidatePage,setCandidatePage]=useState(1),[position,setPosition]=useState<Position>(),[candidate,setCandidate]=useState(""),[refresh,setRefresh]=useState(0),[error,setError]=useState(""),[detailError,setDetailError]=useState(""),[message,setMessage]=useState(""),[busy,setBusy]=useState(false);
  const pending=useRef(false);
  useEffect(()=>{const c=new AbortController();setContexts(undefined);setOrganization("");setError("");
@@ -48,11 +48,7 @@ export default function PrincipalAppointments(){
   catch(e){setMessage(e instanceof Error&&e.message==="conflict"?"وضعیت جایگاه تغییر کرده است؛ دوباره بررسی کنید.":"ثبت حکم انجام نشد؛ صلاحیت حساب و اختیار مدیر ماه باید تأیید شوند.");setRefresh(x=>x+1);}
   finally{pending.current=false;setBusy(false);}
  }
- return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
- <main data-name="Main Content" className="aineh-review-main">
- <header className="aineh-page-header"><div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>مدیران آینه و سازمان‌ها</h1></div>
- <Link className="aineh-action" to="/panel/admin/users">بازگشت به کاربران و دسترسی‌ها</Link></header>
- <section className="aineh-review-card"><h2>انتخاب آینه یا سازمان</h2>
+ const panel = <section className="aineh-review-card"><h2>انتخاب آینه یا سازمان</h2>
  {error?<p role="alert">{error}</p>:!contexts?<p role="status">در حال دریافت سازمان‌ها…</p>:<><label>سازمان یا آینه<select disabled={busy} value={organization} onChange={e=>{setPosition(undefined);setCandidate("");setCandidatePage(1);setMessage("");setOrganization(e.target.value);}}><option value="">انتخاب کنید</option>{contexts.items.map(c=><option key={c.organizationId} value={c.organizationId}>{c.name}</option>)}</select></label><nav className="aineh-pager"><button disabled={busy||contextPage===1} onClick={()=>setContextPage(x=>x-1)}>قبلی</button> صفحه {fa.format(contextPage)} <button disabled={busy||!contexts.hasNextPage} onClick={()=>setContextPage(x=>x+1)}>بعدی</button></nav></>}
  {detailError&&<p role="alert">{detailError}</p>}
  {current&&<><h2>وضعیت جایگاه: {states[current.state]}</h2>{current.recordedUserId&&<p>شناسه کاربر ثبت‌شده: <bdi>{current.recordedUserId}</bdi></p>}
@@ -60,5 +56,11 @@ export default function PrincipalAppointments(){
  {current.recordedUserId&&<button type="button" disabled={busy} onClick={()=>void appoint("revoke")}>عزل مدیر ثبت‌شده</button>}
  <><label>نامزد از کاربران عضو<select disabled={busy} value={candidate} onChange={e=>setCandidate(e.target.value)}><option value="">انتخاب کاربر</option>{current.candidates.filter(c=>c.userId!==current.recordedUserId).map(c=><option key={c.userId} value={c.userId}>{c.displayName??c.userId}</option>)}</select></label><nav className="aineh-pager"><button disabled={busy||candidatePage===1} onClick={()=>setCandidatePage(x=>x-1)}>قبلی</button> صفحه {fa.format(candidatePage)} <button disabled={busy||!current.hasNextPage} onClick={()=>setCandidatePage(x=>x+1)}>بعدی</button></nav><button type="button" className="aineh-action" disabled={busy||!candidate} onClick={()=>void appoint(current.state==="VACANT"?"appoint":"replace")}>{current.state==="VACANT"?"ثبت حکم در انتظار پذیرش":"جایگزینی و ثبت حکم جدید"}</button></></>}
  {organization&&!current&&!detailError&&<p role="status">در حال دریافت جایگاه…</p>}{message&&<p role="status">{message}</p>}
- <button type="button" disabled={busy||!organization} onClick={()=>setRefresh(x=>x+1)}>به‌روزرسانی وضعیت</button></section></main><AdminSidebar active="users" shared/></div>;
+ <button type="button" disabled={busy||!organization} onClick={()=>setRefresh(x=>x+1)}>به‌روزرسانی وضعیت</button></section>;
+ if(embedded)return panel;
+ return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+ <main data-name="Main Content" className="aineh-review-main">
+ <header className="aineh-page-header"><div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>مدیران آینه و سازمان‌ها</h1></div>
+ <Link className="aineh-action" to="/panel/admin/users">بازگشت به کاربران و دسترسی‌ها</Link></header>
+ {panel}</main><AdminSidebar active="users" shared/></div>;
 }

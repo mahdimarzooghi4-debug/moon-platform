@@ -44,8 +44,7 @@ public static class AdminManagementEndpoints
                 !System.Text.RegularExpressions.Regex.IsMatch(mobile, @"\A09[0-9]{9}\z") ||
                 string.IsNullOrWhiteSpace(request.DisplayName) || request.DisplayName.Length > 120 ||
                 !System.Net.Mail.MailAddress.TryCreate(request.Email, out var address) ||
-                address.Address != request.Email ||
-                request.TemporaryPassword is not { Length: >= 12 and <= 128 })
+                address.Address != request.Email || !request.ConfirmAccess)
                 return Results.BadRequest(new { code = "invalid_account_details" });
 
             var role = await database.Roles.SingleAsync(item => item.Code == request.RoleCode, cancellationToken);
@@ -55,8 +54,8 @@ public static class AdminManagementEndpoints
             if (names.Length != 2)
                 return Results.BadRequest(new { code = "full_name_required" });
 
-            var subject = await keycloak.CreateDisabledAsync(
-                mobile, names[0], names[1], address.Address, request.TemporaryPassword, cancellationToken);
+            var subject = await keycloak.CreateSmsOnlyDisabledAsync(
+                mobile, names[0], names[1], address.Address, cancellationToken);
             if (subject is null)
                 return Results.Conflict(new { code = "account_exists_or_pending" });
 
@@ -414,4 +413,4 @@ public static class AdminManagementEndpoints
     }
 }
 
-public sealed record ProvisionAdminUser(Guid OrganizationId, string RoleCode, string Mobile, string DisplayName, string Email, string TemporaryPassword);
+public sealed record ProvisionAdminUser(Guid OrganizationId, string RoleCode, string Mobile, string DisplayName, string Email, bool ConfirmAccess);

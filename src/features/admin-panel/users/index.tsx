@@ -1,3 +1,4 @@
+import PrincipalAppointments from "../principal-appointments";
 import { useEffect, useMemo, useState } from "react";
 import { Link } from "react-router-dom";
 import { AdminSidebar } from "../components/AdminSidebar";
@@ -11,6 +12,9 @@ import {
 } from "../provisioning-store";
 import "../index.css";
 import "../users-flow.css";
+import "../../../panels/creative-house/AinehShell";
+import "../../startup-panel/startup-workspace.css";
+import "../dashboard-live.css";
 
 const ASSET_ROOT = "/assets/admin-panel";
 const numberFa = new Intl.NumberFormat("fa-IR");
@@ -19,6 +23,7 @@ function primaryMembership(user: AdminUser) {
   return user.memberships.find((membership) => membership.isActive) ?? user.memberships[0];
 }
 
+const faDigits = (value:string) => value.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
 export default function AdminUsersRoles() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<AdminRole[]>([]);
@@ -62,7 +67,6 @@ export default function AdminUsersRoles() {
   const totalFiltered = filteredUsers.length + filteredProvisioned.length;
   const kpis = [
     { label: "کاربران فعال", value: numberFa.format(activeCount), detail: "حساب همگام‌شده و فعال", icon: "users-active.svg" },
-    { label: "نقش‌های سامانه", value: numberFa.format(roles.length), detail: "نقش‌های قابل تخصیص", icon: "users-roles.svg" },
     { label: "دعوت‌شده", value: numberFa.format(provisioned.length), detail: "تعریف‌شده توسط مدیر؛ در انتظار اولین ورود", icon: "users-review.svg" },
     { label: "کاربران مسدود", value: numberFa.format(blockedCount), detail: "دسترسی غیرفعال", icon: "users-blocked.svg" },
   ] as const;
@@ -76,16 +80,16 @@ export default function AdminUsersRoles() {
       }),
     ];
     downloadCsv("admin-users", [
-      { label: "نام", value: (item) => item.name }, { label: "سازمان", value: (item) => item.organization }, { label: "نقش", value: (item) => item.role }, { label: "وضعیت", value: (item) => item.status }, { label: "شناسه / موبایل", value: (item) => item.identifier }, { label: "دسترسی", value: (item) => item.access },
+      { label: "نام", value: (item) => item.name }, { label: "سازمان", value: (item) => item.organization }, { label: "نقش", value: (item) => item.role }, { label: "وضعیت", value: (item) => item.status }, { label: "شماره موبایل", value: (item) => item.identifier }, { label: "دسترسی", value: (item) => item.access },
     ], rows);
   };
 
   return (
-    <div className="admin-panel-shell" data-node-id="2240:2">
-      <main className="admin-users-main" dir="rtl">
-        <header className="admin-users-header">
-          <div className="admin-users-heading"><h1>کاربران و نقش‌ها</h1><p>تعریف اشخاص، تخصیص نقش و مدیریت حساب‌های همگام‌شده سامانه ماه</p></div>
-          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportUsers}>خروجی کاربران</button><Link className="admin-users-button" to="/panel/admin/settings/principal-appointments">مدیران آینه و سازمان‌ها</Link><Link className="admin-users-button" to="/panel/admin/roles">مدیریت نقش‌ها</Link><Link className="admin-users-button admin-users-button-primary" to="/panel/admin/users/new">تعریف کاربر و نقش</Link></div>
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+      <main data-name="Main Content" className="aineh-review-main admin-user-workspace">
+        <header className="aineh-page-header">
+          <div ><h1>کاربران و نقش‌ها</h1><p>تعریف اشخاص، تخصیص نقش و مدیریت حساب‌های همگام‌شده سامانه ماه</p></div>
+          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportUsers}>خروجی کاربران</button><Link className="admin-users-button admin-users-button-primary" to="/panel/admin/users/new">تعریف کاربر</Link></div>
         </header>
 
         <section className="admin-users-kpis" aria-label="شاخص‌های کاربران">{kpis.map((kpi) => <article className="admin-users-kpi" key={kpi.label}><img src={`${ASSET_ROOT}/${kpi.icon}`} alt="" /><span>{kpi.label}</span><strong>{loading ? "…" : kpi.value}</strong><small>{kpi.detail}</small></article>)}</section>
@@ -101,15 +105,16 @@ export default function AdminUsersRoles() {
           <h2>فهرست کاربران سامانه</h2><p>افراد تعریف‌شده توسط مدیر بلافاصله در فهرست دیده می‌شوند و پس از اولین ورود، حساب Backend آن‌ها همگام می‌شود.</p><span className="admin-users-table-count">{loading ? "…" : `${numberFa.format(totalFiltered)} کاربر`}</span>
           {failed ? <p className="admin-form-actions-note">دریافت کاربران همگام‌شده از سرور ناموفق بود؛ دعوت‌های ثبت‌شده محلی همچنان نمایش داده می‌شوند.</p> : null}
           <div className="admin-users-table" role="table" aria-label="فهرست کاربران سامانه">
-            <div className="admin-users-row admin-users-table-head" role="row"><span>کاربر / سازمان</span><span>نقش</span><span>وضعیت</span><span>شناسه / موبایل</span><span>دسترسی</span><span>اقدام</span></div>
-            {!loading && filteredProvisioned.map((record) => <div className="admin-users-row" role="row" key={record.id}><span className="admin-user-cell"><strong>{record.displayName}</strong><small>{record.organizationName || "بدون سازمان"}</small></span><span title={record.roleName}>{record.roleName}</span><span className="admin-status-pill admin-status-review">دعوت‌شده</span><span dir="ltr">{record.mobile}</span><span className="admin-access-pill admin-access-limited">در انتظار ورود</span><span className="admin-user-action">{record.notificationStatus === "queued" ? "اعلان در صف" : "پیامک متصل نیست"}</span></div>)}
-            {!loading && filteredUsers.map((user) => { const membership = primaryMembership(user); const hasAccess = Boolean(user.isSystemAdmin || membership?.isActive); return <div className="admin-users-row" role="row" key={user.userId}><span className="admin-user-cell"><strong>{user.displayName || "کاربر بدون نام"}</strong><small>{membership?.organizationName ?? "بدون سازمان"}</small></span><span title={user.isSystemAdmin ? "مدیر سامانه" : (membership?.roleName ?? "بدون نقش سازمانی")}>{user.isSystemAdmin ? "مدیر سامانه" : (membership?.roleName ?? "بدون نقش سازمانی")}</span><span className={`admin-status-pill ${user.isActive ? "admin-status-active" : "admin-status-review"}`}>{user.isActive ? "فعال" : "غیرفعال"}</span><span title={user.externalSubject}><span dir="ltr">{user.mobile ?? `${user.externalSubject.slice(0, 12)}…`}</span></span><span className={`admin-access-pill ${hasAccess ? "admin-access-full" : "admin-access-limited"}`}>{hasAccess ? "فعال" : "بدون عضویت"}</span><Link className="admin-user-action" to={`/panel/admin/users/${user.userId}`}>مشاهده</Link></div>; })}
+            <div className="admin-users-row admin-users-table-head" role="row"><span>کاربر / سازمان</span><span>نقش</span><span>وضعیت</span><span>شماره موبایل</span><span>دسترسی</span><span>اقدام</span></div>
+            {!loading && filteredProvisioned.map((record) => <div className="admin-users-row" role="row" key={record.id}><span className="admin-user-cell"><strong>{record.displayName}</strong><small>{record.organizationName || "بدون سازمان"}</small></span><span title={record.roleName}>{record.roleName}</span><span className="admin-status-pill admin-status-review">دعوت‌شده</span><span dir="ltr">{faDigits(record.mobile)}</span><span className="admin-access-pill admin-access-limited">در انتظار ورود</span><span className="admin-user-action">{record.notificationStatus === "queued" ? "اعلان در صف" : "پیامک متصل نیست"}</span></div>)}
+            {!loading && filteredUsers.map((user) => { const membership = primaryMembership(user); const hasAccess = Boolean(user.isSystemAdmin || membership?.isActive); return <div className="admin-users-row" role="row" key={user.userId}><span className="admin-user-cell"><strong>{user.displayName || "کاربر بدون نام"}</strong><small>{membership?.organizationName ?? "بدون سازمان"}</small></span><span title={user.isSystemAdmin ? "مدیر سامانه" : (membership?.roleName ?? "بدون نقش سازمانی")}>{user.isSystemAdmin ? "مدیر سامانه" : (membership?.roleName ?? "بدون نقش سازمانی")}</span><span className={`admin-status-pill ${user.isActive ? "admin-status-active" : "admin-status-review"}`}>{user.isActive ? "فعال" : "غیرفعال"}</span><span dir="ltr">{user.mobile ? faDigits(user.mobile) : "—"}</span><span className={`admin-access-pill ${hasAccess ? "admin-access-full" : "admin-access-limited"}`}>{hasAccess ? "فعال" : "بدون عضویت"}</span><Link className="admin-user-action" to={`/panel/admin/users/${user.userId}`}>مدیریت دسترسی</Link></div>; })}
           </div>
           <div className="admin-pagination"><span>{loading ? "در حال دریافت…" : `نمایش ${numberFa.format(totalFiltered)} کاربر`}</span><div className="admin-pagination-controls"><button className="admin-page-control" type="button" disabled>‹</button><span className="admin-page-number">۱</span><button className="admin-page-control" type="button" disabled>›</button></div></div>
         </section>
         <aside className="admin-info-note">شرکت‌ها مرحله تأیید مدیر سامانه ندارند. مدیر شخص و نقش را تعریف می‌کند و می‌تواند از همین فهرست خروجی فیلترشده بگیرد.</aside>
+        <details id="manager-appointments" className="aineh-review-card"><summary>انتصاب و عزل مدیران آینه و سازمان‌ها</summary><PrincipalAppointments embedded/></details>
       </main>
-      <AdminSidebar active="users" />
+      <AdminSidebar active="users" shared />
     </div>
   );
 }

@@ -9,6 +9,9 @@ import {
 } from "../api";
 import "../index.css";
 import "../users-flow.css";
+import "../../../panels/creative-house/AinehShell";
+import "../../startup-panel/startup-workspace.css";
+import "../dashboard-live.css";
 
 export default function AdminUserDetail() {
   const { userId } = useParams();
@@ -54,8 +57,8 @@ export default function AdminUserDetail() {
     const activeMemberships = user.memberships.filter((membership) => membership.isActive);
     return [
       ["نام نمایشی", user.displayName || "ثبت نشده"],
-      ["شناسه هویتی Keycloak", user.externalSubject],
-      ["شماره موبایل", user.mobile ?? "در دسترس نیست"],
+      
+      ["شماره موبایل", user.mobile?.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]) ?? "در دسترس نیست"],
       ["سازمان‌های فعال", activeMemberships.map((membership) => membership.organizationName).join("، ") || "بدون سازمان"],
       ["نقش‌های فعال", [...(user.isSystemAdmin ? ["مدیر سامانه"] : []), ...activeMemberships.map((membership) => membership.roleName)].join("، ") || "بدون نقش سازمانی"],
       ["تعداد Membership", String(user.memberships.length)],
@@ -92,10 +95,10 @@ export default function AdminUserDetail() {
   };
 
   return (
-    <div className="admin-panel-shell" data-node-id="2273:114">
-      <main className="admin-users-main" dir="rtl">
-        <header className="admin-users-header">
-          <div className="admin-users-heading">
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+      <main data-name="Main Content" className="aineh-review-main admin-user-workspace">
+        <header className="aineh-page-header">
+          <div >
             <h1>جزئیات کاربر</h1>
             <p>مشاهده و مدیریت حساب و Membershipهای واقعی کاربر</p>
           </div>
@@ -142,12 +145,12 @@ export default function AdminUserDetail() {
         <aside className="admin-info-note admin-info-note-tall">تمام تغییرات وضعیت حساب و Membership در Audit ثبت می‌شوند. سیستم اجازه نمی‌دهد مدیر سامانه حساب خودش را از همین API غیرفعال کند.</aside>
 
         <section className="admin-form-actions">
-          <button className="admin-users-button admin-users-button-primary" type="button" disabled={!user || saving} onClick={toggleUser}>{saving ? "در حال ثبت…" : user?.isActive ? "مسدود کردن حساب" : "فعال کردن حساب"}</button>
+          <button className="admin-users-button admin-users-button-primary" type="button" disabled={!user || saving} onClick={toggleUser}>{saving ? "در حال ثبت…" : user?.isActive ? "لغو دسترسی کاربر" : "تأیید دسترسی کاربر"}</button>
           <Link className="admin-users-button" to="/panel/admin/users/new">افزودن دسترسی جدید</Link>
           <p className="admin-form-actions-note">تغییرات پس از ثبت در درخواست بعدی `/api/v1/me` اعمال می‌شوند.</p>
         </section>
       </main>
-      <AdminSidebar active="users" />
+      <AdminSidebar active="users" shared />
     </div>
   );
 }

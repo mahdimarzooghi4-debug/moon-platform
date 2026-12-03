@@ -41,14 +41,14 @@ function Directory({kind}:{kind:DirectoryKind}) {
       </header>
       {kind==="organizations"&&<ReceivingOrganizationForm onRegistered={()=>{setStatus("");setQuery("");setRevision(value=>value+1);}}/>}
       <section className="admin-users-toolbar" aria-label="ابزارهای فهرست">
-        <input aria-label="نام یا شناسه" className="admin-users-control" placeholder="جست‌وجوی نام یا شناسه" value={query} onChange={e=>setQuery(e.target.value)}/>
+        <input aria-label="نام مجموعه" className="admin-users-control" placeholder="جست‌وجوی نام مجموعه" value={query} onChange={e=>setQuery(e.target.value)}/>
         <select aria-label="وضعیت" className="admin-users-control" value={status} onChange={e=>setStatus(e.target.value)}><option value="">همه وضعیت‌ها</option>{statuses.map(s=><option value={s} key={s}>{statusLabel(s)}</option>)}</select>
         <div className="admin-users-count">{items?fa.format(filtered.length):"—"} مورد</div>
       </section>
       <section className="aineh-review-card">
         <h2>فهرست {directoryLabels[kind]}</h2>
         {error?<p role="alert">دریافت اطلاعات از سرور انجام نشد؛ هیچ داده نمونه‌ای نمایش داده نمی‌شود.</p>:items===null?<p role="status">در حال دریافت…</p>:filtered.length===0?<p>موردی یافت نشد.</p>:
-          <div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr className="border-b"><th className="p-3">نام</th><th className="p-3">وضعیت ثبت‌شده</th><th className="p-3">عضویت‌های فعال</th><th className="p-3">شناسه</th><th className="p-3">اقدام</th></tr></thead><tbody>{filtered.map(item=><tr key={item.organizationId} className="border-b"><td className="p-3">{item.name}</td><td className="p-3">{statusLabel(item.status)}</td><td className="p-3">{fa.format(item.activeMemberCount)}</td><td className="p-3"><bdi>{item.organizationId}</bdi></td><td className="p-3"><Link className="admin-user-action" to={"/panel/admin/organizations/"+encodeURIComponent(item.organizationId)}>مشاهده</Link></td></tr>)}</tbody></table></div>}
+          <div className="overflow-x-auto"><table className="w-full text-right text-sm"><thead><tr className="border-b"><th className="p-3">نام</th><th className="p-3">وضعیت ثبت‌شده</th><th className="p-3">عضویت‌های فعال</th><th className="p-3">اقدام</th></tr></thead><tbody>{filtered.map(item=><tr key={item.organizationId} className="border-b"><td className="p-3">{item.name}</td><td className="p-3">{statusLabel(item.status)}</td><td className="p-3">{fa.format(item.activeMemberCount)}</td><td className="p-3"><Link className="admin-user-action" to={"/panel/admin/organizations/"+encodeURIComponent(item.organizationId)}>مشاهده</Link></td></tr>)}</tbody></table></div>}
       </section>
     </main>
     <AdminSidebar active={kind} shared/>
