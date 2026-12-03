@@ -1,0 +1,278 @@
+/* One responsive Aineh workspace shell for every central Moon admin route. */
+.admin-shared-workspace .admin-final-main,
+.admin-shared-workspace .admin-users-main,
+.admin-shared-workspace .admin-support-main {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box;
+  background: transparent !important;
+  color: #17324d;
+}
+.admin-shared-workspace .admin-final-header,
+.admin-shared-workspace .admin-users-header {
+  width: 100% !important;
+  height: auto !important;
+  min-height: 62px;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  gap: 14px;
+}
+.admin-shared-workspace .admin-final-heading,
+.admin-shared-workspace .admin-users-heading {
+  width: auto !important;
+  max-width: 100%;
+  min-width: 0;
+  flex: 1 1 20rem;
+}
+.admin-shared-workspace .admin-content-summary,
+.admin-shared-workspace .admin-users-kpis {
+  width: 100% !important;
+  height: auto !important;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+}
+.admin-shared-workspace .admin-content-tabs {
+  width: 100% !important;
+  height: auto !important;
+  min-height: 56px;
+  flex-wrap: wrap;
+}
+.admin-shared-workspace .admin-content-tab {
+  width: auto;
+  min-width: 0;
+  flex: 1 1 10rem;
+}
+.admin-shared-workspace .admin-content-auto {
+  width: auto;
+  max-width: 100%;
+  flex: 1 1 12rem;
+  padding: 4px 8px;
+  white-space: normal;
+  text-align: center;
+}
+.admin-shared-workspace .admin-content-row {
+  width: 100% !important;
+  height: auto !important;
+  min-width: 0;
+  grid-template-columns: minmax(0, .9fr) minmax(0, 1.1fr);
+  gap: 14px;
+}
+.admin-shared-workspace .admin-content-editor,
+.admin-shared-workspace .admin-content-list {
+  width: 100%;
+  height: auto !important;
+  min-height: 0;
+  min-width: 0;
+}
+.admin-shared-workspace .admin-content-table {
+  width: 100%;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.admin-shared-workspace .admin-content-table-row {
+  min-width: 540px;
+}
+.admin-shared-workspace .admin-content-hero {
+  width: 100% !important;
+  min-height: 0;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+.admin-shared-workspace .admin-content-video-preview {
+  width: 100%;
+  min-width: 0;
+}
+.admin-shared-workspace .admin-content-note,
+.admin-shared-workspace .admin-settings-note,
+.admin-shared-workspace .admin-settings-footer,
+.admin-shared-workspace .admin-info-note {
+  width: 100% !important;
+  max-width: 100%;
+  height: auto !important;
+  min-height: 46px;
+  box-sizing: border-box;
+}
+.admin-shared-workspace .admin-settings-layout {
+  width: 100% !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto;
+  gap: 14px;
+}
+.admin-shared-workspace .admin-settings-card {
+  min-width: 0;
+  height: auto;
+}
+.admin-shared-workspace .admin-settings-general,
+.admin-shared-workspace .admin-settings-security,
+.admin-shared-workspace .admin-settings-notifications,
+.admin-shared-workspace .admin-settings-support {
+  grid-column: auto !important;
+  grid-row: auto !important;
+}
+.admin-shared-workspace .admin-users-toolbar {
+  width: 100% !important;
+  height: auto !important;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 12rem) auto;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.admin-shared-workspace .admin-users-table-card {
+  width: 100% !important;
+  min-width: 0;
+  min-height: 0;
+}
+.admin-shared-workspace .admin-users-table {
+  width: 100% !important;
+  max-width: 100%;
+  overflow-x: auto;
+}
+.admin-shared-workspace .admin-users-row {
+  min-width: 900px;
+}
+.admin-shared-workspace .admin-form-card {
+  width: 100% !important;
+  min-width: 0;
+  min-height: 0;
+}
+.admin-shared-workspace .admin-form-card > p,
+.admin-shared-workspace .admin-form-grid {
+  width: 100% !important;
+}
+.admin-shared-workspace .admin-form-grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+.admin-shared-workspace .admin-form-field,
+.admin-shared-workspace .admin-form-field label,
+.admin-shared-workspace .admin-form-input,
+.admin-shared-workspace .admin-detail-value {
+  width: 100% !important;
+  min-width: 0;
+  box-sizing: border-box;
+}
+.admin-shared-workspace .admin-form-actions {
+  width: 100% !important;
+  height: auto !important;
+  min-height: 64px;
+  flex-wrap: wrap;
+  align-items: center;
+  direction: rtl;
+}
+.admin-shared-workspace .admin-form-actions-note {
+  width: auto;
+  max-width: 100%;
+  margin: 0 auto 0 0;
+}
+.admin-shared-workspace .admin-support-main {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 18px;
+}
+.admin-shared-workspace .admin-support-list,
+.admin-shared-workspace .admin-support-detail {
+  width: 100%;
+  min-width: 0;
+}
+.admin-shared-workspace .admin-support-main > .aineh-page-header {
+  width: 100%;
+}
+.admin-shared-workspace .admin-support-error {
+  color: #a42e2e;
+  border: 1px solid #f0caca;
+  background: #fff7f7;
+  border-radius: 10px;
+  padding: 10px 14px;
+}
+.admin-shared-workspace .admin-support-list > div {
+  min-width: 0;
+}
+.admin-shared-workspace .admin-support-list button {
+  justify-content: flex-start;
+  text-align: right;
+  overflow-wrap: anywhere;
+}
+.admin-shared-workspace .admin-support-detail label {
+  display: grid;
+  gap: 6px;
+  color: #435b73;
+  font-size: 13px;
+}
+.admin-shared-workspace .admin-support-detail textarea,
+.admin-shared-workspace .admin-support-detail select {
+  width: 100%;
+  box-sizing: border-box;
+  min-width: 0;
+}
+@media (max-width: 900px) {
+  .admin-shared-workspace .admin-final-main,
+  .admin-shared-workspace .admin-users-main,
+  .admin-shared-workspace .admin-support-main {
+    padding: 20px 14px !important;
+  }
+  .admin-shared-workspace .admin-content-row,
+  .admin-shared-workspace .admin-content-hero,
+  .admin-shared-workspace .admin-settings-layout,
+  .admin-shared-workspace .admin-form-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-shared-workspace .admin-settings-support {
+    grid-column: auto !important;
+  }
+  .admin-shared-workspace .admin-users-toolbar {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 560px) {
+  .admin-shared-workspace .admin-final-header,
+  .admin-shared-workspace .admin-users-header {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .admin-shared-workspace .admin-users-toolbar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-shared-workspace .admin-content-tabs {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-shared-workspace .admin-content-tab,
+  .admin-shared-workspace .admin-content-auto {
+    width: 100%;
+  }
+  .admin-shared-workspace .admin-content-editor-actions,
+  .admin-shared-workspace .admin-content-hero-actions,
+  .admin-shared-workspace .admin-settings-footer {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+  .admin-shared-workspace .admin-content-editor-actions button {
+    width: auto;
+    flex: 1 1 8rem;
+  }
+  .admin-shared-workspace .admin-form-actions {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .admin-shared-workspace .admin-form-actions-note {
+    margin: 0;
+  }
+  .admin-shared-workspace .admin-settings-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-shared-workspace .admin-settings-footer {
+    align-items: stretch;
+    flex-direction: column;
+  }
+  .admin-shared-workspace .admin-settings-footer button {
+    width: auto;
+  }
+  .admin-shared-workspace .admin-content-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-shared-workspace .admin-news-image-editor {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-shared-workspace .admin-news-image-preview {
+    width: 100%;
+    max-width: 180px;
+  }
+}

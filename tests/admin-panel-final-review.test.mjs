@@ -30,6 +30,29 @@ test("Production CMS initial state does not flash local browser content", () => 
   assert.match(page, /CMS Backend: در دسترس نیست/);
 });
 
+test("all central Moon admin pages use the same responsive Aineh workspace shell", () => {
+  const pages = [
+    ["src/features/admin-panel/content/index.tsx", "content"],
+    ["src/features/admin-panel/settings/index.tsx", "settings"],
+    ["src/features/admin-panel/access-policy/index.tsx", "settings"],
+    ["src/features/admin-panel/individual-participations/index.tsx", "individual-participations"],
+    ["src/features/admin-panel/support-requests/index.tsx", "support"],
+  ];
+  for (const [path, active] of pages) {
+    const source = read(path);
+    assert.match(source, /creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace/);
+    assert.match(source, /data-name="Main Content"/);
+    assert.match(source, new RegExp('AdminSidebar active="' + active + '" shared'));
+  }
+  const sidebar = read("src/features/admin-panel/components/AdminSidebar.tsx");
+  assert.match(sidebar, /creative-house\/workspace\.css/);
+  const css = read("src/features/admin-panel/shared-workspace.css");
+  assert.match(css, /@media \(max-width: 900px\)/);
+  assert.match(css, /@media \(max-width: 560px\)/);
+  assert.match(css, /admin-users-table \{[\s\S]*overflow-x: auto/);
+  assert.match(css, /admin-content-table \{[\s\S]*overflow-x: auto/);
+});
+
 test("Production CMS never reads or writes browser-local news or media stores", () => {
   const page = read("src/features/admin-panel/content/index.tsx");
   assert.match(page, /const localInitial = isDevelopment \? readAdminNews\(\) : \[\];/);

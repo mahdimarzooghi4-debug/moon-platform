@@ -454,8 +454,8 @@ export default function AdminContentManagement() {
   };
 
   return (
-    <div className="admin-panel-shell" data-node-id="2357:2">
-      <main className="admin-final-main" dir="rtl">
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" data-node-id="2357:2">
+      <main data-name="Main Content" className="aineh-review-main admin-final-main admin-content-main" dir="rtl">
         <header className="admin-final-header">
           <div className="admin-final-heading">
             <h1>مدیریت محتوا</h1>
@@ -518,7 +518,7 @@ export default function AdminContentManagement() {
 
         <aside className="admin-content-note"><strong>مدیریت محتوا در یک صفحه</strong><span>اخبار، عکس خبر و ویدئوی هیرو در Backend ذخیره می‌شوند و endpoint عمومی برای مصرف سایت دارند؛ store مرورگر فقط fallback محیط توسعه است.</span></aside>
       </main>
-      <AdminSidebar active="content" />
+      <AdminSidebar active="content" shared />
     </div>
   );
 }

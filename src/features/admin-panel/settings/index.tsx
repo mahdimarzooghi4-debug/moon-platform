@@ -74,8 +74,8 @@ export default function AdminSettings() {
   };
 
   return (
-    <div className="admin-panel-shell" data-node-id="2266:2">
-      <main className="admin-final-main admin-settings-main" dir="rtl">
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" data-node-id="2266:2">
+      <main data-name="Main Content" className="aineh-review-main admin-final-main admin-settings-main" dir="rtl">
         <header className="admin-final-header">
           <div className="admin-final-heading">
             <h1>تنظیمات سامانه</h1>
@@ -135,7 +135,7 @@ export default function AdminSettings() {
           <button type="button" onClick={resetSettings}>بازنشانی تنظیمات محلی</button>
         </section>
       </main>
-      <AdminSidebar active="settings" />
+      <AdminSidebar active="settings" shared />
     </div>
   );
 }

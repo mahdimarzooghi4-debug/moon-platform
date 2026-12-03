@@ -66,10 +66,59 @@ try {
       });
       await page.goto(base+"/panel/admin/individual-participations",{waitUntil:"domcontentloaded"});
       await page.getByRole("heading",{name:"مشارکت افراد حقیقی",exact:true}).waitFor({state:"visible"});
-      await page.locator('.admin-sidebar a[href="/panel/admin/individual-participations"]').waitFor({state:"visible"});
+      await page.locator('.admin-shared-sidebar a[href="/panel/admin/individual-participations"]').waitFor({state:"visible"});
       await page.getByText("پیش‌نمایش توسعه؛ داده‌ها فقط از حافظه محلی همین مرورگر", {exact:false}).waitFor({state:"visible"});
       console.log("Admin individual participations:",width);
     } finally { await page.close(); }
+  }
+
+  // Legacy central-admin pages must share the same shell and remain within the viewport.
+  const adminPages = [
+    ["/panel/admin/individual-participations", "مشارکت افراد حقیقی", "individual-participations"],
+    ["/panel/admin/support-requests", "درخواست‌های پشتیبانی", "support"],
+    ["/panel/admin/content", "مدیریت محتوا", "content"],
+    ["/panel/admin/settings/access-policy", "سیاست سطح دسترسی", "settings"],
+    ["/panel/admin/settings", "تنظیمات سامانه", "settings"],
+  ];
+  for (const width of [1440, 1024, 390]) {
+    for (const [path, heading, active] of adminPages) {
+      const page = await browser.newPage({ viewport: { width, height: 900 } });
+      try {
+        await page.addInitScript(() => sessionStorage.setItem("moon.auth.dev-panel-preview", "internal"));
+        await page.route("**/*", route => {
+          const url = new URL(route.request().url());
+          if (url.origin !== base) return route.abort();
+          if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
+          return route.continue();
+        });
+        await page.goto(base + path, { waitUntil: "domcontentloaded" });
+        await page.getByRole("heading", { name: heading, exact: true }).waitFor({ state: "visible" });
+        const side = page.locator(".admin-shared-sidebar");
+        const main = page.locator('[data-name="Main Content"]');
+        await side.waitFor({ state: "visible" });
+        await main.waitFor({ state: "visible" });
+        await side.locator('a[aria-current="page"]').waitFor({ state: "visible" });
+        const geometry = await page.evaluate(() => {
+          const main = document.querySelector('[data-name="Main Content"]');
+          const sidebar = document.querySelector(".admin-shared-sidebar");
+          const rect = (element) => {
+            const value = element.getBoundingClientRect();
+            return { left: value.left, right: value.right, width: value.width };
+          };
+          return {
+            viewport: window.innerWidth,
+            scrollWidth: document.documentElement.scrollWidth,
+            main: rect(main),
+            sidebar: rect(sidebar),
+          };
+        });
+        assert.ok(geometry.main.width > 0, path + " main has layout width");
+        assert.ok(geometry.main.left >= -1 && geometry.main.right <= width + 1, path + " main stays inside viewport " + JSON.stringify(geometry));
+        assert.ok(geometry.sidebar.left >= -1 && geometry.sidebar.right <= width + 1, path + " sidebar stays inside viewport " + JSON.stringify(geometry));
+        assert.ok(geometry.scrollWidth <= width + 2, path + " no document horizontal overflow " + JSON.stringify(geometry));
+        console.log("Admin shared workspace:", path, width);
+      } finally { await page.close(); }
+    }
   }
 
   // Aineh desktop sidebar must keep identical viewport geometry across short/long pages.

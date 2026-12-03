@@ -14,8 +14,8 @@ const fields = [
 
 export default function AdminAccessPolicy() {
   return (
-    <div className="admin-panel-shell" data-node-id="2273:674">
-      <main className="admin-users-main" dir="rtl">
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" data-node-id="2273:674">
+      <main data-name="Main Content" className="aineh-review-main admin-users-main admin-access-policy-main" dir="rtl">
         <header className="admin-users-header">
           <div className="admin-users-heading">
             <h1>سیاست سطح دسترسی</h1>
@@ -47,7 +47,7 @@ export default function AdminAccessPolicy() {
           <p className="admin-form-actions-note">سیاست‌های دسترسی این صفحه فقط برای مرور مدیریتی نمایش داده می‌شوند و ویرایش policy در Backend انجام می‌شود.</p>
         </section>
       </main>
-      <AdminSidebar active="settings" />
+      <AdminSidebar active="settings" shared />
     </div>
   );
 }

@@ -49,8 +49,8 @@ export default function AdminIndividualParticipations() {
 
   if (!isDevelopment) {
     return (
-      <div className="admin-panel-shell">
-        <main className="admin-users-main" dir="rtl">
+      <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+        <main data-name="Main Content" className="aineh-review-main admin-users-main admin-individual-participations-main" dir="rtl">
           <header className="admin-users-header">
             <div className="admin-users-heading">
               <h1>مشارکت افراد حقیقی</h1>
@@ -63,14 +63,14 @@ export default function AdminIndividualParticipations() {
             <p>برای جلوگیری از نمایش داده محلی یا آزمایشی به‌عنوان وضعیت واقعی مالی، در محیط Production هیچ رکوردی از حافظه مرورگر خوانده یا گزارش نمی‌شود.</p>
           </section>
         </main>
-        <AdminSidebar active="individual-participations" />
+        <AdminSidebar active="individual-participations" shared />
       </div>
     );
   }
 
   return (
-    <div className="admin-panel-shell">
-      <main className="admin-users-main" dir="rtl">
+    <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+      <main data-name="Main Content" className="aineh-review-main admin-users-main admin-individual-participations-main" dir="rtl">
         <header className="admin-users-header">
           <div className="admin-users-heading"><h1>مشارکت افراد حقیقی</h1><p>نمای متمرکز مشارکت‌های اشخاص حقیقی، وضعیت پرداخت و اطلاعات پیگیری</p></div>
           <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportRows}>خروجی مشارکت‌ها</button></div>
@@ -100,7 +100,7 @@ export default function AdminIndividualParticipations() {
         </section>
         <aside className="admin-info-note">اشخاص حقیقی برای مشارکت نیازی به حساب سازمانی ندارند. این صفحه نمای مدیریتی پرداخت‌ها و پیگیری آن‌هاست.</aside>
       </main>
-      <AdminSidebar active="individual-participations" />
+      <AdminSidebar active="individual-participations" shared />
     </div>
   );
 }
