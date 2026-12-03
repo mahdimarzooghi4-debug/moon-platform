@@ -1,0 +1,184 @@
+name: Moon registry install 28cbda4
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-registry-install-28cbda4.yml'
+permissions:
+  actions: read
+  packages: write
+concurrency:
+  group: moon-production
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE_SHA: 28cbda4ba6c9dcfb26ce84bc48890c768e82d895
+      VERIFIED_ZIP_DIGEST: 615489fdcf4f5a1e7becd0e0deff8f12c76ef1c929232b500f10ef885ba4902a
+    steps:
+      - name: Download the exact CI artifact and verify its ZIP digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/moon-ssh-transfer"
+          mkdir -m 700 "$dir"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15713371536/zip" > "$dir/artifact.zip"
+          printf '%s  %s\n' "$VERIFIED_ZIP_DIGEST" "$dir/artifact.zip" | sha256sum -c -
+      - name: Push verified API and web images to the private registry
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$GH_TOKEN" | docker login ghcr.io -u "$GITHUB_ACTOR" --password-stdin
+          unzip -p "$RUNNER_TEMP/moon-ssh-transfer/artifact.zip" "moon-sms-release-$RELEASE_SHA.tar.gz" | docker load
+          for service in api web; do
+            tag="ghcr.io/${GITHUB_REPOSITORY,,}/$service:$RELEASE_SHA"
+            docker tag "moon-platform/$service:$RELEASE_SHA" "$tag"
+            push_log="$RUNNER_TEMP/moon-$service-push.log"
+            docker push "$tag" | tee "$push_log"
+            digest=$(sed -nE 's/.*digest: (sha256:[0-9a-f]{64}).*/\1/p' "$push_log" | tail -n 1)
+            [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+            printf '%s@%s\n' "${tag%:*}" "$digest" > "$RUNNER_TEMP/moon-$service-ref"
+          done
+      - name: Back up production and replace the verified API and Web
+        env:
+          GH_TOKEN: ${{ github.token }}
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          api_ref=$(cat "$RUNNER_TEMP/moon-api-ref")
+          web_ref=$(cat "$RUNNER_TEMP/moon-web-ref")
+          [[ "$GITHUB_ACTOR" =~ ^[a-zA-Z0-9_-]+$ ]] || [[ "$GITHUB_ACTOR" == "github-actions[bot]" ]]
+          {
+            printf '%s\n' 'set -Eeuo pipefail' 'umask 077' "read -r registry_token <<'TOKEN'"
+            printf '%s\n' "$GH_TOKEN" TOKEN
+            cat <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          sha="$1"
+          registry_actor="$2"
+          api_ref="$3"
+          web_ref="$4"
+          old_api="moon-platform/api:921586f77f539d105153eae885f530476f053d40"
+          old_web="moon-platform/web:921586f77f539d105153eae885f530476f053d40"
+          new_api="moon-platform/api:$sha"
+          new_web="moon-platform/web:$sha"
+          directory="/opt/moon/.sms-transfer-gh-$sha"
+          
+          one() {
+            local -a ids
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
+            test "${#ids[@]}" -eq 1
+            printf '%s\n' "${ids[0]}"
+          }
+          label() { docker inspect -f "{{index .Config.Labels \"$2\"}}" "$1"; }
+          probe() {
+            for route in / /panel/admin /panel/admin/organizations /panel/admin/reports /panel/startup /panel/startup/financing-fee /panel/creative-house/project-evaluations /health/live /health/ready; do
+              curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$route" -o /dev/null
+              printf 'HTTP OK %s\n' "$route"
+            done
+          }
+          
+          api=$(one api)
+          web=$(one web)
+          db=$(one moon-db)
+          api_tag=$(docker inspect -f '{{.Config.Image}}' "$api")
+          web_tag=$(docker inspect -f '{{.Config.Image}}' "$web")
+          if [ "$api_tag" = "$new_api" ] && [ "$web_tag" = "$new_web" ]; then
+            probe
+            echo MOON_STARTUP_ALREADY_INSTALLED
+            exit 0
+          fi
+          test "$api_tag" = "$old_api" && test "$web_tag" = "$old_web"
+          prior_api_id=$(docker inspect -f '{{.Image}}' "$api")
+          prior_web_id=$(docker inspect -f '{{.Image}}' "$web")
+          docker image inspect "$old_api" "$old_web" >/dev/null
+          project=$(label "$web" com.docker.compose.project)
+          workdir=$(label "$web" com.docker.compose.project.working_dir)
+          configs=$(label "$web" com.docker.compose.project.config_files)
+          envs=$(label "$web" com.docker.compose.project.environment_file)
+          test -n "$project" && test -d "$workdir"
+          test -n "$configs" && test "$configs" != '<no value>'
+          test -n "$envs" && test "$envs" != '<no value>'
+          base=(docker compose --project-name "$project" --project-directory "$workdir")
+          IFS=, read -r -a env_files <<< "$envs"
+          for f in "${env_files[@]}"; do test -f "$f"; base+=(--env-file "$f"); done
+          IFS=, read -r -a config_files <<< "$configs"
+          for f in "${config_files[@]}"; do test -f "$f"; base+=(-f "$f"); done
+          for service in api web moon-db; do
+            from_compose=$("${base[@]}" ps -q "$service")
+            test -n "$from_compose"
+            test "$(docker inspect -f '{{.Id}}' "$from_compose")" = "$(docker inspect -f '{{.Id}}' "$(one "$service")")"
+          done
+          "${base[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2]' "$old_api" "$old_web"
+          echo ACTIVE_COMPOSE_VERIFIED
+          
+          mkdir -p "$directory"
+          release=$(mktemp -d "$directory/release.XXXXXX")
+          df -h --output=avail,target "$directory"
+          registry_config=$(mktemp -d)
+          trap 'rm -rf -- "$registry_config"' EXIT
+          printf '%s\n' "$registry_token" | docker --config "$registry_config" login ghcr.io -u "$registry_actor" --password-stdin
+          unset registry_token
+          docker --config "$registry_config" pull "$api_ref"
+          docker --config "$registry_config" pull "$web_ref"
+          docker tag "$api_ref" "$new_api"
+          docker tag "$web_ref" "$new_web"
+          echo REGISTRY_IMAGES_VERIFIED
+          available=$(docker exec "$db" df -Pk /var/lib/postgresql | awk 'END {print $4}')
+          test "$available" -ge 524288
+          backup=$(mktemp -d "/opt/moon/backup-28cbda4.XXXXXX")
+          docker exec "$db" pg_dump -U moon -d moon -Fc > "$backup/moon.dump"
+          docker exec -i "$db" pg_restore -l < "$backup/moon.dump" >/dev/null
+          (cd "$backup" && sha256sum moon.dump > SHA256SUMS && sha256sum -c SHA256SUMS)
+          printf 'BACKUP VERIFIED: %s\n' "$backup"
+          printf '{"services":{"api":{"image":"%s","environment":{"Projects__AutomaticPublicationEnabled":"true"}},"web":{"image":"%s"},"migrate":{"image":"%s"}}}\n' \
+            "$new_api" "$new_web" "$new_api" > "$release/release-overlay.json"
+          next=("${base[@]}" -f "$release/release-overlay.json")
+          "${next[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2] and str(s["api"]["environment"]["Projects__AutomaticPublicationEnabled"]).lower()=="true"' "$new_api" "$new_web"
+          rollback() {
+            code=$?
+            trap - ERR
+            if "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web \
+              && test "$(docker inspect -f '{{.Image}}' "$(one api)")" = "$prior_api_id" \
+              && test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$prior_web_id" \
+              && probe; then
+              echo MOON_API_WEB_ROLLBACK_VERIFIED
+            else
+              echo MOON_API_WEB_ROLLBACK_REQUIRES_OPERATOR >&2
+            fi
+            exit "$code"
+          }
+          trap rollback ERR
+          "${next[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one api)")" = "$new_api"
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one web)")" = "$new_web"
+          probe
+          trap - ERR
+          printf 'RELEASE_OVERLAY: %s\n' "$release/release-overlay.json"
+          echo MOON_STARTUP_INSTALL_VERIFIED
+          REMOTE
+          } | ssh "${ssh_args[@]}" "$target" "bash -s -- '$RELEASE_SHA' '$GITHUB_ACTOR' '$api_ref' '$web_ref'"
