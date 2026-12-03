@@ -1,7 +1,7 @@
 name: Moon SMS Login Verify
 on:
   pull_request:
-    branches: [main, ops/moon-live-validation-base]
+    branches: [main]
   workflow_dispatch:
 permissions:
   contents: read
