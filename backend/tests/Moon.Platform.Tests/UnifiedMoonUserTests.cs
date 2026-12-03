@@ -71,14 +71,14 @@ public sealed class UnifiedMoonUserTests : IAsyncLifetime
         }
         var first=await Submit();
         Assert.Equal(503,Assert.IsAssignableFrom<IStatusCodeHttpResult>(first).StatusCode);
-        var pending=await db.InternalUserRequests.SingleAsync();
+        var pending=await db.InternalUserRequests.AsNoTracking().SingleAsync();
         Assert.NotNull(pending.ProvisioningStartedAtUtc);
         Assert.Null(pending.KeycloakSubject);
         Assert.Null(pending.ActivatedAtUtc);
         var retry=await Submit();
         var active=Assert.IsType<InternalUserRequestView>(Assert.IsAssignableFrom<IValueHttpResult>(retry).Value);
         Assert.Equal("active",active.State);
-        var completed=await db.InternalUserRequests.SingleAsync();
+        var completed=await db.InternalUserRequests.AsNoTracking().SingleAsync();
         Assert.Equal(command.CommandId,completed.Id);
         Assert.Equal(provider.Subject,completed.KeycloakSubject);
         Assert.Equal(1,provider.Creations);
