@@ -4,6 +4,7 @@ import { logout } from "../../../auth/oidc";
 const ASSET_ROOT = "/assets/admin-panel";
 
 type AdminSidebarProps = {
+  shared?: boolean;
   active:
     | "dashboard"
     | "users"
@@ -38,12 +39,23 @@ const sidebarItems = [
   { key: "settings", label: "تنظیمات", to: "/panel/admin/settings", icon: "nav-settings.svg" },
 ] as const;
 
-export function AdminSidebar({ active }: AdminSidebarProps) {
+export function AdminSidebar({ active, shared = false }: AdminSidebarProps) {
   const { pathname } = useLocation();
   const selected = pathname === "/panel/admin/company-applications" ? "companies" : active;
   const handleLogout = () => {
     logout();
   };
+
+  if (shared) return <aside data-name="colored-sidebar" className="aineh-review-sidebar aineh-sidebar admin-shared-sidebar">
+    <Link to="/panel/admin" data-name="brand-logo" className="aineh-review-brand"><img src="/assets/creative-house/dashboard/logo.png" alt="سامانه ماه" /></Link>
+    <div data-name="panel-identity"><p>مدیر سامانه ماه</p></div>
+    <nav aria-label="پنل مدیر ماه">
+      {sidebarItems.map(item => <Link key={item.key} to={item.to} aria-current={item.key === selected ? "page" : undefined}>
+        <img src={ASSET_ROOT+"/"+(item.icon ?? "nav-projects.svg")} alt="" /><span>{item.label}</span>
+      </Link>)}
+    </nav>
+    <button type="button" data-name="logout-nav" onClick={handleLogout}>خروج از سیستم</button>
+  </aside>;
 
   return (
     <aside

@@ -47,7 +47,7 @@ public static class AdminDashboardEndpoints
         }
         // Only known nonfinancial identity events; never return actor subjects, raw audit
         // JSON, IPs or inferred actor roles. A stored event is not financial evidence.
-        var actions = new[] { "identity.organization.created", "identity.organization.activated",
+        var actions = new[] { "organization.registered", "identity.organization.created", "identity.organization.activated",
             "identity.organization.deactivated", "identity.membership.created",
             "identity.membership.activated", "identity.membership.deactivated" };
         var activity = await db.AuditEvents.AsNoTracking().Where(x => actions.Contains(x.Action))

@@ -2,6 +2,8 @@ import { useEffect, useState } from "react";
 import { getValidSession } from "../../auth/oidc";
 import { Link } from "react-router-dom";
 import { AdminSidebar } from "./components/AdminSidebar";
+import { AinehNotice, Metric } from "../../panels/creative-house/AinehShell";
+import "../startup-panel/startup-workspace.css";
 import "./index.css";
 import "./dashboard-live.css";
 
@@ -13,6 +15,7 @@ type Snapshot = {
 const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
 const fa=new Intl.NumberFormat("fa-IR");
 const labels:Record<string,string>={
+  "organization.registered":"تعریف سازمان دریافت‌کننده",
   "identity.organization.created":"ثبت مجموعه",
   "identity.organization.activated":"فعال‌سازی مجموعه",
   "identity.organization.deactivated":"غیرفعال‌سازی مجموعه",
@@ -20,9 +23,6 @@ const labels:Record<string,string>={
   "identity.membership.activated":"فعال‌سازی عضویت",
   "identity.membership.deactivated":"غیرفعال‌سازی عضویت",
 };
-function Metric({label,value,tone="projects",icon="kpi-projects.svg"}:{label:string;value:number|null; tone?:string;icon?:string}){
-  return <article className={"admin-metric admin-metric-"+tone}><span className="admin-metric-label">{label}</span><strong>{value===null?"ناموجود":fa.format(value)}</strong><div className="admin-metric-accent"/><div className="admin-metric-icon"><img src={"/assets/admin-panel/"+icon} alt=""/></div></article>;
-}
 export default function AdminMainDashboard(){
   const [data,setData]=useState<Snapshot|null>(null);
   const [error,setError]=useState(false);
@@ -41,26 +41,46 @@ export default function AdminMainDashboard(){
     })().catch(()=>{if(!controller.signal.aborted)setError(true);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
   },[revision]);
-  return <div className="admin-panel-shell"><main className="admin-dashboard admin-dashboard-live" dir="rtl">
-    <header className="admin-topbar"><div className="admin-page-title"><h1>داشبورد مدیریت سامانه ماه</h1><p>نظارت بر اطلاعات ثبت‌شده سامانه</p></div><div className="admin-top-actions"><Link className="admin-action admin-action-primary" to="/panel/admin/users">مدیریت کاربران</Link><button className="admin-action admin-action-secondary" disabled={loading} onClick={()=>setRevision(x=>x+1)}>به‌روزرسانی</button></div></header>
-    {loading&&<p role="status">در حال دریافت اطلاعات…</p>}
-    {error&&<p role="alert">دریافت اطلاعات از سرور انجام نشد؛ آمار نمونه نمایش داده نمی‌شود.</p>}
-    {data&&<p className="text-xs">زمان دریافت: {new Date(data.asOfUtc).toLocaleString("fa-IR")}</p>}
-    <section className="admin-metrics" aria-label="نمای کلی سامانه">
-      <Metric label="سازمان‌های ثبت‌شده فعال" value={data?.activeRegisteredOrganizations??null}/>
-      <Metric label="شرکت‌های ثبت‌شده فعال" value={data?.activeRegisteredCompanies??null}/>
-      <Metric label="استارتاپ‌های ثبت‌شده فعال" value={data?.activeRegisteredStartups??null} tone="startups" icon="kpi-startups.svg"/>
-      <Metric label="پروژه‌های فعال اجرایی" value={null}/>
-      <Metric label="مشارکت‌کنندگان حقیقی" value={null} tone="beneficiaries" icon="kpi-beneficiaries.svg"/>
-      <Metric label="افراد بهره‌مند" value={null} tone="beneficiaries" icon="kpi-beneficiaries.svg"/>
-      <Metric label="منابع جذب‌شده پروژه‌ها" value={null} tone="funds" icon="kpi-funds.svg"/>
-      <Metric label="پرداخت به استارتاپ‌ها" value={null} tone="funds" icon="kpi-funds.svg"/>
-    </section>
-    <section className="admin-card live-section"><h2>نمای مالی مستقل</h2><div className="live-grid">{["درآمد ماه","سرمایه صندوق","درآمد صندوق"].map(label=><div key={label}><span>{label}</span><strong>ناموجود</strong></div>)}</div></section>
-    <section className="admin-card live-section"><h2>وضعیت پروژه‌ها</h2><p>تعداد پروژه‌های منتشرشده: {data?fa.format(data.publishedProjects):"ناموجود"}؛ انتشار به معنی شروع اجرا یا تکمیل تأمین مالی نیست.</p><div className="live-grid">{["در حال تأمین مالی","در حال اجرا","تکمیل‌شده","متوقف‌شده","تأمین کامل؛ منتظر مجوز شروع"].map(label=><div key={label}><span>{label}</span><strong>ناموجود</strong></div>)}</div></section>
-    <section className="admin-card live-section"><h2>موارد نیازمند پیگیری</h2><div className="live-grid"><div><span>درخواست شرکت در انتظار بررسی</span><strong>{data?.pendingCompanyApplications==null?"ناموجود":fa.format(data.pendingCompanyApplications)}</strong><Link className="text-[#1476b9]" to="/panel/admin/company-applications">مشاهده درخواست‌ها</Link></div><div><span>در انتظار فعال‌سازی شرکت</span><strong>{data?.pendingCompanyActivations==null?"ناموجود":fa.format(data.pendingCompanyActivations)}</strong></div>{["پرداخت سازمان","صدور گواهی مالیاتی","دستور مشارکت‌کننده در پروژه متوقف"].map(label=><div key={label}><span>{label}</span><strong>ناموجود</strong></div>)}</div></section>
-    <section className="admin-card live-section"><h2>آخرین فعالیت‌های ثبت‌شده هویتی</h2>{data&&data.recentActivity.length===0?<p>رویدادی در این دسته ثبت نشده است.</p>:data?<ul>{data.recentActivity.map(event=><li key={event.id} className="flex justify-between border-b py-2"><span>{labels[event.action]??event.action}</span><time dateTime={event.occurredAtUtc}>{new Date(event.occurredAtUtc).toLocaleString("fa-IR")}</time></li>)}</ul>:<p>اطلاعات ناموجود است.</p>}</section>
-    <section className="admin-card live-section"><h2>پروژه‌های در حال تأمین مالی</h2><p>اطلاعات معتبر بر اساس سازمان و پرداخت تأییدشده هنوز در این نما در دسترس نیست.</p></section>
-    <p className="text-xs">ناموجود به معنی صفر نیست. شاخص‌های فعلی وضعیت ثبت‌شده مجموعه را نشان می‌دهند، نه مجوز عملیاتی یا مالی. فیلتر سازمان و زمان پس از تکمیل قرارداد داده پروژه و رویداد اضافه می‌شود.</p>
-  </main><AdminSidebar active="dashboard"/></div>;
+  return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
+    <main data-name="Main Content" className="aineh-review-main" aria-busy={loading}>
+      <header className="aineh-page-header">
+        <div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>داشبورد سامانه ماه</h1></div>
+        <div className="aineh-header-actions">
+          <Link className="aineh-action primary" to="/panel/admin/organizations">مدیریت سازمان‌ها</Link>
+          <button type="button" disabled={loading} onClick={()=>setRevision(value=>value+1)}>به‌روزرسانی</button>
+        </div>
+      </header>
+      {error&&<AinehNotice message="دریافت اطلاعات داشبورد انجام نشد." retry={()=>setRevision(value=>value+1)}/>}
+      <section className="aineh-review-card">
+        <h2>در انتظار اقدام</h2>
+        <div className="admin-overview-grid">
+          <Link to="/panel/admin/company-applications"><span>درخواست‌های ثبت‌نام شرکت</span><strong>{loading?"…":data?.pendingCompanyApplications==null?"—":fa.format(data.pendingCompanyApplications)}</strong><small>بررسی درخواست‌ها</small></Link>
+          <Link to="/panel/admin/companies"><span>شرکت‌های منتظر فعال‌سازی</span><strong>{loading?"…":data?.pendingCompanyActivations==null?"—":fa.format(data.pendingCompanyActivations)}</strong><small>مشاهدهٔ شرکت‌ها</small></Link>
+          <Link to="/panel/admin/organizations"><span>سازمان‌های دریافت‌کننده</span><strong>{loading?"…":data?fa.format(data.activeRegisteredOrganizations):"—"}</strong><small>تعریف و فعال‌سازی سازمان</small></Link>
+        </div>
+      </section>
+      <section className="aineh-metrics" aria-label="نمای کلی سامانه">
+        <Metric label="پروژه‌های منتشرشده" value={data?.publishedProjects??null} loading={loading} icon="kpi-projects" to="/panel/admin/projects"/>
+        <Metric label="استارتاپ‌های فعال" value={data?.activeRegisteredStartups??null} loading={loading} icon="kpi-projects" tone="green" to="/panel/admin/startups"/>
+        <Metric label="شرکت‌های فعال" value={data?.activeRegisteredCompanies??null} loading={loading} icon="kpi-projects" to="/panel/admin/companies"/>
+      </section>
+      <section className="aineh-review-card">
+        <h2>مدیریت و نظارت</h2>
+        <div className="admin-overview-grid">
+          {[
+            ["مدیران و دسترسی‌ها","تعیین مدیر و مدیریت دسترسی","/panel/admin/users"],
+            ["تأمین مالی","پرونده‌های مالی پروژه‌ها","/panel/admin/funding"],
+            ["درآمدهای ماه","سوابق درآمد ثبت‌شده","/panel/admin/revenues"],
+            ["صندوق","سرمایه، بازگشت اصل سرمایه و درآمد","/panel/admin/fund"],
+            ["گزارش‌ها","مشاهده گزارش‌های سامانه","/panel/admin/reports"],
+          ].map(([label,description,path])=><Link key={path} to={path}><strong>{label}</strong><small>{description}</small></Link>)}
+        </div>
+      </section>
+      {data&&<section className="aineh-review-card">
+        <h2>فعالیت‌های اخیر</h2>
+        {data.recentActivity.length===0?<p className="aineh-muted">فعالیتی ثبت نشده است.</p>:<ul className="admin-overview-activity">{data.recentActivity.map(event=><li key={event.id}><span>{labels[event.action]??"رویداد مدیریتی"}</span><time dateTime={event.occurredAtUtc}>{new Date(event.occurredAtUtc).toLocaleString("fa-IR",{timeZone:"Asia/Tehran"})}</time></li>)}</ul>}
+      </section>}
+    </main>
+    <AdminSidebar active="dashboard" shared/>
+  </div>;
 }
