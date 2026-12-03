@@ -40,6 +40,12 @@ function normalizeMobile(value: string) {
   return toLatinDigits(value).replace(/\D/g, "").slice(0, 11);
 }
 
+const assignableRoleLabels: Readonly<Record<string, string>> = {
+  product_owner: "دسترسی پنل خانه خلاق",
+  evaluator: "ارزیاب خانه خلاق",
+  supervisor: "دسترسی پنل سازمان",
+};
+
 function organizationMatchesRole(organization: AdminOrganization, roleCode: string) {
   if (!roleCode) return true;
   if (roleCode === "product_owner" || roleCode === "evaluator") return organization.type === "creative_house";
@@ -73,7 +79,7 @@ export default function AdminAddUser() {
           setOrganizations(organizationsResult.value.filter((item) => item.status === "active"));
         }
         if (rolesResult.status === "fulfilled") {
-          setRoles(rolesResult.value.filter((role) => ["product_owner", "evaluator", "supervisor"].includes(role.code)));
+          setRoles(rolesResult.value.filter((role) => Object.hasOwn(assignableRoleLabels, role.code)));
         }
         if (rolesResult.status === "rejected") {
           setError("دریافت نقش‌های سامانه ناموفق بود.");
@@ -99,7 +105,7 @@ export default function AdminAddUser() {
   );
   const mobileIsValid = /^09\d{9}$/.test(mobile);
   const formIsValid = Boolean(
-    displayName.trim() &&
+    displayName.trim().split(/\s+/).length >= 2 &&
       mobileIsValid &&
       selectedRole &&
       selectedOrganization &&
@@ -171,6 +177,12 @@ export default function AdminAddUser() {
       const message = failure instanceof Error ? failure.message : "";
       const errorMessage = message === "account_exists_or_pending"
         ? "این شماره به حساب یا درخواست دیگری تعلق دارد؛ حساب موجود به این درخواست متصل نمی‌شود."
+        : message === "invalid_account_details"
+          ? "نام و نام خانوادگی، شمارهٔ موبایل، ایمیل و تأیید دسترسی را بررسی کنید."
+        : message === "role_organization_mismatch" || message === "active_organization_required"
+          ? "مجموعهٔ انتخاب‌شده باید فعال و با نوع دسترسی سازگار باشد."
+        : message === "provisioning_account_lineage_conflict"
+          ? "سرویس هویت نتوانست تعلق حساب به همین درخواست را تأیید کند."
         : message === "admin_user_provisioning_request_conflict"
           ? "شناسه بازیابی با اطلاعات یا مدیر درخواست اولیه مطابقت ندارد؛ برای بررسی، دقیقاً همان اطلاعات اولیه را وارد کنید."
           : message === "user_provisioning_pending" || message === "user_activation_unconfirmed" || message === "user_provisioning_result_unconfirmed"
@@ -252,7 +264,7 @@ export default function AdminAddUser() {
                   required
                 >
                   <option value="">انتخاب نقش</option>
-                  {roles.map((role) => <option value={role.code} key={role.roleId}>{role.name}</option>)}
+                  {roles.map((role) => <option value={role.code} key={role.roleId}>{assignableRoleLabels[role.code]}</option>)}
                 </select>
               </div>
 

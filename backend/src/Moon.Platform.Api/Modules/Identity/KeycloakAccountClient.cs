@@ -109,13 +109,16 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         using var rows = await Read(usersUrl + "?username=" + Uri.EscapeDataString(username) + "&exact=true");
         if (rows is null || rows.RootElement.ValueKind != JsonValueKind.Array
             || rows.RootElement.GetArrayLength() != 1
-            || !TryReadAdminProvisioningAccount(rows.RootElement[0], username, firstName, lastName,
-                email, requestId, payloadDigest, out var subject, out var enabled))
+            || rows.RootElement[0].ValueKind != JsonValueKind.Object
+            || !rows.RootElement[0].TryGetProperty("id", out var id)
+            || id.ValueKind != JsonValueKind.String
+            || !Guid.TryParseExact(id.GetString(), "D", out var subject)
+            || subject == Guid.Empty)
             return null;
         using var detail = await Read(usersUrl + "/" + subject.ToString("D"));
         if (detail is null || !TryReadAdminProvisioningAccount(detail.RootElement, username, firstName,
-            lastName, email, requestId, payloadDigest, out var verifiedSubject, out var verifiedEnabled)
-            || verifiedSubject != subject || verifiedEnabled != enabled)
+            lastName, email, requestId, payloadDigest, out var verifiedSubject, out var enabled)
+            || verifiedSubject != subject)
             return null;
         return new KeycloakAdminProvisioningAccount(subject, enabled);
     }

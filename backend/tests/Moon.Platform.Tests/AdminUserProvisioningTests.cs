@@ -271,7 +271,7 @@ public sealed class AdminUserProvisioningTests : IAsyncLifetime
                 }
                 var username = Uri.UnescapeDataString(uri.Query.Split("username=", StringSplitOptions.None)[1].Split('&')[0]);
                 object[] rows = Account is not null && Account.Username == username
-                    ? [Account.ToJson()]
+                    ? [new { id = Account.Id, username = Account.Username }]
                     : [];
                 return Json(HttpStatusCode.OK, rows);
             }
