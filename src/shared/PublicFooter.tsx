@@ -1,5 +1,6 @@
 import React, { useEffect, useLayoutEffect, useState } from "react";
 import "./PublicFooter.css";
+import { PUBLIC_FOOTER_CONTACT_UPDATED } from "./public-footer-contact-events";
 
 const HIDDEN_PATHS = new Set(["/"]);
 const HIDDEN_PREFIXES = ["/panel/", "/auth", "/register/"];
@@ -133,23 +134,33 @@ export default function PublicFooter() {
   const [contact, setContact] = useState<FooterContact>(DEFAULT_FOOTER_CONTACT);
 
   useEffect(() => {
-    const controller = new AbortController();
-    void fetch(apiBaseUrl + "/api/v1/public/footer-contact", {
-      signal: controller.signal,
-      cache: "no-store",
-      headers: { Accept: "application/json" },
-    })
-      .then(response => {
-        if (!response.ok) throw new Error("footer_contact_unavailable");
-        return response.json() as Promise<FooterContact>;
+    let controller: AbortController | undefined;
+    const loadContact = () => {
+      controller?.abort();
+      const requestController = new AbortController();
+      controller = requestController;
+      void fetch(apiBaseUrl + "/api/v1/public/footer-contact", {
+        signal: requestController.signal,
+        cache: "no-store",
+        headers: { Accept: "application/json" },
       })
-      .then(value => {
-        if (!controller.signal.aborted) setContact({ ...DEFAULT_FOOTER_CONTACT, ...value });
-      })
-      .catch(() => {
-        // Keep the existing public footer values as a safe visual fallback.
-      });
-    return () => controller.abort();
+        .then(response => {
+          if (!response.ok) throw new Error("footer_contact_unavailable");
+          return response.json() as Promise<FooterContact>;
+        })
+        .then(value => {
+          if (!requestController.signal.aborted) setContact({ ...DEFAULT_FOOTER_CONTACT, ...value });
+        })
+        .catch(() => {
+          // Keep the last server-confirmed footer values if refresh is unavailable.
+        });
+    };
+    loadContact();
+    window.addEventListener(PUBLIC_FOOTER_CONTACT_UPDATED, loadContact);
+    return () => {
+      window.removeEventListener(PUBLIC_FOOTER_CONTACT_UPDATED, loadContact);
+      controller?.abort();
+    };
   }, []);
 
   useEffect(() => {

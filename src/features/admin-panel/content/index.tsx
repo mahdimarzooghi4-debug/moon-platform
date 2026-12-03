@@ -61,7 +61,7 @@ function toHeroMeta(item: Awaited<ReturnType<typeof getAdminHeroVideoMeta>>): He
 }
 
 export default function AdminContentManagement() {
-  const localInitial = readAdminNews();
+  const localInitial = isDevelopment ? readAdminNews() : [];
   const titleInputRef = useRef<HTMLInputElement>(null);
   const [tab, setTab] = useState<ContentTab>("news");
   const [news, setNews] = useState<AdminNewsItem[]>(localInitial);
@@ -73,12 +73,13 @@ export default function AdminContentManagement() {
   const [newsImageFile, setNewsImageFile] = useState<File | null>(null);
   const [newsImageUrl, setNewsImageUrl] = useState("");
   const [newsImageExists, setNewsImageExists] = useState(false);
-  const [heroMeta, setHeroMeta] = useState<HeroVideoMeta | null>(() => readHeroVideoMeta());
+  const [heroMeta, setHeroMeta] = useState<HeroVideoMeta | null>(() => isDevelopment ? readHeroVideoMeta() : null);
   const [heroFile, setHeroFile] = useState<File | null>(null);
   const [heroUrl, setHeroUrl] = useState("");
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [backendReady, setBackendReady] = useState(false);
+  const [backendChecked, setBackendChecked] = useState(false);
 
   const applyNews = (items: AdminNewsItem[]) => {
     setNews(items);
@@ -110,12 +111,14 @@ export default function AdminContentManagement() {
         if (!active) return;
         const items = serverNews.map(toNewsItem);
         setBackendReady(true);
+        setBackendChecked(true);
         applyNews(items);
         setHeroMeta(toHeroMeta(serverHero));
       })
       .catch(() => {
         if (!active) return;
         setBackendReady(false);
+        setBackendChecked(true);
         if (isDevelopment) {
           setNews(readAdminNews());
           setHeroMeta(readHeroVideoMeta());
@@ -475,7 +478,7 @@ export default function AdminContentManagement() {
           <button className={`admin-content-tab${tab === "news" ? " is-active" : ""}`} type="button" onClick={() => { setTab("news"); setMessage(""); }}>اخبار و رویدادها</button>
           <button className={`admin-content-tab${tab === "hero" ? " is-active" : ""}`} type="button" onClick={() => { setTab("hero"); setMessage(""); }}>ویدئوی هیرو</button>
           <button className={`admin-content-tab${tab === "companies" ? " is-active" : ""}`} type="button" onClick={() => { setTab("companies"); setMessage(""); }}>شرکت‌های همراه</button>
-          <span className="admin-content-auto">{backendReady ? "CMS Backend: متصل" : "CMS: fallback توسعه"}</span>
+          <span className="admin-content-auto">{backendReady ? "CMS Backend: متصل" : !backendChecked ? "CMS Backend: در حال بررسی" : isDevelopment ? "CMS: fallback توسعه" : "CMS Backend: در دسترس نیست"}</span>
         </section>
 
         {tab === "companies" ? <TrustedCompaniesEditor /> : tab === "news" ? (

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { PUBLIC_FOOTER_CONTACT_UPDATED } from "../../../shared/public-footer-contact-events";
 import {
   getAdminFooterContactSettings,
   saveAdminFooterContactSettings,
@@ -12,6 +13,11 @@ function formatUpdatedAt(value: string) {
   return Number.isNaN(date.getTime())
     ? "زمان ذخیره نامشخص"
     : date.toLocaleString("fa-IR", { dateStyle: "short", timeStyle: "short" });
+}
+
+function isRevisionConflict(error: unknown) {
+  const message = error instanceof Error ? error.message : "";
+  return message.includes("409") || message.includes("revision_conflict");
 }
 
 function errorText(error: unknown) {
@@ -30,14 +36,17 @@ export function FooterContactSettingsEditor() {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
+  const [revisionConflict, setRevisionConflict] = useState(false);
 
   const load = useCallback(async () => {
     setLoading(true);
     setError("");
+    setRevisionConflict(false);
     try {
       setSettings(await getAdminFooterContactSettings());
     } catch (reason) {
       setError(errorText(reason));
+      setRevisionConflict(isRevisionConflict(reason));
     } finally {
       setLoading(false);
     }
@@ -68,9 +77,12 @@ export function FooterContactSettingsEditor() {
         baleUrl: settings.baleUrl?.trim() || null,
       });
       setSettings(result);
-      setNotice("اطلاعات تماس فوتر ذخیره شد؛ در بارگذاری بعدی صفحات عمومی نمایش داده می‌شود.");
+      setRevisionConflict(false);
+      window.dispatchEvent(new Event(PUBLIC_FOOTER_CONTACT_UPDATED));
+      setNotice("اطلاعات تماس فوتر ذخیره شد و برای به‌روزرسانی در صفحه عمومی اعلام شد.");
     } catch (reason) {
       setError(errorText(reason));
+      setRevisionConflict(isRevisionConflict(reason));
     } finally {
       setSaving(false);
     }
@@ -85,6 +97,7 @@ export function FooterContactSettingsEditor() {
   return <section className="footer-contact-editor" dir="rtl">
     {error && <p role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
+    {revisionConflict && <button type="button" onClick={() => void load()} disabled={loading || saving}>بارگذاری آخرین نسخه</button>}
     <form onSubmit={save}>
       <label>شماره تماس
         <input type="tel" inputMode="tel" maxLength={40} value={settings.phone ?? ""}

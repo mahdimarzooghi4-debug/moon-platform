@@ -18,12 +18,18 @@ import "../dashboard-live.css";
 
 const ASSET_ROOT = "/assets/admin-panel";
 const numberFa = new Intl.NumberFormat("fa-IR");
+const isDevelopment = Boolean(import.meta.env.DEV);
 
 function primaryMembership(user: AdminUser) {
   return user.memberships.find((membership) => membership.isActive) ?? user.memberships[0];
 }
 
 const faDigits = (value:string) => value.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+function normalizeSearchDigits(value: string) {
+  return value
+    .replace(/[۰-۹]/g, digit => String("۰۱۲۳۴۵۶۷۸۹".indexOf(digit)))
+    .replace(/[٠-٩]/g, digit => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)));
+}
 export default function AdminUsersRoles() {
   const [users, setUsers] = useState<AdminUser[]>([]);
   const [roles, setRoles] = useState<AdminRole[]>([]);
@@ -36,7 +42,7 @@ export default function AdminUsersRoles() {
 
   useEffect(() => {
     let active = true;
-    const refreshProvisioned = () => { if (active) setProvisioned(readAdminProvisioningRecords()); };
+    const refreshProvisioned = () => { if (active) setProvisioned(isDevelopment ? readAdminProvisioningRecords() : []); };
     const handleStorage = (event: StorageEvent) => { if (event.key === ADMIN_PROVISIONING_STORE_KEY) refreshProvisioned(); };
     refreshProvisioned();
     window.addEventListener(ADMIN_PROVISIONING_CHANGED, refreshProvisioned);
@@ -48,7 +54,7 @@ export default function AdminUsersRoles() {
     return () => { active = false; window.removeEventListener(ADMIN_PROVISIONING_CHANGED, refreshProvisioned); window.removeEventListener("storage", handleStorage); };
   }, []);
 
-  const normalizedQuery = query.trim().toLocaleLowerCase("fa");
+  const normalizedQuery = normalizeSearchDigits(query.trim()).toLocaleLowerCase("fa");
   const filteredUsers = useMemo(() => users.filter((user) => {
     const memberships = user.memberships.filter((membership) => membership.isActive);
     const matchesQuery = !normalizedQuery || (user.displayName ?? "").toLocaleLowerCase("fa").includes(normalizedQuery) || user.mobile?.includes(normalizedQuery) || user.externalSubject.toLocaleLowerCase("fa").includes(normalizedQuery) || memberships.some((membership) => membership.organizationName.toLocaleLowerCase("fa").includes(normalizedQuery));
@@ -67,7 +73,7 @@ export default function AdminUsersRoles() {
   const totalFiltered = filteredUsers.length + filteredProvisioned.length;
   const kpis = [
     { label: "کاربران فعال", value: numberFa.format(activeCount), detail: "حساب همگام‌شده و فعال", icon: "users-active.svg" },
-    { label: "دعوت‌شده", value: numberFa.format(provisioned.length), detail: "تعریف‌شده توسط مدیر؛ در انتظار اولین ورود", icon: "users-review.svg" },
+    { label: "دعوت‌شده", value: isDevelopment ? numberFa.format(provisioned.length) : "—", detail: isDevelopment ? "داده محلی محیط توسعه" : "در Production از داده محلی استفاده نمی‌شود", icon: "users-review.svg" },
     { label: "کاربران مسدود", value: numberFa.format(blockedCount), detail: "دسترسی غیرفعال", icon: "users-blocked.svg" },
   ] as const;
 
@@ -103,7 +109,7 @@ export default function AdminUsersRoles() {
 
         <section className="admin-users-table-card">
           <h2>فهرست کاربران سامانه</h2><p>افراد تعریف‌شده توسط مدیر بلافاصله در فهرست دیده می‌شوند و پس از اولین ورود، حساب Backend آن‌ها همگام می‌شود.</p><span className="admin-users-table-count">{loading ? "…" : `${numberFa.format(totalFiltered)} کاربر`}</span>
-          {failed ? <p className="admin-form-actions-note">دریافت کاربران همگام‌شده از سرور ناموفق بود؛ دعوت‌های ثبت‌شده محلی همچنان نمایش داده می‌شوند.</p> : null}
+          {failed ? <p className="admin-form-actions-note">دریافت کاربران همگام‌شده از سرور ناموفق بود؛ فهرست تا زمان اتصال به سرور قابل اتکا نیست.</p> : null}
           <div className="admin-users-table" role="table" aria-label="فهرست کاربران سامانه">
             <div className="admin-users-row admin-users-table-head" role="row"><span>کاربر / سازمان</span><span>نقش</span><span>وضعیت</span><span>شماره موبایل</span><span>دسترسی</span><span>اقدام</span></div>
             {!loading && filteredProvisioned.map((record) => <div className="admin-users-row" role="row" key={record.id}><span className="admin-user-cell"><strong>{record.displayName}</strong><small>{record.organizationName || "بدون سازمان"}</small></span><span title={record.roleName}>{record.roleName}</span><span className="admin-status-pill admin-status-review">دعوت‌شده</span><span dir="ltr">{faDigits(record.mobile)}</span><span className="admin-access-pill admin-access-limited">در انتظار ورود</span><span className="admin-user-action">{record.notificationStatus === "queued" ? "اعلان در صف" : "پیامک متصل نیست"}</span></div>)}

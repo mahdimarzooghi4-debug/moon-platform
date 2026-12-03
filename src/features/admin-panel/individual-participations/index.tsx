@@ -12,6 +12,7 @@ import "../users-flow.css";
 import "../list-flow.css";
 
 const numberFa = new Intl.NumberFormat("fa-IR");
+const isDevelopment = Boolean(import.meta.env.DEV);
 function formatAmount(value: number) { return `${numberFa.format(value)} تومان`; }
 function statusLabel(status: IndividualParticipation["status"]) { if (status === "successful") return "پرداخت موفق"; if (status === "failed") return "ناموفق"; return "در انتظار پرداخت"; }
 
@@ -21,6 +22,7 @@ export default function AdminIndividualParticipations() {
   const [status, setStatus] = useState("");
 
   useEffect(() => {
+    if (!isDevelopment) return;
     const refresh = () => setItems(readIndividualParticipations());
     const handleStorage = (event: StorageEvent) => { if (event.key === INDIVIDUAL_PARTICIPATIONS_KEY) refresh(); };
     refresh();
@@ -45,12 +47,34 @@ export default function AdminIndividualParticipations() {
     { label: "نام مشارکت‌کننده", value: (item) => item.participantName }, { label: "موبایل", value: (item) => item.mobile }, { label: "پروژه", value: (item) => item.projectTitle }, { label: "استارتاپ", value: (item) => item.startupName }, { label: "مبلغ", value: (item) => item.amount }, { label: "وضعیت", value: (item) => statusLabel(item.status) }, { label: "کد پیگیری", value: (item) => item.trackingCode },
   ], filtered);
 
+  if (!isDevelopment) {
+    return (
+      <div className="admin-panel-shell">
+        <main className="admin-users-main" dir="rtl">
+          <header className="admin-users-header">
+            <div className="admin-users-heading">
+              <h1>مشارکت افراد حقیقی</h1>
+              <p>نمای مدیریتی مشارکت‌های اشخاص حقیقی</p>
+            </div>
+          </header>
+          <section className="admin-users-table-card" role="status">
+            <h2>داده معتبر در دسترس نیست</h2>
+            <p>این نما هنوز به read model رسمی و قابل اتکای Backend متصل نشده است.</p>
+            <p>برای جلوگیری از نمایش داده محلی یا آزمایشی به‌عنوان وضعیت واقعی مالی، در محیط Production هیچ رکوردی از حافظه مرورگر خوانده یا گزارش نمی‌شود.</p>
+          </section>
+        </main>
+        <AdminSidebar active="individual-participations" />
+      </div>
+    );
+  }
+
   return (
     <div className="admin-panel-shell">
       <main className="admin-users-main" dir="rtl">
         <header className="admin-users-header">
           <div className="admin-users-heading"><h1>مشارکت افراد حقیقی</h1><p>نمای متمرکز مشارکت‌های اشخاص حقیقی، وضعیت پرداخت و اطلاعات پیگیری</p></div>
           <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportRows}>خروجی مشارکت‌ها</button></div>
+        <p className="admin-info-note" role="status">پیش‌نمایش توسعه؛ داده‌ها فقط از حافظه محلی همین مرورگر خوانده می‌شوند و برای تصمیم مالی یا گزارش رسمی قابل استفاده نیستند.</p>
         </header>
 
         <section className="admin-users-kpis" aria-label="شاخص‌های مشارکت حقیقی">

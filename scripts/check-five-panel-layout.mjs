@@ -53,6 +53,25 @@ try {
       }
     }
   }
+  // The admin individual-participations navigation must mount its dedicated workspace.
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({viewport:{width,height:900}});
+    try {
+      await page.addInitScript(() => sessionStorage.setItem("moon.auth.dev-panel-preview","internal"));
+      await page.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname.startsWith("/api/")) return route.fulfill({status:503,body:""});
+        return route.continue();
+      });
+      await page.goto(base+"/panel/admin/individual-participations",{waitUntil:"domcontentloaded"});
+      await page.getByRole("heading",{name:"مشارکت افراد حقیقی",exact:true}).waitFor({state:"visible"});
+      await page.locator('.admin-sidebar a[href="/panel/admin/individual-participations"]').waitFor({state:"visible"});
+      await page.getByText("پیش‌نمایش توسعه؛ داده‌ها فقط از حافظه محلی همین مرورگر", {exact:false}).waitFor({state:"visible"});
+      console.log("Admin individual participations:",width);
+    } finally { await page.close(); }
+  }
+
   // Aineh desktop sidebar must keep identical viewport geometry across short/long pages.
   const ainehPage=await browser.newPage({viewport:{width:1440,height:900}});
   try{

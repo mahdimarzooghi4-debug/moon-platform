@@ -1,0 +1,53 @@
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { test } from "node:test";
+
+const read = path => readFileSync(new URL("../" + path, import.meta.url), "utf8");
+
+test("admin individual-participation navigation uses its dedicated route", () => {
+  const router = read("src/app/router.tsx");
+  const sidebar = read("src/features/admin-panel/components/AdminSidebar.tsx");
+  assert.match(router, /AdminIndividualParticipationsPage = lazy\(\(\) => import\("\.\.\/features\/admin-panel\/individual-participations"\)\)/);
+  assert.match(router, /path="\/panel\/admin\/individual-participations" element=\{lazyElement\(AdminIndividualParticipationsPage\)\}/);
+  assert.match(sidebar, /to: "\/panel\/admin\/individual-participations"/);
+  assert.doesNotMatch(sidebar, /to: "\/panel\/admin\/reports\/individual-participations"/);
+});
+
+test("individual participations never presents browser-local records as Production finance data", () => {
+  const page = read("src/features/admin-panel/individual-participations/index.tsx");
+  assert.match(page, /const isDevelopment = Boolean\(import\.meta\.env\.DEV\)/);
+  assert.match(page, /if \(!isDevelopment\) return;/);
+  assert.match(page, /if \(!isDevelopment\) \{/);
+  assert.match(page, /read model رسمی و قابل اتکای Backend/);
+  assert.match(page, /پیش‌نمایش توسعه؛ داده‌ها فقط از حافظه محلی همین مرورگر/);
+});
+
+test("Production CMS initial state does not flash local browser content", () => {
+  const page = read("src/features/admin-panel/content/index.tsx");
+  assert.match(page, /const localInitial = isDevelopment \? readAdminNews\(\) : \[\];/);
+  assert.match(page, /useState<HeroVideoMeta \| null>\(\(\) => isDevelopment \? readHeroVideoMeta\(\) : null\)/);
+  assert.match(page, /CMS Backend: در حال بررسی/);
+  assert.match(page, /CMS Backend: در دسترس نیست/);
+});
+
+test("admin user directory keeps local invitation previews out of Production and normalizes Persian digits", () => {
+  const page = read("src/features/admin-panel/users/index.tsx");
+  assert.match(page, /isDevelopment \? readAdminProvisioningRecords\(\) : \[\]/);
+  assert.match(page, /normalizeSearchDigits\(query\.trim\(\)\)/);
+  assert.match(page, /در Production از داده محلی استفاده نمی‌شود/);
+});
+
+test("footer save notifies the mounted public footer to refresh from the API", () => {
+  const event = read("src/shared/public-footer-contact-events.ts");
+  const editor = read("src/features/admin-panel/settings/FooterContactSettingsEditor.tsx");
+  const footer = read("src/shared/PublicFooter.tsx");
+  assert.match(event, /moon:public-footer-contact-updated/);
+  assert.match(editor, /window\.dispatchEvent\(new Event\(PUBLIC_FOOTER_CONTACT_UPDATED\)\)/);
+  assert.match(footer, /window\.addEventListener\(PUBLIC_FOOTER_CONTACT_UPDATED, loadContact\)/);
+});
+
+test("footer revision conflict exposes an explicit latest-version reload action", () => {
+  const editor = read("src/features/admin-panel/settings/FooterContactSettingsEditor.tsx");
+  assert.match(editor, /setRevisionConflict\(isRevisionConflict\(reason\)\)/);
+  assert.match(editor, /revisionConflict && <button[^>]*>بارگذاری آخرین نسخه/);
+});
