@@ -117,11 +117,13 @@ jobs:
           DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
           IMAGE_TAG: ${{ github.sha }}
           API_TAG: ${{ steps.api_release.outputs.tag }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           test -n "$DEPLOY_HOST" || { echo "Missing MOON_DEPLOY_HOST"; exit 1; }
           test -n "$DEPLOY_USER" || { echo "Missing MOON_DEPLOY_USER"; exit 1; }
-          ssh_args=(-i "$HOME/.ssh/moon_deploy" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          ssh_args=(-i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
           target="$DEPLOY_USER@$DEPLOY_HOST"
           {
             cat <<'REMOTE'
@@ -186,7 +188,7 @@ jobs:
           backup_root=/opt/moon/backups
           test ! -L "$backup_root"
           install -d -m 700 "$backup_root"
-          backup_dir="$backup_root/web-only-$IMAGE_TAG"
+          backup_dir="$backup_root/web-only-$IMAGE_TAG-$RUN_ID-$RUN_ATTEMPT"
           test ! -e "$backup_dir" && test ! -L "$backup_dir"
           install -d -m 700 "$backup_dir"
           cp --preserve=mode,timestamps "$env_file" "$backup_dir/env.production.before"
@@ -196,8 +198,7 @@ jobs:
             > "$backup_dir/manifest.json"
           chmod 600 "$backup_dir/manifest.json"
           printf '{"services":{"web":{"image":"moon-platform/web:%s"}}}\n' "$IMAGE_TAG" > "$backup_dir/web-new.json"
-          printf '{"services":{"web":{"image":"%s"}}}\n' "$web_ref" > "$backup_dir/web-rollback.json"
-          chmod 600 "$backup_dir/web-new.json" "$backup_dir/web-rollback.json"
+          chmod 600 "$backup_dir/web-new.json"
           next=("${base[@]}" -f "$backup_dir/web-new.json")
 
           probe_public_routes() {
@@ -229,6 +230,12 @@ jobs:
 
           # Update only the Web container. The API, Keycloak and both databases
           # are pinned and checked before and after the change.
+          test "$(one api)" = "$api_id"
+          test "$(one web)" = "$web_id"
+          test "$(one keycloak)" = "$keycloak_id"
+          test "$(one moon-db)" = "$database_id"
+          test "$(docker inspect -f '{{.Config.Image}}' "$web_id")" = "$web_ref"
+          test "$(docker inspect -f '{{.Image}}' "$web_id")" = "$old_web_image_id"
           trap rollback_web ERR
           "${next[@]}" config --format json | python3 -c '
           import json, sys
