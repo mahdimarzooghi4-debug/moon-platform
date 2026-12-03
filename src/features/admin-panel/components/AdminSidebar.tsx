@@ -32,7 +32,6 @@ const sidebarItems = [
   { key: "funding", label: "تأمین مالی", to: "/panel/admin/funding", icon: "nav-funding.svg" },
   { key: "individual-participations", label: "مشارکت افراد حقیقی", to: "/panel/admin/reports/individual-participations", icon: "nav-participations.svg" },
   { key: "revenues", label: "درآمدها", to: "/panel/admin/revenues", icon: "nav-revenues.svg" },
-  { key: "fund", label: "صندوق", to: "/panel/admin/fund", icon: "nav-funding.svg" },
   { key: "reports", label: "گزارش‌ها", to: "/panel/admin/reports", icon: "nav-reports.svg" },
   { key: "support", label: "درخواست‌های پشتیبانی", to: "/panel/admin/support-requests", icon: null },
   { key: "content", label: "مدیریت محتوا", to: "/panel/admin/content", icon: null },

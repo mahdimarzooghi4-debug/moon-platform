@@ -74,7 +74,6 @@ export default function AdminMainDashboard(){
             ["کاربران و دسترسی‌ها","تعریف کاربر و مدیریت نقش","/panel/admin/users"],
             ["تأمین مالی","پرونده‌های مالی پروژه‌ها","/panel/admin/funding"],
             ["درآمدهای ماه","سوابق درآمد ثبت‌شده","/panel/admin/revenues"],
-            ["صندوق","سرمایه، بازگشت اصل سرمایه و درآمد","/panel/admin/fund"],
             ["گزارش‌ها","مشاهده گزارش‌های سامانه","/panel/admin/reports"],
           ].map(([label,description,path])=><Link key={path} to={path}><strong>{label}</strong><small>{description}</small></Link>)}
         </div>
