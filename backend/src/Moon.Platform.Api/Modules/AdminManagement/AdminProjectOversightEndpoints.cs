@@ -3,12 +3,14 @@ using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Modules.Identity;
+using Moon.Platform.Api.Modules.Projects;
 
 namespace Moon.Platform.Api.Modules.AdminManagement;
 
 public sealed record AdminProjectOversightRow(Guid ProjectId, Guid StartupId, string StartupName, string Status,
     int CurrentVersionNumber, Guid? VersionId, string? Title, bool? IsLocked, string? FundingTargetMinor,
-    string? FundingTargetCurrency, DateTimeOffset CreatedAtUtc);
+    string? FundingTargetCurrency, DateTimeOffset CreatedAtUtc,
+    string? Description = null, IReadOnlyList<ReviewPlanSection>? PlanSections = null);
 public sealed record AdminProjectOversightPage(IReadOnlyList<AdminProjectOversightRow> Items, int Page, int Total, int PageSize);
 
 public static class AdminProjectOversightEndpoints
@@ -78,8 +80,17 @@ public static class AdminProjectOversightEndpoints
         if(!await Allowed(principal,identity,ct))return Results.Forbid();
         if(!Guid.TryParse(id,out var projectId))return Results.NotFound();
         var row=await Rows(db).SingleOrDefaultAsync(x=>x.ProjectId==projectId,ct);
+        if (row is null) return Results.NotFound();
+        var version = row.VersionId is Guid versionId
+            ? await db.ProjectVersions.AsNoTracking().SingleOrDefaultAsync(v => v.Id == versionId && v.ProjectId == projectId, ct)
+            : null;
+        var view = row.View() with
+        {
+            Description = version?.Description,
+            PlanSections = version is null ? null : CompleteProjectPlan.BuildReview(version).Sections
+        };
         if (tx is not null) await tx.CommitAsync(ct);
-        return row is null?Results.NotFound():Results.Ok(row.View());
+        return Results.Ok(view);
     }
     public static IResult RejectMutation(HttpContext http)
     {
