@@ -12,38 +12,51 @@
   height: auto;
   min-height: 62px;
 }
-.admin-settings-live-grid {
+.admin-settings-main .admin-settings-layout {
   width: 100%;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: auto;
   gap: 18px;
+  direction: rtl;
   align-items: start;
 }
-.admin-settings-live-grid > .internal-user-requests,
-.admin-settings-live-card {
+.admin-settings-main .admin-settings-card {
   min-width: 0;
-  margin: 0;
+  height: auto;
   box-sizing: border-box;
-  background: #fff;
-  border: 1px solid #dce5ef;
-  border-radius: 16px;
-  padding: 18px;
-  color: #17324d;
 }
-.admin-settings-live-grid > .internal-user-requests { height: 100%; }
-.admin-settings-live-card > header { margin-bottom: 16px; }
-.admin-settings-live-card > header h2 {
-  margin: 0;
-  color: #17324d;
-  font-size: 18px;
-  font-weight: 600;
-  line-height: 28px;
+.admin-settings-main .admin-settings-general,
+.admin-settings-main .admin-settings-security,
+.admin-settings-main .admin-settings-notifications {
+  grid-column: auto !important;
+  grid-row: auto !important;
 }
-.admin-settings-live-card > header p {
-  margin: 4px 0 0;
+.admin-settings-main .admin-settings-support {
+  grid-column: 1 / -1 !important;
+  grid-row: auto !important;
+}
+.admin-settings-support > h2 { margin: 0; }
+.admin-settings-support > p {
+  margin: 4px 0 16px;
   color: #60758a;
   font-size: 11px;
   line-height: 20px;
+}
+.admin-settings-main .admin-settings-note {
+  width: 100%;
+  height: auto;
+  min-height: 88px;
+}
+.admin-settings-main .admin-settings-footer {
+  width: 100%;
+  height: auto;
+  min-height: 72px;
+}
+.admin-settings-main .admin-toggle-row {
+  min-height: 28px;
+}
+.admin-settings-main .admin-toggle-button {
+  flex: 0 0 42px;
 }
 .footer-contact-editor form {
   display: grid;
@@ -105,10 +118,12 @@
 .footer-contact-editor button:disabled { opacity: .55; cursor: default; }
 .footer-contact-editor [role="alert"] { color: #a42e2e; font-size: 12px; }
 .footer-contact-editor [role="status"] { color: #147c4b; font-size: 12px; }
-.admin-settings-main .admin-settings-note { width: 100%; height: auto; min-height: 88px; }
+.admin-settings-main .admin-settings-note strong { display: block; }
+.admin-settings-main .admin-settings-note span { display: block; line-height: 22px; }
 @media (max-width: 1080px) {
   .admin-settings-main { width: 100%; }
-  .admin-settings-live-grid { grid-template-columns: 1fr; }
+  .admin-settings-main .admin-settings-layout { grid-template-columns: 1fr; }
+  .admin-settings-main .admin-settings-support { grid-column: auto !important; }
 }
 @media (max-width: 560px) {
   .footer-contact-editor form { grid-template-columns: 1fr; }
