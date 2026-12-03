@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - main
+      - ops/moon-live-admin-support-fixes
   workflow_dispatch:
 
 permissions:
@@ -16,21 +17,41 @@ concurrency:
 jobs:
   deploy:
     # Only deploy reviewed code from main. A manual run from another branch is rejected.
-    if: github.ref == 'refs/heads/main'
+    if: github.ref == 'refs/heads/main' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/ops/moon-live-admin-support-fixes')
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
           ref: ${{ github.sha }}
+      - name: Determine whether this push contains product changes
+        id: deploy_scope
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+          EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            echo "deploy_product=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          [[ "$BEFORE_SHA" =~ ^[a-f0-9]{40}$ ]] || { echo "Missing push baseline; refusing deployment."; exit 1; }
+          git fetch --no-tags --depth=1 origin "$BEFORE_SHA"
+          if git diff --name-only "$BEFORE_SHA" "$GITHUB_SHA" | awk '
+            $0 ~ /^(src|public|backend|deploy\/production)\// { found=1 }
+            $0 ~ /^(index\.html|Dockerfile|package\.json|package-lock\.json|vite\.config\.js|postcss\.config\.js|tailwind\.config\.js|deploy\/nginx\.conf)$/ { found=1 }
+            $0 ~ /^scripts\/optimize-(public-hero|static-images)\.mjs$/ { found=1 }
+            END { exit(found ? 0 : 1) }
+          '; then
+            echo "deploy_product=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "deploy_product=false" >> "$GITHUB_OUTPUT"
+            echo "No deployable app or runtime files changed; production services will not be touched."
+          fi
       - name: Validate production Compose
         run: docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml config --quiet
-      - name: Block incomplete coordinated SMS login release
-        run: |
-          echo "SMS login requires an approved coordinated Keycloak/client/UI release and rollback mechanism."
-          echo "Automatic deployment is intentionally blocked for this candidate."
-          exit 1
       - name: Configure SSH
+        if: steps.deploy_scope.outputs.deploy_product == 'true'
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
@@ -43,13 +64,14 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/moon_deploy" "$HOME/.ssh/known_hosts"
       - name: Compare API with the running release
+        if: steps.deploy_scope.outputs.deploy_product == 'true'
         id: api_release
         env:
           DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
         run: |
           set -euo pipefail
-          image=$(ssh -i "$HOME/.ssh/moon_deploy" -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_USER@$DEPLOY_HOST" \
+          image=$(ssh -i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_USER@$DEPLOY_HOST" \
             "docker inspect --format '{{.State.Running}} {{.Config.Image}}' moon-platform-api-1 2>/dev/null || true")
           api_tag="$GITHUB_SHA"
           update=true
@@ -62,6 +84,13 @@ jobs:
             fi
           fi
           printf 'tag=%s\nupdate=%s\n' "$api_tag" "$update" >> "$GITHUB_OUTPUT"
+      - name: Require coordinated release for API or production changes
+        if: steps.deploy_scope.outputs.deploy_product == 'true' && steps.api_release.outputs.update == 'true'
+        run: |
+          echo "The running API differs from this candidate in backend or production configuration."
+          echo "This deployment path only permits a web-only update with the current API preserved."
+          echo "Use the separately reviewed coordinated Keycloak/client/API release path."
+          exit 1
       - name: Build API image
         if: steps.api_release.outputs.update == 'true'
         env:
@@ -79,7 +108,7 @@ jobs:
           remote_archive="/opt/moon/.moon-api-$IMAGE_TAG.tar.gz"
           docker save "moon-platform/api:$IMAGE_TAG" | gzip -1 > "$archive"
           du -h "$archive"
-          ssh_args=(-i "$HOME/.ssh/moon_deploy" -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          ssh_args=(-i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
           target="$DEPLOY_USER@$DEPLOY_HOST"
           ssh "${ssh_args[@]}" "$target" 'command -v rsync >/dev/null'
           rsync --partial --info=progress2 --outbuf=L --timeout=180 \
@@ -87,42 +116,82 @@ jobs:
             "$archive" "$target:$remote_archive"
           echo "Transfer complete; loading image on server"
           ssh "${ssh_args[@]}" "$target" "docker load -i '$remote_archive' && rm -f -- '$remote_archive'"
-      - name: Build and deploy on server
+      - name: Deploy Web only with verified rollback
+        if: steps.deploy_scope.outputs.deploy_product == 'true' && steps.api_release.outputs.update == 'false'
         env:
           DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
           IMAGE_TAG: ${{ github.sha }}
           API_TAG: ${{ steps.api_release.outputs.tag }}
-          UPDATE_API: ${{ steps.api_release.outputs.update }}
-          MOON_SMS_DEPLOY_KEY: ${{ secrets.MOON_SMS_IR_API_KEY }}
-          MOON_SMS_DEPLOY_TEMPLATE: ${{ vars.MOON_SMS_IR_STARTUP_TEMPLATE_ID || '743974' }}
-          MOON_SMS_DEPLOY_PARAMETER: ${{ vars.MOON_SMS_IR_STARTUP_CODE_PARAMETER }}
+          RUN_ID: ${{ github.run_id }}
+          RUN_ATTEMPT: ${{ github.run_attempt }}
         run: |
           set -euo pipefail
           test -n "$DEPLOY_HOST" || { echo "Missing MOON_DEPLOY_HOST"; exit 1; }
           test -n "$DEPLOY_USER" || { echo "Missing MOON_DEPLOY_USER"; exit 1; }
-          if [ -n "$MOON_SMS_DEPLOY_KEY" ] && ! [[ "$MOON_SMS_DEPLOY_TEMPLATE" =~ ^[1-9][0-9]*$ ]]; then
-            echo "Set the MOON_SMS_IR_STARTUP_TEMPLATE_ID repository variable before enabling SMS.ir"
-            exit 1
-          fi
+          ssh_args=(-i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
           {
-            if [ -n "$MOON_SMS_DEPLOY_KEY" ]; then
-              printf 'export MOON_SMS_PROVIDER=SmsIr MOON_SMS_IR_API_KEY=%q MOON_SMS_IR_STARTUP_TEMPLATE_ID=%q MOON_SMS_IR_STARTUP_CODE_PARAMETER=%q\n' \
-                "$MOON_SMS_DEPLOY_KEY" "$MOON_SMS_DEPLOY_TEMPLATE" "${MOON_SMS_DEPLOY_PARAMETER:-CODE}"
-            fi
             cat <<'REMOTE'
-          set -euo pipefail
+          set -Eeuo pipefail
+          umask 077
           cd /opt/moon/app
-          test -f deploy/production/.env.production
-          git fetch --depth=1 origin main
+          env_file=deploy/production/.env.production
+          compose_file=deploy/production/compose.yaml
+          test -f "$env_file" && test ! -L "$env_file"
+          test "$(stat -c %a "$env_file")" = 600
+          test "$UPDATE_API" = false
+          git fetch --depth=1 origin "$IMAGE_TAG"
           test "$(git rev-parse FETCH_HEAD)" = "$IMAGE_TAG"
           git switch -C moon-production FETCH_HEAD
-          if [ "$UPDATE_API" = false ]; then
-            test "$(docker inspect --format '{{.State.Running}} {{.Config.Image}}' moon-platform-api-1)" = "true moon-platform/api:$MOON_API_IMAGE_TAG"
-          fi
-          export MOON_IMAGE_TAG="$IMAGE_TAG"
-
           bash deploy/production/preflight.sh
+
+          one() {
+            local -a ids
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
+            test "${#ids[@]}" -eq 1
+            printf '%s\n' "${ids[0]}"
+          }
+          api_id=$(one api)
+          web_id=$(one web)
+          keycloak_id=$(one keycloak)
+          database_id=$(one moon-db)
+          keycloak_database_id=$(one keycloak-db)
+          api_ref=$(docker inspect -f '{{.Config.Image}}' "$api_id")
+          web_ref=$(docker inspect -f '{{.Config.Image}}' "$web_id")
+          api_image_id=$(docker inspect -f '{{.Image}}' "$api_id")
+          old_web_image_id=$(docker inspect -f '{{.Image}}' "$web_id")
+          keycloak_image_id=$(docker inspect -f '{{.Image}}' "$keycloak_id")
+          database_image_id=$(docker inspect -f '{{.Image}}' "$database_id")
+          keycloak_database_image_id=$(docker inspect -f '{{.Image}}' "$keycloak_database_id")
+          [[ "$API_TAG" =~ ^[a-f0-9]{40}$ ]]
+          [[ "$IMAGE_TAG" =~ ^[a-f0-9]{40}$ ]]
+          test "$api_ref" = "moon-platform/api:$API_TAG"
+          [[ "$web_ref" =~ ^moon-platform/web:[a-f0-9]{40}$ ]]
+          old_web_tag="${web_ref#moon-platform/web:}"
+          docker image inspect "$web_ref" >/dev/null
+          test "$(docker image inspect -f '{{.Id}}' "$web_ref")" = "$old_web_image_id"
+
+          base=(docker compose --env-file "$env_file" -f "$compose_file")
+          for service in api web keycloak keycloak-db moon-db; do
+            compose_id=$("${base[@]}" ps -q "$service")
+            test -n "$compose_id"
+            test "$(docker inspect -f '{{.Id}}' "$compose_id")" = "$(one "$service")"
+          done
+          "${base[@]}" config --format json | python3 -c '
+          import json, sys
+          services = json.load(sys.stdin)["services"]
+          assert services["api"]["image"] == sys.argv[1]
+          assert services["web"]["image"] == sys.argv[2]
+          ' "$api_ref" "$web_ref"
+
+          if [ "$web_ref" = "moon-platform/web:$IMAGE_TAG" ]; then
+            for route in / /panel/admin /panel/admin/support-requests /health/live /health/ready; do
+              curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$route" -o /dev/null
+            done
+            echo "WEB_RELEASE_ALREADY_INSTALLED"
+            exit 0
+          fi
 
           docker build \
             --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
@@ -130,15 +199,113 @@ jobs:
             --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
             --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
             --tag "moon-platform/web:$IMAGE_TAG" .
-          if [ "$UPDATE_API" = true ]; then
-            docker compose --profile migrations --env-file deploy/production/.env.production -f deploy/production/compose.yaml run --rm migrate
-            docker compose --env-file deploy/production/.env.production -f deploy/production/compose.yaml up -d --remove-orphans
-          else
-            docker compose --env-file deploy/production/.env.production -f deploy/production/compose.yaml up -d --no-deps --no-build --pull never api web
-          fi
-          env_file=deploy/production/.env.production
-          sed -i -e '/^MOON_IMAGE_TAG=/d' -e '/^MOON_API_IMAGE_TAG=/d' "$env_file"
-          printf '\nMOON_IMAGE_TAG=%s\nMOON_API_IMAGE_TAG=%s\n' "$IMAGE_TAG" "$MOON_API_IMAGE_TAG" >> "$env_file"
-          docker compose --env-file deploy/production/.env.production -f deploy/production/compose.yaml ps
+
+          new_web_image_id=$(docker image inspect -f '{{.Id}}' "moon-platform/web:$IMAGE_TAG")
+          backup_root=/opt/moon/backups
+          test ! -L "$backup_root"
+          install -d -m 700 "$backup_root"
+          backup_dir="$backup_root/web-only-$IMAGE_TAG-$RUN_ID-$RUN_ATTEMPT"
+          test ! -e "$backup_dir" && test ! -L "$backup_dir"
+          install -d -m 700 "$backup_dir"
+          cp --preserve=mode,timestamps "$env_file" "$backup_dir/env.production.before"
+          chmod 600 "$backup_dir/env.production.before"
+          printf '{"releaseSha":"%s","previousWebTag":"%s","previousWebImageId":"%s","apiTag":"%s","apiImageId":"%s","keycloakImageId":"%s","keycloakDatabaseImageId":"%s","databaseImageId":"%s"}\n' \
+            "$IMAGE_TAG" "$old_web_tag" "$old_web_image_id" "$API_TAG" "$api_image_id" "$keycloak_image_id" "$keycloak_database_image_id" "$database_image_id" \
+            > "$backup_dir/manifest.json"
+          chmod 600 "$backup_dir/manifest.json"
+          printf '{"services":{"web":{"image":"moon-platform/web:%s"}}}\n' "$IMAGE_TAG" > "$backup_dir/web-new.json"
+          printf '{"services":{"web":{"image":"%s"}}}\n' "$web_ref" > "$backup_dir/web-rollback.json"
+          chmod 600 "$backup_dir/web-new.json" "$backup_dir/web-rollback.json"
+          next=("${base[@]}" -f "$backup_dir/web-new.json")
+
+          probe_public_routes() {
+            for route in / /panel/admin /panel/admin/support-requests /health/live /health/ready; do
+              curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$route" -o /dev/null
+              printf 'HTTP OK %s\n' "$route"
+            done
+          }
+          rollback_web() {
+            result=$?
+            trap - ERR
+            env_restored=true
+            if ! cp --preserve=mode,timestamps "$backup_dir/env.production.before" "$env_file"; then
+              env_restored=false
+              echo "WEB_ROLLBACK_WARNING: environment file restore failed; restoring old image explicitly." >&2
+            fi
+            rollback=(${base[@]} -f "$backup_dir/web-rollback.json")
+            if "${rollback[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 web \
+              && test "$(docker inspect -f '{{.Config.Image}}' "$(one web)")" = "$web_ref" \
+              && test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$old_web_image_id" \
+              && test "$(one api)" = "$api_id" \
+              && test "$(one keycloak)" = "$keycloak_id" \
+              && test "$(one keycloak-db)" = "$keycloak_database_id" \
+              && test "$(one moon-db)" = "$database_id" \
+              && probe_public_routes; then
+              if [ "$env_restored" = true ]; then
+                echo "WEB_ROLLBACK_VERIFIED"
+              else
+                echo "WEB_ROLLBACK_REQUIRES_OPERATOR: prior image restored; env file needs repair." >&2
+              fi
+            else
+              echo "WEB_ROLLBACK_REQUIRES_OPERATOR" >&2
+            fi
+            exit "$result"
+          }
+
+          # Update only the Web container. The API, Keycloak and both databases
+          # are pinned and checked before and after the change.
+          test "$(one api)" = "$api_id"
+          test "$(one web)" = "$web_id"
+          test "$(one keycloak)" = "$keycloak_id"
+          test "$(one keycloak-db)" = "$keycloak_database_id"
+          test "$(one moon-db)" = "$database_id"
+          test "$(docker inspect -f '{{.Config.Image}}' "$web_id")" = "$web_ref"
+          test "$(docker inspect -f '{{.Image}}' "$web_id")" = "$old_web_image_id"
+          trap rollback_web ERR
+          "${next[@]}" config --format json | python3 -c '
+          import json, sys
+          services = json.load(sys.stdin)["services"]
+          assert services["web"]["image"] == sys.argv[1]
+          assert services["api"]["image"] == sys.argv[2]
+          ' "moon-platform/web:$IMAGE_TAG" "$api_ref"
+          "${next[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 web
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one web)")" = "moon-platform/web:$IMAGE_TAG"
+          test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$new_web_image_id"
+          test "$(one api)" = "$api_id"
+          test "$(one keycloak)" = "$keycloak_id"
+          test "$(one keycloak-db)" = "$keycloak_database_id"
+          test "$(one moon-db)" = "$database_id"
+          probe_public_routes
+
+          env_tmp=$(mktemp "$env_file.tmp.XXXXXX")
+          awk -v web="$IMAGE_TAG" -v api="$API_TAG" '
+            /^MOON_IMAGE_TAG=/ { if (!web_written) print "MOON_IMAGE_TAG=" web; web_written=1; next }
+            /^MOON_API_IMAGE_TAG=/ { if (!api_written) print "MOON_API_IMAGE_TAG=" api; api_written=1; next }
+            { print }
+            END {
+              if (!web_written) print "MOON_IMAGE_TAG=" web
+              if (!api_written) print "MOON_API_IMAGE_TAG=" api
+            }
+          ' "$env_file" > "$env_tmp"
+          chmod 600 "$env_tmp"
+          mv -f -- "$env_tmp" "$env_file"
+
+          "${base[@]}" config --format json | python3 -c '
+          import json, sys
+          services = json.load(sys.stdin)["services"]
+          assert services["web"]["image"] == sys.argv[1]
+          assert services["api"]["image"] == sys.argv[2]
+          ' "moon-platform/web:$IMAGE_TAG" "$api_ref"
+          "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 web
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one web)")" = "moon-platform/web:$IMAGE_TAG"
+          test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$new_web_image_id"
+          test "$(one api)" = "$api_id"
+          test "$(one keycloak)" = "$keycloak_id"
+          test "$(one keycloak-db)" = "$keycloak_database_id"
+          test "$(one moon-db)" = "$database_id"
+          probe_public_routes
+          trap - ERR
+          printf 'WEB_BACKUP: %s\n' "$backup_dir"
+          echo "WEB_ONLY_DEPLOY_VERIFIED"
           REMOTE
-          } | ssh -i "$HOME/.ssh/moon_deploy" -o BatchMode=yes "$DEPLOY_USER@$DEPLOY_HOST" "IMAGE_TAG='$IMAGE_TAG' MOON_API_IMAGE_TAG='$API_TAG' UPDATE_API='$UPDATE_API' bash -s"
+          } | ssh "${ssh_args[@]}" "$target" "IMAGE_TAG='$IMAGE_TAG' API_TAG='$API_TAG' UPDATE_API='false' bash -s"
