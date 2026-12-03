@@ -13,7 +13,11 @@ namespace Moon.Platform.Api.Modules.AdminManagement;
 // categories. It is neither available cash, nor revenue of Moon, nor settlement.
 public sealed record AdminProjectFinanceView(Guid ProjectId,Guid? OrganizationId,string? OrganizationName,
     string Status,string? OriginalReceiptsRial=null,string? OriginalPayoutsRial=null,
-    string? CorrectedReceiptsRial=null,string? CorrectedPayoutsRial=null,int? ApprovedCorrectionCount=null);
+    string? CorrectedReceiptsRial=null,string? CorrectedPayoutsRial=null,int? ApprovedCorrectionCount=null,
+    IReadOnlyList<AdminProjectContribution>? Contributions=null);
+
+public sealed record AdminProjectContribution(Guid ReceiptId, string Kind, string? Contributor,
+    string AmountRial, DateTimeOffset ReceivedAtUtc);
 
 public sealed record StartupFinanceCorrection(string Kind, string OriginalRial, string CorrectedRial);
 public sealed record StartupProjectFinanceView(string Status, string? ReceiptsRial = null, string? PayoutsRial = null,
@@ -109,7 +113,62 @@ public static class AdminProjectFinanceEndpoints
         await LockProjectAsync(db, projectId, ct);
         if (!await db.Projects.AsNoTracking().AnyAsync(x => x.Id == projectId, ct)) return Results.NotFound();
         var (view, _) = await ReadProjectAsync(db, projectId, ct);
-        return Results.Ok(view);
+        var receipts = await db.Database.SqlQuery<ContributionReceiptRow>($"""
+            SELECT r."Id" AS "ReceiptId", r."ContributorKind" AS "Kind",
+                CASE WHEN r."ContributorKind" = 'COMPANY' THEN company."Name"
+                     WHEN contact."Mobile" ~ '^09[0-9]{{9}}(MoonDbContext db, Guid projectId, CancellationToken ct) =>
+        db.Database.ExecuteSqlInterpolatedAsync($"SELECT 1 FROM moon.projects WHERE \"Id\"={projectId} FOR UPDATE", ct);
+
+    private static async Task<(AdminProjectFinanceView View, CorrectedProjectAmounts? Amounts)> ReadProjectAsync(
+        MoonDbContext db, Guid projectId, CancellationToken ct)
+    {
+        var receiving=await db.ProjectReceivingOrganizations.AsNoTracking().SingleOrDefaultAsync(x=>x.ProjectId==projectId,ct);
+        if(receiving is null)return (new(projectId, null, null, "not_assigned"), null);
+        var organization=await db.Organizations.AsNoTracking().SingleOrDefaultAsync(x=>x.Id==receiving.RegisteredOrganizationId,ct);
+        if(organization is null||organization.Type is not ("supervisor" or "emdad"))
+            return (new(projectId, null, null, "requires_review"), null);
+        var projection=await DirectFinancialCorrectionProjection.ReadLockedAsync(db,projectId,organization.Id,ct);
+        if(projection.Code!="projected"||projection.Amounts is not { } amount)
+            return (new(projectId, organization.Id, organization.Name,
+                projection.Code == "correction_approval_pending" ? "correction_pending" : "requires_review"), null);
+        // Zero in a sum of no recorded rows is not an attestation of no bank
+        // activity. Distinguish an empty register from a populated projection.
+        var key=projectId.ToString("D");
+        var hasRows=await db.DirectFundingReceipts.AsNoTracking().AnyAsync(x=>x.ProjectId==projectId,ct)
+            ||await db.AuditEvents.AsNoTracking().AnyAsync(x=>x.ProjectId==key
+                &&x.Action==Moon.Platform.Api.Modules.Execution.DirectExecutionPayments.PaymentAction,ct);
+        if(!hasRows)return (new(projectId, organization.Id, organization.Name, "no_records"), null);
+        return (new(projectId, organization.Id, organization.Name, "recorded",
+            Format(amount.OriginalReceiptsRial),Format(amount.OriginalPayoutsRial),Format(amount.CorrectedReceiptsRial),
+            Format(amount.CorrectedPayoutsRial),amount.Corrections.Count), amount);
+    }
+    private static string Format(decimal amount)=>amount.ToString("0",CultureInfo.InvariantCulture);
+}
+ AND LENGTH(contact."Mobile") = 11 AND NULLIF(BTRIM(contact."SourceRef"), '') IS NOT NULL
+                     THEN '۰۹•••••' || RIGHT(contact."Mobile", 4)
+                END AS "Contributor",
+                r."AmountRial", r."ReceivedAtUtc"
+            FROM moon.direct_funding_receipts r
+            LEFT JOIN moon.organizations company ON r."ContributorKind" = 'COMPANY'
+                AND company."Id" = r."ContributorRef" AND company."Type" = 'company'
+            LEFT JOIN moon.individual_receipt_contacts contact ON r."ContributorKind" = 'INDIVIDUAL'
+                AND contact."ReceiptId" = r."Id"
+            WHERE r."ProjectId" = {projectId} AND r."AmountRial" > 0
+                AND r."ContributorKind" IN ('INDIVIDUAL', 'COMPANY')
+            """).OrderByDescending(row => row.ReceivedAtUtc).ThenByDescending(row => row.ReceiptId)
+            .ToListAsync(ct);
+        return Results.Ok(view with { Contributions = receipts.Select(row =>
+            new AdminProjectContribution(row.ReceiptId, row.Kind, row.Contributor,
+                Format(row.AmountRial), row.ReceivedAtUtc)).ToArray() });
+    }
+
+    private sealed class ContributionReceiptRow
+    {
+        public Guid ReceiptId { get; set; }
+        public string Kind { get; set; } = "";
+        public string? Contributor { get; set; }
+        public long AmountRial { get; set; }
+        public DateTimeOffset ReceivedAtUtc { get; set; }
     }
 
     private static Task<int> LockProjectAsync(MoonDbContext db, Guid projectId, CancellationToken ct) =>
