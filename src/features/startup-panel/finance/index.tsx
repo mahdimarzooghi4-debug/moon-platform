@@ -10,6 +10,7 @@ import "./finance-table.css";
 type Finance = {
   status: string;
   organizationName?: string | null;
+  feeToman?: string | null;
   receiptsRial?: string | null;
   payoutsRial?: string | null;
   corrections?: { kind: string; originalRial: string; correctedRial: string }[] | null;
@@ -120,11 +121,9 @@ function ProjectFinance({ projectId }: { projectId: string }) {
     <section className="aineh-review-card">
       <h2>کارمزد توافقی پروژه</h2>
       <dl className="aineh-review-facts">
-        <div><dt>نرخ و مبلغ توافق‌شده</dt><dd>—</dd></div>
-        <div><dt>کارمزد پرداخت‌شده</dt><dd>—</dd></div>
-        <div><dt>مانده کارمزد</dt><dd>—</dd></div>
+        <div><dt>مبلغ توافق‌شده</dt><dd>{finance.feeToman ? number.format(BigInt(finance.feeToman))+" تومان" : "ثبت نشده"}</dd></div>
+        <div><dt>وضعیت ثبت</dt><dd>{finance.feeToman ? "ثبت‌شده توسط مدیر ماه" : "در انتظار ثبت"}</dd></div>
       </dl>
-      <p className="aineh-muted">توافق و پرداخت کارمزد هر پروژه خارج از سامانه انجام می‌شود. سوابق آن در این پنل در دسترس نیست.</p>
     </section>
     <section className="aineh-review-card">
       <h2>سوابق اصلاح مالی</h2>

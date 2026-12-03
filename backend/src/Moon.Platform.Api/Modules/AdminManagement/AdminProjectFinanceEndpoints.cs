@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Moon.Platform.Api.Common.Auditing;
 using System.Globalization;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
@@ -15,12 +17,14 @@ public sealed record AdminProjectFinanceView(Guid ProjectId,Guid? OrganizationId
 
 public sealed record StartupFinanceCorrection(string Kind, string OriginalRial, string CorrectedRial);
 public sealed record StartupProjectFinanceView(string Status, string? ReceiptsRial = null, string? PayoutsRial = null,
-    IReadOnlyList<StartupFinanceCorrection>? Corrections = null, string? OrganizationName = null);
+    IReadOnlyList<StartupFinanceCorrection>? Corrections = null, string? OrganizationName = null, string? FeeToman = null);
 
 public static class AdminProjectFinanceEndpoints
 {
     public static void MapAdminProjectFinanceEndpoints(this IEndpointRouteBuilder endpoints)
     {
+        endpoints.MapGet("/api/v1/admin-panel/projects/{projectId:guid}/fee", ReadFeeAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/admin-panel/projects/{projectId:guid}/fee", RecordFeeAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/admin-panel/projects/{projectId:guid}/finance", ReadAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/startup-panel/projects/{projectId:guid}/finance", ReadStartupAsync).RequireAuthorization();
     }
@@ -37,7 +41,60 @@ public static class AdminProjectFinanceEndpoints
         var (view, amounts) = await ReadProjectAsync(db, projectId, ct);
         return Results.Ok(new StartupProjectFinanceView(view.Status, view.CorrectedReceiptsRial, view.CorrectedPayoutsRial,
             view.Status == "recorded" ? amounts?.Corrections.Select(c => new StartupFinanceCorrection(
-                c.Baseline.Target.Kind, Format(c.Baseline.OriginalAmountRial), Format(c.CorrectedAmountRial))).ToArray() : null, view.OrganizationName));
+                c.Baseline.Target.Kind, Format(c.Baseline.OriginalAmountRial), Format(c.CorrectedAmountRial))).ToArray() : null, view.OrganizationName, await ReadFeeAmountAsync(db, projectId, ct)));
+    }
+
+    private const string FeeAction = "project.fee.record";
+    private sealed record ProjectFeeInput(string? AmountToman);
+    private sealed record ProjectFee(string? AmountToman);
+
+    private static async Task<string?> ReadFeeAmountAsync(MoonDbContext db, Guid projectId, CancellationToken ct)
+    {
+        var key = projectId.ToString();
+        var value = await db.AuditEvents.AsNoTracking()
+            .Where(item => item.Action == FeeAction && item.SubjectType == "project" && item.SubjectId == key)
+            .Select(item => item.AfterJson).SingleOrDefaultAsync(ct);
+        return value is null ? null : JsonSerializer.Deserialize<ProjectFee>(value)?.AmountToman;
+    }
+
+    private static async Task<IResult> ReadFeeAsync(Guid projectId, ClaimsPrincipal caller, HttpContext context,
+        MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!(await new ScopedCapabilityService(db).AuthorizeAsync(caller, "moon", null, FeeAction, ct)).Allowed)
+            return Results.Forbid();
+        if (!await db.Projects.AsNoTracking().AnyAsync(row => row.Id == projectId, ct))
+            return Results.NotFound();
+        return Results.Ok(new ProjectFee(await ReadFeeAmountAsync(db, projectId, ct)));
+    }
+
+    private static async Task<IResult> RecordFeeAsync(Guid projectId, ProjectFeeInput input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!long.TryParse(input.AmountToman, NumberStyles.None, CultureInfo.InvariantCulture, out var amount) || amount <= 0)
+            return Results.BadRequest(new { code = "invalid_fee_amount" });
+        var subject = caller.FindFirstValue("sub");
+        if (string.IsNullOrWhiteSpace(subject)) return Results.Forbid();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!(await new ScopedCapabilityService(db).AuthorizeAsync(caller, "moon", null, FeeAction, ct)).Allowed)
+            return Results.Forbid();
+        await LockProjectAsync(db, projectId, ct);
+        var project = await db.Projects.AsNoTracking().SingleOrDefaultAsync(row => row.Id == projectId, ct);
+        if (project is null) return Results.NotFound();
+
+        var normalized = amount.ToString(CultureInfo.InvariantCulture);
+        var prior = await ReadFeeAmountAsync(db, projectId, ct);
+        if (prior is not null)
+            return prior == normalized ? Results.Ok(new ProjectFee(prior)) : Results.Conflict(new { code = "project_fee_already_recorded" });
+
+        var result = new ProjectFee(normalized);
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(subject, FeeAction, "project", projectId.ToString(),
+            context.TraceIdentifier, OrganizationId: project.OrganizationId.ToString(), ProjectId: projectId.ToString(),
+            AfterJson: JsonSerializer.Serialize(result)), ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(result);
     }
 
     public static async Task<IResult> ReadAsync(Guid projectId,ClaimsPrincipal caller,HttpContext context,

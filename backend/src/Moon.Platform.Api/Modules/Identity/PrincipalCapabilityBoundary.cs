@@ -14,7 +14,7 @@ public static class PrincipalCapabilityBoundary
     {
         ("moon", "organization.register" or "organization.account.verify" or "company.activate"
             or "finance.correction.approve" or "finance.settlement.verify"
-            or "finance.own.read" or "finance.own.record") => true,
+            or "finance.own.read" or "finance.own.record" or "project.fee.record") => true,
         ("aineh", "startup.approve" or "project.approve_assign" or "project.reject"
             or "project.revise" or "project.reassign" or "project.start.authorize"
             or "project.advance.authorize" or "stage.performance.approve"
