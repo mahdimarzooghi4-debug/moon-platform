@@ -41,14 +41,11 @@ function normalizeMobile(value: string) {
 }
 
 const assignableRoleLabels: Readonly<Record<string, string>> = {
-  product_owner: "دسترسی پنل خانه خلاق",
-  evaluator: "ارزیاب خانه خلاق",
   supervisor: "دسترسی پنل سازمان",
 };
 
 function organizationMatchesRole(organization: AdminOrganization, roleCode: string) {
   if (!roleCode) return true;
-  if (roleCode === "product_owner" || roleCode === "evaluator") return organization.type === "creative_house";
   if (roleCode === "supervisor") return organization.type === "emdad" || organization.type === "supervisor";
   return false;
 }
@@ -112,9 +109,7 @@ export default function AdminAddUser() {
       email.trim() && confirmed,
   );
 
-  const newOrganizationType = roleCode === "product_owner" || roleCode === "evaluator"
-    ? "creative_house"
-    : roleCode === "supervisor" ? "supervisor" : null;
+  const newOrganizationType = roleCode === "supervisor" ? "supervisor" : null;
 
   async function addOrganization() {
     if (!newOrganizationType || !organizationName.trim() || creatingOrganization) return;
@@ -305,7 +300,7 @@ export default function AdminAddUser() {
             <button className="aineh-action primary" type="submit" disabled={loading || saving || !formIsValid}>{saving?"در حال بررسی…":requestId?"بررسی نتیجه ساخت حساب":"ثبت و تأیید دسترسی"}</button>
             <Link className="admin-users-button" to="/panel/admin/users">انصراف</Link>
             {requestId ? <p className="admin-form-actions-note" role="status">شناسه درخواست قبلی در این نشست حفظ شده است. برای بازیابی، همان مشخصات اولیه را وارد کنید.</p> : null}
-            <p className="admin-form-actions-note">حساب نماینده استارتاپ در گردش‌کار تأیید پرونده استارتاپ ایجاد می‌شود؛ این فرم فقط برای نقش‌های سازمانی پشتیبانی‌شده است.</p>
+            <p className="admin-form-actions-note">برای تعیین مدیر آینه یا سازمان، از بخش <Link to="/panel/admin/users#manager-appointments">انتصاب مدیران</Link> استفاده کنید.</p>
           </section>
         </form>
       </main>

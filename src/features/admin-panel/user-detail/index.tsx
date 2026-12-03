@@ -1,3 +1,4 @@
+import { adminRoleLabel } from "../role-labels";
 import { useEffect, useMemo, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { AdminSidebar } from "../components/AdminSidebar";
@@ -60,7 +61,7 @@ export default function AdminUserDetail() {
       
       ["شماره موبایل", user.mobile?.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]) ?? "در دسترس نیست"],
       ["سازمان‌های فعال", activeMemberships.map((membership) => membership.organizationName).join("، ") || "بدون سازمان"],
-      ["نقش‌های فعال", [...(user.isSystemAdmin ? ["مدیر سامانه"] : []), ...activeMemberships.map((membership) => membership.roleName)].join("، ") || "بدون نقش سازمانی"],
+      ["نقش‌های فعال", [...(user.isSystemAdmin ? ["مدیر سامانه"] : []), ...activeMemberships.map((membership) => adminRoleLabel(membership.roleCode, membership.roleName))].join("، ") || "بدون نقش سازمانی"],
       ["تعداد Membership", String(user.memberships.length)],
       ["وضعیت حساب", user.isActive ? "فعال" : "غیرفعال"],
     ] as const;
@@ -132,7 +133,7 @@ export default function AdminUserDetail() {
                 <div className="admin-users-row" key={membership.membershipId}>
                   <span>{membership.organizationName}</span>
                   <span>{membership.organizationType}</span>
-                  <span>{membership.roleName}</span>
+                  <span>{adminRoleLabel(membership.roleCode, membership.roleName)}</span>
                   <span className={`admin-status-pill ${membership.isActive ? "admin-status-active" : "admin-status-review"}`}>{membership.isActive ? "فعال" : "غیرفعال"}</span>
                   <span>{membership.membershipId.slice(0, 8)}…</span>
                   <button className="admin-user-action" type="button" disabled={saving} onClick={() => toggleMembership(membership.membershipId, !membership.isActive)}>{membership.isActive ? "لغو دسترسی" : "فعال‌سازی"}</button>
