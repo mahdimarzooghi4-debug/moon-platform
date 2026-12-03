@@ -376,7 +376,7 @@ try {
 
   // Manager onboarding through each panel with scoped mock transport.
   for (const [panel, path, role, organizationType] of [
-    ["moon", "/panel/admin/settings/access-policy", "system_admin", null],
+    ["moon", "/panel/admin/settings", "system_admin", null],
     ["aineh", "/panel/creative-house/delegation", "creative_house_manager", "creative_house"],
     ["organization", "/panel/organization/access", "organization_manager", "emdad"],
   ]) {
@@ -394,6 +394,8 @@ try {
       const operations=["project.stop","project.reject"];
       let unifiedId,recordedGrant=true,revision=1;
       let moonUserId;
+      let moonActive=true;
+      let footerSettings={phone:"021-66485374",email:"info@mahcsr.ir",address:"نشانی فعلی",instagramUrl:null,linkedInUrl:null,telegramUrl:null,baleUrl:null,revision:1,updatedAtUtc:"2026-12-03T10:00:00Z"};
       const identity = {
         userId: "fixture-manager", externalSubject: "fixture-manager", isActive: true, identityRoles: [role],
         memberships: organizationType ? [{
@@ -423,6 +425,21 @@ try {
           const body=route.request().postDataJSON();assert.equal(body.targetUserId,workerId);assert.equal(body.operation,"project.stop");assert.equal(body.expectedRevision,revision);assert.equal(body.grant,false);
           recordedGrant=false;revision++;return route.fulfill({json:{code:"applied",revision}});
         }
+        if(url.pathname==="/api/v1/admin/settings/footer-contact"){
+          if(route.request().method()==="GET")return route.fulfill({json:footerSettings});
+          assert.equal(route.request().method(),"PUT");
+          const body=route.request().postDataJSON();
+          assert.equal(body.revision,footerSettings.revision);
+          assert.equal(body.email,"admin@example.org");
+          footerSettings={...footerSettings,...body,revision:footerSettings.revision+1,updatedAtUtc:"2026-12-03T11:00:00Z"};
+          return route.fulfill({json:footerSettings});
+        }
+        if(url.pathname==="/api/v1/admin/users/"+workerId+"/status"){
+          assert.equal(route.request().method(),"PATCH");
+          assert.deepEqual(route.request().postDataJSON(),{isActive:false});
+          moonActive=false;
+          return route.fulfill({status:204});
+        }
         if (url.pathname.startsWith(api)) {
           assert.equal(url.searchParams.get("organizationId"), organizationType ? org : null);
           if (denied) return route.fulfill({ status: 403, body: "" });
@@ -432,7 +449,7 @@ try {
               {id:legacyId,mobile:"09123456788",state:legacyState,userId:legacyId,displayName:"کاربر قدیمی",canDeactivate:legacyState==="active"},
               {id:"00000000-0000-4000-8000-000000000987",mobile:"09123456787",state:cancelledFixture?"cancelled":"creation_unconfirmed",firstName:"ثبت",lastName:"ناقص",canCancel:!cancelledFixture}
             ],hasNextPage:false,operations}});
-            if(panel==="moon")return route.fulfill({json:{items:state&&moonUserId?[{id:moonUserId,mobile,state,firstName:"نام",lastName:"خانوادگی",userId:moonUserId}]:[],hasNextPage:false}});
+            if(panel==="moon")return route.fulfill({json:{items:state&&moonUserId?[{id:moonUserId,mobile,state:moonActive?state:"inactive",firstName:"نام",lastName:"خانوادگی",userId:workerId}]:[],hasNextPage:false}});
             return route.fulfill({ json: { items: state ? [{ id, mobile, state }] : [], hasNextPage: false } });
           }
           const end = url.pathname.slice(api.length);
@@ -531,12 +548,23 @@ try {
         continue;
       }
       if(panel==="moon"){
+        await page.getByRole("heading",{name:"تنظیمات سامانه",exact:true}).waitFor({state:"visible"});
+        const footerEmail=page.getByLabel("ایمیل",{exact:true});
+        await footerEmail.fill("admin@example.org");
+        await page.getByRole("button",{name:"ذخیره اطلاعات فوتر",exact:true}).click();
+        await page.getByRole("status").filter({hasText:"اطلاعات تماس فوتر ذخیره شد"}).waitFor({state:"visible"});
+        assert.equal(footerSettings.email,"admin@example.org");
+        assert.equal(footerSettings.revision,2);
         await users.getByLabel("نام",{exact:true}).fill("نام");
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
         await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
         await users.getByRole("button",{name:"ایجاد کاربر داخلی",exact:true}).click();
         await users.getByText("فعال",{exact:true}).waitFor({state:"visible"});
         assert.deepEqual(posts,["/unified-moon"]);
+        await users.getByRole("button",{name:"غیرفعال‌سازی",exact:true}).click();
+        await users.getByRole("button",{name:"تأیید غیرفعال‌سازی",exact:true}).click();
+        await users.getByText("غیرفعال",{exact:true}).waitFor({state:"visible"});
+        assert.equal(moonActive,false);
         denied=true;await page.reload({waitUntil:"domcontentloaded"});
         await users.getByRole("alert").waitFor({state:"visible"});
         assert.equal(await users.getByRole("button",{name:"ایجاد کاربر داخلی",exact:true}).count(),0);
