@@ -109,7 +109,7 @@ export default function AdminUsersRoles() {
         </section>
 
         <section className="admin-users-table-card">
-          <h2>فهرست کاربران سامانه</h2><p>افراد تعریف‌شده توسط مدیر بلافاصله در فهرست دیده می‌شوند و پس از اولین ورود، حساب Backend آن‌ها همگام می‌شود.</p><span className="admin-users-table-count">{loading ? "…" : `${numberFa.format(totalFiltered)} کاربر`}</span>
+          <h2>فهرست کاربران سامانه</h2><span className="admin-users-table-count">{loading ? "…" : `${numberFa.format(totalFiltered)} کاربر`}</span>
           {failed ? <p className="admin-form-actions-note">دریافت کاربران همگام‌شده از سرور ناموفق بود؛ فهرست تا زمان اتصال به سرور قابل اتکا نیست.</p> : null}
           <div className="admin-users-table" role="table" aria-label="فهرست کاربران سامانه">
             <div className="admin-users-row admin-users-table-head" role="row"><span>کاربر / سازمان</span><span>نقش</span><span>وضعیت</span><span>شماره موبایل</span><span>دسترسی</span><span>اقدام</span></div>

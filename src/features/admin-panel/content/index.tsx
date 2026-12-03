@@ -78,7 +78,6 @@ export function ContentWorkspace() {
   const [message, setMessage] = useState("");
   const [busy, setBusy] = useState(false);
   const [backendReady, setBackendReady] = useState(false);
-  const [backendChecked, setBackendChecked] = useState(false);
 
   const applyNews = (items: AdminNewsItem[]) => {
     setNews(items);
@@ -110,18 +109,16 @@ export function ContentWorkspace() {
         if (!active) return;
         const items = serverNews.map(toNewsItem);
         setBackendReady(true);
-        setBackendChecked(true);
         applyNews(items);
         setHeroMeta(toHeroMeta(serverHero));
       })
       .catch(() => {
         if (!active) return;
         setBackendReady(false);
-        setBackendChecked(true);
         if (isDevelopment) {
           setNews(readAdminNews());
           setHeroMeta(readHeroVideoMeta());
-          setMessage("Backend محتوا در دسترس نیست؛ fallback توسعه فعال است.");
+          setMessage("مدیریت محتوا موقتاً در دسترس نیست.");
         } else {
           setMessage("دریافت محتوای مدیریتی از سرور انجام نشد.");
         }
@@ -298,7 +295,7 @@ export function ContentWorkspace() {
       setNewsImageFile(null);
       if (newsImageFile) setNewsImageExists(true);
       await refreshServerNews();
-      setMessage(newsImageFile ? "خبر و عکس آن در Backend ذخیره و محتوای عمومی به‌روزرسانی شد." : "خبر در Backend ذخیره شد و محتوای عمومی به‌روزرسانی شد.");
+      setMessage(newsImageFile ? "خبر و عکس آن ذخیره شد." : "خبر ذخیره شد.");
     } catch {
       if (isDevelopment) {
         const saved = saveAdminNews(input);
@@ -309,7 +306,7 @@ export function ContentWorkspace() {
         if (newsImageFile) setNewsImageExists(true);
         setNews(readAdminNews());
         setBackendReady(false);
-        setMessage(newsImageFile ? "Backend در دسترس نبود؛ خبر و عکس فقط در fallback توسعه ذخیره شدند." : "Backend در دسترس نبود؛ خبر فقط در fallback توسعه ذخیره شد.");
+        setMessage(newsImageFile ? "خبر و عکس فقط در همین مرورگر ذخیره شدند." : "خبر فقط در همین مرورگر ذخیره شد.");
       } else {
         setMessage("ذخیره خبر در سرور انجام نشد.");
       }
@@ -344,7 +341,7 @@ export function ContentWorkspace() {
         setNewsImageUrl("");
         setNewsImageExists(false);
         setBackendReady(false);
-        setMessage("Backend در دسترس نبود؛ عکس از fallback توسعه حذف شد.");
+        setMessage("عکس فقط از همین مرورگر حذف شد.");
       } else {
         setMessage("حذف عکس خبر در سرور انجام نشد.");
       }
@@ -368,7 +365,7 @@ export function ContentWorkspace() {
       const next = await refreshServerNews();
       const first = next[0];
       if (!first) applyNews([]);
-      setMessage("خبر از Backend حذف شد.");
+      setMessage("خبر حذف شد.");
     } catch {
       if (isDevelopment) {
         deleteAdminNews(selectedId);
@@ -378,7 +375,7 @@ export function ContentWorkspace() {
         setNewsImageExists(false);
         applyNews(readAdminNews());
         setBackendReady(false);
-        setMessage("Backend در دسترس نبود؛ حذف فقط در fallback توسعه اعمال شد.");
+        setMessage("خبر فقط از همین مرورگر حذف شد.");
       } else {
         setMessage("حذف خبر در سرور انجام نشد.");
       }
@@ -408,14 +405,14 @@ export function ContentWorkspace() {
       setHeroMeta({ name: meta.fileName, type: meta.contentType, size: meta.size, updatedAt: meta.updatedAtUtc });
       setHeroFile(null);
       setBackendReady(true);
-      setMessage("ویدئوی هیرو در Backend ذخیره شد و از endpoint عمومی قابل دریافت است.");
+      setMessage("ویدئوی صفحهٔ اصلی ذخیره شد.");
     } catch {
       if (isDevelopment) {
         const meta = await saveHeroVideo(heroFile);
         setHeroMeta(meta);
         setHeroFile(null);
         setBackendReady(false);
-        setMessage("Backend در دسترس نبود؛ ویدئو فقط در fallback مرورگر ذخیره شد.");
+        setMessage("ویدئو فقط در همین مرورگر ذخیره شد.");
       } else {
         setMessage("ذخیره ویدئوی هیرو در سرور انجام نشد.");
       }
@@ -435,7 +432,7 @@ export function ContentWorkspace() {
       setHeroFile(null);
       setHeroUrl("");
       setBackendReady(true);
-      setMessage("ویدئوی هیرو از Backend حذف شد.");
+      setMessage("ویدئوی صفحهٔ اصلی حذف شد.");
     } catch {
       if (isDevelopment) {
         await removeHeroVideo();
@@ -443,7 +440,7 @@ export function ContentWorkspace() {
         setHeroFile(null);
         setHeroUrl("");
         setBackendReady(false);
-        setMessage("Backend در دسترس نبود؛ ویدئوی fallback مرورگر حذف شد.");
+        setMessage("ویدئو فقط از همین مرورگر حذف شد.");
       } else {
         setMessage("حذف ویدئوی هیرو در سرور انجام نشد.");
       }
@@ -468,7 +465,6 @@ export function ContentWorkspace() {
           <button className={`admin-content-tab${tab === "news" ? " is-active" : ""}`} type="button" onClick={() => { setTab("news"); setMessage(""); }}>اخبار و رویدادها</button>
           <button className={`admin-content-tab${tab === "hero" ? " is-active" : ""}`} type="button" onClick={() => { setTab("hero"); setMessage(""); }}>ویدئوی هیرو</button>
           <button className={`admin-content-tab${tab === "companies" ? " is-active" : ""}`} type="button" onClick={() => { setTab("companies"); setMessage(""); }}>شرکت‌های همراه</button>
-          <span className="admin-content-auto">{backendReady ? "CMS Backend: متصل" : !backendChecked ? "CMS Backend: در حال بررسی" : isDevelopment ? "CMS: fallback توسعه" : "CMS Backend: در دسترس نیست"}</span>
         </section>
 
         {tab === "companies" ? <TrustedCompaniesEditor /> : tab === "news" ? (
@@ -501,7 +497,7 @@ export function ContentWorkspace() {
           </section>
         ) : (
           <section className="admin-content-hero admin-final-card">
-            <div className="admin-content-hero-copy"><h2>ویدئوی هیرو صفحه اصلی</h2><p>فایل MP4 یا WebM تا سقف ۵۰ مگابایت را انتخاب کنید. فایل در Backend ذخیره و از مسیر عمومی سایت ارائه می‌شود.</p><div className="admin-content-hero-meta">{heroMeta ? `فایل فعلی: ${heroMeta.name} — ${numberFa.format(Math.round(heroMeta.size / 1024 / 1024))} MB` : "هنوز ویدئویی ثبت نشده است."}</div><input className="admin-content-file" type="file" accept="video/mp4,video/webm,video/*" onChange={(event) => setHeroFile(event.target.files?.[0] ?? null)} /><div className="admin-content-hero-actions"><button className="admin-users-button admin-users-button-primary" type="button" onClick={persistHero} disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره ویدئو"}</button><button className="admin-users-button" type="button" onClick={clearHero} disabled={busy || (!heroMeta && !heroFile)}>حذف ویدئو</button></div>{message ? <div className="admin-content-message">{message}</div> : null}</div>
+            <div className="admin-content-hero-copy"><h2>ویدئوی هیرو صفحه اصلی</h2><p>فایل MP4 یا WebM تا سقف ۵۰ مگابایت را انتخاب کنید.</p><div className="admin-content-hero-meta">{heroMeta ? `فایل فعلی: ${heroMeta.name} — ${numberFa.format(Math.round(heroMeta.size / 1024 / 1024))} MB` : "هنوز ویدئویی ثبت نشده است."}</div><input className="admin-content-file" type="file" accept="video/mp4,video/webm,video/*" onChange={(event) => setHeroFile(event.target.files?.[0] ?? null)} /><div className="admin-content-hero-actions"><button className="admin-users-button admin-users-button-primary" type="button" onClick={persistHero} disabled={busy}>{busy ? "در حال ذخیره…" : "ذخیره ویدئو"}</button><button className="admin-users-button" type="button" onClick={clearHero} disabled={busy || (!heroMeta && !heroFile)}>حذف ویدئو</button></div>{message ? <div className="admin-content-message">{message}</div> : null}</div>
             <div className="admin-content-video-preview">{heroUrl ? <video src={heroUrl} controls playsInline /> : <span>پیش‌نمایش ویدئو</span>}</div>
           </section>
         )}

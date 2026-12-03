@@ -4,6 +4,7 @@ import { AppProviders } from "./app/AppProviders";
 import { AppRouter } from "./app/router";
 import { AuthGate } from "./auth/AuthGate";
 import "./shared/public-mobile.css";
+import "./app/panel-actions.css";
 import ManagedPublicContent from "./shared/ManagedPublicContent";
 import PublicFooter from "./shared/PublicFooter";
 import PublicPageInteractions from "./shared/PublicPageInteractions";
@@ -25,7 +26,8 @@ function AppShell() {
   useEffect(() => {
     const isPublicPage = !pathname.startsWith("/panel/");
     document.body.classList.toggle("mah-public-rtl", isPublicPage);
-    return () => document.body.classList.remove("mah-public-rtl");
+    document.body.classList.toggle("mah-panel-actions", !isPublicPage);
+    return () => document.body.classList.remove("mah-public-rtl", "mah-panel-actions");
   }, [pathname]);
 
   const isStartupTeamMemberPage = pathname === STARTUP_TEAM_MEMBER_PATH;
