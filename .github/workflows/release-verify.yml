@@ -5,6 +5,7 @@ on:
     branches:
       - main
       - feat/keycloak-central-sms-login
+      - ops/moon-live-validation-base
   workflow_dispatch:
 
 jobs:
