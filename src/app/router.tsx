@@ -143,24 +143,33 @@ function RouteLoadingFallback() {
   const { pathname } = useLocation();
   if (pathname.startsWith("/panel/admin")) {
     return (
-      <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace" aria-busy="true">
-        <main className="aineh-review-main admin-support-main" aria-label="در حال بارگذاری بخش">
-          <header className="aineh-page-header">
-            <div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>{getAdminPageTitle(pathname)}</h1><p>در حال بازشدن بخش؛ لطفاً لحظه‌ای صبر کنید.</p></div>
+      <div className="admin-panel-shell" aria-busy="true">
+        <main className="admin-dashboard" dir="rtl" aria-label="در حال بارگذاری بخش">
+          <header className="admin-topbar">
+            <div className="admin-page-title">
+              <h1>{getAdminPageTitle(pathname)}</h1>
+              <p>در حال بازشدن بخش؛ لطفاً لحظه‌ای صبر کنید.</p>
+            </div>
           </header>
-          <section className="aineh-review-card admin-support-list flex flex-col justify-center gap-5" aria-hidden="true">
+          <section className="admin-card admin-funding-card flex flex-col justify-center gap-5" aria-hidden="true">
             <div className="h-5 w-1/3 rounded bg-[#eef2f6]" />
             <div className="h-12 w-full rounded-lg bg-[#f6f9fc]" />
             <div className="h-12 w-full rounded-lg bg-[#f6f9fc]" />
             <div className="h-12 w-full rounded-lg bg-[#f6f9fc]" />
           </section>
         </main>
-        <AdminSidebar active={getAdminNavKey(pathname)} shared />
+        <AdminSidebar active={getAdminNavKey(pathname)} />
       </div>
     );
   }
   return (
-    <main dir="rtl" aria-live="polite" aria-busy="true" className="min-h-screen flex items-center justify-center bg-[#f5f8fb] text-[#60758a]" style={{ fontFamily: "'Vazirmatn', sans-serif" }}>
+    <main
+      dir="rtl"
+      aria-live="polite"
+      aria-busy="true"
+      className="min-h-screen flex items-center justify-center bg-[#f5f8fb] text-[#60758a]"
+      style={{ fontFamily: "'Vazirmatn', sans-serif" }}
+    >
       در حال بارگذاری صفحه…
     </main>
   );
