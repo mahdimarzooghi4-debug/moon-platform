@@ -394,6 +394,8 @@ try {
       const operations=["project.stop","project.reject"];
       let unifiedId,recordedGrant=true,revision=1;
       let moonUserId;
+      let moonCreateAttempts=0;
+      let moonFirstCommandId;
       let moonActive=true;
       let footerSettings={phone:"021-66485374",email:"info@mahcsr.ir",address:"نشانی فعلی",instagramUrl:null,linkedInUrl:null,telegramUrl:null,baleUrl:null,revision:1,updatedAtUtc:"2026-12-03T10:00:00Z"};
       const identity = {
@@ -459,6 +461,12 @@ try {
             const body=route.request().postDataJSON();
             assert.equal(body.mobile,mobile);assert.equal(body.firstName,"نام");assert.equal(body.lastName,"خانوادگی");
             assert.match(body.commandId,/^[0-9a-f-]{36}$/);
+            moonCreateAttempts++;
+            if(moonCreateAttempts===1){
+              moonFirstCommandId=body.commandId;moonUserId=body.commandId;state="creation_unconfirmed";
+              return route.fulfill({status:503,body:""});
+            }
+            assert.equal(body.commandId,moonFirstCommandId,"retry must reuse the exact original command");
             moonUserId=body.commandId;state="active";
             return route.fulfill({json:{id:moonUserId,mobile,state,firstName:body.firstName,lastName:body.lastName,userId:workerId}});
           }
@@ -559,8 +567,11 @@ try {
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
         await users.getByLabel("شماره موبایل کاربر").fill("۰۹۱۲۳۴۵۶۷۸۹");
         await users.getByRole("button",{name:"ایجاد کاربر داخلی",exact:true}).click();
+        await users.getByText("نتیجه ساخت حساب نامشخص است",{exact:true}).waitFor({state:"visible"});
+        await users.getByRole("button",{name:"بررسی نتیجه ساخت حساب",exact:true}).click();
         await users.getByText("فعال",{exact:true}).waitFor({state:"visible"});
-        assert.deepEqual(posts,["/unified-moon"]);
+        assert.equal(moonCreateAttempts,2);
+        assert.deepEqual(posts,["/unified-moon","/unified-moon"]);
         await users.getByRole("button",{name:"غیرفعال‌سازی",exact:true}).click();
         await users.getByRole("button",{name:"تأیید غیرفعال‌سازی",exact:true}).click();
         await users.getByText("غیرفعال",{exact:true}).waitFor({state:"visible"});

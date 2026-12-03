@@ -7,6 +7,7 @@ This package extends the central Moon Settings workspace using existing approved
 - The authenticated active `system_admin` is the approving authority for `InternalMoonUser`; the same command records definition and approval intent.
 - The existing Keycloak disabled-account creation, exact named readback, exact `moon_internal_user` role assignment and independent activation verification are reused.
 - Retries are bound to the same command ID and exact payload; changed payloads and duplicate mobile reservations conflict.
+- Disabled Keycloak creation carries that internal request ID as a provider-side marker. If the create acknowledgement is uncertain, retry repeats the same idempotent create and reconciles only the unique disabled account carrying that exact marker; a pre-existing same-mobile account without the marker is never adopted.
 - Internal Moon users do not receive central per-operation delegation. DEC-0008 retires central Moon delegation as an authorization mechanism; no Aineh operation catalog or implicit permissions are copied.
 - Existing app identity state and scoped admin controls remain authoritative.
 

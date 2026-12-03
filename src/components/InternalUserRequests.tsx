@@ -30,7 +30,7 @@ const stateLabels = {
   cancelled: "لغو شده",
 } as const;
 const moonResumableStates: ReadonlySet<string> = new Set([
-  "approved_pending_provisioning", "disabled_account_pending_verification",
+  "approved_pending_provisioning", "creation_unconfirmed", "disabled_account_pending_verification",
   "disabled_account_verified", "activation_pending",
 ]);
 
@@ -247,7 +247,7 @@ function Requests({ panel, organizationId }: { panel: Panel; organizationId?: st
             </div>
             <span>{stateLabels[row.state] ?? "وضعیت نامشخص"}</span>
             {canResumeMoon && <button type="button" disabled={busy || !!confirmation || !!deactivationConfirmation}
-              onClick={() => resumeMoon(row)}>تکمیل فعال‌سازی</button>}
+              onClick={() => resumeMoon(row)}>{row.state === "creation_unconfirmed" ? "بررسی نتیجه ساخت حساب" : "تکمیل فعال‌سازی"}</button>}
             {panel === "moon" && row.state === "active" && row.userId && <button className="is-danger" type="button"
               disabled={busy || !!confirmation || !!deactivationConfirmation}
               onClick={() => setDeactivationConfirmation(row)}>غیرفعال‌سازی</button>}

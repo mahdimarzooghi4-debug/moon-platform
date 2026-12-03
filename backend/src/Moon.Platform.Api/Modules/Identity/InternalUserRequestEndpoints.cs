@@ -56,10 +56,22 @@ public interface IInternalUserAccountCreation
 {
     Task<Guid?> CreateDisabledInternalUserAsync(string mobile, CancellationToken ct);
     Task<bool> IsDisabledInternalUserAsync(Guid subject, string mobile, CancellationToken ct);
+    Task<Guid?> CreateDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
+        => CreateDisabledInternalUserAsync(mobile,ct);
+    Task<Guid?> FindDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
+        => Task.FromResult<Guid?>(null);
+    Task<bool> IsDisabledInternalUserAsync(Guid subject,string mobile,Guid requestId,CancellationToken ct)
+        => IsDisabledInternalUserAsync(subject,mobile,ct);
     Task<Guid?> CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,CancellationToken ct)
+        => Task.FromResult<Guid?>(null);
+    Task<Guid?> CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
+        => CreateNamedDisabledInternalUserAsync(mobile,firstName,lastName,ct);
+    Task<Guid?> FindNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
         => Task.FromResult<Guid?>(null);
     Task<bool> IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,CancellationToken ct)
         => Task.FromResult(false);
+    Task<bool> IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
+        => IsNamedDisabledInternalUserAsync(subject,mobile,firstName,lastName,ct);
     Task<bool> ActivateInternalUserAsync(Guid subject, string mobile, AccountApprovalTarget target, CancellationToken ct);
 }
 
@@ -632,7 +644,6 @@ public static class InternalUserRequestEndpoints
         if (id == Guid.Empty) return Results.BadRequest();
 
         InternalUserRequest row;
-        bool startCreation;
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             if (await ManagerAsync(panel, organizationId, caller, db, ct) is not string manager) return Results.Forbid();
@@ -644,8 +655,7 @@ public static class InternalUserRequestEndpoints
 
             if (current.ActivationUserId is not null) return Results.Conflict(View(current));
             row = current;
-            startCreation = row.ProvisioningStartedAtUtc is null;
-            if (startCreation)
+            if (row.ProvisioningStartedAtUtc is null)
             {
                 row.ProvisioningStartedAtUtc = DateTimeOffset.UtcNow;
                 await db.SaveChangesAsync(ct);
@@ -655,23 +665,40 @@ public static class InternalUserRequestEndpoints
 
         try
         {
-            if (startCreation)
+            var requestMarkerRequired = row.KeycloakSubject is null;
+            if (requestMarkerRequired)
             {
+                // Re-submit with the same request marker. Keycloak's unique username
+                // constraint makes concurrent retries single-account; a 409 is only
+                // reconciled when the exact account carries this request's marker.
                 var created = HasUnifiedMetadata(row)
-                    ? await provider.CreateNamedDisabledInternalUserAsync(row.Mobile,row.FirstName!,row.LastName!,ct)
-                    : await provider.CreateDisabledInternalUserAsync(row.Mobile, ct);
-                if (created is null || created == Guid.Empty) return Results.Conflict(View(row));
-
-                // Keep the exact creation receipt even if the request was cancelled
-                // after the provider responded. No account or role is enabled here.
-                row.KeycloakSubject = created;
-                await db.SaveChangesAsync(CancellationToken.None);
+                    ? await provider.CreateNamedDisabledInternalUserAsync(row.Mobile,row.FirstName!,row.LastName!,row.Id,ct)
+                    : await provider.CreateDisabledInternalUserAsync(row.Mobile,row.Id,ct);
+                if (created is Guid createdSubject && createdSubject != Guid.Empty)
+                {
+                    row.KeycloakSubject = createdSubject;
+                    await db.SaveChangesAsync(CancellationToken.None);
+                }
+                else
+                {
+                    var recovered = HasUnifiedMetadata(row)
+                        ? await provider.FindNamedDisabledInternalUserAsync(row.Mobile,row.FirstName!,row.LastName!,row.Id,ct)
+                        : await provider.FindDisabledInternalUserAsync(row.Mobile,row.Id,ct);
+                    if (recovered is not Guid recoveredSubject || recoveredSubject == Guid.Empty)
+                        return Results.Conflict(View(row));
+                    row.KeycloakSubject = recoveredSubject;
+                    await db.SaveChangesAsync(CancellationToken.None);
+                }
             }
             if (row.KeycloakSubject is not Guid subject) return Results.Conflict(View(row));
-            if (!(HasUnifiedMetadata(row)
-                ? await provider.IsNamedDisabledInternalUserAsync(subject,row.Mobile,row.FirstName!,row.LastName!,ct)
-                : await provider.IsDisabledInternalUserAsync(subject, row.Mobile, ct)))
-                return Results.Conflict(View(row));
+            var verified = HasUnifiedMetadata(row)
+                ? requestMarkerRequired
+                    ? await provider.IsNamedDisabledInternalUserAsync(subject,row.Mobile,row.FirstName!,row.LastName!,row.Id,ct)
+                    : await provider.IsNamedDisabledInternalUserAsync(subject,row.Mobile,row.FirstName!,row.LastName!,ct)
+                : requestMarkerRequired
+                    ? await provider.IsDisabledInternalUserAsync(subject,row.Mobile,row.Id,ct)
+                    : await provider.IsDisabledInternalUserAsync(subject,row.Mobile,ct);
+            if (!verified) return Results.Conflict(View(row));
 
             row.DisabledAccountVerifiedAtUtc ??= DateTimeOffset.UtcNow;
             await db.SaveChangesAsync(ct);

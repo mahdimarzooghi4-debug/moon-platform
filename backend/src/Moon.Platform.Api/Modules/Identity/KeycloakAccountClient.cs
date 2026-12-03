@@ -57,18 +57,45 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
     }
 
     Task<Guid?> IInternalUserAccountCreation.CreateDisabledInternalUserAsync(string mobile,CancellationToken ct)
-        => CreateInternalUserAsync(mobile,null,null,ct);
+        => CreateInternalUserAsync(mobile,null,null,null,ct);
+    Task<Guid?> IInternalUserAccountCreation.CreateDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
+        => CreateInternalUserAsync(mobile,null,null,requestId,ct);
+    Task<Guid?> IInternalUserAccountCreation.FindDisabledInternalUserAsync(string mobile,Guid requestId,CancellationToken ct)
+        => FindInternalUserAsync(mobile,null,null,requestId,ct);
+    Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject,string mobile,CancellationToken ct)
+        => ReadDisabledInternalUserAsync(subject,mobile,null,null,null,ct);
+    Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject,string mobile,Guid requestId,CancellationToken ct)
+        => ReadDisabledInternalUserAsync(subject,mobile,null,null,requestId,ct);
     Task<Guid?> IInternalUserAccountCreation.CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,CancellationToken ct)
-        => CreateInternalUserAsync(mobile,firstName,lastName,ct);
-    private async Task<Guid?> CreateInternalUserAsync(string mobile,string? firstName,string? lastName,CancellationToken ct)
+        => CreateInternalUserAsync(mobile,firstName,lastName,null,ct);
+    Task<Guid?> IInternalUserAccountCreation.CreateNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
+        => CreateInternalUserAsync(mobile,firstName,lastName,requestId,ct);
+    Task<Guid?> IInternalUserAccountCreation.FindNamedDisabledInternalUserAsync(string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
+        => FindInternalUserAsync(mobile,firstName,lastName,requestId,ct);
+    Task<bool> IInternalUserAccountCreation.IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,CancellationToken ct)
+        => ReadDisabledInternalUserAsync(subject,mobile,firstName,lastName,null,ct);
+    Task<bool> IInternalUserAccountCreation.IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,Guid requestId,CancellationToken ct)
+        => ReadDisabledInternalUserAsync(subject,mobile,firstName,lastName,requestId,ct);
+
+    private async Task<Guid?> CreateInternalUserAsync(string mobile,string? firstName,string? lastName,Guid? requestId,CancellationToken ct)
     {
-        if (NormalizeMobile(mobile) != mobile) return null;
+        if (NormalizeMobile(mobile) != mobile || requestId == Guid.Empty) return null;
         var (usersUrl, token) = await AuthenticateAsync(ct);
         using var request = new HttpRequestMessage(HttpMethod.Post, usersUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
-        request.Content = firstName is null||lastName is null
-            ? JsonContent.Create(new { username = mobile, enabled = false, requiredActions = Array.Empty<string>() })
-            : JsonContent.Create(new { username = mobile, firstName,lastName,enabled = false, requiredActions = Array.Empty<string>() });
+        var attributes = requestId is Guid marker
+            ? new Dictionary<string,string[]> { ["moonInternalUserRequestId"] = [marker.ToString("D")] }
+            : null;
+        object payload;
+        if (firstName is null || lastName is null)
+            payload = attributes is null
+                ? new { username = mobile, enabled = false, requiredActions = Array.Empty<string>() }
+                : new { username = mobile, enabled = false, requiredActions = Array.Empty<string>(), attributes };
+        else
+            payload = attributes is null
+                ? new { username = mobile, firstName, lastName, enabled = false, requiredActions = Array.Empty<string>() }
+                : new { username = mobile, firstName, lastName, enabled = false, requiredActions = Array.Empty<string>(), attributes };
+        request.Content = JsonContent.Create(payload);
         using var response = await client.SendAsync(request, ct);
         if (response.StatusCode == System.Net.HttpStatusCode.Conflict) return null;
         response.EnsureSuccessStatusCode();
@@ -80,11 +107,46 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
         return id;
     }
 
-    Task<bool> IInternalUserAccountCreation.IsDisabledInternalUserAsync(Guid subject,string mobile,CancellationToken ct)
-        => ReadDisabledInternalUserAsync(subject,mobile,null,null,ct);
-    Task<bool> IInternalUserAccountCreation.IsNamedDisabledInternalUserAsync(Guid subject,string mobile,string firstName,string lastName,CancellationToken ct)
-        => ReadDisabledInternalUserAsync(subject,mobile,firstName,lastName,ct);
-    private async Task<bool> ReadDisabledInternalUserAsync(Guid subject,string mobile,string? firstName,string? lastName,CancellationToken ct)
+    private async Task<Guid?> FindInternalUserAsync(string mobile,string? firstName,string? lastName,Guid requestId,CancellationToken ct)
+    {
+        if (requestId == Guid.Empty || NormalizeMobile(mobile) != mobile) return null;
+        var (usersUrl, token) = await AuthenticateAsync(ct);
+        using var request = new HttpRequestMessage(HttpMethod.Get,
+            usersUrl + "?username=" + Uri.EscapeDataString(mobile) + "&exact=true");
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);
+        using var response = await client.SendAsync(request, ct);
+        if (response.StatusCode == System.Net.HttpStatusCode.NotFound) return null;
+        response.EnsureSuccessStatusCode();
+        using var users = await response.Content.ReadFromJsonAsync<JsonDocument>(ct);
+        if (users is null || users.RootElement.ValueKind != JsonValueKind.Array
+            || users.RootElement.GetArrayLength() != 1) return null;
+        var user = users.RootElement[0];
+        if (!MatchesInternalUserRequest(user,mobile,firstName,lastName,requestId)
+            || !user.TryGetProperty("id",out var id) || id.ValueKind != JsonValueKind.String
+            || !Guid.TryParseExact(id.GetString(),"D",out var subject) || subject == Guid.Empty)
+            return null;
+        return await ReadDisabledInternalUserAsync(subject,mobile,firstName,lastName,requestId,ct)
+            ? subject : null;
+    }
+
+    private static bool MatchesInternalUserRequest(JsonElement user,string mobile,string? firstName,string? lastName,Guid requestId) =>
+        user.ValueKind == JsonValueKind.Object
+        && user.TryGetProperty("username",out var username) && username.ValueKind == JsonValueKind.String
+        && username.GetString() == mobile
+        && (firstName is null || user.TryGetProperty("firstName",out var first) && first.ValueKind == JsonValueKind.String && first.GetString() == firstName)
+        && (lastName is null || user.TryGetProperty("lastName",out var last) && last.ValueKind == JsonValueKind.String && last.GetString() == lastName)
+        && user.TryGetProperty("enabled",out var enabled) && enabled.ValueKind == JsonValueKind.False
+        && user.TryGetProperty("requiredActions",out var actions) && actions.ValueKind == JsonValueKind.Array
+        && actions.GetArrayLength() == 0
+        && HasInternalUserRequestMarker(user,requestId);
+
+    private static bool HasInternalUserRequestMarker(JsonElement user,Guid requestId) =>
+        user.TryGetProperty("attributes",out var attributes) && attributes.ValueKind == JsonValueKind.Object
+        && attributes.TryGetProperty("moonInternalUserRequestId",out var marker) && marker.ValueKind == JsonValueKind.Array
+        && marker.GetArrayLength() == 1 && marker[0].ValueKind == JsonValueKind.String
+        && marker[0].GetString() == requestId.ToString("D");
+
+    private async Task<bool> ReadDisabledInternalUserAsync(Guid subject,string mobile,string? firstName,string? lastName,Guid? requestId,CancellationToken ct)
     {
         if (subject == Guid.Empty || NormalizeMobile(mobile) != mobile) return false;
         var (usersUrl, token) = await AuthenticateAsync(ct);
@@ -103,7 +165,8 @@ public sealed class KeycloakAccountClient(HttpClient client, IConfiguration conf
             && (lastName is null||(user.TryGetProperty("lastName",out var last)&&last.ValueKind==JsonValueKind.String&&last.GetString()==lastName))
             && user.TryGetProperty("enabled", out var enabled) && enabled.ValueKind == JsonValueKind.False
             && user.TryGetProperty("requiredActions", out var actions) && actions.ValueKind == JsonValueKind.Array
-            && actions.GetArrayLength() == 0;
+            && actions.GetArrayLength() == 0
+            && (requestId is null || HasInternalUserRequestMarker(user,requestId.Value));
     }
 
     // Only the two existing representative provisioning workflows may use
