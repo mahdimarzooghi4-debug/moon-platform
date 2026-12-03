@@ -1,3 +1,5 @@
+using System.Text.Json;
+using Moon.Platform.Api.Common.Auditing;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using System.Security.Claims;
@@ -16,6 +18,8 @@ public static class AdminManagementEndpoints
             .MapGroup("/api/v1/admin/management")
             .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
             .AddEndpointFilter<ActiveMoonAdminFilter>();
+
+        admin.MapPost("/receiving-organizations", RegisterReceivingOrganizationAsync);
 
         admin.MapPost("/users", async Task<IResult> (
             ProvisionAdminUser request,
@@ -367,6 +371,40 @@ public static class AdminManagementEndpoints
 
         return endpoints;
     }
+
+    private static async Task<IResult> RegisterReceivingOrganizationAsync(
+        RegisterReceivingOrganizationRequest request, ClaimsPrincipal principal, HttpContext context,
+        MoonDbContext db, CancellationToken ct)
+    {
+        var name = request.Name?.Trim();
+        if (string.IsNullOrWhiteSpace(name) || name.Length > 200 || request.Type is not ("emdad" or "supervisor"))
+            return Results.BadRequest(new { code = "invalid_receiving_organization" });
+
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var authorization = await new ScopedCapabilityService(db).AuthorizeAsync(principal, "moon", null, "organization.register", ct);
+        if (!authorization.Allowed) return Results.Forbid();
+
+        var organization = await db.Organizations.FirstOrDefaultAsync(
+            row => row.Name == name && row.Type == request.Type && row.Status == "active", ct);
+        if (organization is not null)
+        {
+            await tx.CommitAsync(ct);
+            return Results.Ok(new { organizationId = organization.Id });
+        }
+        if (await db.Organizations.AnyAsync(row => row.Name == name && row.Type == request.Type, ct))
+            return Results.Conflict(new { code = "receiving_organization_exists" });
+
+        organization = new Organization { Name = name, Type = request.Type, Status = "active" };
+        db.Organizations.Add(organization);
+        await db.SaveChangesAsync(ct);
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(RequireActor(principal), "organization.registered",
+            "organization", organization.Id.ToString(), context.TraceIdentifier, OrganizationId: organization.Id.ToString(),
+            AfterJson: JsonSerializer.Serialize(new { organization.Name, organization.Type, organization.Status })), ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new { organizationId = organization.Id });
+    }
+
+    private sealed record RegisterReceivingOrganizationRequest(string? Name, string? Type);
 
     private static string RequireActor(ClaimsPrincipal principal)
     {

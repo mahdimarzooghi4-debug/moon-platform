@@ -2,6 +2,7 @@ import {useEffect,useMemo,useState} from "react";
 import {Link,useLocation} from "react-router-dom";
 import {AdminSidebar} from "../components/AdminSidebar";
 import {listAdminDirectory,type AdminOrganization} from "../api";
+import {registerReceivingOrganization} from "../management-api";
 import {directoryLabels,filterDirectory,statusLabel,type DirectoryKind} from "./directory-model";
 import "../index.css";
 import "../users-flow.css";
@@ -18,12 +19,14 @@ function Directory({kind}:{kind:DirectoryKind}) {
   const [error,setError]=useState(false);
   const [query,setQuery]=useState("");
   const [status,setStatus]=useState("");
+  const [revision,setRevision]=useState(0);
   useEffect(()=>{
+    setError(false);
     const controller=new AbortController();
     listAdminDirectory(controller.signal).then(rows=>{if(!controller.signal.aborted)setItems(rows);})
       .catch(()=>{if(!controller.signal.aborted)setError(true);});
     return ()=>controller.abort();
-  },[]);
+  },[revision]);
   const all=useMemo(()=>filterDirectory(items??[],kind,"",""),[items,kind]);
   const filtered=useMemo(()=>filterDirectory(items??[],kind,query,status),[items,kind,query,status]);
   const statuses=Array.from(new Set(all.map(item=>item.status))).sort();
@@ -33,6 +36,7 @@ function Directory({kind}:{kind:DirectoryKind}) {
         <div className="admin-users-heading"><h1>{directoryLabels[kind]}</h1><p>فهرست ثبت‌شده در سامانه؛ نمایش وضعیت واقعی حساب‌ها</p></div>
         {kind==="companies"&&<Link className="admin-users-button" to="/panel/admin/company-applications">درخواست‌های ثبت‌نام شرکت‌ها</Link>}
       </header>
+      {kind==="organizations"&&<ReceivingOrganizationForm onRegistered={()=>{setStatus("");setQuery("");setRevision(value=>value+1);}}/>}
       <section className="admin-users-toolbar" aria-label="ابزارهای فهرست">
         <input aria-label="نام یا شناسه" className="admin-users-control" placeholder="جست‌وجوی نام یا شناسه" value={query} onChange={e=>setQuery(e.target.value)}/>
         <select aria-label="وضعیت" className="admin-users-control" value={status} onChange={e=>setStatus(e.target.value)}><option value="">همه وضعیت‌ها</option>{statuses.map(s=><option value={s} key={s}>{statusLabel(s)}</option>)}</select>
@@ -47,4 +51,37 @@ function Directory({kind}:{kind:DirectoryKind}) {
     </main>
     <AdminSidebar active={kind}/>
   </div>;
+}
+
+function ReceivingOrganizationForm({onRegistered}:{onRegistered:()=>void}) {
+  const [name,setName]=useState("");
+  const [type,setType]=useState<"emdad"|"supervisor">("supervisor");
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  return <section className="admin-users-table-card">
+    <h2>تعریف سازمان دریافت‌کننده</h2>
+    <form className="admin-users-toolbar" onSubmit={async event=>{
+      event.preventDefault();
+      if(busy||!name.trim())return;
+      setBusy(true);
+      setMessage("");
+      try {
+        await registerReceivingOrganization(name.trim(),type);
+        setName("");
+        setMessage("سازمان فعال است و آینه می‌تواند آن را هنگام تأیید پروژه انتخاب کند.");
+        onRegistered();
+      } catch {
+        setMessage("ثبت سازمان انجام نشد. دسترسی حساب و وجود سازمان هم‌نام را بررسی کنید.");
+      } finally {
+        setBusy(false);
+      }
+    }}>
+      <label>نام سازمان<input className="admin-users-control" required maxLength={200} disabled={busy} value={name} onChange={event=>setName(event.target.value)} /></label>
+      <label>نوع سازمان<select className="admin-users-control" disabled={busy} value={type} onChange={event=>setType(event.target.value==="emdad"?"emdad":"supervisor")}>
+        <option value="supervisor">سازمان ناظر</option><option value="emdad">کمیته امداد</option>
+      </select></label>
+      <button className="admin-users-button" disabled={busy||!name.trim()}>{busy?"در حال ثبت…":"ثبت و فعال‌سازی"}</button>
+    </form>
+    {message&&<p role="status">{message}</p>}
+  </section>;
 }
