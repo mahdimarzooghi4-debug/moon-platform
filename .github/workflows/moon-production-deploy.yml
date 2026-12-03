@@ -184,6 +184,14 @@ jobs:
           assert services["web"]["image"] == sys.argv[2]
           ' "$api_ref" "$web_ref"
 
+          if [ "$web_ref" = "moon-platform/web:$IMAGE_TAG" ]; then
+            for route in / /panel/admin /panel/admin/support-requests /health/live /health/ready; do
+              curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$route" -o /dev/null
+            done
+            echo "WEB_RELEASE_ALREADY_INSTALLED"
+            exit 0
+          fi
+
           docker build \
             --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
             --build-arg VITE_OIDC_CLIENT_ID=moon-web \
