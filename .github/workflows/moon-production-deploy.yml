@@ -154,7 +154,7 @@ jobs:
             git -C "$app_dir" worktree remove --force "$release_dir" || true
           }
           trap cleanup_release_worktree EXIT
-          bash "$release_dir/deploy/production/preflight.sh"
+          bash "$app_dir/deploy/production/preflight.sh"
 
           one() {
             local -a ids
