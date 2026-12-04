@@ -107,6 +107,13 @@ public sealed class Phase1PublishTests : IAsyncLifetime
             "127.0.0.1");
         Assert.True(decision.Succeeded);
 
+        var receivingOrganization = new Organization { Name = "Receiving Organization", Type = "emdad" };
+        db.Organizations.Add(receivingOrganization);
+        await db.SaveChangesAsync();
+        var receivingAssignment = await projects.AssignReceivingOrganizationAsync(
+            created.Project!.ProjectId, receivingOrganization.Id, publisher.ExternalSubject, "publish-recipient", "127.0.0.1");
+        Assert.True(receivingAssignment.Succeeded);
+
         var published = await projects.PublishAsync(
             submitted.Project.ProjectId,
             publisher.ExternalSubject,
