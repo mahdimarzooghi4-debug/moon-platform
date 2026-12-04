@@ -135,16 +135,26 @@ jobs:
             cat <<'REMOTE'
           set -Eeuo pipefail
           umask 077
-          cd /opt/moon/app
-          env_file=deploy/production/.env.production
-          compose_file=deploy/production/compose.yaml
+          app_dir=/opt/moon/app
+          cd "$app_dir"
+          env_file="$app_dir/deploy/production/.env.production"
+          compose_file="$app_dir/deploy/production/compose.yaml"
           test -f "$env_file" && test ! -L "$env_file"
           test "$(stat -c %a "$env_file")" = 600
           test "$UPDATE_API" = false
-          git fetch --depth=1 origin "$IMAGE_TAG"
-          test "$(git rev-parse FETCH_HEAD)" = "$IMAGE_TAG"
-          git switch -C moon-production FETCH_HEAD
-          bash deploy/production/preflight.sh
+          release_root=/opt/moon/releases
+          test ! -L "$release_root"
+          install -d -m 755 "$release_root"
+          release_dir="$release_root/moon-web-$IMAGE_TAG-$RUN_ID-$RUN_ATTEMPT"
+          test ! -e "$release_dir" && test ! -L "$release_dir"
+          git -C "$app_dir" fetch --depth=1 origin "$IMAGE_TAG"
+          test "$(git -C "$app_dir" rev-parse FETCH_HEAD)" = "$IMAGE_TAG"
+          git -C "$app_dir" worktree add --detach "$release_dir" "$IMAGE_TAG"
+          cleanup_release_worktree() {
+            git -C "$app_dir" worktree remove --force "$release_dir" || true
+          }
+          trap cleanup_release_worktree EXIT
+          bash "$release_dir/deploy/production/preflight.sh"
 
           one() {
             local -a ids
@@ -198,7 +208,7 @@ jobs:
             --build-arg VITE_OIDC_CLIENT_ID=moon-web \
             --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
             --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
-            --tag "moon-platform/web:$IMAGE_TAG" .
+            --tag "moon-platform/web:$IMAGE_TAG" "$release_dir"
 
           new_web_image_id=$(docker image inspect -f '{{.Id}}' "moon-platform/web:$IMAGE_TAG")
           backup_root=/opt/moon/backups
