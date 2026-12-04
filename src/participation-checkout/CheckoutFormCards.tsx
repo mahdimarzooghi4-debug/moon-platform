@@ -1,8 +1,10 @@
 import React, { useState } from "react";
 import { amountInWords, checkoutAssets, formatAmount } from "./checkout-utils";
+import type { PublicProject } from "../features/projects/public-api";
 
 export default function CheckoutFormCards({
   amount,
+  project,
   onEditAmount,
   onHowItWorks,
   onTerms,
@@ -11,6 +13,7 @@ export default function CheckoutFormCards({
   onBack,
 }: {
   amount: number;
+  project: PublicProject;
   onEditAmount: () => void;
   onHowItWorks: () => void;
   onTerms: () => void;
@@ -21,6 +24,7 @@ export default function CheckoutFormCards({
   const [acceptedTerms, setAcceptedTerms] = useState(true);
   const [acceptedPayment, setAcceptedPayment] = useState(true);
   const canPay = acceptedTerms && acceptedPayment;
+  const paymentGatewayAvailable = false;
 
   return (
     <>
@@ -35,7 +39,7 @@ export default function CheckoutFormCards({
         </div>
         <div className="flex w-full flex-col items-start gap-3 text-right" dir="rtl">
           <strong className="w-full text-right text-[14px]">مشارکت شما به کجا اختصاص می‌یابد؟</strong>
-          <p className="m-0 w-full text-right text-[13px] leading-[22px] text-[#60758a]">این مبلغ به صورت مستقیم برای طرح اشتغال زنان روستایی سیستان و گلستان ثبت می‌شود و به حساب تحت نظارت کمیته امداد واریز خواهد شد. پرداخت منابع به استارتاپ مجری پروژه (راهکار سبز) به صورت مرحله‌ای و منوط به تأیید شاخص‌های اثر اجتماعی (KPI) هر مرحله توسط خانه خلاق است.</p>
+          <p className="m-0 w-full text-right text-[13px] leading-[22px] text-[#60758a]">این مشارکت برای پروژهٔ «{project.title}» ثبت می‌شود و برای سازمان دریافت‌کنندهٔ «{project.receivingOrganization ?? "تعیین‌نشده"}» در نظر گرفته شده است. اجرای پروژه بر عهدهٔ استارتاپ «{project.startup}» است؛ گزارش پیشرفت و نحوهٔ تخصیص منابع از مسیر سامانه ماه پیگیری می‌شود.</p>
           <button type="button" onClick={onHowItWorks} className="cursor-pointer border-0 bg-transparent p-0 text-right text-[13px] text-[#2094e3] underline">آشنایی با مسیر پایش منابع در ماه ←</button>
         </div>
       </section>
@@ -56,7 +60,7 @@ export default function CheckoutFormCards({
             <button type="button" onClick={() => setAcceptedPayment((value) => !value)} aria-pressed={acceptedPayment} className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded border ${acceptedPayment ? "border-[#2094e3] bg-[#2094e3]" : "border-[#e4ebf1] bg-white"}`}>
               {acceptedPayment && <img src={checkoutAssets.checkbox} alt="" className="h-3 w-3" />}
             </button>
-            <p className="m-0 min-w-0 flex-1 text-right text-[13px] leading-[22px]">تأیید می‌کنم مبلغ مشارکت مستقیماً به حساب رسمی کمیته امداد واریز می‌شود و تعهدی برای پرداخت خارج از سامانه به استارتاپ مجری ندارم.</p>
+            <p className="m-0 min-w-0 flex-1 text-right text-[13px] leading-[22px]">تأیید می‌کنم منابع فقط از مسیر رسمی و پس از فعال‌شدن درگاه پرداخت منتقل می‌شوند.</p>
           </div>
         </div>
         <div className="h-px w-full bg-[#e4ebf1]" />
@@ -68,14 +72,14 @@ export default function CheckoutFormCards({
         <div className="flex w-full flex-col items-center gap-4">
           <button
             type="button"
-            disabled={!canPay}
+            disabled={!canPay || !paymentGatewayAvailable}
             onClick={onPay}
-            className={`flex w-full items-center justify-center rounded-xl px-8 py-3.5 text-[16px] font-bold text-white ${canPay ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}
+            className={`flex w-full items-center justify-center rounded-xl px-8 py-3.5 text-[16px] font-bold text-white ${canPay && paymentGatewayAvailable ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}
             style={{ backgroundImage: "linear-gradient(4.13deg, rgb(32, 148, 227) 25%, rgb(20, 184, 166) 75%)" }}
           >
-            <span>{`ادامه و پرداخت ${formatAmount(amount)}`}</span>
+            <span>درگاه پرداخت هنوز متصل نیست</span>
           </button>
-          <p className="m-0 w-full text-center text-[12px] text-[#60758a]">با کلیک روی این دکمه به درگاه رسمی پرداخت متصل به حساب کمیته امداد منتقل می‌شوید.</p>
+          <p className="m-0 w-full text-center text-[12px] text-[#60758a]">تا زمان اتصال درگاه، پرداخت و ثبت مشارکت انجام نمی‌شود.</p>
           <button type="button" onClick={onBack} className="min-h-11 w-full cursor-pointer rounded-xl border border-[#e4ebf1] bg-white px-5 py-[11px] text-[14px] font-medium text-[#2094e3]">بازگشت به پروژه</button>
         </div>
       </section>

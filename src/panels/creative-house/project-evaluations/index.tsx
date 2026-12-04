@@ -1,4 +1,5 @@
 import "../index.css";
+import ProjectOrganizationAssignments from "./ProjectOrganizationAssignments";
 import { Link } from "react-router-dom";
 
 const imgChatGptImage1 = "/assets/creative-house/project-evaluations/logo.png";
@@ -17,6 +18,8 @@ const imgLogoutIcon = "/assets/creative-house/project-evaluations/nav-logout.svg
 
 export default function AyenehProjectEvaluations() {
   return (
+    <>
+    <ProjectOrganizationAssignments />
     <div className="creative-house-dashboard bg-[#f5f8fb] relative w-full h-full" data-node-id="1759:2" data-name="ayeneh-project-evaluations">
       <div className="absolute bg-[#f5f8fb] h-[900px] left-0 overflow-clip top-0 w-[1216px]" data-node-id="1759:3" data-name="Main Content">
         <div className="absolute bg-[#f5f8fb] h-[62px] left-[28px] overflow-clip top-[22px] w-[1160px]" data-node-id="1759:4" data-name="project-evaluations-topbar">
@@ -512,5 +515,6 @@ export default function AyenehProjectEvaluations() {
         </button>
       </div>
     </div>
+    </>
   );
 }

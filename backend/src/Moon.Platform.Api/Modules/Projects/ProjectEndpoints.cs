@@ -1,4 +1,5 @@
 using Moon.Platform.Api.Infrastructure.Persistence;
+using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 using System.Security.Claims;
 
@@ -11,6 +12,8 @@ public sealed record CreateProjectRequest(
     long? FundingTargetMinor = null,
     string? FundingTargetCurrency = null,
     JsonElement? ProposalData = null);
+
+public sealed record AssignProjectOrganizationRequest(Guid OrganizationId);
 
 public sealed record CreateProjectVersionRequest(
     string Title,
@@ -121,6 +124,42 @@ public static class ProjectEndpoints
             return ToHttpResult(result, context);
         });
 
+        group.MapPut("/{projectId:guid}/receiving-organization", async Task<IResult> (
+            Guid projectId, AssignProjectOrganizationRequest request, ClaimsPrincipal principal,
+            HttpContext context, IProjectService projectService, CancellationToken cancellationToken) =>
+        {
+            var result = await projectService.AssignReceivingOrganizationAsync(
+                projectId, request.OrganizationId, RequireActor(principal), context.TraceIdentifier,
+                context.Connection.RemoteIpAddress?.ToString(), cancellationToken);
+            return ToHttpResult(result, context);
+        }).RequireAuthorization(ProjectPolicies.Publisher);
+
+        group.MapGet("/organization-assignments", async (MoonDbContext db, CancellationToken ct) =>
+            Results.Ok(await (
+                from project in db.Projects.AsNoTracking()
+                join version in db.ProjectVersions.AsNoTracking()
+                    on new { ProjectId = project.Id, Version = project.CurrentVersionNumber }
+                    equals new { version.ProjectId, Version = version.VersionNumber }
+                where project.Status == ProjectStatuses.Approved || project.Status == ProjectStatuses.Published
+                orderby project.CreatedAtUtc descending
+                select new
+                {
+                    projectId = project.Id,
+                    version.Title,
+                    project.Status,
+                    project.AssignedOrganizationId,
+                    locked = db.FundingCommitments.Any(commitment => commitment.ProjectId == project.Id)
+                }).ToListAsync(ct)))
+            .RequireAuthorization(ProjectPolicies.Publisher);
+
+        group.MapGet("/receiving-organizations", async (MoonDbContext db, CancellationToken ct) =>
+            Results.Ok(await db.Organizations.AsNoTracking()
+                .Where(x => x.Status == "active" && (x.Type == "emdad" || x.Type == "supervisor"))
+                .OrderBy(x => x.Name)
+                .Select(x => new { organizationId = x.Id, x.Name })
+                .ToListAsync(ct)))
+            .RequireAuthorization(ProjectPolicies.Publisher);
+
         group.MapPost("/{projectId:guid}/publish", async Task<IResult> (
             Guid projectId,
             ClaimsPrincipal principal,
@@ -168,15 +207,18 @@ public static class ProjectEndpoints
         return result.ErrorCode switch
         {
             "project_not_found" => Results.NotFound(body),
-            "project_access_denied" or "project_publish_actor_inactive" =>
+            "project_access_denied" or "project_publish_actor_inactive" or "project_assignment_actor_inactive" =>
                 Results.Json(body, statusCode: StatusCodes.Status403Forbidden),
+            "project_organization_locked" or
             "project_version_locked" or
             "project_invalid_state" or
             "project_already_published" or
             "project_publish_invalid_state" or
             "project_publish_version_unlocked" or
             "project_publish_approval_missing" or
-            "project_publish_evaluation_invalid" => Results.Conflict(body),
+            "project_publish_evaluation_invalid" or
+            "project_assignment_invalid_state" or
+            "project_receiving_organization_required" => Results.Conflict(body),
             _ => Results.BadRequest(body)
         };
     }

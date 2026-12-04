@@ -55,6 +55,8 @@ public interface IProjectService
         string actorSubject,
         CancellationToken cancellationToken = default);
 
+    Task<ProjectOperationResult> AssignReceivingOrganizationAsync(Guid projectId, Guid organizationId, string actorSubject, string correlationId, string? ipAddress, CancellationToken cancellationToken = default);
+
     Task<ProjectOperationResult> SubmitAsync(
         Guid projectId,
         string actorSubject,
@@ -332,6 +334,64 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         return ProjectOperationResult.Success(await BuildViewAsync(project, cancellationToken));
     }
 
+    public async Task<ProjectOperationResult> AssignReceivingOrganizationAsync(
+        Guid projectId, Guid organizationId, string actorSubject, string correlationId, string? ipAddress,
+        CancellationToken cancellationToken = default)
+    {
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var project = await dbContext.Projects
+            .FromSqlInterpolated($"SELECT * FROM moon.projects WHERE \"Id\" = {projectId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
+        if (project is null)
+        {
+            return ProjectOperationResult.Failure("project_not_found", "Project was not found.");
+        }
+
+        var actorIsActive = await dbContext.Users.AsNoTracking()
+            .AnyAsync(x => x.ExternalSubject == actorSubject && x.IsActive, cancellationToken);
+        if (!actorIsActive)
+        {
+            return ProjectOperationResult.Failure("project_assignment_actor_inactive", "The assigning user must be active.");
+        }
+
+        if (project.Status != ProjectStatuses.Approved && project.Status != ProjectStatuses.Published)
+        {
+            return ProjectOperationResult.Failure("project_assignment_invalid_state", "The receiving organization can be assigned only after the project is approved.");
+        }
+
+        var organization = await dbContext.Organizations.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.Id == organizationId && x.Status == "active"
+                && (x.Type == "emdad" || x.Type == "supervisor"), cancellationToken);
+        if (organization is null)
+        {
+            return ProjectOperationResult.Failure("project_receiving_organization_invalid", "Select an active registered receiving organization.");
+        }
+
+        if (await dbContext.FundingCommitments.AsNoTracking().AnyAsync(x => x.ProjectId == projectId, cancellationToken))
+        {
+            return ProjectOperationResult.Failure("project_organization_locked", "The receiving organization is locked after the first recorded participation.");
+        }
+
+        var previousOrganizationId = project.AssignedOrganizationId;
+        if (previousOrganizationId == organizationId)
+        {
+            await transaction.CommitAsync(cancellationToken);
+            return ProjectOperationResult.Success(await BuildViewAsync(project, cancellationToken));
+        }
+
+        project.AssignedOrganizationId = organizationId;
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await auditWriter.AppendAsync(new AuditWriteRequest(
+            actorSubject, "project.receiving_organization.assigned", "project", project.Id.ToString(),
+            correlationId, organizationId.ToString(), project.Id.ToString(),
+            BeforeJson: JsonSerializer.Serialize(new { AssignedOrganizationId = previousOrganizationId }),
+            AfterJson: JsonSerializer.Serialize(new { project.AssignedOrganizationId, ReceivingOrganization = organization.Name }),
+            IpAddress: ipAddress), cancellationToken);
+
+        await transaction.CommitAsync(cancellationToken);
+        return ProjectOperationResult.Success(await BuildViewAsync(project, cancellationToken));
+    }
+
     public async Task<ProjectOperationResult> PublishAsync(
         Guid projectId,
         string actorSubject,
@@ -353,6 +413,10 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         if (!string.Equals(project.Status, ProjectStatuses.Approved, StringComparison.Ordinal) || project.ApprovedAtUtc is null)
         {
             return ProjectOperationResult.Failure("project_publish_invalid_state", "Only approved projects can be published.");
+        }
+        if (project.AssignedOrganizationId is null)
+        {
+            return ProjectOperationResult.Failure("project_receiving_organization_required", "Assign a receiving organization before publishing the project.");
         }
 
         var actorIsActive = await dbContext.Users.AsNoTracking()
@@ -506,9 +570,15 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
             x.CreatedAtUtc,
             x.LockedAtUtc)).ToList();
 
+        var assignedOrganizationName = project.AssignedOrganizationId is Guid assignedOrganizationId
+            ? await dbContext.Organizations.AsNoTracking().Where(x => x.Id == assignedOrganizationId).Select(x => x.Name).SingleOrDefaultAsync(cancellationToken)
+            : null;
+
         return new ProjectView(
             project.Id,
             project.OrganizationId,
+            project.AssignedOrganizationId,
+            assignedOrganizationName,
             project.Status,
             project.CurrentVersionNumber,
             project.CreatedBySubject,

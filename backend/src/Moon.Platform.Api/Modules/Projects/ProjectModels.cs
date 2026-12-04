@@ -20,6 +20,7 @@ public sealed class Project
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public Guid OrganizationId { get; init; }
+    public Guid? AssignedOrganizationId { get; set; }
     public string Status { get; set; } = ProjectStatuses.Draft;
     public int CurrentVersionNumber { get; set; } = 1;
     public string CreatedBySubject { get; init; } = string.Empty;
@@ -62,6 +63,8 @@ public sealed record ProjectVersionView(
 public sealed record ProjectView(
     Guid ProjectId,
     Guid OrganizationId,
+    Guid? AssignedOrganizationId,
+    string? AssignedOrganizationName,
     string Status,
     int CurrentVersionNumber,
     string CreatedBySubject,

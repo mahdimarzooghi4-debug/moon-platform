@@ -133,7 +133,9 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.Property(x => x.CreatedBySubject).HasMaxLength(200).IsRequired();
             entity.Property(x => x.PublishedBySubject).HasMaxLength(200);
             entity.HasIndex(x => new { x.OrganizationId, x.Status });
+            entity.HasIndex(x => x.AssignedOrganizationId);
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.AssignedOrganizationId).OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<ProjectVersion>(entity =>
@@ -296,12 +298,21 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     {
         var illegalMutation = ChangeTracker.Entries<Project>()
             .Any(entry =>
-                (entry.State is EntityState.Modified or EntityState.Deleted)
-                && entry.OriginalValues.GetValue<string>(nameof(Project.Status)) == ProjectStatuses.Published);
+            {
+                if (entry.State is not (EntityState.Modified or EntityState.Deleted)
+                    || entry.OriginalValues.GetValue<string>(nameof(Project.Status)) != ProjectStatuses.Published)
+                {
+                    return false;
+                }
+
+                return entry.State == EntityState.Deleted
+                    || entry.Properties.Any(property =>
+                        property.IsModified && property.Metadata.Name != nameof(Project.AssignedOrganizationId));
+            });
 
         if (illegalMutation)
         {
-            throw new InvalidOperationException("Published projects are immutable and cannot be modified or deleted.");
+            throw new InvalidOperationException("Published projects are immutable except for the controlled receiving-organization assignment.");
         }
     }
 

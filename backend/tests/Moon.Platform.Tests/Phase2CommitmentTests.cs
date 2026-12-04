@@ -37,6 +37,7 @@ public sealed class Phase2CommitmentTests : IAsyncLifetime
         var published = new Project
         {
             OrganizationId = organization.Id,
+            AssignedOrganizationId = organization.Id,
             Status = ProjectStatuses.Published,
             CreatedBySubject = "project-owner",
             SubmittedAtUtc = DateTimeOffset.UtcNow.AddHours(-3),

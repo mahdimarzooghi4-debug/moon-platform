@@ -102,6 +102,7 @@ public sealed class Phase2OutboxThresholdTests : IAsyncLifetime
         var project = new Project
         {
             OrganizationId = organization.Id,
+            AssignedOrganizationId = organization.Id,
             Status = ProjectStatuses.Published,
             CreatedBySubject = "project-owner",
             SubmittedAtUtc = DateTimeOffset.UtcNow.AddHours(-3),
@@ -148,6 +149,7 @@ public sealed class Phase2OutboxThresholdTests : IAsyncLifetime
         var project = new Project
         {
             OrganizationId = organization.Id,
+            AssignedOrganizationId = organization.Id,
             Status = ProjectStatuses.Published,
             CurrentVersionNumber = 1,
             CreatedBySubject = "project-owner",

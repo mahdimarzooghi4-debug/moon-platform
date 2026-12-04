@@ -10,7 +10,7 @@ namespace Moon.Platform.Api.Modules.Projects;
 // Explicit public projection. Never serialize the proposal document, actor IDs,
 // private evaluation, or individual commitments.
 public sealed record PublicProjectCard(
-    Guid ProjectId, string Title, string Description, string Startup,
+    Guid ProjectId, string Title, string Description, string Startup, string? ReceivingOrganization,
     string? ImpactArea, string? Region, string? TargetGroup,
     DateTimeOffset PublishedAtUtc, bool IsClosed, string? FundingCurrency,
     string? TargetMinor, string? RaisedMinor, decimal? FundingPercent);
@@ -26,6 +26,9 @@ public static class PublicProjectCatalog
                 on new { ProjectId = project.Id, Version = project.CurrentVersionNumber }
                 equals new { version.ProjectId, Version = version.VersionNumber }
             join organization in db.Organizations.AsNoTracking() on project.OrganizationId equals organization.Id
+            join assignedOrganizationRow in db.Organizations.AsNoTracking()
+                on project.AssignedOrganizationId equals (Guid?)assignedOrganizationRow.Id into assignedOrganizationRows
+            from assignedOrganization in assignedOrganizationRows.DefaultIfEmpty()
             where project.Status == ProjectStatuses.Published && project.PublishedAtUtc.HasValue
                 && project.ApprovedAtUtc.HasValue && version.IsLocked && version.LockedAtUtc.HasValue
                 && organization.Type == "startup" && organization.Status == "active"
@@ -34,6 +37,7 @@ public static class PublicProjectCatalog
             select new { project.Id, project.PublishedAtUtc, version.Title, version.Description,
                 version.ProposalDataJson, version.FundingTargetMinor, version.FundingTargetCurrency,
                 Startup = organization.Name,
+                ReceivingOrganization = assignedOrganization == null ? null : assignedOrganization.Name,
                 IsClosed = db.Set<ExecutionCloseout>().Any(x => x.ProjectId == project.Id) }
         ).ToListAsync(ct);
 
@@ -51,7 +55,7 @@ public static class PublicProjectCatalog
             var validTarget = target.HasValue && target.Value > 0 && !string.IsNullOrWhiteSpace(currency);
             decimal? raised = validTarget ? amounts.GetValueOrDefault((x.Id, currency!)) : null;
             decimal? percent = validTarget ? raised / target!.Value * 100m : null;
-            return new PublicProjectCard(x.Id, x.Title, x.Description, x.Startup,
+            return new PublicProjectCard(x.Id, x.Title, x.Description, x.Startup, x.ReceivingOrganization,
                 ReadPublishedField(x.ProposalDataJson, "حوزه اثر اجتماعی"),
                 ReadPublishedField(x.ProposalDataJson, "موقعیت / منطقه اجرا"),
                 ReadPublishedField(x.ProposalDataJson, "جامعه هدف"),
