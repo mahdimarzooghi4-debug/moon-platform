@@ -338,6 +338,141 @@
   font-weight: 600;
 }
 
+.moon-organization-empty {
+  padding: 18px;
+  border: 1px dashed #cbd9e5;
+  border-radius: 10px;
+  background: #fbfcfe;
+  color: #60758a;
+  font-size: 13px;
+  line-height: 22px;
+}
+
+.moon-organization-table-wrap {
+  width: 100%;
+  overflow-x: auto;
+  border: 1px solid #e4ebf1;
+  border-radius: 10px;
+}
+
+.moon-organization-table {
+  width: 100%;
+  min-width: 620px;
+  border-collapse: collapse;
+  background: #fff;
+  font-size: 12px;
+}
+
+.moon-organization-table th,
+.moon-organization-table td {
+  padding: 12px 14px;
+  border-bottom: 1px solid #edf1f5;
+  text-align: right;
+  vertical-align: middle;
+}
+
+.moon-organization-table th {
+  background: #f7f9fc;
+  color: #60758a;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.moon-organization-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.moon-organization-table tbody tr:hover {
+  background: #fbfdff;
+}
+
+.moon-organization-project-status {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 10px;
+  border-radius: 14px;
+  background: #eaf5fd;
+  color: #176da8;
+  font-size: 11px;
+  line-height: 18px;
+  white-space: nowrap;
+}
+
+.moon-organization-project-open {
+  padding: 6px 10px;
+  border: 1px solid #d5e8f6;
+  border-radius: 8px;
+  background: #fff;
+  color: #1267a5;
+  font-size: 11px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.moon-organization-project-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  padding: 16px;
+  border: 1px solid #dbe8f2;
+  border-radius: 12px;
+  background: #fbfdff;
+}
+
+.moon-organization-project-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+.moon-organization-project-heading-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.moon-organization-project-heading-actions button {
+  min-height: 34px;
+  padding: 6px 10px;
+  border: 1px solid #e4ebf1;
+  border-radius: 8px;
+  background: #fff;
+  color: #60758a;
+  font-size: 11px;
+  cursor: pointer;
+}
+
+.moon-organization-project-heading h3 {
+  margin: 4px 0 0;
+  color: #17324d;
+  font-size: 16px;
+  font-weight: 700;
+  line-height: 24px;
+}
+
+.moon-organization-project-payments {
+  padding: 14px;
+  border: 1px solid #e4ebf1;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.moon-organization-project-payments h4 {
+  margin: 0 0 6px;
+  color: #17324d;
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.moon-organization-project-payments p {
+  margin: 0;
+  color: #60758a;
+  font-size: 12px;
+  line-height: 22px;
+}
+
 .moon-organization-unavailable,
 .moon-organization-status {
   padding: 12px 14px;

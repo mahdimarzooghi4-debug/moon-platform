@@ -5,6 +5,15 @@ import { sections, organizationSection, sectionTitle } from "./route-model";
 import "./index.css";
 
 type Context = { organizationId: string; name: string };
+type OrganizationProject = {
+  projectId: string;
+  title: string;
+  status: string;
+  versionNumber: number;
+  createdAtUtc: string;
+  approvedAtUtc: string | null;
+  publishedAtUtc: string | null;
+};
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const root = "/panel/organization";
@@ -18,7 +27,7 @@ const sectionDescriptions: Record<string, string> = {
 };
 
 const sectionNotes: Record<string, string> = {
-  projects: "فهرست پروژه‌های منتسب هنوز از سرویس پنل سازمان دریافت نمی‌شود.",
+  projects: "پروژه‌های تأییدشدهٔ منتسب به این سازمان در این بخش نمایش داده می‌شوند.",
   "release-requests": "ثبت درخواست آزادسازی از این صفحه هنوز به گردش‌کار اجرایی متصل نیست.",
   transactions: "سوابق واقعی دریافت و پرداخت هنوز از دفتر مالی سازمان دریافت نمی‌شود.",
   certificates: "صدور رسمی گواهی در این صفحه فعال نیست.",
@@ -33,6 +42,15 @@ export default function OrganizationPanel() {
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [projects, setProjects] = useState<OrganizationProject[] | null>(null);
+  const [projectsError, setProjectsError] = useState("");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [projectDetail, setProjectDetail] = useState<OrganizationProject | null>(null);
+  const [projectDetailError, setProjectDetailError] = useState("");
+  const [projectDetailLoading, setProjectDetailLoading] = useState(false);
+
+  const current = contexts?.find((item) => item.organizationId === selected);
+  const dashboard = mode === "";
 
   useEffect(() => {
     const controller = new AbortController();
@@ -65,8 +83,67 @@ export default function OrganizationPanel() {
     return () => controller.abort();
   }, [revision]);
 
-  const current = contexts?.find((item) => item.organizationId === selected);
-  const dashboard = mode === "";
+  useEffect(() => {
+    setProjects(null);
+    setProjectsError("");
+    setSelectedProjectId("");
+    if (mode !== "projects" || !current) return;
+
+    const controller = new AbortController();
+    (async () => {
+      const session = await getValidSession();
+      if (!session) throw new Error("missing_session");
+      const organizationId = encodeURIComponent(current.organizationId);
+      const response = await fetch(`${base}/api/v1/organization-panel/${organizationId}/projects`, {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("projects_unavailable");
+      const rows = (await response.json()) as OrganizationProject[];
+      if (!controller.signal.aborted) setProjects(rows);
+    })()
+      .catch(() => {
+        if (!controller.signal.aborted) setProjectsError("دریافت پروژه‌های مجاز سازمان انجام نشد.");
+      });
+    return () => controller.abort();
+  }, [current?.organizationId, mode, revision]);
+
+  useEffect(() => {
+    setProjectDetail(null);
+    setProjectDetailError("");
+    if (mode !== "projects" || !current || !selectedProjectId) {
+      setProjectDetailLoading(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    setProjectDetailLoading(true);
+    (async () => {
+      const session = await getValidSession();
+      if (!session) throw new Error("missing_session");
+      const organizationId = encodeURIComponent(current.organizationId);
+      const projectId = encodeURIComponent(selectedProjectId);
+      const response = await fetch(`${base}/api/v1/organization-panel/${organizationId}/projects/${projectId}`, {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("project_unavailable");
+      const project = (await response.json()) as OrganizationProject;
+      if (!controller.signal.aborted) setProjectDetail(project);
+    })()
+      .catch(() => {
+        if (!controller.signal.aborted) setProjectDetailError("جزئیات پروژه دریافت نشد.");
+      })
+      .finally(() => {
+        if (!controller.signal.aborted) setProjectDetailLoading(false);
+      });
+    return () => controller.abort();
+  }, [current?.organizationId, mode, selectedProjectId]);
+
+  const projectStatus = (status: string) => status === "published" ? "منتشرشده" : status === "approved" ? "تأییدشده" : "در حال بررسی";
+  const formatDate = (value: string) => new Date(value).toLocaleDateString("fa-IR");
 
   return (
     <div className="moon-organization-shell" dir="rtl">
@@ -158,13 +235,49 @@ export default function OrganizationPanel() {
                       <h2>{sectionTitle(mode)}</h2>
                       <p>{sectionDescriptions[mode] ?? "اطلاعات این بخش را مشاهده کنید."}</p>
                     </div>
-                    {mode === "settings" && (
+                    {mode === "projects" ? (
+                      <>
+                        {projectsError ? <p className="moon-organization-unavailable" role="alert">{projectsError}</p> : projects === null ? (
+                          <p className="moon-organization-status" role="status">در حال دریافت پروژه‌های سازمان…</p>
+                        ) : projects.length === 0 ? (
+                          <p className="moon-organization-empty" role="status">پروژهٔ تأییدشده‌ای به این سازمان منتسب نشده است.</p>
+                        ) : (
+                          <div className="moon-organization-table-wrap">
+                            <table className="moon-organization-table">
+                              <thead><tr><th scope="col">نام پروژه</th><th scope="col">وضعیت</th><th scope="col">تاریخ ثبت</th><th scope="col">جزئیات</th></tr></thead>
+                              <tbody>{projects.map((project) => (
+                                <tr key={project.projectId}>
+                                  <td>{project.title}</td>
+                                  <td><span className="moon-organization-project-status">{projectStatus(project.status)}</span></td>
+                                  <td>{formatDate(project.createdAtUtc)}</td>
+                                  <td><button className="moon-organization-project-open" type="button" aria-expanded={selectedProjectId === project.projectId} onClick={() => setSelectedProjectId(project.projectId)}>مشاهدهٔ پروژه</button></td>
+                                </tr>
+                              ))}</tbody>
+                            </table>
+                          </div>
+                        )}
+                        {selectedProjectId && (
+                          <section className="moon-organization-project-detail" aria-label="جزئیات پروژه">
+                            {projectDetailLoading ? <p role="status">در حال دریافت جزئیات پروژه…</p> : projectDetailError ? <p role="alert">{projectDetailError}</p> : projectDetail && <>
+                              <div className="moon-organization-project-heading">
+                                <div><span className="moon-organization-eyebrow">جزئیات پروژه</span><h3>{projectDetail.title}</h3></div>
+                                <div className="moon-organization-project-heading-actions"><span className="moon-organization-project-status">{projectStatus(projectDetail.status)}</span><button type="button" onClick={() => setSelectedProjectId("")}>بستن جزئیات</button></div>
+                              </div>
+                              <div className="moon-organization-setting-row"><span>نسخهٔ تأییدشده</span><strong>{new Intl.NumberFormat("fa-IR").format(projectDetail.versionNumber)}</strong></div>
+                              <section className="moon-organization-project-payments">
+                                <h4>پرداخت‌های پروژه</h4>
+                                <p>جزئیات پرداخت در همین پرونده نمایش داده می‌شود؛ اتصال سوابق مالی سازمان هنوز تکمیل نشده است.</p>
+                              </section>
+                            </>}
+                          </section>
+                        )}
+                      </>
+                    ) : mode === "settings" ? (
                       <div className="moon-organization-setting-row">
                         <span>نام سازمان</span>
                         <strong>{current.name}</strong>
                       </div>
-                    )}
-                    <p className="moon-organization-unavailable" role="status">{sectionNotes[mode] ?? "اطلاعات این بخش در دسترس نیست."}</p>
+                    ) : <p className="moon-organization-unavailable" role="status">{sectionNotes[mode] ?? "اطلاعات این بخش در دسترس نیست."}</p>}
                     <Link className="moon-organization-back" to={root}>بازگشت به داشبورد</Link>
                   </section>
                 )}
