@@ -140,24 +140,27 @@ jobs:
           archive=$(mktemp "$RUNNER_TEMP/moon-web.XXXXXX")
           trap 'rm -f -- "$archive"' EXIT
           web_image="moon-platform/web:$IMAGE_TAG"
-          docker save "$web_image" -o "$archive"
-          expected_web_image_id=$(python3 - "$archive" "$web_image" <<'PY'
-          import hashlib
-          import json
-          import sys
-          import tarfile
-
-          with tarfile.open(sys.argv[1]) as archive:
-              manifest = json.load(archive.extractfile("manifest.json"))
-              matches = [image for image in manifest if sys.argv[2] in (image.get("RepoTags") or [])]
-              if len(matches) != 1:
-                  sys.exit("Docker archive must contain exactly one entry for the release image.")
-              config = archive.extractfile(matches[0]["Config"]).read()
-              print("sha256:" + hashlib.sha256(config).hexdigest())
-          PY
+          docker save "$web_image" | gzip -1 > "$archive"
+          archive_sha=$(sha256sum < "$archive")
+          archive_sha=${archive_sha%% *}
+          load_script=$(cat <<'LOAD'
+          set -euo pipefail
+          umask 077
+          bundle=$(mktemp -t moon-web-image.XXXXXX)
+          trap 'rm -f -- "$bundle"' EXIT
+          cat > "$bundle"
+          actual_sha=$(sha256sum < "$bundle")
+          if [ "${actual_sha%% *}" != "$1" ]; then
+            echo "Web image archive checksum mismatch." >&2
+            exit 1
+          fi
+          docker load -i "$bundle" >&2
+          docker image inspect -f '{{.Id}}' "$2"
+          LOAD
           )
+          printf -v load_command '%q ' bash -c "$load_script" moon-image "$archive_sha" "$web_image"
+          expected_web_image_id=$(ssh "${ssh_args[@]}" "$target" "$load_command" < "$archive")
           [[ "$expected_web_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
-          gzip -1 -c "$archive" | ssh "${ssh_args[@]}" "$target" 'docker load'
           {
             cat <<'REMOTE'
           set -Eeuo pipefail
@@ -240,7 +243,7 @@ jobs:
 
           new_web_image_id=$(docker image inspect -f '{{.Id}}' "moon-platform/web:$IMAGE_TAG")
           if [ "$new_web_image_id" != "$EXPECTED_WEB_IMAGE_ID" ]; then
-            echo "Loaded web image ID $new_web_image_id differs from archive config digest $EXPECTED_WEB_IMAGE_ID." >&2
+            echo "Web image ID changed after load: expected $EXPECTED_WEB_IMAGE_ID, found $new_web_image_id." >&2
             exit 1
           fi
           platform_format='{{.Os}}/{{.Architecture}}'
