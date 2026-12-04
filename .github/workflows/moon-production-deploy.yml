@@ -318,4 +318,4 @@ jobs:
           printf 'WEB_BACKUP: %s\n' "$backup_dir"
           echo "WEB_ONLY_DEPLOY_VERIFIED"
           REMOTE
-          } | ssh "${ssh_args[@]}" "$target" "IMAGE_TAG='$IMAGE_TAG' API_TAG='$API_TAG' UPDATE_API='false' bash -s"
+          } | ssh "${ssh_args[@]}" "$target" "IMAGE_TAG='$IMAGE_TAG' API_TAG='$API_TAG' RUN_ID='$RUN_ID' RUN_ATTEMPT='$RUN_ATTEMPT' UPDATE_API='false' bash -s"
