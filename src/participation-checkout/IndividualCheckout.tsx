@@ -10,7 +10,7 @@ import { fetchPublicProject, type PublicProject } from "../features/projects/pub
 export default function IndividualCheckout() {
   const navigate = useNavigate();
   const { projectId = "" } = useParams();
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const amount = useMemo(() => parseAmount(searchParams.get("amount")), [searchParams]);
   const [participant, setParticipant] = useState<ParticipantIdentity>({ mobile: "", name: "", verified: false });
   const [project, setProject] = useState<PublicProject | null>(null);
@@ -38,6 +38,14 @@ export default function IndividualCheckout() {
   const projectPath = projectId ? `/projects/${projectId}` : "/projects";
   const companyPath = projectId ? `/panel/company/projects/${projectId}/participate` : "/projects";
 
+  const handleAmountChange = useCallback((nextAmount: number) => {
+    setSearchParams((previous) => {
+      const next = new URLSearchParams(previous);
+      next.set("amount", String(nextAmount));
+      return next;
+    }, { replace: true });
+  }, [setSearchParams]);
+
   const handleParticipantChange = useCallback((identity: ParticipantIdentity) => {
     setParticipant(identity);
   }, []);
@@ -58,6 +66,7 @@ export default function IndividualCheckout() {
             amount={amount}
             project={project}
             onEditAmount={() => navigate(projectPath)}
+            onChangeAmount={handleAmountChange}
             onHowItWorks={() => navigate("/how-it-works")}
             onTerms={() => navigate("/terms")}
             onPrivacy={() => navigate("/privacy-policy")}

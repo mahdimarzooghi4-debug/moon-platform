@@ -1,9 +1,110 @@
-import {useEffect,useState} from "react";
-import {useParams} from "react-router-dom";
+import { useEffect, useState } from "react";
+import { useParams } from "react-router-dom";
 import PublicSiteHeader from "../../shared/PublicSiteHeader";
-import {fetchPublicProject,type PublicProject} from "./public-api";
-import {FundingView} from "./PublicProjectCatalog";
-export default function PublicProjectDetail(){const {projectId}=useParams();const [item,setItem]=useState<PublicProject|null|undefined>(undefined),[failed,setFailed]=useState(false);
- useEffect(()=>{const c=new AbortController();setItem(undefined);setFailed(false);if(!projectId){setItem(null);return}fetchPublicProject(projectId,c.signal).then(setItem).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort()},[projectId]);
- return <div className="main-container mah-live-project-detail" dir="rtl"><PublicSiteHeader/><main className="mah-project-detail-page"><nav className="mah-project-breadcrumb"><a href="/">صفحه اصلی</a><span>/</span><a href="/projects">پروژه‌ها</a>{item&&<><span>/</span><span>{item.title}</span></>}</nav>{item?<><section className="mah-project-detail-hero"><div className="mah-project-detail-cover">{item.impactArea??"پروژه اثر اجتماعی"}</div><article className="mah-project-detail-summary mah-public-project-card"><span className="mah-project-status">{item.isClosed?"خاتمه‌یافته":"پروژه منتشرشده"}</span><h1>{item.title}</h1><p>{item.description}</p><dl><div><dt>استان اجرا</dt><dd>{item.region??"مشخص نشده"}</dd></div><div><dt>جامعه هدف</dt><dd>{item.targetGroup??"در اطلاعات منتشرشده ثبت نشده"}</dd></div><div><dt>استارتاپ مجری</dt><dd>{item.startup}</dd></div><div className="mah-project-recipient"><dt>سازمان دریافت‌کننده منابع</dt><dd>{item.receivingOrganization??"هنوز برای این پروژه تعیین نشده"}</dd></div></dl><FundingView project={item}/><div className="mah-project-detail-actions">{!item.isClosed&&item.receivingOrganization?<a className="mah-public-project-primary" href={"/projects/"+encodeURIComponent(item.projectId)+"/participate"}>مشاهده و مشارکت</a>:<span className="mah-public-project-primary is-disabled" aria-disabled="true">{item.isClosed?"پروژه خاتمه یافته":"مشارکت پس از تعیین سازمان"}</span>}<a href="/impact-reports">گزارش‌های منتشرشدهٔ اثر</a>{!item.isClosed&&<a href="/auth">ورود کاربران سازمانی</a>}</div></article></section><section className="mah-project-detail-organization"><h2>این پروژه برای کدام سازمان است؟</h2><p>منابع پروژه برای سازمان دریافت‌کنندهٔ مشخص‌شده ثبت می‌شود.</p><strong>{item.receivingOrganization??"سازمان دریافت‌کننده هنوز تعیین نشده است."}</strong><span>استارتاپ مجری: {item.startup}</span></section></>:<p role={failed?"alert":"status"}>{failed?"دریافت اطلاعات پروژه انجام نشد.":item===null?"پروژه موردنظر منتشر نشده یا در دسترس نیست.":"در حال دریافت پروژه…"}</p>}</main></div>
+import { fetchPublicProject, type PublicProject } from "./public-api";
+import { FundingView } from "./PublicProjectCatalog";
+
+const defaultContributionAmount = 5_000_000;
+
+export default function PublicProjectDetail() {
+  const { projectId } = useParams();
+  const [item, setItem] = useState<PublicProject | null | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    setItem(undefined);
+    setFailed(false);
+    if (!projectId) {
+      setItem(null);
+      return;
+    }
+    fetchPublicProject(projectId, controller.signal)
+      .then(setItem)
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [projectId]);
+
+  const participationHref = item
+    ? `/projects/${encodeURIComponent(item.projectId)}/participate?amount=${defaultContributionAmount}`
+    : "/projects";
+
+  return (
+    <div className="main-container mah-live-project-detail" dir="rtl">
+      <PublicSiteHeader />
+      <main className="mah-project-detail-page">
+        <nav className="mah-project-breadcrumb" aria-label="مسیر صفحه">
+          <a href="/">صفحه اصلی</a>
+          <span aria-hidden="true">/</span>
+          <a href="/projects">پروژه‌ها</a>
+          {item && <><span aria-hidden="true">/</span><span>{item.title}</span></>}
+        </nav>
+
+        {item ? (
+          <>
+            <section className="mah-project-detail-hero">
+              <div className="mah-project-detail-cover" aria-label={`حوزه اثر ${item.impactArea ?? "پروژه اجتماعی"}`}>
+                <span>{item.impactArea ?? "پروژه اثر اجتماعی"}</span>
+              </div>
+
+              <article className="mah-project-detail-summary mah-public-project-card">
+                <div className="mah-project-detail-title-row">
+                  <span className="mah-project-status">{item.isClosed ? "خاتمه‌یافته" : "پروژه منتشرشده"}</span>
+                  <span className="mah-project-detail-kicker">پروژه اثر اجتماعی</span>
+                </div>
+                <h1>{item.title}</h1>
+                {item.description && <p>{item.description}</p>}
+
+                <dl>
+                  <div><dt>حوزه اثر</dt><dd>{item.impactArea ?? "ثبت نشده"}</dd></div>
+                  <div><dt>منطقه اجرا</dt><dd>{item.region ?? "مشخص نشده"}</dd></div>
+                  <div><dt>جامعه هدف</dt><dd>{item.targetGroup ?? "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
+                  <div><dt>استارتاپ مجری</dt><dd>{item.startup}</dd></div>
+                  <div className="mah-project-recipient">
+                    <dt>سازمان دریافت‌کننده منابع این پروژه</dt>
+                    <dd>{item.receivingOrganization ?? "هنوز برای این پروژه تعیین نشده"}</dd>
+                  </div>
+                </dl>
+
+                <FundingView project={item} />
+
+                <div className="mah-project-detail-contribution">
+                  <div>
+                    <strong>حمایت از این پروژه</strong>
+                    <span>مبلغ مشارکت را در مرحله بعد انتخاب می‌کنید.</span>
+                  </div>
+                  {!item.isClosed && item.receivingOrganization ? (
+                    <a className="mah-public-project-primary mah-project-detail-contribute" href={participationHref}>
+                      انتخاب مبلغ و ادامه مشارکت
+                    </a>
+                  ) : (
+                    <span className="mah-public-project-primary is-disabled" aria-disabled="true">
+                      {item.isClosed ? "پروژه خاتمه یافته است" : "مشارکت پس از تعیین سازمان مقصد"}
+                    </span>
+                  )}
+                  <p className="mah-project-detail-payment-note">
+                    پرداخت فقط پس از اتصال درگاه بانکی انجام می‌شود؛ تا آن زمان هیچ مبلغی از شما دریافت یا ثبت نخواهد شد.
+                  </p>
+                  {!item.isClosed && <a className="mah-project-company-login" href="/auth">ورود نمایندهٔ سازمان</a>}
+                </div>
+              </article>
+            </section>
+
+            <section className="mah-project-detail-organization" aria-labelledby="project-organization-heading">
+              <h2 id="project-organization-heading">سازمان مقصد این پروژه</h2>
+              <p>مشارکت‌های این پروژه به حساب سازمان معرفی‌شده برای آن اختصاص داده می‌شود.</p>
+              <strong>{item.receivingOrganization ?? "سازمان دریافت‌کننده هنوز تعیین نشده است."}</strong>
+              <span>استارتاپ مجری: {item.startup}</span>
+            </section>
+          </>
+        ) : (
+          <p role={failed ? "alert" : "status"}>
+            {failed ? "دریافت اطلاعات پروژه انجام نشد." : item === null ? "پروژهٔ موردنظر منتشر نشده یا در دسترس نیست." : "در حال دریافت پروژه…"}
+          </p>
+        )}
+      </main>
+    </div>
+  );
 }

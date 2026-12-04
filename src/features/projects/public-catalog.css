@@ -39,3 +39,147 @@
 @media(max-width:560px){.mah-public-project-grid{grid-template-columns:1fr}.mah-public-project-card{min-height:unset;padding:18px}.mah-public-project-orgs{grid-template-columns:1fr}.mah-project-detail-page{padding:20px 16px 64px}.mah-project-detail-summary{padding:20px}.mah-project-detail-summary dl{grid-template-columns:1fr}.mah-project-detail-summary .mah-project-recipient{grid-column:auto}.mah-project-detail-cover{height:180px}}
 
 .mah-public-project-primary.is-disabled{display:inline-flex;align-items:center;justify-content:center;opacity:.62;cursor:not-allowed;text-decoration:none}.mah-public-project-card .mah-project-cover{background-color:#f4f8fa}.mah-public-project-card .mah-project-cover strong{letter-spacing:.04em}.mah-public-project-recipient{padding:12px 14px;border:1px solid #d5eaf7;background:#f3faff;border-radius:14px}.mah-public-project-card .mah-public-project-orgs p:first-child{margin:0;padding:10px 12px;border-radius:12px;background:#f3faff}.mah-public-project-card .mah-public-project-orgs p:last-child{margin:0;padding:10px 12px;border-radius:12px;background:#f8fafc}
+
+
+/* Keep a small number of published projects balanced instead of pinned to the RTL edge. */
+.mah-public-project-grid.is-sparse {
+  grid-template-columns: minmax(0, 420px) !important;
+  justify-content: center;
+}
+.mah-public-project-highlights {
+  margin-inline: auto;
+}
+@media (max-width: 560px) {
+  .mah-public-project-grid.is-sparse {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+}
+
+/* Project detail hierarchy and visible route into the participation flow. */
+.mah-project-detail-hero {
+  grid-template-columns: minmax(0, 1fr) minmax(360px, 0.9fr);
+  align-items: stretch;
+  gap: 24px;
+}
+.mah-project-detail-cover {
+  min-height: 100%;
+  height: auto;
+  min-height: 420px;
+  align-items: flex-start;
+  justify-content: flex-start;
+  padding: clamp(24px, 4vw, 48px);
+  border-radius: 28px;
+  background:
+    radial-gradient(circle at 18% 22%, #ffffffb8 0 7%, transparent 7.5%),
+    radial-gradient(circle at 84% 78%, #2094e329 0 18%, transparent 18.5%),
+    linear-gradient(140deg, #edf6fb 0%, #dcecf2 52%, #d5e9df 100%);
+}
+.mah-project-detail-cover:before {
+  width: 340px;
+  height: 340px;
+  top: auto;
+  bottom: -180px;
+  left: -100px;
+  border-color: #2094e340;
+  box-shadow: 0 0 0 28px #2094e31b, 0 0 0 60px #2094e311;
+}
+.mah-project-detail-cover:after {
+  width: min(60%, 340px);
+  height: 180px;
+  top: 50%;
+  right: 50%;
+  transform: translate(50%, -50%);
+  border-radius: 28px;
+  background: linear-gradient(135deg, #ffffffdc, #ffffff9e);
+  box-shadow: 0 18px 48px #17324d12;
+}
+.mah-project-detail-cover > span {
+  position: relative;
+  z-index: 2;
+  padding: 10px 16px;
+  border: 1px solid #d5eaf7;
+  border-radius: 999px;
+  background: #fff;
+  color: #1476b9;
+  font-size: 13px;
+  font-weight: 700;
+}
+.mah-project-detail-summary {
+  gap: 18px;
+  padding: clamp(22px, 2.2vw, 32px);
+  border-radius: 28px;
+}
+.mah-project-detail-summary .mah-project-recipient {
+  border: 1px solid #d5eaf7;
+  background: #f3faff;
+}
+.mah-project-detail-actions {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+}
+.mah-project-detail-actions .mah-project-detail-contribute {
+  min-height: 54px;
+  align-items: center;
+  font-size: 16px;
+  font-weight: 800;
+}
+.mah-project-detail-actions .mah-project-company-login {
+  min-height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d5eaf7;
+  border-radius: 12px;
+  color: #1476b9;
+  text-decoration: none;
+  font-weight: 700;
+}
+.mah-project-detail-payment-note {
+  margin: 0;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: #fff8e8;
+  color: #76500b;
+  font-size: 12px;
+  line-height: 1.8;
+}
+.mah-project-detail-organization {
+  margin-top: 24px;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 24px 28px;
+  border-radius: 24px;
+}
+.mah-project-detail-organization h2,
+.mah-project-detail-organization p {
+  grid-column: 1 / -1;
+}
+@media (max-width: 900px) {
+  .mah-project-detail-hero {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .mah-project-detail-cover {
+    min-height: 260px;
+  }
+}
+@media (max-width: 560px) {
+  .mah-project-detail-cover {
+    min-height: 190px;
+    padding: 20px;
+    border-radius: 20px;
+  }
+  .mah-project-detail-cover:after {
+    width: 68%;
+    height: 112px;
+    border-radius: 20px;
+  }
+  .mah-project-detail-summary {
+    border-radius: 20px;
+  }
+  .mah-project-detail-organization {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 20px;
+  }
+}
