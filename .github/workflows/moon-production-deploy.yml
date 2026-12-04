@@ -135,6 +135,12 @@ jobs:
             cat <<'REMOTE'
           set -Eeuo pipefail
           umask 077
+          report_predeploy_failure() {
+            status=$?
+            echo "WEB_ONLY_PREDEPLOY_CHECK_FAILED line=${BASH_LINENO[0]:-unknown} status=$status" >&2
+            exit "$status"
+          }
+          trap report_predeploy_failure ERR
           app_dir=/opt/moon/app
           cd "$app_dir"
           env_file="$app_dir/deploy/production/.env.production"
@@ -155,11 +161,15 @@ jobs:
           }
           trap cleanup_release_worktree EXIT
           bash "$app_dir/deploy/production/preflight.sh"
+          echo "WEB_ONLY_SERVER_PREFLIGHT_OK"
 
           one() {
             local -a ids
             mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
-            test "${#ids[@]}" -eq 1
+            if [ "${#ids[@]}" -ne 1 ]; then
+              echo "Expected exactly one running container for service $1; found ${#ids[@]}." >&2
+              return 1
+            fi
             printf '%s\n' "${ids[0]}"
           }
           api_id=$(one api)
@@ -167,6 +177,7 @@ jobs:
           keycloak_id=$(one keycloak)
           database_id=$(one moon-db)
           keycloak_database_id=$(one keycloak-db)
+          echo "WEB_ONLY_SERVICE_CONTAINERS_FOUND"
           api_ref=$(docker inspect -f '{{.Config.Image}}' "$api_id")
           web_ref=$(docker inspect -f '{{.Config.Image}}' "$web_id")
           api_image_id=$(docker inspect -f '{{.Image}}' "$api_id")
@@ -185,8 +196,17 @@ jobs:
           base=(docker compose --env-file "$env_file" -f "$compose_file")
           for service in api web keycloak keycloak-db moon-db; do
             compose_id=$("${base[@]}" ps -q "$service")
-            test -n "$compose_id"
-            test "$(docker inspect -f '{{.Id}}' "$compose_id")" = "$(one "$service")"
+            if [ -z "$compose_id" ]; then
+              echo "Compose did not find the running container for service $service." >&2
+              exit 1
+            fi
+            actual_id=$(docker inspect -f '{{.Id}}' "$compose_id")
+            expected_id=$(one "$service")
+            if [ "$actual_id" != "$expected_id" ]; then
+              echo "Compose container mismatch for service $service." >&2
+              exit 1
+            fi
+            echo "WEB_ONLY_COMPOSE_CONTAINER_OK service=$service"
           done
           "${base[@]}" config --format json | python3 -c '
           import json, sys
