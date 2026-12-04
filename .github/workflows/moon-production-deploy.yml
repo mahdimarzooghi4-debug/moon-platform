@@ -137,10 +137,27 @@ jobs:
             --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
             --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
             --tag "moon-platform/web:$IMAGE_TAG" .
-          expected_web_image_id=$(docker image inspect -f '{{.Id}}' "moon-platform/web:$IMAGE_TAG")
+          archive=$(mktemp "$RUNNER_TEMP/moon-web.XXXXXX")
+          trap 'rm -f -- "$archive"' EXIT
+          web_image="moon-platform/web:$IMAGE_TAG"
+          docker save "$web_image" -o "$archive"
+          expected_web_image_id=$(python3 - "$archive" "$web_image" <<'PY'
+          import hashlib
+          import json
+          import sys
+          import tarfile
+
+          with tarfile.open(sys.argv[1]) as archive:
+              manifest = json.load(archive.extractfile("manifest.json"))
+              matches = [image for image in manifest if sys.argv[2] in (image.get("RepoTags") or [])]
+              if len(matches) != 1:
+                  sys.exit("Docker archive must contain exactly one entry for the release image.")
+              config = archive.extractfile(matches[0]["Config"]).read()
+              print("sha256:" + hashlib.sha256(config).hexdigest())
+          PY
+          )
           [[ "$expected_web_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
-          docker save "moon-platform/web:$IMAGE_TAG" | gzip -1 |
-            ssh "${ssh_args[@]}" "$target" 'docker load'
+          gzip -1 -c "$archive" | ssh "${ssh_args[@]}" "$target" 'docker load'
           {
             cat <<'REMOTE'
           set -Eeuo pipefail
@@ -222,7 +239,10 @@ jobs:
           fi
 
           new_web_image_id=$(docker image inspect -f '{{.Id}}' "moon-platform/web:$IMAGE_TAG")
-          test "$new_web_image_id" = "$EXPECTED_WEB_IMAGE_ID"
+          if [ "$new_web_image_id" != "$EXPECTED_WEB_IMAGE_ID" ]; then
+            echo "Loaded web image ID $new_web_image_id differs from archive config digest $EXPECTED_WEB_IMAGE_ID." >&2
+            exit 1
+          fi
           platform_format='{{.Os}}/{{.Architecture}}'
           test "$(docker image inspect -f "$platform_format" "$new_web_image_id")" = \
             "$(docker image inspect -f "$platform_format" "$old_web_image_id")"
