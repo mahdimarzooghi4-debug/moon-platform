@@ -1,6 +1,7 @@
 using System.Text.Json;
 using Moon.Platform.Api.Common.Auditing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using System.Security.Claims;
 using Moon.Platform.Api.Modules.Identity;
@@ -26,13 +27,16 @@ public static class AdminManagementEndpoints
             ClaimsPrincipal principal,
             HttpContext context,
             KeycloakAccountClient keycloak,
-            MoonDbContext database,
             CancellationToken cancellationToken) =>
         {
             var actor = principal.FindFirst("sub")?.Value;
             if (!Guid.TryParseExact(actor, "D", out _)) return Results.Forbid();
 
-            var result = await new AdminUserProvisioningService(database, keycloak).ProvisionAsync(
+            // The endpoint filter owns the authorization transaction and holds its locks.
+            // Provisioning commits its recovery checkpoints on an independent connection.
+            await using var provisioningScope = context.RequestServices.CreateAsyncScope();
+            var provisioningDb = provisioningScope.ServiceProvider.GetRequiredService<MoonDbContext>();
+            var result = await new AdminUserProvisioningService(provisioningDb, keycloak).ProvisionAsync(
                 request, actor!, context.TraceIdentifier,
                 context.Connection.RemoteIpAddress?.ToString(), cancellationToken);
             return result.Outcome switch
