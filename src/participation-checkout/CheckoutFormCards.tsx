@@ -39,7 +39,7 @@ export default function CheckoutFormCards({
           <span className="text-[14px] text-[#60758a]" dir="rtl">{amountInWords(amount)}</span>
           <strong className="text-[24px] leading-[38px] text-[#2094e3]" dir="rtl">{formatAmount(amount)}</strong>
         </div>
-        <fieldset className="m-0 grid w-full gap-3 border-0 p-0">
+        <fieldset id="participation-amount-options" className="m-0 grid w-full gap-3 border-0 p-0">
           <legend className="mb-1 text-right text-[13px] font-bold text-[#17324d]">مبلغ مشارکت را انتخاب کنید</legend>
           <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
             {[500_000, 1_000_000, 5_000_000, 10_000_000].map((option) => (

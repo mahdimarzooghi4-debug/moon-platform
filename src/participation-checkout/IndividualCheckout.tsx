@@ -65,7 +65,7 @@ export default function IndividualCheckout() {
           <CheckoutFormCards
             amount={amount}
             project={project}
-            onEditAmount={() => navigate(projectPath)}
+            onEditAmount={() => document.getElementById("participation-amount-options")?.scrollIntoView({ behavior: "smooth", block: "center" })}
             onChangeAmount={handleAmountChange}
             onHowItWorks={() => navigate("/how-it-works")}
             onTerms={() => navigate("/terms")}

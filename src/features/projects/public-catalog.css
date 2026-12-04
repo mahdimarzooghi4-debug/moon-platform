@@ -118,13 +118,13 @@
   grid-template-columns: minmax(0, 1fr);
   gap: 12px;
 }
-.mah-project-detail-actions .mah-project-detail-contribute {
+.mah-project-detail-contribution .mah-project-detail-contribute {
   min-height: 54px;
   align-items: center;
   font-size: 16px;
   font-weight: 800;
 }
-.mah-project-detail-actions .mah-project-company-login {
+.mah-project-detail-contribution .mah-project-company-login {
   min-height: 44px;
   display: inline-flex;
   align-items: center;
