@@ -1559,6 +1559,9 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<Guid>("OrganizationId")
                         .HasColumnType("uuid");
 
+                    b.Property<Guid?>("AssignedOrganizationId")
+                        .HasColumnType("uuid");
+
                     b.Property<DateTimeOffset?>("PublishedAtUtc")
                         .HasColumnType("timestamp with time zone");
 
@@ -1577,6 +1580,8 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.HasKey("Id");
 
                     b.HasIndex("OrganizationId", "Status");
+
+                    b.HasIndex("AssignedOrganizationId");
 
                     b.ToTable("projects", "moon");
                 });
@@ -1912,6 +1917,11 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .HasForeignKey("OrganizationId")
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired();
+
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("AssignedOrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectVersion", b =>

@@ -65,7 +65,7 @@ public static class FundingEndpoints
         {
             "project_not_found" => Results.NotFound(body),
             "commitment_actor_inactive" => Results.Json(body, statusCode: StatusCodes.Status403Forbidden),
-            "commitment_project_not_published" or "commitment_idempotency_conflict" => Results.Conflict(body),
+            "commitment_project_not_published" or "commitment_project_organization_missing" or "commitment_idempotency_conflict" => Results.Conflict(body),
             _ => Results.BadRequest(body)
         };
     }

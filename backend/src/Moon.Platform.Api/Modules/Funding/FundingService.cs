@@ -76,8 +76,10 @@ public sealed class FundingService(
                 "Commitment creator must be an active synchronized user.");
         }
 
-        var project = await dbContext.Projects.AsNoTracking()
-            .SingleOrDefaultAsync(x => x.Id == projectId, cancellationToken);
+        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+        var project = await dbContext.Projects
+            .FromSqlInterpolated($"SELECT * FROM moon.projects WHERE \"Id\" = {projectId} FOR UPDATE")
+            .SingleOrDefaultAsync(cancellationToken);
         if (project is null)
         {
             return CommitmentOperationResult.Failure("project_not_found", "Project was not found.");
@@ -91,6 +93,12 @@ public sealed class FundingService(
                 "Funding commitments are accepted only for published projects.");
         }
 
+        if (project.AssignedOrganizationId is null)
+        {
+            await transaction.RollbackAsync(cancellationToken);
+            return CommitmentOperationResult.Failure("commitment_project_organization_missing", "The project must have an assigned receiving organization before participation.");
+        }
+
         var commitment = new FundingCommitment
         {
             ProjectId = project.Id,
@@ -100,7 +108,6 @@ public sealed class FundingService(
             IdempotencyKey = idempotencyKey
         };
 
-        await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
         dbContext.FundingCommitments.Add(commitment);
 
         try
@@ -127,7 +134,7 @@ public sealed class FundingService(
             "funding_commitment",
             commitment.Id.ToString(),
             correlationId,
-            project.OrganizationId.ToString(),
+            project.AssignedOrganizationId.Value.ToString(),
             project.Id.ToString(),
             AfterJson: JsonSerializer.Serialize(new
             {
