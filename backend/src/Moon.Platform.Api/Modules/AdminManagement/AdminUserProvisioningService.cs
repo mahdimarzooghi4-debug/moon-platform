@@ -109,6 +109,10 @@ public sealed class AdminUserProvisioningService(MoonDbContext db, KeycloakAccou
             return Conflict(normalized.RequestId, "provisioning_account_activation_state_changed");
 
         var subject = account.Subject.ToString("D");
+        // The authorization transaction locks the acting administrator's user row.
+        if (account.Subject == Guid.Parse(actorSubject))
+            return Conflict(normalized.RequestId, "account_exists_or_pending");
+
         var linked = await LinkAccountAsync(normalized, digest, actorSubject, subject,
             correlationId, ipAddress, ct);
         if (linked.Code is not null) return Conflict(normalized.RequestId, linked.Code);
