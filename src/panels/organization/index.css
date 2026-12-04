@@ -473,6 +473,43 @@
   line-height: 22px;
 }
 
+.moon-organization-project-payments .moon-organization-finance-note {
+  margin-bottom: 12px;
+  padding: 9px 11px;
+  border-radius: 8px;
+  background: #eaf5fd;
+  color: #365b78;
+  font-size: 11px;
+}
+
+.moon-organization-finance-empty {
+  padding: 14px;
+  border: 1px dashed #cbd9e5;
+  border-radius: 8px;
+  background: #fbfcfe;
+  text-align: center;
+}
+
+.moon-organization-finance-posted,
+.moon-organization-finance-reversed {
+  display: inline-flex;
+  padding: 5px 9px;
+  border-radius: 14px;
+  font-size: 10px;
+  line-height: 17px;
+  white-space: nowrap;
+}
+
+.moon-organization-finance-posted {
+  background: #e9f8f1;
+  color: #147d49;
+}
+
+.moon-organization-finance-reversed {
+  background: #fff1ef;
+  color: #a9342b;
+}
+
 .moon-organization-unavailable,
 .moon-organization-status {
   padding: 12px 14px;

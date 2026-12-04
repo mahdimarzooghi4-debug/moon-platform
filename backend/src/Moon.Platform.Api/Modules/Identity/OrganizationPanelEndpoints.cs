@@ -2,6 +2,8 @@ using System.Security.Claims;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Modules.Evaluations;
+using Moon.Platform.Api.Modules.Execution;
+using Moon.Platform.Api.Modules.Funding;
 using Moon.Platform.Api.Modules.Projects;
 
 namespace Moon.Platform.Api.Modules.Identity;
@@ -9,6 +11,10 @@ namespace Moon.Platform.Api.Modules.Identity;
 public sealed record OrganizationPanelContext(Guid OrganizationId, string Name);
 public sealed record OrganizationPanelProject(Guid ProjectId, string Title, string Status, int VersionNumber,
     DateTimeOffset CreatedAtUtc, DateTimeOffset? ApprovedAtUtc, DateTimeOffset? PublishedAtUtc);
+public sealed record OrganizationPanelProjectFinanceEntry(DateTimeOffset OccurredAtUtc, long AmountMinor,
+    string Currency, string Kind, string Status, int? StageNumber);
+public sealed record OrganizationPanelProjectDetails(OrganizationPanelProject Project,
+    IReadOnlyList<OrganizationPanelProjectFinanceEntry> FinanceEntries);
 
 public static class OrganizationPanelEndpoints
 {
@@ -58,7 +64,48 @@ public static class OrganizationPanelEndpoints
 
         var project = await ApprovedProjectsFor(db, organizationId)
             .SingleOrDefaultAsync(x => x.ProjectId == projectId, ct);
-        return project is null ? Results.NotFound() : Results.Ok(project);
+        if (project is null) return Results.NotFound();
+
+        var journals = await db.LedgerJournals.AsNoTracking()
+            .Where(x => x.ProjectId == projectId
+                && (x.Kind == LedgerJournalKinds.PaymentReconciliation || x.Kind == LedgerJournalKinds.StageDisbursement))
+            .Select(x => new
+            {
+                x.Id,
+                x.Kind,
+                x.Currency,
+                x.CreatedAtUtc,
+                x.ExecutionDisbursementId,
+                AmountMinor = db.LedgerEntries.AsNoTracking()
+                    .Where(entry => entry.JournalId == x.Id)
+                    .Select(entry => (long?)entry.AmountMinor)
+                    .Max() ?? 0
+            })
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .ToListAsync(ct);
+
+        var reversedJournalIds = await db.LedgerJournals.AsNoTracking()
+            .Where(x => x.ProjectId == projectId && x.Kind == LedgerJournalKinds.Reversal && x.ReversesJournalId != null)
+            .Select(x => x.ReversesJournalId!.Value)
+            .ToHashSetAsync(ct);
+        var disbursementIds = journals.Where(x => x.ExecutionDisbursementId.HasValue)
+            .Select(x => x.ExecutionDisbursementId!.Value).ToArray();
+        var stageNumbers = await db.Set<ExecutionDisbursement>().AsNoTracking()
+            .Where(x => disbursementIds.Contains(x.Id))
+            .Join(db.Set<ExecutionStage>().AsNoTracking(), disbursement => disbursement.StageId,
+                stage => stage.Id, (disbursement, stage) => new { disbursement.Id, stage.SequenceNumber })
+            .ToDictionaryAsync(x => x.Id, x => x.SequenceNumber, ct);
+
+        var financeEntries = journals.Select(x => new OrganizationPanelProjectFinanceEntry(
+            x.CreatedAtUtc,
+            x.AmountMinor,
+            x.Currency,
+            x.Kind == LedgerJournalKinds.PaymentReconciliation ? "receipt" : "stage_release",
+            reversedJournalIds.Contains(x.Id) ? "reversed" : "posted",
+            x.ExecutionDisbursementId is { } disbursementId && stageNumbers.TryGetValue(disbursementId, out var stageNumber)
+                ? stageNumber : null)).ToArray();
+
+        return Results.Ok(new OrganizationPanelProjectDetails(project, financeEntries));
     }
 
     private static bool HasSupervisorRole(ClaimsPrincipal principal) =>

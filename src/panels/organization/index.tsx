@@ -14,6 +14,18 @@ type OrganizationProject = {
   approvedAtUtc: string | null;
   publishedAtUtc: string | null;
 };
+type ProjectFinanceEntry = {
+  occurredAtUtc: string;
+  amountMinor: number;
+  currency: string;
+  kind: "receipt" | "stage_release";
+  status: "posted" | "reversed";
+  stageNumber: number | null;
+};
+type OrganizationProjectDetails = {
+  project: OrganizationProject;
+  financeEntries: ProjectFinanceEntry[];
+};
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const root = "/panel/organization";
@@ -45,7 +57,7 @@ export default function OrganizationPanel() {
   const [projects, setProjects] = useState<OrganizationProject[] | null>(null);
   const [projectsError, setProjectsError] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("");
-  const [projectDetail, setProjectDetail] = useState<OrganizationProject | null>(null);
+  const [projectDetail, setProjectDetail] = useState<OrganizationProjectDetails | null>(null);
   const [projectDetailError, setProjectDetailError] = useState("");
   const [projectDetailLoading, setProjectDetailLoading] = useState(false);
 
@@ -130,7 +142,7 @@ export default function OrganizationPanel() {
         signal: controller.signal,
       });
       if (!response.ok) throw new Error("project_unavailable");
-      const project = (await response.json()) as OrganizationProject;
+      const project = (await response.json()) as OrganizationProjectDetails;
       if (!controller.signal.aborted) setProjectDetail(project);
     })()
       .catch(() => {
@@ -144,6 +156,15 @@ export default function OrganizationPanel() {
 
   const projectStatus = (status: string) => status === "published" ? "منتشرشده" : status === "approved" ? "تأییدشده" : "در حال بررسی";
   const formatDate = (value: string) => new Date(value).toLocaleDateString("fa-IR");
+  const formatMoney = (amountMinor: number, currency: string) => {
+    try {
+      const fractionDigits = new Intl.NumberFormat("en-US", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+      return new Intl.NumberFormat("fa-IR", { style: "currency", currency, maximumFractionDigits: fractionDigits })
+        .format(amountMinor / (10 ** fractionDigits));
+    } catch {
+      return `${new Intl.NumberFormat("fa-IR").format(amountMinor)} ${currency}`;
+    }
+  };
 
   return (
     <div className="moon-organization-shell" dir="rtl">
@@ -260,13 +281,30 @@ export default function OrganizationPanel() {
                           <section className="moon-organization-project-detail" aria-label="جزئیات پروژه">
                             {projectDetailLoading ? <p role="status">در حال دریافت جزئیات پروژه…</p> : projectDetailError ? <p role="alert">{projectDetailError}</p> : projectDetail && <>
                               <div className="moon-organization-project-heading">
-                                <div><span className="moon-organization-eyebrow">جزئیات پروژه</span><h3>{projectDetail.title}</h3></div>
-                                <div className="moon-organization-project-heading-actions"><span className="moon-organization-project-status">{projectStatus(projectDetail.status)}</span><button type="button" onClick={() => setSelectedProjectId("")}>بستن جزئیات</button></div>
+                                <div><span className="moon-organization-eyebrow">جزئیات پروژه</span><h3>{projectDetail.project.title}</h3></div>
+                                <div className="moon-organization-project-heading-actions"><span className="moon-organization-project-status">{projectStatus(projectDetail.project.status)}</span><button type="button" onClick={() => setSelectedProjectId("")}>بستن جزئیات</button></div>
                               </div>
-                              <div className="moon-organization-setting-row"><span>نسخهٔ تأییدشده</span><strong>{new Intl.NumberFormat("fa-IR").format(projectDetail.versionNumber)}</strong></div>
+                              <div className="moon-organization-setting-row"><span>نسخهٔ تأییدشده</span><strong>{new Intl.NumberFormat("fa-IR").format(projectDetail.project.versionNumber)}</strong></div>
                               <section className="moon-organization-project-payments">
                                 <h4>پرداخت‌های پروژه</h4>
-                                <p>جزئیات پرداخت در همین پرونده نمایش داده می‌شود؛ اتصال سوابق مالی سازمان هنوز تکمیل نشده است.</p>
+                                <p className="moon-organization-finance-note">دریافت‌های تطبیق‌شده و آزادسازی‌های ثبت‌شده در دفتر مالی نمایش داده می‌شوند؛ آزادسازی ثبت‌شده به‌تنهایی رسید انتقال بانکی نیست.</p>
+                                {projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
+                                  <div className="moon-organization-table-wrap">
+                                    <table className="moon-organization-table moon-organization-finance-table">
+                                      <thead><tr><th scope="col">نوع</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
+                                      <tbody>{projectDetail.financeEntries.map((entry, index) => {
+                                        const label = entry.kind === "receipt" ? "دریافت پروژه" : entry.stageNumber ? `آزادسازی مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(entry.stageNumber)}` : "آزادسازی مرحله";
+                                        const status = entry.status === "reversed" ? "برگشت‌شده" : entry.kind === "receipt" ? "تطبیق‌شده در دفتر مالی" : "ثبت آزادسازی";
+                                        return <tr key={`${entry.occurredAtUtc}-${entry.kind}-${index}`}>
+                                          <td>{label}</td>
+                                          <td>{formatDate(entry.occurredAtUtc)}</td>
+                                          <td>{formatMoney(entry.amountMinor, entry.currency)}</td>
+                                          <td><span className={entry.status === "reversed" ? "moon-organization-finance-reversed" : "moon-organization-finance-posted"}>{status}</span></td>
+                                        </tr>;
+                                      })}</tbody>
+                                    </table>
+                                  </div>
+                                )}
                               </section>
                             </>}
                           </section>
