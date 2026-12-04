@@ -131,6 +131,16 @@ jobs:
           test -n "$DEPLOY_USER" || { echo "Missing MOON_DEPLOY_USER"; exit 1; }
           ssh_args=(-i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
           target="$DEPLOY_USER@$DEPLOY_HOST"
+          docker build \
+            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
+            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
+            --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
+            --tag "moon-platform/web:$IMAGE_TAG" .
+          expected_web_image_id=$(docker image inspect -f '{{.Id}}' "moon-platform/web:$IMAGE_TAG")
+          [[ "$expected_web_image_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          docker save "moon-platform/web:$IMAGE_TAG" | gzip -1 |
+            ssh "${ssh_args[@]}" "$target" 'docker load'
           {
             cat <<'REMOTE'
           set -Eeuo pipefail
@@ -148,18 +158,6 @@ jobs:
           test -f "$env_file" && test ! -L "$env_file"
           test "$(stat -c %a "$env_file")" = 600
           test "$UPDATE_API" = false
-          release_root=/opt/moon/releases
-          test ! -L "$release_root"
-          install -d -m 755 "$release_root"
-          release_dir="$release_root/moon-web-$IMAGE_TAG-$RUN_ID-$RUN_ATTEMPT"
-          test ! -e "$release_dir" && test ! -L "$release_dir"
-          git -C "$app_dir" fetch --depth=1 origin "$IMAGE_TAG"
-          test "$(git -C "$app_dir" rev-parse FETCH_HEAD)" = "$IMAGE_TAG"
-          git -C "$app_dir" worktree add --detach "$release_dir" "$IMAGE_TAG"
-          cleanup_release_worktree() {
-            git -C "$app_dir" worktree remove --force "$release_dir" || true
-          }
-          trap cleanup_release_worktree EXIT
           bash "$app_dir/deploy/production/preflight.sh"
           echo "WEB_ONLY_SERVER_PREFLIGHT_OK"
 
@@ -223,14 +221,11 @@ jobs:
             exit 0
           fi
 
-          docker build \
-            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
-            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
-            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
-            --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
-            --tag "moon-platform/web:$IMAGE_TAG" "$release_dir"
-
           new_web_image_id=$(docker image inspect -f '{{.Id}}' "moon-platform/web:$IMAGE_TAG")
+          test "$new_web_image_id" = "$EXPECTED_WEB_IMAGE_ID"
+          platform_format='{{.Os}}/{{.Architecture}}'
+          test "$(docker image inspect -f "$platform_format" "$new_web_image_id")" = \
+            "$(docker image inspect -f "$platform_format" "$old_web_image_id")"
           backup_root=/opt/moon/backups
           test ! -L "$backup_root"
           install -d -m 700 "$backup_root"
@@ -338,4 +333,4 @@ jobs:
           printf 'WEB_BACKUP: %s\n' "$backup_dir"
           echo "WEB_ONLY_DEPLOY_VERIFIED"
           REMOTE
-          } | ssh "${ssh_args[@]}" "$target" "IMAGE_TAG='$IMAGE_TAG' API_TAG='$API_TAG' RUN_ID='$RUN_ID' RUN_ATTEMPT='$RUN_ATTEMPT' UPDATE_API='false' bash -s"
+          } | ssh "${ssh_args[@]}" "$target" "IMAGE_TAG='$IMAGE_TAG' API_TAG='$API_TAG' EXPECTED_WEB_IMAGE_ID='$expected_web_image_id' RUN_ID='$RUN_ID' RUN_ATTEMPT='$RUN_ATTEMPT' UPDATE_API='false' bash -s"
