@@ -482,6 +482,23 @@
   font-size: 11px;
 }
 
+.moon-organization-finance-note {
+  margin: 0;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: #eaf5fd;
+  color: #365b78;
+  font-size: 11px;
+  line-height: 21px;
+}
+
+.moon-organization-release-summary {
+  min-width: 240px;
+  max-width: 420px;
+  white-space: normal;
+  line-height: 20px;
+}
+
 .moon-organization-finance-empty {
   padding: 14px;
   border: 1px dashed #cbd9e5;

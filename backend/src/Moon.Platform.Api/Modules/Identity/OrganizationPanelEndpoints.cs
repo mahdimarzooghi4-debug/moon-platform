@@ -15,6 +15,8 @@ public sealed record OrganizationPanelProjectFinanceEntry(DateTimeOffset Occurre
     string Currency, string Kind, string Status, int? StageNumber);
 public sealed record OrganizationPanelProjectDetails(OrganizationPanelProject Project,
     IReadOnlyList<OrganizationPanelProjectFinanceEntry> FinanceEntries);
+public sealed record OrganizationPanelReleaseRequest(string ProjectTitle, int StageNumber, string StageTitle,
+    string PerformanceSummary, DateTimeOffset ApprovedAtUtc, long? StageLimitMinor, string? Currency);
 
 public static class OrganizationPanelEndpoints
 {
@@ -23,6 +25,7 @@ public static class OrganizationPanelEndpoints
         endpoints.MapGet("/api/v1/organization-panel/contexts", ListAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects", ListProjectsAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects/{projectId:guid}", GetProjectAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/release-requests", ListReleaseRequestsAsync).RequireAuthorization();
     }
 
     public static async Task<IResult> ListAsync(ClaimsPrincipal principal, HttpContext context,
@@ -106,6 +109,51 @@ public static class OrganizationPanelEndpoints
                 ? stageNumber : null)).ToArray();
 
         return Results.Ok(new OrganizationPanelProjectDetails(project, financeEntries));
+    }
+
+    public static async Task<IResult> ListReleaseRequestsAsync(Guid organizationId, ClaimsPrincipal principal,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var subject = principal.FindFirstValue("sub");
+        if (string.IsNullOrWhiteSpace(subject) || !await HasActiveOrganizationAccessAsync(db, principal, subject, organizationId, ct))
+            return Results.Forbid();
+
+        // A release candidate requires an active receiving-organization assignment,
+        // a locked/current Aineh-approved project version, and an approved stage report.
+        // This is a read-only review queue; it does not initiate a bank transfer.
+        var projects = await ApprovedProjectsFor(db, organizationId)
+            .Select(x => new { x.ProjectId, x.Title })
+            .ToDictionaryAsync(x => x.ProjectId, x => x.Title, ct);
+        if (projects.Count == 0) return Results.Ok(Array.Empty<OrganizationPanelReleaseRequest>());
+        var projectIds = projects.Keys.ToArray();
+
+        var approvedStages = await (
+            from report in db.Set<ProgressReport>().AsNoTracking()
+            join stage in db.Set<ExecutionStage>().AsNoTracking() on report.StageId equals stage.Id
+            where projectIds.Contains(report.ProjectId)
+                && report.ProjectId == stage.ProjectId
+                && report.Status == ProgressReportStatuses.Approved
+                && report.ReviewedAtUtc != null
+                && stage.Status == ExecutionStageStatuses.Completed
+                && stage.CompletedAtUtc != null
+            orderby report.ReviewedAtUtc descending, stage.SequenceNumber
+            select new
+            {
+                report.ProjectId,
+                StageNumber = stage.SequenceNumber,
+                StageTitle = stage.Title,
+                PerformanceSummary = report.Summary,
+                ApprovedAtUtc = report.ReviewedAtUtc!.Value,
+                stage.DisbursementLimitMinor,
+                stage.DisbursementCurrency
+            })
+            .ToListAsync(ct);
+
+        var requests = approvedStages.Select(x => new OrganizationPanelReleaseRequest(
+            projects[x.ProjectId], x.StageNumber, x.StageTitle, x.PerformanceSummary,
+            x.ApprovedAtUtc, x.DisbursementLimitMinor, x.DisbursementCurrency)).ToArray();
+        return Results.Ok(requests);
     }
 
     private static bool HasSupervisorRole(ClaimsPrincipal principal) =>

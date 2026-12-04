@@ -26,6 +26,15 @@ type OrganizationProjectDetails = {
   project: OrganizationProject;
   financeEntries: ProjectFinanceEntry[];
 };
+type ReleaseRequest = {
+  projectTitle: string;
+  stageNumber: number;
+  stageTitle: string;
+  performanceSummary: string;
+  approvedAtUtc: string;
+  stageLimitMinor: number | null;
+  currency: string | null;
+};
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const root = "/panel/organization";
@@ -40,7 +49,7 @@ const sectionDescriptions: Record<string, string> = {
 
 const sectionNotes: Record<string, string> = {
   projects: "پروژه‌های تأییدشدهٔ منتسب به این سازمان در این بخش نمایش داده می‌شوند.",
-  "release-requests": "ثبت درخواست آزادسازی از این صفحه هنوز به گردش‌کار اجرایی متصل نیست.",
+  "release-requests": "گزارش عملکرد هر مرحله پس از تأیید خانه خلاق در این فهرست قرار می‌گیرد. مبلغ نهایی تابع توافق مالی مصوب است و این صفحه انتقال بانکی انجام نمی‌دهد.",
   transactions: "سوابق واقعی دریافت و پرداخت هنوز از دفتر مالی سازمان دریافت نمی‌شود.",
   certificates: "صدور رسمی گواهی در این صفحه فعال نیست.",
   reports: "گزارش‌ها تا اتصال داده‌های معتبر مالی و پروژه‌ای در دسترس نیستند.",
@@ -56,6 +65,8 @@ export default function OrganizationPanel() {
   const [revision, setRevision] = useState(0);
   const [projects, setProjects] = useState<OrganizationProject[] | null>(null);
   const [projectsError, setProjectsError] = useState("");
+  const [releaseRequests, setReleaseRequests] = useState<ReleaseRequest[] | null>(null);
+  const [releaseRequestsError, setReleaseRequestsError] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [projectDetail, setProjectDetail] = useState<OrganizationProjectDetails | null>(null);
   const [projectDetailError, setProjectDetailError] = useState("");
@@ -117,6 +128,31 @@ export default function OrganizationPanel() {
     })()
       .catch(() => {
         if (!controller.signal.aborted) setProjectsError("دریافت پروژه‌های مجاز سازمان انجام نشد.");
+      });
+    return () => controller.abort();
+  }, [current?.organizationId, mode, revision]);
+
+  useEffect(() => {
+    setReleaseRequests(null);
+    setReleaseRequestsError("");
+    if (mode !== "release-requests" || !current) return;
+
+    const controller = new AbortController();
+    (async () => {
+      const session = await getValidSession();
+      if (!session) throw new Error("missing_session");
+      const organizationId = encodeURIComponent(current.organizationId);
+      const response = await fetch(`${base}/api/v1/organization-panel/${organizationId}/release-requests`, {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("release_requests_unavailable");
+      const rows = (await response.json()) as ReleaseRequest[];
+      if (!controller.signal.aborted) setReleaseRequests(rows);
+    })()
+      .catch(() => {
+        if (!controller.signal.aborted) setReleaseRequestsError("دریافت درخواست‌های واجد بررسی انجام نشد.");
       });
     return () => controller.abort();
   }, [current?.organizationId, mode, revision]);
@@ -256,7 +292,31 @@ export default function OrganizationPanel() {
                       <h2>{sectionTitle(mode)}</h2>
                       <p>{sectionDescriptions[mode] ?? "اطلاعات این بخش را مشاهده کنید."}</p>
                     </div>
-                    {mode === "projects" ? (
+                    {mode === "release-requests" ? (
+                      <>
+                        <p className="moon-organization-finance-note">تأیید عملکرد مرحله توسط خانه خلاق در این فهرست دیده می‌شود. سقف مرحله مبلغ قطعی پرداخت نیست؛ سازمان طبق توافق مالی مصوب، پرداخت مستقیم را انجام می‌دهد و این صفحه پولی منتقل نمی‌کند.</p>
+                        {releaseRequestsError ? <p className="moon-organization-unavailable" role="alert">{releaseRequestsError}</p> : releaseRequests === null ? (
+                          <p className="moon-organization-status" role="status">در حال دریافت موارد تأییدشده…</p>
+                        ) : releaseRequests.length === 0 ? (
+                          <p className="moon-organization-empty" role="status">مورد تأییدشده‌ای برای بررسی آزادسازی ثبت نشده است.</p>
+                        ) : (
+                          <div className="moon-organization-table-wrap">
+                            <table className="moon-organization-table moon-organization-release-table">
+                              <thead><tr><th scope="col">پروژه</th><th scope="col">مرحلهٔ تأییدشده</th><th scope="col">گزارش عملکرد</th><th scope="col">تاریخ تأیید</th><th scope="col">سقف مرحله</th></tr></thead>
+                              <tbody>{releaseRequests.map((request, index) => (
+                                <tr key={`${request.projectTitle}-${request.stageNumber}-${request.approvedAtUtc}-${index}`}>
+                                  <td>{request.projectTitle}</td>
+                                  <td>{new Intl.NumberFormat("fa-IR").format(request.stageNumber)} — {request.stageTitle}</td>
+                                  <td className="moon-organization-release-summary">{request.performanceSummary}</td>
+                                  <td>{formatDate(request.approvedAtUtc)}</td>
+                                  <td>{request.stageLimitMinor !== null && request.currency ? formatMoney(request.stageLimitMinor, request.currency) : "در توافق مالی ثبت نشده"}</td>
+                                </tr>
+                              ))}</tbody>
+                            </table>
+                          </div>
+                        )}
+                      </>
+                    ) : mode === "projects" ? (
                       <>
                         {projectsError ? <p className="moon-organization-unavailable" role="alert">{projectsError}</p> : projects === null ? (
                           <p className="moon-organization-status" role="status">در حال دریافت پروژه‌های سازمان…</p>
