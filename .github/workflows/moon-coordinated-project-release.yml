@@ -1,0 +1,102 @@
+name: Moon coordinated project release
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - .github/workflows/moon-coordinated-project-release.yml
+      - .github/scripts/moon-coordinated-project-release-remote.sh
+  push:
+    branches: [main]
+    paths:
+      - .github/workflows/moon-coordinated-project-release.yml
+      - .github/scripts/moon-coordinated-project-release-remote.sh
+
+permissions:
+  contents: read
+
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate the pinned project release and remote script
+        env:
+          RELEASE_SHA: 87301d78828f7af8e8db3ebe37641686d922f163
+          EXPECTED_TREE: 1d825cb812bfe930fc30dba7b2d51e786760680d
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$RELEASE_SHA"
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = "$EXPECTED_TREE"
+          bash -n .github/scripts/moon-coordinated-project-release-remote.sh
+          docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml config --quiet
+
+  deploy:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE_SHA: 87301d78828f7af8e8db3ebe37641686d922f163
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Confirm production still targets the exact reviewed project release
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "$RELEASE_SHA"
+          git merge-base --is-ancestor "$RELEASE_SHA" "$GITHUB_SHA"
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 1d825cb812bfe930fc30dba7b2d51e786760680d
+          git diff --quiet "$RELEASE_SHA" "$GITHUB_SHA" -- backend src public Dockerfile package.json package-lock.json deploy/nginx.conf deploy/production/compose.yaml
+      - uses: actions/checkout@v4
+        with:
+          ref: 87301d78828f7af8e8db3ebe37641686d922f163
+          path: release-source
+      - name: Build the reviewed API and Web images
+        run: |
+          set -euo pipefail
+          docker build --tag "moon-platform/api:$RELEASE_SHA" --file release-source/backend/Dockerfile release-source/backend
+          docker build \
+            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
+            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
+            --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
+            --tag "moon-platform/web:$RELEASE_SHA" release-source
+          bash release-source/deploy/production/check-public-asset-cache.sh "moon-platform/web:$RELEASE_SHA"
+          docker save "moon-platform/api:$RELEASE_SHA" "moon-platform/web:$RELEASE_SHA" | gzip -1 > "$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz"
+          du -h "$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz"
+      - name: Configure production SSH
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_KEY"
+          test -n "$KNOWN_HOSTS"
+          install -m 700 -d "$HOME/.ssh"
+          printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/moon_deploy"
+          printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
+          chmod 600 "$HOME/.ssh/moon_deploy" "$HOME/.ssh/known_hosts"
+      - name: Load the images, back up, migrate, and deploy with rollback
+        env:
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -euo pipefail
+          test -n "$DEPLOY_HOST"
+          test -n "$DEPLOY_USER"
+          ssh_args=(-i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote_compose="/opt/moon/.moon-migrate-compose-$RELEASE_SHA-$GITHUB_RUN_ID.yaml"
+          scp "${ssh_args[@]}" "release-source/deploy/production/compose.yaml" "$target:$remote_compose"
+          gzip -dc "$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz" | ssh "${ssh_args[@]}" "$target" docker load
+          ssh "${ssh_args[@]}" "$target" \
+            "IMAGE_TAG='$RELEASE_SHA' RUN_ID='$GITHUB_RUN_ID' RUN_ATTEMPT='$GITHUB_RUN_ATTEMPT' MIGRATION_COMPOSE_PATH='$remote_compose' bash -s" \
+            < .github/scripts/moon-coordinated-project-release-remote.sh
