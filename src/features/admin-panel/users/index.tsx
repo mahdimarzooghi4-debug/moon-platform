@@ -20,6 +20,7 @@ import "../dashboard-live.css";
 const ASSET_ROOT = "/assets/admin-panel";
 const numberFa = new Intl.NumberFormat("fa-IR");
 const isDevelopment = Boolean(import.meta.env.DEV);
+const legacyRoleFilterCodes = new Set(["product_owner", "evaluator", "finance", "auditor"]);
 
 function primaryMembership(user: AdminUser) {
   return user.memberships.find((membership) => membership.isActive) ?? user.memberships[0];
@@ -103,7 +104,7 @@ export default function AdminUsersRoles() {
 
         <section className="admin-users-toolbar" aria-label="فیلتر کاربران">
           <input className="admin-users-control" aria-label="جستجو" placeholder="جستجو در نام، موبایل، سازمان یا شناسه" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <select className="admin-users-control" aria-label="نقش" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">همه نقش‌ها</option>{roles.map((role) => <option value={role.code} key={role.roleId}>{adminRoleLabel(role.code, role.name)}</option>)}</select>
+          <select className="admin-users-control" aria-label="نقش" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">همه نقش‌ها</option>{roles.filter((role) => !legacyRoleFilterCodes.has(role.code)).map((role) => <option value={role.code} key={role.roleId}>{adminRoleLabel(role.code, role.name)}</option>)}</select>
           <select className="admin-users-control" aria-label="وضعیت" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">همه وضعیت‌ها</option><option value="active">فعال</option><option value="invited">دعوت‌شده</option><option value="inactive">غیرفعال</option></select>
           <span className="admin-users-count">{numberFa.format(totalFiltered)} کاربر</span>
         </section>
