@@ -165,7 +165,7 @@ jobs:
 
           one() {
             local -a ids
-            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
+            mapfile -t ids < <(docker ps --no-trunc -q --filter "label=com.docker.compose.service=$1")
             if [ "${#ids[@]}" -ne 1 ]; then
               echo "Expected exactly one running container for service $1; found ${#ids[@]}." >&2
               return 1
