@@ -62,6 +62,20 @@ try {
         await root.waitFor({ state: "visible" });
         await page.locator("body.mah-public-rtl").waitFor();
         const header = page.locator(".mah-mobile-public-header");
+        const headerState = await header.evaluateAll(elements => elements.map(el => {
+          const style = getComputedStyle(el);
+          const rect = el.getBoundingClientRect();
+          return { className: el.className, display: style.display, visibility: style.visibility,
+            width: rect.width, height: rect.height, parent: el.parentElement?.className ?? el.parentElement?.tagName };
+        }));
+        if (await header.isVisible() !== (width <= 1024)) {
+          console.error("Mobile header diagnostics", JSON.stringify({
+            path: location.pathname, width, bodyClass: await page.locator("body").getAttribute("class"),
+            headerCount: await header.count(), headerState,
+            appChildren: await page.locator("#app").evaluate(el => Array.from(el.children).map(child =>
+              ({ tag: child.tagName, className: child.className })))
+          }));
+        }
         assert.equal(await header.isVisible(), width <= 1024, path + " header " + width);
         if (width <= 1024) {
           const summary = header.locator("summary");
