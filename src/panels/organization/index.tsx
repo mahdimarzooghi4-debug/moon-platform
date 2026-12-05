@@ -21,6 +21,7 @@ type ProjectFinanceEntry = {
   kind: "receipt" | "stage_release";
   status: "posted" | "reversed";
   stageNumber: number | null;
+  contributorType: "individual" | "company" | "unknown" | null;
 };
 type OrganizationProjectDetails = {
   project: OrganizationProject;
@@ -43,6 +44,7 @@ type OrganizationTransaction = {
   kind: "receipt" | "ledger_release";
   status: "posted" | "reversed";
   stageNumber: number | null;
+  contributorType: "individual" | "company" | "unknown" | null;
 };
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -362,15 +364,18 @@ export default function OrganizationPanel() {
                         ) : (
                           <div className="moon-organization-table-wrap">
                             <table className="moon-organization-table moon-organization-transaction-table">
-                              <thead><tr><th scope="col">تاریخ</th><th scope="col">پروژه</th><th scope="col">نوع ثبت</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
+                              <thead><tr><th scope="col">تاریخ</th><th scope="col">پروژه</th><th scope="col">مشارکت‌کننده / طرف پرداخت</th><th scope="col">نوع ثبت</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
                               <tbody>{transactions.map((transaction, index) => {
                                 const kind = transaction.kind === "receipt" ? "دریافت مشارکت" : transaction.stageNumber
                                   ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(transaction.stageNumber)}`
                                   : "پرداخت به استارتاپ — آزادسازی داخلی";
+                                const counterparty = transaction.kind === "ledger_release" ? "استارتاپ" : transaction.contributorType === "company"
+                                  ? "شرکت" : transaction.contributorType === "individual" ? "حقیقی" : "نامشخص — سابقهٔ قدیمی";
                                 const status = transaction.status === "reversed" ? "برگشت‌خورده" : "ثبت‌شده";
                                 return <tr key={`${transaction.occurredAtUtc}-${transaction.projectTitle}-${transaction.kind}-${index}`}>
                                   <td>{formatDate(transaction.occurredAtUtc)}</td>
                                   <td>{transaction.projectTitle}</td>
+                                  <td>{counterparty}</td>
                                   <td>{kind}</td>
                                   <td>{formatMoney(transaction.amountMinor, transaction.currency)}</td>
                                   <td><span className={transaction.status === "reversed" ? "moon-organization-finance-reversed" : "moon-organization-finance-posted"}>{status}</span></td>
@@ -415,12 +420,15 @@ export default function OrganizationPanel() {
                                 {projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
                                   <div className="moon-organization-table-wrap">
                                     <table className="moon-organization-table moon-organization-finance-table">
-                                      <thead><tr><th scope="col">نوع</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
+                                      <thead><tr><th scope="col">نوع</th><th scope="col">مشارکت‌کننده / طرف پرداخت</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
                                       <tbody>{projectDetail.financeEntries.map((entry, index) => {
                                         const label = entry.kind === "receipt" ? "دریافت مشارکت" : entry.stageNumber ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(entry.stageNumber)}` : "پرداخت به استارتاپ — آزادسازی داخلی";
+                                        const counterparty = entry.kind === "stage_release" ? "استارتاپ" : entry.contributorType === "company"
+                                          ? "شرکت" : entry.contributorType === "individual" ? "حقیقی" : "نامشخص — سابقهٔ قدیمی";
                                         const status = entry.status === "reversed" ? "برگشت‌شده" : entry.kind === "receipt" ? "تطبیق‌شده در دفتر مالی" : "پرداخت ثبت‌شده";
                                         return <tr key={`${entry.occurredAtUtc}-${entry.kind}-${index}`}>
                                           <td>{label}</td>
+                                          <td>{counterparty}</td>
                                           <td>{formatDate(entry.occurredAtUtc)}</td>
                                           <td>{formatMoney(entry.amountMinor, entry.currency)}</td>
                                           <td><span className={entry.status === "reversed" ? "moon-organization-finance-reversed" : "moon-organization-finance-posted"}>{status}</span></td>

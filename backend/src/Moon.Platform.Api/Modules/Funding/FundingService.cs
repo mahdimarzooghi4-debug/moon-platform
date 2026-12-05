@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Common.Messaging;
 using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Modules.Identity;
 using Moon.Platform.Api.Modules.Projects;
 using Npgsql;
 
@@ -14,6 +15,8 @@ public interface IFundingService
         Guid projectId,
         long amountMinor,
         string currency,
+        string contributorType,
+        Guid? contributorOrganizationId,
         string idempotencyKey,
         string actorSubject,
         string correlationId,
@@ -32,6 +35,8 @@ public sealed class FundingService(
         Guid projectId,
         long amountMinor,
         string currency,
+        string contributorType,
+        Guid? contributorOrganizationId,
         string idempotencyKey,
         string actorSubject,
         string correlationId,
@@ -47,6 +52,15 @@ public sealed class FundingService(
         }
 
         currency = currency.Trim().ToUpperInvariant();
+        contributorType = contributorType?.Trim().ToLowerInvariant() ?? string.Empty;
+        if (!FundingContributorTypes.IsValid(contributorType)
+            || contributorType == FundingContributorTypes.Company && contributorOrganizationId is null
+            || contributorType == FundingContributorTypes.Individual && contributorOrganizationId is not null)
+        {
+            return CommitmentOperationResult.Failure(
+                "commitment_invalid_contributor_source",
+                "Choose an individual contributor without an organization or a company with its registered organization.");
+        }
         if (currency.Length != 3 || !currency.All(char.IsLetter))
         {
             return CommitmentOperationResult.Failure(
@@ -64,7 +78,7 @@ public sealed class FundingService(
         var existing = await FindByIdempotencyKeyAsync(actorSubject, idempotencyKey, cancellationToken);
         if (existing is not null)
         {
-            return ResolveReplay(existing, projectId, amountMinor, currency);
+            return ResolveReplay(existing, projectId, amountMinor, currency, contributorType, contributorOrganizationId);
         }
 
         var actorIsActive = await dbContext.Users.AsNoTracking()
@@ -74,6 +88,13 @@ public sealed class FundingService(
             return CommitmentOperationResult.Failure(
                 "commitment_actor_inactive",
                 "Commitment creator must be an active synchronized user.");
+        }
+
+        if (!await IsValidContributorSourceAsync(actorSubject, contributorType, contributorOrganizationId, cancellationToken))
+        {
+            return CommitmentOperationResult.Failure(
+                "commitment_contributor_source_forbidden",
+                "Contributor type must match an active company membership, or an individual account without an organization role.");
         }
 
         var project = await dbContext.Projects.AsNoTracking()
@@ -95,6 +116,8 @@ public sealed class FundingService(
         {
             ProjectId = project.Id,
             CommittedBySubject = actorSubject,
+            ContributorType = contributorType,
+            ContributorOrganizationId = contributorOrganizationId,
             AmountMinor = amountMinor,
             Currency = currency,
             IdempotencyKey = idempotencyKey
@@ -118,7 +141,7 @@ public sealed class FundingService(
                 ? CommitmentOperationResult.Failure(
                     "commitment_idempotency_conflict",
                     "Idempotency key was already consumed by another request.")
-                : ResolveReplay(raced, projectId, amountMinor, currency);
+                : ResolveReplay(raced, projectId, amountMinor, currency, contributorType, contributorOrganizationId);
         }
 
         await auditWriter.AppendAsync(new AuditWriteRequest(
@@ -133,6 +156,8 @@ public sealed class FundingService(
             {
                 CommitmentId = commitment.Id,
                 commitment.ProjectId,
+                commitment.ContributorType,
+                commitment.ContributorOrganizationId,
                 commitment.AmountMinor,
                 commitment.Currency,
                 commitment.Status,
@@ -146,6 +171,8 @@ public sealed class FundingService(
             commitment.AmountMinor,
             commitment.Currency,
             commitment.CommittedBySubject,
+            commitment.ContributorType!,
+            commitment.ContributorOrganizationId,
             commitment.CreatedAtUtc);
 
         await _outboxWriter.EnqueueAsync(new OutboxWriteRequest(
@@ -172,15 +199,41 @@ public sealed class FundingService(
                 cancellationToken);
     }
 
+    private async Task<bool> IsValidContributorSourceAsync(string actorSubject, string contributorType,
+        Guid? contributorOrganizationId, CancellationToken cancellationToken)
+    {
+        var activeMemberships =
+            from user in dbContext.Users.AsNoTracking()
+            join membership in dbContext.Memberships.AsNoTracking() on user.Id equals membership.UserId
+            join organization in dbContext.Organizations.AsNoTracking() on membership.OrganizationId equals organization.Id
+            join role in dbContext.Roles.AsNoTracking() on membership.RoleId equals role.Id
+            where user.ExternalSubject == actorSubject && user.IsActive && membership.IsActive
+                && organization.Status == "active"
+            select new { organization.Id, organization.Type, role.Code, RoleId = role.Id };
+
+        if (contributorType == FundingContributorTypes.Company)
+        {
+            return await activeMemberships.AnyAsync(x => x.Id == contributorOrganizationId
+                && x.Type == "company" && x.Code == SystemRoles.Company && x.RoleId == SystemRoles.CompanyId,
+                cancellationToken);
+        }
+
+        return !await activeMemberships.AnyAsync(cancellationToken);
+    }
+
     private static CommitmentOperationResult ResolveReplay(
         FundingCommitment existing,
         Guid projectId,
         long amountMinor,
-        string currency)
+        string currency,
+        string contributorType,
+        Guid? contributorOrganizationId)
     {
         if (existing.ProjectId != projectId
             || existing.AmountMinor != amountMinor
-            || !string.Equals(existing.Currency, currency, StringComparison.Ordinal))
+            || !string.Equals(existing.Currency, currency, StringComparison.Ordinal)
+            || !string.Equals(existing.ContributorType, contributorType, StringComparison.Ordinal)
+            || existing.ContributorOrganizationId != contributorOrganizationId)
         {
             return CommitmentOperationResult.Failure(
                 "commitment_idempotency_conflict",
@@ -194,6 +247,8 @@ public sealed class FundingService(
         commitment.Id,
         commitment.ProjectId,
         commitment.CommittedBySubject,
+        commitment.ContributorType,
+        commitment.ContributorOrganizationId,
         commitment.AmountMinor,
         commitment.Currency,
         commitment.Status,

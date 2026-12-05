@@ -1,6 +1,7 @@
 namespace Moon.Platform.Api.Modules.Funding;
 
-public sealed record CreateFundingCommitmentRequest(long AmountMinor, string Currency);
+public sealed record CreateFundingCommitmentRequest(long AmountMinor, string Currency,
+    string ContributorType, Guid? ContributorOrganizationId);
 
 public static class FundingEndpoints
 {

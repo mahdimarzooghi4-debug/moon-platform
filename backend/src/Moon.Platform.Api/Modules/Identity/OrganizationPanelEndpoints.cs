@@ -12,13 +12,13 @@ public sealed record OrganizationPanelContext(Guid OrganizationId, string Name);
 public sealed record OrganizationPanelProject(Guid ProjectId, string Title, string Status, int VersionNumber,
     DateTimeOffset CreatedAtUtc, DateTimeOffset? ApprovedAtUtc, DateTimeOffset? PublishedAtUtc);
 public sealed record OrganizationPanelProjectFinanceEntry(DateTimeOffset OccurredAtUtc, long AmountMinor,
-    string Currency, string Kind, string Status, int? StageNumber);
+    string Currency, string Kind, string Status, int? StageNumber, string? ContributorType);
 public sealed record OrganizationPanelProjectDetails(OrganizationPanelProject Project,
     IReadOnlyList<OrganizationPanelProjectFinanceEntry> FinanceEntries);
 public sealed record OrganizationPanelReleaseRequest(string ProjectTitle, int StageNumber, string StageTitle,
     string PerformanceSummary, DateTimeOffset ApprovedAtUtc, long? StageLimitMinor, string? Currency);
 public sealed record OrganizationPanelTransaction(DateTimeOffset OccurredAtUtc, string ProjectTitle,
-    long AmountMinor, string Currency, string Kind, string Status, int? StageNumber);
+    long AmountMinor, string Currency, string Kind, string Status, int? StageNumber, string? ContributorType);
 
 public static class OrganizationPanelEndpoints
 {
@@ -78,6 +78,7 @@ public static class OrganizationPanelEndpoints
             .Select(x => new
             {
                 x.Id,
+                x.PaymentId,
                 x.Kind,
                 x.Currency,
                 x.CreatedAtUtc,
@@ -89,6 +90,14 @@ public static class OrganizationPanelEndpoints
             })
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync(ct);
+
+        var paymentIds = journals.Where(x => x.PaymentId.HasValue).Select(x => x.PaymentId!.Value).ToArray();
+        var contributorTypes = await (
+            from payment in db.FundingPayments.AsNoTracking()
+            join commitment in db.FundingCommitments.AsNoTracking() on payment.CommitmentId equals commitment.Id
+            where paymentIds.Contains(payment.Id)
+            select new { payment.Id, commitment.ContributorType })
+            .ToDictionaryAsync(x => x.Id, x => x.ContributorType, ct);
 
         var reversedJournalIds = await db.LedgerJournals.AsNoTracking()
             .Where(x => x.ProjectId == projectId && x.Kind == LedgerJournalKinds.Reversal && x.ReversesJournalId != null)
@@ -109,7 +118,9 @@ public static class OrganizationPanelEndpoints
             x.Kind == LedgerJournalKinds.PaymentReconciliation ? "receipt" : "stage_release",
             reversedJournalIds.Contains(x.Id) ? "reversed" : "posted",
             x.ExecutionDisbursementId is { } disbursementId && stageNumbers.TryGetValue(disbursementId, out var stageNumber)
-                ? stageNumber : null)).ToArray();
+                ? stageNumber : null,
+            x.PaymentId is { } paymentId && contributorTypes.TryGetValue(paymentId, out var contributorType)
+                ? contributorType : null)).ToArray();
 
         return Results.Ok(new OrganizationPanelProjectDetails(project, financeEntries));
     }
@@ -180,6 +191,7 @@ public static class OrganizationPanelEndpoints
             {
                 x.Id,
                 x.ProjectId,
+                x.PaymentId,
                 x.Kind,
                 x.Currency,
                 x.CreatedAtUtc,
@@ -191,6 +203,14 @@ public static class OrganizationPanelEndpoints
             })
             .OrderByDescending(x => x.CreatedAtUtc)
             .ToListAsync(ct);
+
+        var paymentIds = journals.Where(x => x.PaymentId.HasValue).Select(x => x.PaymentId!.Value).ToArray();
+        var contributorTypes = await (
+            from payment in db.FundingPayments.AsNoTracking()
+            join commitment in db.FundingCommitments.AsNoTracking() on payment.CommitmentId equals commitment.Id
+            where paymentIds.Contains(payment.Id)
+            select new { payment.Id, commitment.ContributorType })
+            .ToDictionaryAsync(x => x.Id, x => x.ContributorType, ct);
 
         var reversedJournalIds = await db.LedgerJournals.AsNoTracking()
             .Where(x => projectIds.Contains(x.ProjectId)
@@ -213,7 +233,9 @@ public static class OrganizationPanelEndpoints
             x.Kind == LedgerJournalKinds.PaymentReconciliation ? "receipt" : "ledger_release",
             reversedJournalIds.Contains(x.Id) ? "reversed" : "posted",
             x.ExecutionDisbursementId is { } disbursementId && stageNumbers.TryGetValue(disbursementId, out var stageNumber)
-                ? stageNumber : null)).ToArray();
+                ? stageNumber : null,
+            x.PaymentId is { } paymentId && contributorTypes.TryGetValue(paymentId, out var contributorType)
+                ? contributorType : null)).ToArray();
 
         return Results.Ok(transactions);
     }

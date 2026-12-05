@@ -1093,6 +1093,14 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<long>("AmountMinor")
                         .HasColumnType("bigint");
 
+                    b.Property<Guid?>("ContributorOrganizationId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ContributorType")
+                        .IsRequired()
+                        .HasMaxLength(16)
+                        .HasColumnType("character varying(16)");
+
                     b.Property<string>("CommittedBySubject")
                         .IsRequired()
                         .HasMaxLength(200)
@@ -1126,6 +1134,8 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("CommittedBySubject", "IdempotencyKey")
                         .IsUnique();
+
+                    b.HasIndex("ContributorOrganizationId");
 
                     b.HasIndex("ProjectId", "Status");
 
@@ -1874,6 +1884,11 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.FundingCommitment", b =>
                 {
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.Organization", null)
+                        .WithMany()
+                        .HasForeignKey("ContributorOrganizationId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("Moon.Platform.Api.Modules.Projects.Project", null)
                         .WithMany()
                         .HasForeignKey("ProjectId")
