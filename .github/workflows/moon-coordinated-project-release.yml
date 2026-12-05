@@ -28,8 +28,8 @@ jobs:
           fetch-depth: 0
       - name: Validate the pinned project release and remote script
         env:
-          RELEASE_SHA: 87301d78828f7af8e8db3ebe37641686d922f163
-          EXPECTED_TREE: 1d825cb812bfe930fc30dba7b2d51e786760680d
+          RELEASE_SHA: e6a58c3f945d5e2e4b7ba7366f6722a2ced785ce
+          EXPECTED_TREE: 39361daeef97d3f073282c88bbf5293dc4508f55
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
@@ -43,7 +43,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RELEASE_SHA: 87301d78828f7af8e8db3ebe37641686d922f163
+      RELEASE_SHA: e6a58c3f945d5e2e4b7ba7366f6722a2ced785ce
     steps:
       - uses: actions/checkout@v4
         with:
@@ -53,11 +53,11 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
           git merge-base --is-ancestor "$RELEASE_SHA" "$GITHUB_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 1d825cb812bfe930fc30dba7b2d51e786760680d
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 39361daeef97d3f073282c88bbf5293dc4508f55
           git diff --quiet "$RELEASE_SHA" "$GITHUB_SHA" -- backend src public Dockerfile package.json package-lock.json deploy/nginx.conf deploy/production/compose.yaml
       - uses: actions/checkout@v4
         with:
-          ref: 87301d78828f7af8e8db3ebe37641686d922f163
+          ref: e6a58c3f945d5e2e4b7ba7366f6722a2ced785ce
           path: release-source
       - name: Build the reviewed API and Web images
         run: |
