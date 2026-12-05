@@ -1,0 +1,57 @@
+name: Moon startup release server preflight
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-release-preflight.yml'
+permissions: {}
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  inspect:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.ref == 'refs/heads/ops/moon-transfer-5df87f7'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      RELEASE_SHA: 5df87f73cf5928ea9b843f7abc654c2da1c30af9
+      SOURCE_DIGEST: 4f972c940d49a2963cb1549f6d25165bed5e8e07155093121bee1530cdd0d7f6
+    steps:
+      - name: Verify server artifact and inspect current Compose services
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/moon/.sms-transfer-gh-$RELEASE_SHA"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$SOURCE_DIGEST'" <<'REMOTE'
+          set -euo pipefail
+          cd "$1"
+          test -f artifact.zip && test ! -L artifact.zip
+          printf '%s  artifact.zip\n' "$2" | sha256sum -c -
+          docker compose version
+          sha256sum /opt/moon/.startup-web-release-20e17a16ec4fa941e79c7d87539038bf714ff4ae/web.tar.gz.partial
+          for service in api web; do
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$service")
+            test "${#ids[@]}" -eq 1
+            docker inspect --format '{{.Config.Image}} {{.State.Status}} {{index .Config.Labels "com.docker.compose.project.working_dir"}} {{index .Config.Labels "com.docker.compose.project.config_files"}} | ENV_FILE={{index .Config.Labels "com.docker.compose.project.environment_file"}}' "${ids[0]}"
+          done
+          df -h --output=avail,target .
+          echo SERVER_PREFLIGHT_COMPLETE
+          REMOTE

@@ -1,0 +1,52 @@
+name: Moon organization provisioning diagnosis
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths: ['.github/workflows/moon-organization-provisioning-diagnosis.yml']
+permissions:
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Inspect only provisioning status and error codes
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          db=$(docker ps -q --filter label=com.docker.compose.service=moon-db)
+          api=$(docker ps -q --filter label=com.docker.compose.service=api)
+          identity=$(docker ps -q --filter label=com.docker.compose.service=keycloak)
+          docker inspect -f '{{.Config.Image}}' "$api"
+          docker exec -i "$db" psql -X -U moon -d moon -v ON_ERROR_STOP=1 -At <<'SQL'
+          SELECT "Status", "KeycloakSubject" IS NOT NULL, "UserId" IS NOT NULL, count(*)
+          FROM moon.admin_user_provisioning_requests GROUP BY 1,2,3 ORDER BY 1;
+          SELECT "Status", "KeycloakSubject" IS NOT NULL, "UserId" IS NOT NULL,
+            to_char("UpdatedAtUtc" AT TIME ZONE 'UTC','YYYY-MM-DD HH24:MI')
+          FROM moon.admin_user_provisioning_requests ORDER BY "UpdatedAtUtc" DESC LIMIT 8;
+          SQL
+          docker logs --since 90m "$api" 2>&1 | python3 -c 'import re,sys,collections; s=sys.stdin.read(); hits=collections.Counter(); [hits.update(re.findall(p,s,re.I)) for p in (r"(?:HttpRequestException|DbUpdateException|PostgresException|InvalidOperationException|ArgumentException|JsonException|NpgsqlException)",r"SQLSTATE[ :]+[A-Z0-9]{5}", r"response status code does not indicate success: [0-9]{3}", r"/api/v1/admin/management/users\s*-\s*[0-9]{3}",r"(?m)^[ \t]*(?:[0-9]{5}): [^\n]*?(violates (?:foreign key|unique|check) constraint)")]; print(dict(hits))'
+          if [ -n "$identity" ]; then
+            docker logs --since 90m "$identity" 2>&1 | python3 -c 'import re,sys,collections; print(dict(collections.Counter(re.findall(r"(?:error=\S+|type=(?:CREATE|UPDATE|LOGIN)_ERROR)",sys.stdin.read())[:150])))'
+          fi
+          REMOTE

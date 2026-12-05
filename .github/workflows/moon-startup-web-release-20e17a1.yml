@@ -1,0 +1,186 @@
+name: Moon startup Web release 20e17a1
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-web-release-20e17a1.yml'
+permissions:
+  contents: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+env:
+  RELEASE_SHA: 20e17a16ec4fa941e79c7d87539038bf714ff4ae
+jobs:
+  frontend:
+    # Playwright 1.56.1 supports Ubuntu 24.04, not the latest 26.04 runner.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/*.test.mjs
+      - run: bash scripts/install-ci-webp.sh
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+      - name: Public responsive browser smoke
+        run: |
+          npm install --prefix "$RUNNER_TEMP/moon-browser" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/moon-browser/node_modules/.bin/playwright" install --with-deps chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/moon-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ >/dev/null
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
+      - name: Five-panel shared layout browser regression (local preview only)
+        run: |
+          npm run dev -- --host 127.0.0.1 --port 4174 --strictPort > "$RUNNER_TEMP/moon-panel-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4174/ >/dev/null
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-five-panel-layout.mjs
+      - name: Build and verify the Web image
+        shell: bash
+        run: |
+          set -euo pipefail
+          sha="$RELEASE_SHA"
+          test "$(git rev-parse HEAD)" = "$sha"
+          web_context=$(mktemp -d)
+          trap 'rm -rf -- "$web_context"' EXIT
+          mv dist "$RUNNER_TEMP/moon-ci-dist"
+          VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            VITE_OIDC_CLIENT_ID=moon-web VITE_API_BASE_URL=https://mahcsr.ir \
+            NODE_OPTIONS=--max-old-space-size=5120 npm run build
+          test -s dist/index.html
+          mv dist "$web_context/dist"
+          mkdir -p "$web_context/deploy"
+          cp deploy/nginx.conf "$web_context/deploy/nginx.conf"
+          # Derive the runtime recipe from the reviewed Dockerfile, rather than
+          # maintaining a second runtime configuration. Reject unexpected changes.
+          python3 - "$web_context/Dockerfile" <<'PY'
+          from pathlib import Path
+          import sys
+          
+          source = Path("Dockerfile").read_text()
+          runtime = "FROM ghcr.io/nginx/nginx-unprivileged:stable-alpine AS runtime\n"
+          assert source.count(runtime) == 1
+          expected = (
+              runtime
+              + "COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf\n"
+              + "COPY --from=build /app/dist /usr/share/nginx/html\n\n"
+              + "EXPOSE 8080"
+          )
+          actual = runtime + source.split(runtime, 1)[1].strip() 
+          assert actual == expected, "Unexpected runtime Dockerfile; review candidate packaging"
+          Path(sys.argv[1]).write_text(
+              actual.replace("COPY --from=build /app/dist ", "COPY dist ") + "\n"
+          )
+          PY
+          docker build -t "moon-platform/web:$sha" "$web_context"
+          bash deploy/production/check-public-asset-cache.sh "moon-platform/web:$sha"
+          docker save "moon-platform/web:$sha" | gzip -1 > "$RUNNER_TEMP/moon-web.tar.gz"
+      - name: Transfer the verified image and update only Web
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/moon/.startup-web-release-$RELEASE_SHA"
+          digest=$(sha256sum "$RUNNER_TEMP/moon-web.tar.gz" | cut -d ' ' -f1)
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir="$1"
+          test ! -L "$dir"
+          mkdir -p -m 700 -- "$dir"
+          test -O "$dir" && test "$(stat -c %a "$dir")" = 700
+          REMOTE
+          rsync --partial --append-verify --chmod=F600 --info=progress2 --outbuf=L --timeout=180 \
+            -e "ssh -i $keydir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keydir/known_hosts -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4" \
+            "$RUNNER_TEMP/moon-web.tar.gz" "$target:$remote/web.tar.gz.partial"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$RELEASE_SHA' '$digest'" <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          dir="$1"
+          sha="$2"
+          digest="$3"
+          old="moon-platform/web:5df87f73cf5928ea9b843f7abc654c2da1c30af9"
+          next="moon-platform/web:$sha"
+          cd "$dir"
+          test -f web.tar.gz.partial && test ! -L web.tar.gz.partial
+          printf '%s  web.tar.gz.partial\n' "$digest" | sha256sum -c -
+          mapfile -t ids < <(docker ps -q --filter label=com.docker.compose.service=web)
+          test "${#ids[@]}" -eq 1
+          id="${ids[0]}"
+          actual=$(docker inspect -f '{{.Config.Image}}' "$id")
+          if [ "$actual" = "$next" ]; then
+            curl -fsS --max-time 10 https://mahcsr.ir/ -o /dev/null
+            echo STARTUP_WEB_ALREADY_INSTALLED
+            exit 0
+          fi
+          test "$actual" = "$old"
+          previous_id=$(docker inspect -f '{{.Image}}' "$id")
+          test "$(docker image inspect -f '{{.Id}}' "$old")" = "$previous_id"
+          label() { docker inspect -f "{{index .Config.Labels \"$1\"}}" "$id"; }
+          project=$(label com.docker.compose.project)
+          workdir=$(label com.docker.compose.project.working_dir)
+          configs=$(label com.docker.compose.project.config_files)
+          envs=$(label com.docker.compose.project.environment_file)
+          test -n "$project" && test -d "$workdir"
+          test -n "$configs" && test "$configs" != '<no value>'
+          test -n "$envs" && test "$envs" != '<no value>'
+          base=(docker compose --project-name "$project" --project-directory "$workdir")
+          IFS=, read -r -a env_files <<< "$envs"
+          for f in "${env_files[@]}"; do test -f "$f"; base+=(--env-file "$f"); done
+          IFS=, read -r -a config_files <<< "$configs"
+          for f in "${config_files[@]}"; do test -f "$f"; base+=(-f "$f"); done
+          test "$("${base[@]}" ps -q web)" = "$id"
+          test "$("${base[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["web"]["image"])')" = "$old"
+          docker load -i web.tar.gz.partial
+          docker image inspect "$next" >/dev/null
+          stage=$(mktemp -d "$dir/release.XXXXXX")
+          printf '{"services":{"web":{"image":"%s"}}}\n' "$next" > "$stage/web-overlay.json"
+          next_compose=("${base[@]}" -f "$stage/web-overlay.json")
+          test "$("${next_compose[@]}" config --format json | python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["web"]["image"])')" = "$next"
+          rollback() {
+            result=$?
+            trap - ERR
+            if "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 web; then
+              echo WEB_ROLLBACK_COMPLETED
+            else
+              echo WEB_ROLLBACK_FAILED >&2
+            fi
+            exit "$result"
+          }
+          trap rollback ERR
+          "${next_compose[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 web
+          test "$(docker inspect -f '{{.Config.Image}}' "$("${next_compose[@]}" ps -q web)")" = "$next"
+          for url in / /panel/startup /health/ready; do
+            curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$url" -o /dev/null
+          done
+          trap - ERR
+          echo STARTUP_WEB_INSTALL_VERIFIED
+          REMOTE

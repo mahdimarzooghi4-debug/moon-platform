@@ -1,0 +1,39 @@
+name: Moon provisioning failure trace
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths: ['.github/workflows/moon-provisioning-failure-trace.yml']
+permissions:
+  actions: read
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Measure artifact download on Moon server
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" 'bash -s' <<'REMOTE'
+          set -euo pipefail
+          api=$(docker ps -q --filter label=com.docker.compose.service=api)
+          docker logs --since 90m "$api" 2>&1 | python3 -c 'import re,sys; s=sys.stdin.read(); keys = ["execution strategy", "user-initiated transactions", "non-composable", "Unable to resolve service", "Multiple constructors", "No service for type", "was not found", "An item with the same key", "missing", "ambiguous", "invalid cast", "unsupported"]; rows=list(re.finditer(r"(?m)^[ \t]*(?:System\.)?InvalidOperationException:[^\n]*",s)); print("Matching safe phrases:",[k for k in keys if any(k.lower() in m[0].lower() for m in rows)]); [print("Stack:",re.findall(r"\bat ([\w.]+)\(",s[m.end():m.end()+3500])[:16]) for m in rows[-5:]]'
+          REMOTE

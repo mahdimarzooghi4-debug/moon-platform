@@ -1,0 +1,323 @@
+name: Moon startup and Sheba candidate transfer db1eaf2
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-sheba-release-db1eaf2.yml'
+permissions:
+  contents: read
+env:
+  RELEASE_SHA: db1eaf22d70f1048a5f1605476a47684055624d5
+jobs:
+  production-deployment-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - name: Validate production Compose config WITHOUT deploying
+        run: |
+          docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml config --format json > "$RUNNER_TEMP/moon-compose.json"
+          python3 - "$RUNNER_TEMP/moon-compose.json" <<'PY'
+          import json
+          import sys
+          with open(sys.argv[1]) as source:
+              services = json.load(source)["services"]
+          mounts = [(name, volume) for name, service in services.items()
+                    for volume in service.get("volumes", [])
+                    if volume.get("source") == "moon-private-reports"]
+          assert len(mounts) == 1
+          name, volume = mounts[0]
+          assert name == "api" and volume["type"] == "volume" and volume["target"] == "/var/lib/moon/reports"
+          env = services["api"]["environment"]
+          for flag in ("Reports__ProductionStorageEnabled", "Reports__AutomaticPublicationEnabled",
+                       "Reports__NotificationPreparationEnabled", "ExternalServices__Sms__ReportNotificationsEnabled"):
+              assert env[flag] == "false", flag
+          PY
+      - name: Validate private operator scripts and production Keycloak realm
+        run: |
+          bash -n deploy/production/preflight.sh
+          bash -n deploy/production/backup-databases.sh
+          python3 -m json.tool backend/keycloak/moon-realm-production.json >/dev/null
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          realm = json.loads(Path("backend/keycloak/moon-realm-production.json").read_text())
+          assert realm["realm"] == "moon" and not realm["registrationAllowed"]
+          web = next(c for c in realm["clients"] if c["clientId"] == "moon-web")
+          assert web["redirectUris"] == ["https://mahcsr.ir/auth/callback"]
+          assert web["webOrigins"] == ["https://mahcsr.ir"]
+          assert web["attributes"]["post.logout.redirect.uris"] == "https://mahcsr.ir/auth"
+          config = Path("deploy/production/Caddyfile").read_text()
+          assert "reverse_proxy api:8080" in config
+          assert "reverse_proxy keycloak:8080" in config
+          assert "access_log" not in config and "log {" not in config
+          # Server-verified registry sources. Never silently switch back to
+          # Docker Hub, which returned 403 from the Ubuntu host.
+          compose = Path("deploy/production/compose.yaml").read_text()
+          dockerfile = Path("Dockerfile").read_text()
+          for name in ("postgres:18-alpine", "caddy:2.10.2-alpine"):
+              assert "public.ecr.aws/docker/library/" + name in compose
+          assert "image: postgres:" not in compose and "image: caddy:" not in compose
+          assert "FROM public.ecr.aws/docker/library/node:22-alpine AS build" in dockerfile
+          assert "FROM ghcr.io/nginx/nginx-unprivileged:stable-alpine AS runtime" in dockerfile
+
+          PY
+  frontend:
+    # Playwright 1.56.1 supports Ubuntu 24.04, not the latest 26.04 runner.
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: node --test tests/*.test.mjs
+      - run: bash scripts/install-ci-webp.sh
+      - run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+      - name: Public responsive browser smoke
+        run: |
+          npm install --prefix "$RUNNER_TEMP/moon-browser" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/moon-browser/node_modules/.bin/playwright" install --with-deps chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/moon-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ >/dev/null
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
+      - name: Five-panel shared layout browser regression (local preview only)
+        run: |
+          npm run dev -- --host 127.0.0.1 --port 4174 --strictPort > "$RUNNER_TEMP/moon-panel-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4174/ >/dev/null
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-five-panel-layout.mjs
+
+  backend:
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_DB: moon
+          POSTGRES_USER: moon
+          POSTGRES_PASSWORD: moon-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U moon -d moon"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+      rabbitmq:
+        image: rabbitmq:4-management
+        env:
+          RABBITMQ_DEFAULT_USER: moon
+          RABBITMQ_DEFAULT_PASS: moon-ci-only
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q ping"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      TEST_POSTGRES: Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-ci-only
+      TEST_RABBITMQ_HOST: localhost
+      TEST_RABBITMQ_USER: moon
+      TEST_RABBITMQ_PASSWORD: moon-ci-only
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: '10.0.x'
+      - run: dotnet tool install --global dotnet-ef --version 10.0.12
+      - working-directory: backend
+        run: dotnet restore Moon.Platform.slnx
+      - working-directory: backend
+        run: dotnet build Moon.Platform.slnx -c Release --no-restore -warnaserror
+      - working-directory: backend
+        run: dotnet ef migrations has-pending-model-changes --project src/Moon.Platform.Api/Moon.Platform.Api.csproj --startup-project src/Moon.Platform.Api/Moon.Platform.Api.csproj
+      - working-directory: backend
+        run: dotnet test Moon.Platform.slnx -c Release --no-build --no-restore --logger "console;verbosity=normal"
+  candidate-bundle:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      # A dedicated cache must be populated by an actual successful release
+      # build, not an unrelated browser or transport job with a partial cache.
+      - name: Identify runner Maven version
+        id: maven
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(mvn -B -Dstyle.color=never --version | sed -n 's/.*Apache Maven \([0-9][0-9.]*\).*/\1/p')"
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository
+          key: moon-sms-release-maven-v2-${{ runner.os }}-${{ runner.arch }}-${{ steps.maven.outputs.version }}-${{ hashFiles('backend/keycloak/sms-login/**/pom.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-${{ runner.arch }}-maven-${{ hashFiles('backend/keycloak/sms-login/**/pom.xml') }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Install WebP encoder for the candidate web build
+        run: bash scripts/install-ci-webp.sh
+      - name: Build and verify one exact-SHA candidate bundle
+        env:
+          RELEASE_SHA: ${{ env.RELEASE_SHA }}
+        run: bash deploy/production/build-sms-release-bundle.sh "$RELEASE_SHA" "$RUNNER_TEMP/moon-sms-bundle"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moon-sms-candidate-${{ env.RELEASE_SHA }}
+          path: ${{ runner.temp }}/moon-sms-bundle/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
+  transfer-candidate:
+    needs: [production-deployment-contract, frontend, backend, candidate-bundle]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    concurrency:
+      group: moon-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.RELEASE_SHA }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: moon-sms-candidate-${{ env.RELEASE_SHA }}
+          path: ${{ runner.temp }}/moon-ssh-transfer
+      - name: Verify the exact candidate and prepare ZIP
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          cd "$RUNNER_TEMP/moon-ssh-transfer"
+          archive="moon-sms-release-$RELEASE_SHA.tar.gz"
+          python3 "$GITHUB_WORKSPACE/deploy/production/sms-release-bundle.py" verify --release-sha "$RELEASE_SHA" --archive "$archive" --manifest manifest.json
+          zip -0 artifact.zip manifest.json "$archive"
+      - name: Transfer verified ZIP only with strict SSH and resumable rsync
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          out="$RUNNER_TEMP/moon-ssh-transfer"
+          SOURCE_DIGEST=$(sha256sum "$out/artifact.zip" | cut -d ' ' -f1)
+          SOURCE_SIZE=$(stat -c %s "$out/artifact.zip")
+          [[ "$SOURCE_DIGEST" =~ ^[0-9a-f]{64}$ && "$SOURCE_SIZE" =~ ^[0-9]+$ ]]
+          echo "Verified source ZIP SHA-256: $SOURCE_DIGEST"
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/moon/.sms-transfer-gh-$RELEASE_SHA"
+          # Dedicated staging path, independent of the operator's existing download.
+          # A completed file is never overwritten.
+          state=$(ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$SOURCE_DIGEST' '$SOURCE_SIZE'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir="$1"
+          digest="$2"
+          source_size="$3"
+          command -v rsync >/dev/null
+          if [ ! -e "$dir" ] && [ ! -L "$dir" ]; then mkdir -m 700 -- "$dir"; fi
+          test -d "$dir" && test ! -L "$dir" && test -O "$dir"
+          test "$(stat -c %a "$dir")" = 700
+          cd "$dir"
+          for f in artifact.zip artifact.zip.partial; do
+            if [ -e "$f" ] || [ -L "$f" ]; then
+              test -f "$f" && test ! -L "$f" && test -O "$f"
+              test "$(stat -c %a "$f")" = 600
+              test "$(stat -c %h "$f")" = 1
+            fi
+          done
+          if [ -f artifact.zip ]; then
+            echo "$digest  artifact.zip" | sha256sum -c - >/dev/null
+            echo COMPLETE
+          else
+            if [ -f artifact.zip.partial ]; then
+              test "$(stat -c %s artifact.zip.partial)" -le "$source_size"
+            fi
+            echo PARTIAL
+          fi
+          REMOTE
+          )
+          case "$state" in
+            COMPLETE) echo "Previously transferred artifact verified; no transfer necessary." ;;
+            PARTIAL)
+              # --append-verify preserves the partial file across disconnects and checks
+              # its prefix. The independent pinned full digest is still mandatory.
+              for attempt in 1 2 3; do
+                if rsync --partial --append-verify --chmod=F600 --info=progress2 --outbuf=L --timeout=180 \
+                    -e "ssh -i $keydir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keydir/known_hosts -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4" \
+                    "$RUNNER_TEMP/moon-ssh-transfer/artifact.zip" "$target:$remote/artifact.zip.partial"; then
+                  break
+                else
+                  status=$?
+                  if [ "$attempt" -eq 3 ]; then exit "$status"; fi
+                  case "$status" in 10|12|30|35|255) sleep "$((attempt * 15))" ;; *) exit "$status" ;; esac
+                fi
+              done
+              ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote' '$SOURCE_DIGEST' '$SOURCE_SIZE'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir="$1"
+          digest="$2"
+          source_size="$3"
+          test -d "$dir" && test ! -L "$dir" && test -O "$dir"
+          test "$(stat -c %a "$dir")" = 700
+          cd "$dir"
+          test -f artifact.zip.partial && test ! -L artifact.zip.partial && test -O artifact.zip.partial
+          test "$(stat -c %a artifact.zip.partial)" = 600
+          test "$(stat -c %h artifact.zip.partial)" = 1
+          test "$(stat -c %s artifact.zip.partial)" = "$source_size"
+          echo "$digest  artifact.zip.partial" | sha256sum -c -
+          test ! -e artifact.zip && test ! -L artifact.zip
+          # Atomic no-overwrite publication of the verified ZIP.
+          ln -- artifact.zip.partial artifact.zip
+          rm -- artifact.zip.partial
+          echo "REMOTE_ARTIFACT_VERIFIED"
+          REMOTE
+              ;;
+            *) echo "Unexpected remote state; no transfer performed" >&2; exit 1 ;;
+          esac
+          echo "Verified artifact path: $remote/artifact.zip"
+          echo "No images loaded; no runtime changes performed."
+
+# Transfer candidate db1eaf2 after the exact-source checks pass.
