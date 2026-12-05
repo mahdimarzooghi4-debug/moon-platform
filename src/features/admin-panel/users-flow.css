@@ -527,3 +527,21 @@ select.admin-users-control {
 .admin-action-disabled {
   cursor: default;
 }
+
+.admin-access-confirm {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 220px;
+  color: #60758a;
+  font-size: 11px;
+  line-height: 20px;
+  direction: rtl;
+  white-space: nowrap;
+}
+.admin-access-confirm input {
+  width: 16px;
+  height: 16px;
+  margin: 0;
+  accent-color: #2094e3;
+}
