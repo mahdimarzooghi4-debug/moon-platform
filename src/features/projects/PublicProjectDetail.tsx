@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import PublicSiteHeader from "../../shared/PublicSiteHeader";
 import { fetchPublicProject, fetchApprovedReports, publicCoverUrl, type PublicProject, type PublicApprovedReport } from "./public-api";
 import { FundingView } from "./PublicProjectCatalog";
@@ -8,6 +8,7 @@ import ProjectContributionForm from "../project-details/ProjectContributionForm"
 
 export default function PublicProjectDetail() {
   const { projectId } = useParams();
+  const { hash } = useLocation();
   const [item, setItem] = useState<PublicProject | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
   const [unavailableCoverId, setUnavailableCoverId] = useState<string | null>(null);
@@ -27,6 +28,12 @@ export default function PublicProjectDetail() {
       });
     return () => controller.abort();
   }, [projectId]);
+
+  useEffect(() => {
+    if (item && hash === "#project-contribution") {
+      document.getElementById("project-contribution")?.scrollIntoView({ block: "start" });
+    }
+  }, [item, hash]);
 
   return (
     <div className="main-container mah-live-project-detail" dir="rtl">
