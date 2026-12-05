@@ -8,6 +8,7 @@ import {
   getStartupProject,
   saveStartupProjectVersion,
   submitStartupProject,
+  uploadStartupProjectCover,
 } from "../projects/api";
 import type { ProjectDraftInput } from "../projects/api";
 import "../index.css";
@@ -68,11 +69,23 @@ function Field({ label, placeholder }: { label: string; placeholder: string }) {
   );
 }
 
-function StepOne() {
+function StepOne({ selectedImage, onImageSelected }: { selectedImage: File | null; onImageSelected: (file: File | null) => void }) {
   const imageInputRef = useRef<HTMLInputElement>(null);
   const [imagePreview, setImagePreview] = useState("");
   const [imageName, setImageName] = useState("");
   const [imageError, setImageError] = useState("");
+
+  useEffect(() => {
+    if (!selectedImage) {
+      setImagePreview("");
+      setImageName("");
+      return;
+    }
+    const previewUrl = URL.createObjectURL(selectedImage);
+    setImagePreview(previewUrl);
+    setImageName(selectedImage.name);
+    return () => URL.revokeObjectURL(previewUrl);
+  }, [selectedImage]);
 
   const handleImageChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0];
@@ -91,20 +104,15 @@ function StepOne() {
       return;
     }
 
-    const reader = new FileReader();
-    reader.onload = () => {
-      setImagePreview(typeof reader.result === "string" ? reader.result : "");
-      setImageName(file.name);
-      setImageError("");
-    };
-    reader.onerror = () => setImageError("خواندن تصویر انجام نشد. دوباره تلاش کنید.");
-    reader.readAsDataURL(file);
+    onImageSelected(file);
+    setImageError("");
   };
 
   const removeImage = () => {
     setImagePreview("");
     setImageName("");
     setImageError("");
+    onImageSelected(null);
     if (imageInputRef.current) imageInputRef.current.value = "";
   };
 
@@ -307,11 +315,11 @@ function StepFour() {
   );
 }
 
-function StepContent({ step }: { step: number }) {
+function StepContent({ step, selectedImage, onImageSelected }: { step: number; selectedImage: File | null; onImageSelected: (file: File | null) => void }) {
   if (step === 2) return <StepTwo />;
   if (step === 3) return <StepThree />;
   if (step === 4) return <StepFour />;
-  return <StepOne />;
+  return <StepOne selectedImage={selectedImage} onImageSelected={onImageSelected} />;
 }
 
 export default function StartupProjectCreate() {
@@ -323,6 +331,7 @@ export default function StartupProjectCreate() {
   const [organizationId, setOrganizationId] = useState("");
   const [accessToken, setAccessToken] = useState("");
   const [projectId, setProjectId] = useState("");
+  const [coverImage, setCoverImage] = useState<File | null>(null);
   const [draftSteps, setDraftSteps] = useState<Record<string, Record<string, string[]>>>({});
   const [statusMessage, setStatusMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -451,6 +460,10 @@ export default function StartupProjectCreate() {
       : await createStartupProject(organizationId, input, accessToken);
     setProjectId(project.projectId);
     sessionStorage.setItem(storageKey, JSON.stringify({ projectId: project.projectId, steps: allSteps }));
+    if (coverImage) {
+      await uploadStartupProjectCover(project.projectId, coverImage, accessToken);
+      setCoverImage(null);
+    }
     return project.projectId;
   };
 
@@ -507,7 +520,7 @@ export default function StartupProjectCreate() {
         <ProjectStepper activeStep={step} onNavigate={storeCurrentStep} />
 
         <section ref={formRef} className={`startup-create-card is-step-${step}`}>
-          <StepContent step={step} />
+          <StepContent step={step} selectedImage={coverImage} onImageSelected={setCoverImage} />
           <div className="startup-create-footer">
             <Link className="startup-create-footer-secondary" to={previous} onClick={storeCurrentStep}>{step === 1 ? "انصراف" : "مرحله قبل"}</Link>
             {next ? (

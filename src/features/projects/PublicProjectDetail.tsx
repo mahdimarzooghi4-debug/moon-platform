@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import PublicSiteHeader from "../../shared/PublicSiteHeader";
 import { fetchPublicProject, type PublicProject } from "./public-api";
 import { FundingView } from "./PublicProjectCatalog";
-
-const defaultContributionAmount = 5_000_000;
+import ProjectContributionForm from "../project-details/ProjectContributionForm";
 
 export default function PublicProjectDetail() {
   const { projectId } = useParams();
+  const location = useLocation();
   const [item, setItem] = useState<PublicProject | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
 
@@ -27,9 +27,11 @@ export default function PublicProjectDetail() {
     return () => controller.abort();
   }, [projectId]);
 
-  const participationHref = item
-    ? `/projects/${encodeURIComponent(item.projectId)}/participate?amount=${defaultContributionAmount}`
-    : "/projects";
+  useEffect(() => {
+    if (item && location.hash === "#mah-project-contribution") {
+      document.getElementById("mah-project-contribution")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [item, location.hash]);
 
   return (
     <div className="main-container mah-live-project-detail" dir="rtl">
@@ -45,8 +47,9 @@ export default function PublicProjectDetail() {
         {item ? (
           <>
             <section className="mah-project-detail-hero">
-              <div className="mah-project-detail-cover" aria-label={`حوزه اثر ${item.impactArea ?? "پروژه اجتماعی"}`}>
-                <span>{item.impactArea ?? "پروژه اثر اجتماعی"}</span>
+              <div className={`mah-project-detail-cover${item.coverImageUrl ? " has-image" : ""}`} aria-label={`حوزه اثر ${item.impactArea ?? "پروژه اجتماعی"}`}>
+                {item.coverImageUrl ? <img src={item.coverImageUrl} alt={`تصویر پروژه ${item.title}`} decoding="async" fetchPriority="high" /> : null}
+                {!item.coverImageUrl && <span>{item.impactArea ?? "پروژه اثر اجتماعی"}</span>}
               </div>
 
               <article className="mah-project-detail-summary mah-public-project-card">
@@ -70,15 +73,13 @@ export default function PublicProjectDetail() {
 
                 <FundingView project={item} />
 
-                <div className="mah-project-detail-contribution">
+                <div id="mah-project-contribution" className="mah-project-detail-contribution">
                   <div>
                     <strong>حمایت از این پروژه</strong>
-                    <span>مبلغ مشارکت را در مرحله بعد انتخاب می‌کنید.</span>
+                    <span>مبلغ دلخواهتان را انتخاب کنید.</span>
                   </div>
                   {!item.isClosed && item.receivingOrganization ? (
-                    <a className="mah-public-project-primary mah-project-detail-contribute" href={participationHref}>
-                      انتخاب مبلغ و ادامه مشارکت
-                    </a>
+                    <ProjectContributionForm />
                   ) : (
                     <span className="mah-public-project-primary is-disabled" aria-disabled="true">
                       {item.isClosed ? "پروژه خاتمه یافته است" : "مشارکت پس از تعیین سازمان مقصد"}
@@ -87,16 +88,8 @@ export default function PublicProjectDetail() {
                   <p className="mah-project-detail-payment-note">
                     پرداخت فقط پس از اتصال درگاه بانکی انجام می‌شود؛ تا آن زمان هیچ مبلغی از شما دریافت یا ثبت نخواهد شد.
                   </p>
-                  {!item.isClosed && <a className="mah-project-company-login" href="/auth">ورود نمایندهٔ سازمان</a>}
                 </div>
               </article>
-            </section>
-
-            <section className="mah-project-detail-organization" aria-labelledby="project-organization-heading">
-              <h2 id="project-organization-heading">سازمان مقصد این پروژه</h2>
-              <p>مشارکت‌های این پروژه به حساب سازمان معرفی‌شده برای آن اختصاص داده می‌شود.</p>
-              <strong>{item.receivingOrganization ?? "سازمان دریافت‌کننده هنوز تعیین نشده است."}</strong>
-              <span>استارتاپ مجری: {item.startup}</span>
             </section>
           </>
         ) : (
