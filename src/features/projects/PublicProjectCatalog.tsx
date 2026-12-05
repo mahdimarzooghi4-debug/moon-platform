@@ -48,6 +48,7 @@ export function PublicProjectCard({project:p}:{project:PublicProject}){
   <div className="mah-project-card-heading">
    <div className="mah-public-project-meta"><span>{p.impactArea?"حوزه: "+p.impactArea:"پروژه اثر اجتماعی"}</span>{p.region&&<><span aria-hidden="true">|</span><span>استان: {p.region}</span></>}</div>
    <h2>{p.title}</h2>
+   {p.metrics?.length ? <div className="mah-project-card-recipient">برای سازمان: <strong>{p.receivingOrganization??"تعیین نشده"}</strong></div> : null}
   </div>
   <dl className="mah-project-card-facts">{facts.slice(0,4).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
   <FundingView project={p}/>
