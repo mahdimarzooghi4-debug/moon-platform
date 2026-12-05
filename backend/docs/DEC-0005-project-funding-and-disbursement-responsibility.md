@@ -16,9 +16,12 @@ Scope: Project participation funds and payment responsibilities in the five-role
 | Review progress and approve complete satisfactory performance (حسن انجام کار) | مدیر خانه خلاق آینه |
 | Pay project funds to the implementing startup in stages following Aineh approval | Relevant organization, directly |
 | Record and monitor project financial flows | سامانه ماه, under central administration |
-| Official tax certificate issuance | Relevant legally authorized organization |
+| Tax certificate generation | سامانه ماه, using authoritative eligible records |
+| External letter number entry | User records the exact number already registered in the external system; ماه never generates it |
 
 In the Emdad pilot, project participation funds are paid to the official account of کمیته امداد امام خمینی (ره); Emdad pays the implementing startup directly after the applicable Aineh approval. Future organizations follow the same business model, subject to their actual official account and legal authority. Moon is the information management and monitoring platform, not the recipient, custodian or payout intermediary of these project funds. Aineh's approval establishes performance approval, not bank settlement evidence.
+
+**Owner amendment (2026-12-05):** Moon generates the tax certificate; a user records only the letter number from the external system. This supersedes any earlier assignment of certificate issuance to the organization. It does not authorize inventing an external number or showing an unpersisted/sample certificate as real.
 
 ## Approved execution-stage planning authority
 

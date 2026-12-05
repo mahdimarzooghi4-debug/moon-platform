@@ -1,12 +1,12 @@
 # Article 172 certificate — owner-confirmed product contract
 
-Status: owner-approved functional boundary; technical implementation and external issuance evidence not yet accepted.
+Status: owner-approved product rule amended 2026-12-05; durable issuance/number-entry implementation is not yet available.
 
 ## Decision (2026-11-27)
 
-Moon generates the letter from its existing certificate template using authoritative data. The authorized Emdad official reviews and officially issues the certificate. Moon records and displays the final certificate to the relevant company and notifies its representative after confirmed issuance. Company-registration approval belongs to system_admin and is not certificate approval. Startup approval remains with the creative-house product owner.
+Moon generates the tax certificate from authoritative data. The user records only the exact letter number that already exists in the external system; Moon does not invent or sequence that number. This 2026-12-05 owner instruction supersedes the earlier wording below that assigned official issuance to an Emdad official. Company-registration approval remains separate from certificate processing. Do not show a generated certificate as an active official record until the authoritative data, durable record and artifact are actually connected.
 
-The SMS parameter CODE is the exact official Emdad letter number, never Moon's tracking code or a locally invented official number. No truncation or synthetic number. If the number is incompatible with the approved SMS template, hold the notice for reconciliation. Owner-supplied third SMS.ir template ID: 100098. Configuration must still be explicitly enabled and actual template acceptance verified; no notification before committed official issuance.
+If an approved notification is later connected, its CODE must use the exact user-entered external letter number, never Moon's tracking code or an invented value. Notification configuration and delivery are outside this amendment; do not send a notice before a durable record is committed.
 
 ## Existing implementation references
 
@@ -20,14 +20,13 @@ These screens currently contain static example certificate data and browser-loca
 
 ## Technical gates
 
-1. Establish authoritative company identity, company-to-participation ownership and confirmed direct payment to Emdad. Existing FundingCommitment has CommittedBySubject but no explicit company organization ID; existing FundingPayment reconciliation alone is not proof that funds reached the required Emdad account or that Article 172 eligibility is satisfied.
-2. Record real issuance-authority mapping to an active Emdad membership and an explicit grant. Existing supervisor role is generic; do not assume every supervisor or Moon system admin may issue.
-3. Produce an explicitly non-official draft from the existing template using a versioned authoritative snapshot. Never issue or send an issuance message while draft.
-4. Authorized Emdad action: review eligibility evidence, confirm the official letter number, issue the final immutable record with official date, issuer and approved artifact/signature evidence. Number source, signature authorization mechanism and official issuance integration must be confirmed before final issuance; no invented numbering sequence.
-5. Company-scoped access to final record and print/download; audit reads and issuance. No cross-company access. Retain historic template and issuer evidence with issued records; later settings changes do not alter them.
-6. Durable deduplicated notice from committed issuance, using exact official letter number and an approved SMS.ir template. Provider acceptance is not handset delivery. Uncertain sending requires reconciliation, not automatic duplicates.
+1. Establish authoritative company identity, company-to-participation ownership and the actual eligibility evidence required for this certificate. Do not infer eligibility from company activation or a payment entry alone.
+2. Generate the certificate from an authoritative, versioned data snapshot with the approved Moon template. Do not use sample data or browser-local signer settings.
+3. Persist the exact external letter number entered by the user, linked to the generated certificate and its source snapshot. Validate presence/format only against an approved rule; never generate, rewrite or truncate the number.
+4. Provide company-scoped access to the persisted certificate and its authorized print/download view; audit generation, number entry and reads. No cross-company access. Preserve prior versions and their source snapshots.
+5. Notifications require a separately enabled, approved template and durable deduplicated delivery records. Do not claim delivery from provider acceptance.
 
-No payment, tax eligibility criteria, external API, credential, signature technology, certificate number, issuer identity or production release is assumed. This document authorizes the functional flow, not a production release. Next technical increment must establish the missing authoritative contracts before enabling issuance.
+No external API, credential, signature technology, tax eligibility criteria beyond already authoritative rules, or production release is assumed. The user-entered external number is the source of truth for that field. This document records the product rule, not production readiness. The current organization-panel section must remain explicit that number entry and certificate persistence are not yet connected.
 
 ## Draft template safety increment
-The existing official-looking sample screens remain in source as design references, not live certificate or approval routes. Operational company and Emdad certificate routes display an honest unavailable state until the authoritative issuance API exists. The reusable draft letter component uses the existing logo and layout, accepts only supplied data, visibly marks the content as unofficial and unissued on screen and in print, and does not consume localStorage signer settings, a decorative stamp, or a fabricated letter number. It makes no legal eligibility assertion. This is presentation foundation only; there is no new public draft-generation or issuance endpoint.
+The existing sample screens remain design references, not live certificate records. Operational certificate routes display an honest unavailable state until generation, durable number entry, access controls and artifact retrieval are connected. Preserve approved layout but do not expose sample values, fake numbers, or browser-local signer settings as real records. No generation or number-entry endpoint currently exists.

@@ -15,13 +15,14 @@ Scope: five-role target operating model, not an implementation or production app
 | Stage report approval (authorizes automatic publication) | مدیر خانه خلاق آینه |
 | Final operational completion approval | مدیر خانه خلاق آینه |
 | Company registration approval and activation | مدیر سامانه ماه |
-| Official Article 172 certificate or other tax certificate issuance | Relevant organization (سازمان), acting through a legally authorized issuer |
+| Generation of applicable tax certificate in Moon | Moon platform, from authoritative and eligible records |
+| Recording the external letter number | User enters the exact number already registered in the external system; Moon never invents or sequences it |
 
 A startup is reviewed and approved by the single creative house Aineh. Project approval and confirmation of satisfactory completion are also its responsibilities; these are distinct business decisions. Do not infer that approval of a project proves completion, or that completion approval automatically authorizes a payment.
 
 A company registers, is reviewed by the Moon system administrator, and becomes active upon that approval. Do not assign this approval to the organization or creative house. Activation is not a tax certificate or automatic financial entitlement.
 
-The organization, not Moon or Aineh, officially issues applicable tax certificates. Emdad is the pilot issuer where authorized. Other organizations and certificate types may be supported only within their actual legal authority and confirmed eligibility rules. The existing Article 172 contract remains binding for the Emdad pilot: Moon prepares a non-official draft from authoritative data; an authorized organization official reviews and issues it with official number and evidence; Moon records and displays the issued certificate to the relevant company and notifies it after committed issuance. No local or simulated certificate may be presented as official. Other tax certificates require their own versioned contract, templates and authority evidence; this decision does not assert that every organization may issue every certificate.
+**Owner amendment (2026-12-05):** Moon generates the tax certificate from authoritative data. A user records only the exact letter number from the external system; Moon does not create that number. This amendment supersedes the earlier allocation above that made the organization the certificate issuer. Do not label the organization or an official as the issuer in product copy. Do not fabricate a number, certificate, eligibility result, signature, or external-system response. The generation and number-entry workflow is not live until durable records, authorization, audit, and the certificate artifact are connected; show an honest unavailable state until then. Other certificate types still require their own approved eligibility and data contracts.
 
 ## Remaining business contracts and technical gates
 
