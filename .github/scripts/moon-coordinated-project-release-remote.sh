@@ -3,7 +3,7 @@ set -Eeuo pipefail
 umask 077
 
 [[ "${IMAGE_TAG:-}" =~ ^[a-f0-9]{40}$ ]]
-[[ "${MIGRATION_COMPOSE_PATH:-}" == /opt/moon/.moon-migrate-compose-*.yaml ]]
+[[ "${EXPECTED_API_TAG:-}" =~ ^[a-f0-9]{40}$ ]]
 
 prod=/opt/moon/app/deploy/production
 env_file="$prod/.env.production"
@@ -11,7 +11,6 @@ compose_file="$prod/compose.yaml"
 test -f "$env_file" && test ! -L "$env_file"
 test "$(stat -c %a "$env_file")" = 600
 test -f "$compose_file" && test ! -L "$compose_file"
-test -f "$MIGRATION_COMPOSE_PATH" && test ! -L "$MIGRATION_COMPOSE_PATH"
 
 base=(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$env_file" -f "$compose_file")
 "${base[@]}" config --quiet
@@ -37,7 +36,10 @@ old_web_image_id=$(docker inspect -f '{{.Image}}' "$web_id")
 keycloak_image_id=$(docker inspect -f '{{.Image}}' "$keycloak_id")
 db_image_id=$(docker inspect -f '{{.Image}}' "$db_id")
 keycloak_db_image_id=$(docker inspect -f '{{.Image}}' "$keycloak_db_id")
-[[ "$old_api_ref" =~ ^moon-platform/api:[a-f0-9]{40}$ ]]
+if [[ "$old_api_ref" != "moon-platform/api:$EXPECTED_API_TAG" ]]; then
+  echo "The running API does not match the reviewed release baseline: $old_api_ref" >&2
+  exit 1
+fi
 [[ "$old_web_ref" =~ ^moon-platform/web:[a-f0-9]{40}$ ]]
 docker image inspect "moon-platform/api:$IMAGE_TAG" >/dev/null
 docker image inspect "moon-platform/web:$IMAGE_TAG" >/dev/null
@@ -99,16 +101,9 @@ printf '{"services":{"api":{"image":"moon-platform/api:%s"},"web":{"image":"moon
   "$IMAGE_TAG" "$IMAGE_TAG" > "$backup_dir/new.json"
 chmod 600 "$backup_dir/rollback.json" "$backup_dir/new.json"
 
-# Take fresh logical backups immediately before the additive migration.
+# Take fresh logical backups before switching application containers.
 bash "$prod/backup-databases.sh" "$backup_dir/database"
 (cd "$backup_dir/database" && sha256sum -c sha256-*.txt)
-
-# This migration only adds a nullable organization reference, index, and FK.
-# It is additive, so the existing API remains usable until the new containers start.
-MOON_API_IMAGE_TAG="$IMAGE_TAG" MOON_IMAGE_TAG="$IMAGE_TAG" \
-  docker compose --project-name moon-platform --project-directory "$prod" \
-    --env-file "$env_file" -f "$MIGRATION_COMPOSE_PATH" --profile migrations \
-    run --rm --no-deps migrate
 
 trap rollback ERR
 deploy_started=true
@@ -175,6 +170,5 @@ test "$(one moon-db)" = "$db_id"
 test "$(one keycloak-db)" = "$keycloak_db_id"
 probe
 trap - ERR
-rm -f -- "$MIGRATION_COMPOSE_PATH"
 echo "COORDINATED_PROJECT_RELEASE_VERIFIED"
 printf 'Release backup: %s\n' "$backup_dir"

@@ -6,11 +6,7 @@ on:
     paths:
       - .github/workflows/moon-coordinated-project-release.yml
       - .github/scripts/moon-coordinated-project-release-remote.sh
-  push:
-    branches: [main]
-    paths:
-      - .github/workflows/moon-coordinated-project-release.yml
-      - .github/scripts/moon-coordinated-project-release-remote.sh
+  workflow_dispatch:
 
 permissions:
   contents: read
@@ -28,8 +24,8 @@ jobs:
           fetch-depth: 0
       - name: Validate the pinned project release and remote script
         env:
-          RELEASE_SHA: e6a58c3f945d5e2e4b7ba7366f6722a2ced785ce
-          EXPECTED_TREE: 39361daeef97d3f073282c88bbf5293dc4508f55
+          RELEASE_SHA: 20041728da431a3837d32f4504c008b1c77c80e4
+          EXPECTED_TREE: 1f4ca94d1494209e3b0fe0af4b0fb7300022212b
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
@@ -38,12 +34,12 @@ jobs:
           docker compose --env-file deploy/production/env.example -f deploy/production/compose.yaml config --quiet
 
   deploy:
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
     needs: validate
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RELEASE_SHA: e6a58c3f945d5e2e4b7ba7366f6722a2ced785ce
+      RELEASE_SHA: 20041728da431a3837d32f4504c008b1c77c80e4
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,12 +48,12 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
-          git merge-base --is-ancestor "$RELEASE_SHA" "$GITHUB_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 39361daeef97d3f073282c88bbf5293dc4508f55
-          git diff --quiet "$RELEASE_SHA" "$GITHUB_SHA" -- backend src public Dockerfile package.json package-lock.json deploy/nginx.conf deploy/production/compose.yaml
+          git merge-base --is-ancestor 019dbe4948c1022b3e4c72582cb29c864b7e0b56 "$RELEASE_SHA"
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 1f4ca94d1494209e3b0fe0af4b0fb7300022212b
+          git diff --exit-code 019dbe4948c1022b3e4c72582cb29c864b7e0b56 "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production
       - uses: actions/checkout@v4
         with:
-          ref: e6a58c3f945d5e2e4b7ba7366f6722a2ced785ce
+          ref: 20041728da431a3837d32f4504c008b1c77c80e4
           path: release-source
       - name: Build the reviewed API and Web images
         run: |
@@ -84,7 +80,7 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$HOME/.ssh/moon_deploy"
           printf '%s\n' "$KNOWN_HOSTS" > "$HOME/.ssh/known_hosts"
           chmod 600 "$HOME/.ssh/moon_deploy" "$HOME/.ssh/known_hosts"
-      - name: Load the images, back up, migrate, and deploy with rollback
+      - name: Load the images, back up, and deploy with rollback
         env:
           DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
@@ -94,9 +90,11 @@ jobs:
           test -n "$DEPLOY_USER"
           ssh_args=(-i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
           target="$DEPLOY_USER@$DEPLOY_HOST"
-          remote_compose="/opt/moon/.moon-migrate-compose-$RELEASE_SHA-$GITHUB_RUN_ID.yaml"
-          scp "${ssh_args[@]}" "release-source/deploy/production/compose.yaml" "$target:$remote_compose"
           gzip -dc "$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz" | ssh "${ssh_args[@]}" "$target" docker load
+          release_log="$RUNNER_TEMP/moon-coordinated-release.log"
           ssh "${ssh_args[@]}" "$target" \
-            "IMAGE_TAG='$RELEASE_SHA' RUN_ID='$GITHUB_RUN_ID' RUN_ATTEMPT='$GITHUB_RUN_ATTEMPT' MIGRATION_COMPOSE_PATH='$remote_compose' bash -s" \
-            < .github/scripts/moon-coordinated-project-release-remote.sh
+            "set -eu; umask 077; script=\$(mktemp); trap 'rm -f -- \"\$script\"' EXIT; cat > \"\$script\"; \
+            IMAGE_TAG='$RELEASE_SHA' RUN_ID='$GITHUB_RUN_ID' RUN_ATTEMPT='$GITHUB_RUN_ATTEMPT' \
+            EXPECTED_API_TAG='019dbe4948c1022b3e4c72582cb29c864b7e0b56' bash \"\$script\" </dev/null" \
+            < .github/scripts/moon-coordinated-project-release-remote.sh | tee "$release_log"
+          grep -Fxq "COORDINATED_PROJECT_RELEASE_VERIFIED" "$release_log"
