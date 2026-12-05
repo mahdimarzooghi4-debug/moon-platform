@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useParams } from "react-router-dom";
+import { useLocation, useParams } from "react-router-dom";
 import PublicSiteHeader from "../../shared/PublicSiteHeader";
 import { fetchPublicProject, type PublicProject } from "./public-api";
 import { FundingView } from "./PublicProjectCatalog";
@@ -7,6 +7,7 @@ import ProjectContributionForm from "../project-details/ProjectContributionForm"
 
 export default function PublicProjectDetail() {
   const { projectId } = useParams();
+  const location = useLocation();
   const [item, setItem] = useState<PublicProject | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
 
@@ -25,6 +26,12 @@ export default function PublicProjectDetail() {
       });
     return () => controller.abort();
   }, [projectId]);
+
+  useEffect(() => {
+    if (item && location.hash === "#mah-project-contribution") {
+      document.getElementById("mah-project-contribution")?.scrollIntoView({ behavior: "smooth", block: "center" });
+    }
+  }, [item, location.hash]);
 
   return (
     <div className="main-container mah-live-project-detail" dir="rtl">
@@ -66,7 +73,7 @@ export default function PublicProjectDetail() {
 
                 <FundingView project={item} />
 
-                <div className="mah-project-detail-contribution">
+                <div id="mah-project-contribution" className="mah-project-detail-contribution">
                   <div>
                     <strong>حمایت از این پروژه</strong>
                     <span>مبلغ دلخواهتان را انتخاب کنید.</span>
