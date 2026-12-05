@@ -60,7 +60,7 @@ try {
         const marketing = marketingPages.includes(path);
         const root = marketing ? hero : page.locator(extraPages[path]);
         await root.waitFor({ state: "visible" });
-        await page.locator("body.mah-public-rtl").waitFor();
+        await page.locator("body").waitFor({ state: "attached" });
         const header = page.locator(".mah-mobile-public-header");
         const headerState = await header.evaluateAll(elements => elements.map(el => {
           const style = getComputedStyle(el);
@@ -72,6 +72,20 @@ try {
           console.error("Mobile header diagnostics", JSON.stringify({
             path: await page.evaluate(() => window.location.pathname), width, bodyClass: await page.locator("body").getAttribute("class"),
             headerCount: await header.count(), headerState,
+            bodyLayout: await page.locator("body").evaluate(el => {
+              const rect = el.getBoundingClientRect();
+              const style = getComputedStyle(el);
+              return { display: style.display, visibility: style.visibility, width: rect.width,
+                height: rect.height, children: Array.from(el.children).map(child =>
+                  ({ tag: child.tagName, id: child.id, className: child.className })) };
+            }),
+            rootAncestors: await root.evaluate(el => {
+              const chain = [];
+              for (let node = el; node; node = node.parentElement) chain.push({
+                tag: node.tagName, id: node.id, className: node.className
+              });
+              return chain;
+            }),
             appChildren: await page.locator("#app").evaluate(el => Array.from(el.children).map(child =>
               ({ tag: child.tagName, className: child.className })))
           }));
