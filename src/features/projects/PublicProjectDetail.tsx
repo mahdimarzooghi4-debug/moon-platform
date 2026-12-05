@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { useParams } from "react-router-dom";
 import PublicSiteHeader from "../../shared/PublicSiteHeader";
+import MobilePublicHeader from "../../shared/MobilePublicHeader";
 import { fetchPublicProject, fetchApprovedReports, publicCoverUrl, type PublicProject, type PublicApprovedReport } from "./public-api";
 import { FundingView } from "./PublicProjectCatalog";
 import { ContributionStatus } from "../../participation-checkout/ContributionStatus";
@@ -29,7 +30,9 @@ export default function PublicProjectDetail() {
   }, [projectId]);
 
   return (
-    <div className="main-container mah-live-project-detail" dir="rtl">
+    <>
+      <MobilePublicHeader pathname="/projects" />
+      <div className="main-container mah-live-project-detail" dir="rtl">
       <PublicSiteHeader />
       <main className="mah-project-detail-page">
         <nav className="mah-project-breadcrumb" aria-label="مسیر صفحه">
@@ -128,7 +131,8 @@ export default function PublicProjectDetail() {
           </p>
         )}
       </main>
-    </div>
+      </div>
+    </>
   );
 }
 
