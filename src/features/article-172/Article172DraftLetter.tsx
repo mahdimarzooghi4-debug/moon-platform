@@ -25,7 +25,7 @@ export default function Article172DraftLetter({ data }: { data: Article172DraftD
         <div><small>شماره نامهٔ سامانهٔ بیرونی</small><b>هنوز ثبت نشده</b><small>تاریخ: —</small></div>
       </div>
       <h2>پیش‌نویس گواهی موضوع ماده ۱۷۲ قانون مالیات‌های مستقیم</h2>
-      <p className="company-official-intro">سامانهٔ ماه گواهی را از داده‌های معتبر تولید می‌کند و کاربر شمارهٔ نامهٔ ثبت‌شده در سامانهٔ بیرونی را وارد می‌کند. این پیش‌نمایش هنوز پروندهٔ پایدار گواهی نیست.</p>
+      <p className="company-official-intro">سامانهٔ ماه گواهی را از داده‌های معتبر صادر می‌کند و کاربر شمارهٔ نامهٔ ثبت‌شده در سامانهٔ بیرونی را وارد می‌کند. این پیش‌نمایش هنوز پروندهٔ پایدار گواهی نیست.</p>
       <div className="company-official-fields">
         <div><span>نام شرکت</span><strong>{companyName}</strong></div>
         <div><span>شناسه ملی</span><strong dir="ltr">{nationalIdentifier}</strong></div>

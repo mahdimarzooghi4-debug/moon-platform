@@ -4,7 +4,7 @@ Status: owner-approved product rule amended 2026-12-05; durable issuance/number-
 
 ## Decision (2026-11-27)
 
-Moon generates the tax certificate from authoritative data. The user records only the exact letter number that already exists in the external system; Moon does not invent or sequence that number. This 2026-12-05 owner instruction supersedes the earlier wording below that assigned official issuance to an Emdad official. Company-registration approval remains separate from certificate processing. Do not show a generated certificate as an active official record until the authoritative data, durable record and artifact are actually connected.
+Moon issues the tax certificate from authoritative data. The user records only the exact letter number that already exists in the external system; Moon does not invent or sequence that number. This 2026-12-05 owner instruction supersedes the earlier wording below that assigned official issuance to an Emdad official. Company-registration approval remains separate from certificate processing. Do not show an issued certificate as an active record until the authoritative data, durable record and artifact are actually connected.
 
 If an approved notification is later connected, its CODE must use the exact user-entered external letter number, never Moon's tracking code or an invented value. Notification configuration and delivery are outside this amendment; do not send a notice before a durable record is committed.
 

@@ -8,7 +8,7 @@ Scope: authority to determine the organization associated with a project, not im
 
 ## Approved decision
 
-The manager of the single creative house Aineh (مدیر خانه خلاق آینه), not the startup, determines the organization associated with a project. This is part of the project review and assignment business boundary. The startup defines and submits its project; Aineh determines the relevant organization and approves the project under DEC-0004. The associated organization is the relevant party for project funding and direct disbursement under DEC-0005. Under the owner amendment of 2026-12-05, Moon generates tax certificates and a user records the exact external letter number; this is not an organization-issued certificate.
+The manager of the single creative house Aineh (مدیر خانه خلاق آینه), not the startup, determines the organization associated with a project. This is part of the project review and assignment business boundary. The startup defines and submits its project; Aineh determines the relevant organization and approves the project under DEC-0004. The associated organization is the relevant party for project funding and direct disbursement under DEC-0005. Under the owner amendment of 2026-12-05, Moon issues tax certificates and a user records the exact external letter number; this is not an organization-issued certificate.
 
 Moon administration defines and registers organizations. Aineh has authority only to select the relevant organization from those already registered by Moon; it has no authority to define or register organizations. This clarification does not grant any project approval or veto to Moon or the selected organization.
 
@@ -20,7 +20,7 @@ Once the first financial participation in a project has occurred, its assigned o
 
 ## Approved project publication authority
 
-Aineh alone determines the associated organization and approves the project for publication. Once Aineh has approved the project and assigned its one registered organization, publication does not require a separate acceptance, review, approval or veto by that organization or Moon administration. The organization has no additional project-approval step. Its funding receipt and direct disbursement responsibilities remain unchanged; Moon generates tax certificates and a user records the external letter number under the 2026-12-05 owner amendment. Publication must preserve the existing authoritative approved-version and access controls; the exact publication transition and operational prerequisites are to be specified in Technical. This is a Business decision only and does not authorize changing the live public site.
+Aineh alone determines the associated organization and approves the project for publication. Once Aineh has approved the project and assigned its one registered organization, publication does not require a separate acceptance, review, approval or veto by that organization or Moon administration. The organization has no additional project-approval step. Its funding receipt and direct disbursement responsibilities remain unchanged; Moon issues tax certificates and a user records the external letter number under the 2026-12-05 owner amendment. Publication must preserve the existing authoritative approved-version and access controls; the exact publication transition and operational prerequisites are to be specified in Technical. This is a Business decision only and does not authorize changing the live public site.
 
 ## Still undecided
 
