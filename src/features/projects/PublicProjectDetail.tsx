@@ -10,6 +10,7 @@ export default function PublicProjectDetail() {
   const { projectId } = useParams();
   const [item, setItem] = useState<PublicProject | null | undefined>(undefined);
   const [failed, setFailed] = useState(false);
+  const [unavailableCoverId, setUnavailableCoverId] = useState<string | null>(null);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -42,17 +43,18 @@ export default function PublicProjectDetail() {
           <>
             <section className="mah-project-detail-hero" aria-label="مشخصات پروژه">
               <div className="mah-project-detail-cover" aria-label={"تصویر پروژه " + item.title}>
-                {item.hasCoverImage ? (
+                {item.hasCoverImage && unavailableCoverId !== item.projectId ? (
                   <img
                     className="mah-project-detail-cover-image"
                     src={publicCoverUrl(item.projectId)}
                     loading="eager"
                     decoding="async"
                     alt={"تصویر پروژه " + item.title}
+                    onError={() => setUnavailableCoverId(item.projectId)}
                   />
                 ) : (
                   <div className="mah-project-detail-cover-empty">
-                    <span>تصویر پروژه ثبت نشده است</span>
+                    <span>{item.hasCoverImage ? "تصویر قابل نمایش نیست" : "تصویر پروژه ثبت نشده است"}</span>
                   </div>
                 )}
                 <span className="mah-project-detail-cover-label">تصویر پروژه</span>

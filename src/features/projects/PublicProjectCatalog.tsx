@@ -33,6 +33,7 @@ export function FundingView({project:p,showRemaining=false}:{project:PublicProje
  </div>;
 }
 export function PublicProjectCard({project:p}:{project:PublicProject}){
+ const [unavailableCoverId,setUnavailableCoverId]=useState<string|null>(null);
  const facts: Array<[string,string]>=p.metrics?.length
   ? p.metrics.slice(0,4).map((metric):[string,string]=>[metric.label,metric.value])
   : [
@@ -43,7 +44,7 @@ export function PublicProjectCard({project:p}:{project:PublicProject}){
   ];
  return <article className="mah-public-project-card mah-project-list-card" dir="rtl">
   <a className="mah-project-card-image-link" href={"/projects/"+encodeURIComponent(p.projectId)} aria-label={"مشاهده پروژه "+p.title}>
-   {p.hasCoverImage?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+p.title}/>:<div className="mah-public-project-cover mah-project-card-placeholder" aria-hidden="true"><span>ماه</span><small>پروژه اثر اجتماعی</small></div>}
+   {p.hasCoverImage&&unavailableCoverId!==p.projectId?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+p.title} onError={()=>setUnavailableCoverId(p.projectId)}/>:<div className={"mah-public-project-cover mah-project-card-placeholder"+(p.hasCoverImage?" is-unavailable":"")} aria-hidden="true"><span>{p.hasCoverImage?"تصویر قابل نمایش نیست":"ماه"}</span><small>پروژه اثر اجتماعی</small></div>}
   </a>
   <div className="mah-project-card-heading">
    <div className="mah-public-project-meta"><span>{p.impactArea?"حوزه: "+p.impactArea:"پروژه اثر اجتماعی"}</span>{p.region&&<><span aria-hidden="true">|</span><span>استان: {p.region}</span></>}</div>
