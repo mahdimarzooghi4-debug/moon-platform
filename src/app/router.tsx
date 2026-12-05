@@ -131,7 +131,7 @@ function RoutedMobilePublicHeader() {
     else delete document.body.dataset.mahTransactionLayout;
     return () => { delete document.body.dataset.mahTransactionLayout; };
   }, [pathname]);
-  return /^\/projects\/[^/]+$/.test(pathname) ? null : <MobilePublicHeader pathname={pathname} />;
+  return <MobilePublicHeader pathname={pathname} />;
 }
 
 export function AppRouter() {
