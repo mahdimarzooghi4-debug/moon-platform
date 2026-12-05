@@ -28,14 +28,15 @@ try {
         // Synthetic read-only fixtures exercise populated catalog/news layouts in CI.
         const project = { projectId: "layout-fixture", title: "پروژه آزمایشی چیدمان با عنوان طولانی",
           description: "متن آزمایشی برای بررسی چیدمان در نمایشگر کوچک", startup: "استارتاپ آزمایشی",
-          impactArea: "اشتغال", region: "منطقه آزمایشی", targetGroup: "گروه آزمایشی",
-          publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false, fundingCurrency: "IRR",
-          targetMinor: "1234567890000", raisedMinor: "123456789000", fundingPercent: 10 };
+          receivingOrganization: "سازمان آزمایشی", impactArea: "اشتغال", region: "منطقه آزمایشی",
+          targetGroup: "گروه آزمایشی", publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false,
+          fundingCurrency: "IRR", targetMinor: "1234567890000", raisedMinor: "123456789000",
+          fundingPercent: 10, hasCoverImage: false };
         const news = { id: "layout-fixture", title: "خبر آزمایشی با عنوان طولانی برای چیدمان موبایل",
           summary: "متن آزمایشی چیدمان خبر در نمایشگر کوچک", status: "published", updatedAtUtc: "2026-01-01T00:00:00Z" };
         if (path.startsWith("/projects")) {
-          await page.route("**/api/v1/public/projects", route => route.fulfill({ json: [project] }));
-          await page.route("**/api/v1/public/projects/layout-fixture", route => route.fulfill({ json: project }));
+          await page.route("**/api/v1/public/projects**", route => route.fulfill({ json: [project] }));
+          await page.route("**/api/v1/public/projects/layout-fixture**", route => route.fulfill({ json: project }));
         }
         if (path.startsWith("/news")) {
           await page.route("**/api/v1/public/content/news", route => route.fulfill({ json: [news] }));
