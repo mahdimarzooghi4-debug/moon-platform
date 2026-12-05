@@ -867,3 +867,9 @@
 /* Keep the receiving organization visible even when the card shows outcome measures. */
 .mah-project-card-recipient{margin:0;padding:8px 10px;border:1px solid #d5eaf7;border-radius:12px;background:#f3faff;color:#60758a;font-size:12px;line-height:1.6;text-align:right}
 .mah-project-card-recipient strong{color:#1476b9;font-weight:700}
+
+
+/* State the assigned receiving organization as a project relationship. */
+.mah-project-detail-recipient{display:grid;gap:4px;padding:14px 16px;border:1px solid #d5eaf7;border-radius:14px;background:#f3faff}
+.mah-project-detail-recipient span{color:#60758a;font-size:12px;line-height:1.6}
+.mah-project-detail-recipient strong{color:#1476b9;font-size:15px;line-height:1.7}
