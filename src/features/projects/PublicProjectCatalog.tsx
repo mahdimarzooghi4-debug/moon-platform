@@ -6,7 +6,16 @@ const empty:Filters={search:"",impactArea:"",targetGroup:"",region:"",status:"",
 const statusLabel=(p:PublicProject)=>p.isClosed?"خاتمه‌یافته":"فعال";
 const normalize=(s:string)=>s.trim().replace(/ي/g,"ی").replace(/ك/g,"ک").toLocaleLowerCase("fa");
 function useCatalog(){const [items,setItems]=useState<PublicProject[]|null>(null),[failed,setFailed]=useState(false);useEffect(()=>{const controller=new AbortController();fetchPublicProjects(controller.signal).then(setItems).catch(()=>{if(!controller.signal.aborted)setFailed(true)});return()=>controller.abort()},[]);return{items,failed}}
-export function FundingView({project:p}:{project:PublicProject}){const progress=p.fundingPercent===null?null:Math.max(0,Math.min(100,p.fundingPercent));return <div className="mah-public-project-funding"><div><span>هدف: {formatMoney(p.targetMinor,p.fundingCurrency)}</span><strong>تأمین‌شده: {formatMoney(p.raisedMinor,p.fundingCurrency)}</strong></div><div className="mah-funding-progress-track" role={progress===null?"img":"meter"} aria-label={progress===null?"پیشرفت مالی هنوز ثبت نشده":"پیشرفت تأمین مالی"} aria-valuemin={progress===null?undefined:0} aria-valuemax={progress===null?undefined:100} aria-valuenow={progress===null?undefined:progress}><span aria-hidden="true" style={{width:`${progress??0}%`}}/></div><small>{progress===null?"پیشرفت مالی ثبت نشده است":`${numberFa.format(progress)}٪ تأمین‌شده`}</small></div>}
+export function FundingView({project:p}:{project:PublicProject}) {
+ const progress=p.fundingPercent===null?null:Math.max(0,Math.min(100,p.fundingPercent));
+ return <div className="mah-public-project-funding">
+  <div className="mah-funding-amounts"><span>هدف: {formatMoney(p.targetMinor,p.fundingCurrency)}</span><strong>تأمین‌شده: {formatMoney(p.raisedMinor,p.fundingCurrency)}</strong></div>
+  <div className={"mah-funding-progress-track"+(progress===null?" is-unknown":"")} role={progress===null?"img":"meter"} aria-label={progress===null?"پیشرفت مالی هنوز ثبت نشده":"پیشرفت تأمین مالی"} aria-valuemin={progress===null?undefined:0} aria-valuemax={progress===null?undefined:100} aria-valuenow={progress===null?undefined:progress}>
+   {progress===null?null:<span aria-hidden="true" style={{width:progress+"%"}}/>}
+  </div>
+  <small>{progress===null?"پیشرفت مالی ثبت نشده است":numberFa.format(progress)+"٪ تأمین‌شده"}</small>
+ </div>;
+}
 export function PublicProjectCard({project:p}:{project:PublicProject}){
  const facts: Array<[string,string]>=[
   ["سازمان مقصد",p.receivingOrganization??"تعیین نشده"],

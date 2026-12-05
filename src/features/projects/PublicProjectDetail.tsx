@@ -27,8 +27,6 @@ export default function PublicProjectDetail() {
     return () => controller.abort();
   }, [projectId]);
 
-  const participationHref = "#project-contribution";
-
   return (
     <div className="main-container mah-live-project-detail" dir="rtl">
       <PublicSiteHeader />
@@ -42,60 +40,69 @@ export default function PublicProjectDetail() {
 
         {item ? (
           <>
-            <section className="mah-project-detail-hero">
-              <div className="mah-project-detail-cover" aria-label={`حوزه اثر ${item.impactArea ?? "پروژه اجتماعی"}`}>
-                {item.hasCoverImage && (
+            <section className="mah-project-detail-hero" aria-label="مشخصات پروژه">
+              <div className="mah-project-detail-cover" aria-label={"تصویر پروژه " + item.title}>
+                {item.hasCoverImage ? (
                   <img
                     className="mah-project-detail-cover-image"
                     src={publicCoverUrl(item.projectId)}
+                    loading="eager"
                     decoding="async"
-                    alt={`تصویر پروژه ${item.title}`}
+                    alt={"تصویر پروژه " + item.title}
                   />
+                ) : (
+                  <div className="mah-project-detail-cover-empty">
+                    <span>تصویر پروژه ثبت نشده است</span>
+                  </div>
                 )}
-                <span>{item.impactArea ?? "پروژه اثر اجتماعی"}</span>
+                <span className="mah-project-detail-cover-label">تصویر پروژه</span>
               </div>
 
-              <article className="mah-project-detail-summary mah-public-project-card">
+              <article className="mah-project-detail-summary">
                 <div className="mah-project-detail-title-row">
-                  <span className="mah-project-status">{item.isClosed ? "خاتمه‌یافته" : "پروژه منتشرشده"}</span>
-                  <span className="mah-project-detail-kicker">پروژه اثر اجتماعی</span>
+                  <span className="mah-project-status">{item.isClosed ? "خاتمه‌یافته" : "فعال"}</span>
+                  <span className="mah-project-detail-kicker">پروژهٔ اثر اجتماعی</span>
                 </div>
                 <h1>{item.title}</h1>
-                <div className="mah-project-detail-organization-callout" aria-label="سازمان و مسیر مشارکت">
-                  <div><span>این پروژه برای سازمان</span><strong>{item.receivingOrganization ?? "هنوز سازمان مقصد آن تعیین نشده"}</strong></div>
-                  {!item.isClosed && item.receivingOrganization ? (
-                    <a className="mah-public-project-primary mah-project-detail-contribute" href={participationHref}>انتخاب مبلغ و ادامه مشارکت</a>
-                  ) : (
-                    <span className="mah-public-project-primary is-disabled" aria-disabled="true">{item.isClosed ? "پروژه خاتمه یافته است" : "مشارکت پس از تعیین سازمان مقصد"}</span>
-                  )}
-                </div>
-                {item.description && <p>{item.description}</p>}
-
-                <dl>
-                  <div><dt>حوزه اثر</dt><dd>{item.impactArea ?? "ثبت نشده"}</dd></div>
-                  <div><dt>منطقه اجرا</dt><dd>{item.region ?? "مشخص نشده"}</dd></div>
-                  <div><dt>جامعه هدف</dt><dd>{item.targetGroup ?? "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
+                <dl className="mah-project-detail-facts">
+                  <div><dt>منطقهٔ اجرا</dt><dd>{item.region ?? "مشخص نشده"}</dd></div>
+                  <div><dt>حوزهٔ اثر</dt><dd>{item.impactArea ?? "ثبت نشده"}</dd></div>
                   <div><dt>استارتاپ مجری</dt><dd>{item.startup}</dd></div>
+                  <div><dt>جامعهٔ هدف</dt><dd>{item.targetGroup ?? "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
+                  <div><dt>سازمان مقصد</dt><dd>{item.receivingOrganization ?? "برای این پروژه مشخص نشده"}</dd></div>
                 </dl>
+              </article>
+            </section>
 
-                <FundingView project={item} />
+            <section className="mah-project-content-grid" aria-label="توضیحات و مشارکت پروژه">
+              <aside className="mah-project-contribution-panel">
+                <section id="project-contribution" className="mah-project-detail-contribution" aria-labelledby="project-contribution-title">
+                  <h2 id="project-contribution-title">{item.isClosed ? "وضعیت مشارکت" : "مشارکت در پروژه"}</h2>
+                  <FundingView project={item} />
+                  {item.isClosed ? (
+                    <p className="mah-project-detail-payment-note">مشارکت جدید در این پروژه پذیرفته نمی‌شود.</p>
+                  ) : (
+                    <>
+                      <p className="mah-project-detail-payment-note">
+                        درگاه بانکی هنوز متصل نیست؛ این مرحله مبلغی از شما دریافت یا به‌عنوان پرداخت ثبت نمی‌کند.
+                      </p>
+                      {item.receivingOrganization ? (
+                        <ProjectContributionForm />
+                      ) : (
+                        <p role="status">مشارکت پس از تعیین سازمان مقصد پروژه فعال می‌شود.</p>
+                      )}
+                    </>
+                  )}
+                </section>
+              </aside>
 
-                {!item.isClosed ? (
-                  <section id="project-contribution" className="mah-project-detail-contribution" aria-label="مشارکت در پروژه">
-                    <div>
-                      <strong>مشارکت در پروژه</strong>
-                      <span>نوع و مبلغ مشارکت را همین‌جا انتخاب کنید.</span>
-                    </div>
-                    <p className="mah-project-detail-payment-note">
-                      درگاه بانکی هنوز متصل نیست؛ این مرحله مبلغی از شما دریافت یا به‌عنوان پرداخت ثبت نمی‌کند.
-                    </p>
-                    {item.receivingOrganization ? (
-                      <ProjectContributionForm />
-                    ) : (
-                      <p role="status">مشارکت پس از تعیین سازمان مقصد پروژه فعال می‌شود.</p>
-                    )}
-                  </section>
-                ) : null}
+              <article className="mah-project-story">
+                <h2>دربارهٔ پروژه</h2>
+                {item.description ? (
+                  <p>{item.description}</p>
+                ) : (
+                  <p>توضیحات این پروژه در اطلاعات منتشرشده ثبت نشده است.</p>
+                )}
               </article>
             </section>
 
