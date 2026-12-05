@@ -80,6 +80,7 @@ export default function OrganizationPanel() {
   const [releaseRequestsError, setReleaseRequestsError] = useState("");
   const [transactions, setTransactions] = useState<OrganizationTransaction[] | null>(null);
   const [transactionsError, setTransactionsError] = useState("");
+  const [reportFilters, setReportFilters] = useState({ project: "", from: "", to: "", kind: "", status: "" });
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [projectDetail, setProjectDetail] = useState<OrganizationProjectDetails | null>(null);
   const [projectDetailError, setProjectDetailError] = useState("");
@@ -148,7 +149,7 @@ export default function OrganizationPanel() {
   useEffect(() => {
     setTransactions(null);
     setTransactionsError("");
-    if (mode !== "transactions" || !current) return;
+    if ((mode !== "transactions" && mode !== "reports") || !current) return;
 
     const controller = new AbortController();
     (async () => {
@@ -238,6 +239,39 @@ export default function OrganizationPanel() {
     } catch {
       return `${new Intl.NumberFormat("fa-IR").format(amountMinor)} ${currency}`;
     }
+  };
+
+  const reportRows = (transactions ?? []).filter((row) => {
+    const day = row.occurredAtUtc.slice(0, 10);
+    return (!reportFilters.project || row.projectTitle === reportFilters.project)
+      && (!reportFilters.from || day >= reportFilters.from)
+      && (!reportFilters.to || day <= reportFilters.to)
+      && (!reportFilters.kind || row.kind === reportFilters.kind)
+      && (!reportFilters.status || row.status === reportFilters.status);
+  });
+
+  const downloadReport = () => {
+    const rows = [
+      ["تاریخ", "پروژه", "طرف", "نوع رویداد", "مبلغ", "وضعیت"],
+      ...reportRows.map((row) => [
+        formatDate(row.occurredAtUtc),
+        row.projectTitle,
+        row.kind === "ledger_release" ? "استارتاپ" : row.contributorType === "company" ? "شرکت"
+          : row.contributorType === "individual" ? "حقیقی" : "نامشخص — سابقهٔ قدیمی",
+        row.kind === "receipt" ? "دریافت مشارکت" : row.stageNumber
+          ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(row.stageNumber)}`
+          : "پرداخت به استارتاپ — آزادسازی داخلی",
+        formatMoney(row.amountMinor, row.currency),
+        row.status === "reversed" ? "برگشت‌خورده" : "ثبت‌شده",
+      ]),
+    ];
+    const csv = "\uFEFF" + rows.map((row) => row.map((cell) => `"${cell.replaceAll('"', '""')}"`).join(",")).join("\r\n");
+    const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+    const anchor = document.createElement("a");
+    anchor.href = url;
+    anchor.download = "گزارش-مالی-سازمان.csv";
+    anchor.click();
+    URL.revokeObjectURL(url);
   };
 
   return (
@@ -460,6 +494,50 @@ export default function OrganizationPanel() {
                           <div><span>وضعیت این نسخه</span><strong>ثبت شماره هنوز به سرویس پایدار متصل نیست</strong></div>
                         </div>
                       </section>
+                    ) : mode === "reports" ? (
+                      <>
+                        <p className="moon-organization-finance-note">گزارش از ردیف‌های واقعی دفتر مالی ماه تهیه می‌شود. فقط رویدادهای ثبت‌شده و برگشت‌خورده نمایش داده می‌شوند؛ این صفحه مانده یا جمع کل محاسبه نمی‌کند.</p>
+                        {transactionsError ? <p className="moon-organization-unavailable" role="alert">{transactionsError}</p> : transactions === null ? (
+                          <p className="moon-organization-status" role="status">در حال دریافت داده‌های دفتر مالی…</p>
+                        ) : (
+                          <>
+                            <div className="moon-organization-report-filters">
+                              <label>پروژه<select value={reportFilters.project} onChange={(event) => setReportFilters((value) => ({ ...value, project: event.target.value }))}>
+                                <option value="">همهٔ پروژه‌ها</option>
+                                {[...new Set(transactions.map((row) => row.projectTitle))].sort((a, b) => a.localeCompare(b, "fa")).map((title) => <option key={title} value={title}>{title}</option>)}
+                              </select></label>
+                              <label>از تاریخ<input type="date" value={reportFilters.from} onChange={(event) => setReportFilters((value) => ({ ...value, from: event.target.value }))} /></label>
+                              <label>تا تاریخ<input type="date" value={reportFilters.to} onChange={(event) => setReportFilters((value) => ({ ...value, to: event.target.value }))} /></label>
+                              <label>نوع رویداد<select value={reportFilters.kind} onChange={(event) => setReportFilters((value) => ({ ...value, kind: event.target.value }))}>
+                                <option value="">همهٔ رویدادها</option><option value="receipt">دریافت مشارکت</option><option value="ledger_release">پرداخت به استارتاپ</option>
+                              </select></label>
+                              <label>وضعیت<select value={reportFilters.status} onChange={(event) => setReportFilters((value) => ({ ...value, status: event.target.value }))}>
+                                <option value="">همهٔ وضعیت‌ها</option><option value="posted">ثبت‌شده</option><option value="reversed">برگشت‌خورده</option>
+                              </select></label>
+                              <button type="button" onClick={downloadReport} disabled={reportRows.length === 0}>دریافت خروجی CSV</button>
+                            </div>
+                            {reportRows.length === 0 ? <p className="moon-organization-empty" role="status">{transactions.length === 0 ? "برای پروژه‌های این سازمان سابقه‌ای در دفتر مالی ماه وجود ندارد." : "با این فیلترها رکوردی پیدا نشد."}</p> : (
+                              <div className="moon-organization-table-wrap">
+                                <table className="moon-organization-table">
+                                  <thead><tr><th scope="col">تاریخ</th><th scope="col">پروژه</th><th scope="col">طرف</th><th scope="col">نوع رویداد</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
+                                  <tbody>{reportRows.map((row, index) => {
+                                    const counterparty = row.kind === "ledger_release" ? "استارتاپ" : row.contributorType === "company"
+                                      ? "شرکت" : row.contributorType === "individual" ? "حقیقی" : "نامشخص — سابقهٔ قدیمی";
+                                    const kind = row.kind === "receipt" ? "دریافت مشارکت" : row.stageNumber
+                                      ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(row.stageNumber)}`
+                                      : "پرداخت به استارتاپ — آزادسازی داخلی";
+                                    return <tr key={`${row.occurredAtUtc}-${row.projectTitle}-${row.kind}-${index}`}>
+                                      <td>{formatDate(row.occurredAtUtc)}</td><td>{row.projectTitle}</td><td>{counterparty}</td><td>{kind}</td>
+                                      <td>{formatMoney(row.amountMinor, row.currency)}</td>
+                                      <td><span className={row.status === "reversed" ? "moon-organization-finance-reversed" : "moon-organization-finance-posted"}>{row.status === "reversed" ? "برگشت‌خورده" : "ثبت‌شده"}</span></td>
+                                    </tr>;
+                                  })}</tbody>
+                                </table>
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </>
                     ) : mode === "settings" ? (
                       <div className="moon-organization-setting-row">
                         <span>نام سازمان</span>
