@@ -62,7 +62,7 @@ export default function PublicProjectDetail() {
                 </div>
                 <h1>{item.title}</h1>
                 <div className="mah-project-detail-organization-callout" aria-label="سازمان و مسیر مشارکت">
-                  <div><span>سازمان مقصد این پروژه</span><strong>{item.receivingOrganization ?? "هنوز برای این پروژه تعیین نشده"}</strong></div>
+                  <div><span>این پروژه برای سازمان</span><strong>{item.receivingOrganization ?? "هنوز سازمان مقصد آن تعیین نشده"}</strong></div>
                   {!item.isClosed && item.receivingOrganization ? (
                     <a className="mah-public-project-primary mah-project-detail-contribute" href={participationHref}>انتخاب مبلغ و ادامه مشارکت</a>
                   ) : (
@@ -76,10 +76,6 @@ export default function PublicProjectDetail() {
                   <div><dt>منطقه اجرا</dt><dd>{item.region ?? "مشخص نشده"}</dd></div>
                   <div><dt>جامعه هدف</dt><dd>{item.targetGroup ?? "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
                   <div><dt>استارتاپ مجری</dt><dd>{item.startup}</dd></div>
-                  <div className="mah-project-recipient">
-                    <dt>سازمان دریافت‌کننده منابع این پروژه</dt>
-                    <dd>{item.receivingOrganization ?? "هنوز برای این پروژه تعیین نشده"}</dd>
-                  </div>
                 </dl>
 
                 <FundingView project={item} />
@@ -103,12 +99,6 @@ export default function PublicProjectDetail() {
               </article>
             </section>
 
-            <section className="mah-project-detail-organization" aria-labelledby="project-organization-heading">
-              <h2 id="project-organization-heading">سازمان مقصد این پروژه</h2>
-              <p>مشارکت‌های این پروژه به حساب سازمان معرفی‌شده برای آن اختصاص داده می‌شود.</p>
-              <strong>{item.receivingOrganization ?? "سازمان دریافت‌کننده هنوز تعیین نشده است."}</strong>
-              <span>استارتاپ مجری: {item.startup}</span>
-            </section>
             {item.isClosed && <PublishedStoppage key={item.projectId} projectId={item.projectId} />}
             <PublishedReports key={item.projectId} projectId={item.projectId} />
             <a href="/impact-reports">مشاهده گزارش‌های منتشرشدهٔ اثر</a>
