@@ -73,6 +73,15 @@ export function saveStartupProjectVersion(projectId: string, input: ProjectDraft
   });
 }
 
+export function uploadStartupProjectCover(projectId: string, file: File, accessToken: string) {
+  const body = new FormData();
+  body.set("file", file);
+  return apiRequest<{ projectId: string; sizeBytes: number; contentType: string; updatedAtUtc: string }>(
+    `/api/v1/projects/${encodeURIComponent(projectId)}/cover`,
+    { method: "PUT", accessToken, body },
+  );
+}
+
 export function submitStartupProject(projectId: string, accessToken: string) {
   return apiRequest<StartupProject>(`/api/v1/projects/${encodeURIComponent(projectId)}/submit`, {
     method: "POST",

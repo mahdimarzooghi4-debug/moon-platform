@@ -40,8 +40,9 @@ export default function PublicProjectDetail() {
         {item ? (
           <>
             <section className="mah-project-detail-hero">
-              <div className="mah-project-detail-cover" aria-label={`حوزه اثر ${item.impactArea ?? "پروژه اجتماعی"}`}>
-                <span>{item.impactArea ?? "پروژه اثر اجتماعی"}</span>
+              <div className={`mah-project-detail-cover${item.coverImageUrl ? " has-image" : ""}`} aria-label={`حوزه اثر ${item.impactArea ?? "پروژه اجتماعی"}`}>
+                {item.coverImageUrl ? <img src={item.coverImageUrl} alt={`تصویر پروژه ${item.title}`} decoding="async" fetchPriority="high" /> : null}
+                <span>{item.coverImageUrl ? "تصویر پروژه" : item.impactArea ?? "پروژه اثر اجتماعی"}</span>
               </div>
 
               <article className="mah-project-detail-summary mah-public-project-card">

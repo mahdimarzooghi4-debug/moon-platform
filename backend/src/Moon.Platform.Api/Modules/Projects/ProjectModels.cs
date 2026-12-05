@@ -47,6 +47,16 @@ public sealed class ProjectVersion
     public DateTimeOffset? LockedAtUtc { get; set; }
 }
 
+public sealed class ProjectCoverImage
+{
+    public Guid ProjectVersionId { get; init; }
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = string.Empty;
+    public long SizeBytes { get; set; }
+    public byte[] ImageData { get; set; } = [];
+    public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
 public sealed record ProjectVersionView(
     Guid VersionId,
     int VersionNumber,
