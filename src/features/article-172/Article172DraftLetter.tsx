@@ -25,14 +25,14 @@ export default function Article172DraftLetter({ data }: { data: Article172DraftD
         <div><small>شماره نامهٔ سامانهٔ بیرونی</small><b>هنوز ثبت نشده</b><small>تاریخ: —</small></div>
       </div>
       <h2>پیش‌نویس گواهی موضوع ماده ۱۷۲ قانون مالیات‌های مستقیم</h2>
-      <p className="company-official-intro">سامانهٔ ماه گواهی را از داده‌های معتبر صادر می‌کند و کاربر شمارهٔ نامهٔ ثبت‌شده در سامانهٔ بیرونی را وارد می‌کند. این پیش‌نمایش هنوز پروندهٔ پایدار گواهی نیست.</p>
+      <p className="company-official-intro">شرکت درخواست گواهی را در پنل خود ثبت می‌کند و کمیتهٔ امداد آن را صادر می‌کند. شمارهٔ نامهٔ صادرشده در سامانهٔ بیرونی در ماه ثبت می‌شود. این پیش‌نمایش، پروندهٔ پایدار یا گواهی صادرشده نیست.</p>
       <div className="company-official-fields">
         <div><span>نام شرکت</span><strong>{companyName}</strong></div>
         <div><span>شناسه ملی</span><strong dir="ltr">{nationalIdentifier}</strong></div>
         <div><span>عنوان پروژه</span><strong>{projectTitle}</strong></div>
         <div><span>مبلغ مشارکت جهت بررسی</span><strong>{participationAmountText}</strong></div>
       </div>
-      <p className="company-official-note">شمارهٔ نامه باید عیناً از سامانهٔ بیرونی ثبت شود؛ ماه شماره‌ای نمی‌سازد. تا اتصال فرایند پایدار، این پیش‌نمایش قابل استناد نیست.</p>
+      <p className="company-official-note">شمارهٔ نامه باید عیناً از سامانهٔ بیرونی ثبت شود. پس از ثبت پایدار صدور، گواهی در پنل شرکت قابل مشاهده خواهد بود.</p>
       <div className="company-official-signature">
         <div className="company-official-signature-mark"><em>بدون امضای رسمی</em></div>
         <div className="company-official-stamp"><span>بدون مهر رسمی</span></div>

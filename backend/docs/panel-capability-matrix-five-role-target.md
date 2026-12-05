@@ -51,7 +51,7 @@ Exactly one active user per startup; no delegated user management. No self-appro
 | Project selection and participation | Existing project/participation routes; direct payment to relevant official organization account (DEC-0005). |
 | Participation history and receipts | Proposed preserve own records; only verified payments may have real success/receipt state. |
 | Project reports | Existing report routes; proposed access to authorized published/project-related reports. |
-| Tax certificates | Moon issues the certificate from authoritative data; user records the exact external letter number. Company sees its own persisted certificate. Keep unavailable until issuance, durable number entry and scoped access are implemented. |
+| Tax certificates | Company requests in Moon; کمیته امداد issues through its external process; company sees its own issued certificate in its panel after the number and artifact are recorded. Keep unavailable until request, issuance record and scoped artifact access are implemented. |
 
 Exactly one active user per company; no delegated user management. Fund participates through ordinary company workflow only (DEC-0003). No authority to approve own application or issue certificates. Company cannot access another company's records.
 
@@ -62,7 +62,7 @@ Exactly one active user per company; no delegated user management. Fund particip
 | Organization profile/context | Reusable panel, Emdad first; no organization-specific role or hard-coded panel. |
 | Associated projects and project funding | Approved role as direct recipient of project funds; proposed organization-scoped read views and evidence. |
 | Stage payments | Approved direct payment to implementing startup after applicable Aineh approval (DEC-0005); separate external payment evidence and reconciliation. |
-| Tax certificates | View certificate records and enter the exact letter number from the external system; Moon issues the certificate. Do not invent numbers or enable the workflow before its durable backend contract exists. |
+| Tax certificates | Review company requests, record the external issuance number and make the issued certificate available to that company. Emdad issues; Moon never invents numbers. Do not enable before durable request, number and artifact records exist. |
 | Payment history and financial reporting | Existing Emdad routes; proposed retain scoped real records. |
 | Users and access | Approved multi-user panel per organization under designated principal (DEC-0007). |
 
