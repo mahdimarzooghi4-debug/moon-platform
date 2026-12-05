@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useParams } from "react-router-dom";
+import { useParams, useSearchParams } from "react-router-dom";
 
 const PRESET_AMOUNTS = [
   { value: 500_000, label: "۵۰۰ هزار تومان" },
@@ -22,7 +22,11 @@ function parseToman(value: string) {
 export default function ProjectContributionForm() {
   const { projectId } = useParams<{ projectId: string }>();
   const [participantType, setParticipantType] = useState<"individual" | "organization">("individual");
-  const [customAmount, setCustomAmount] = useState("");
+  const [searchParams] = useSearchParams();
+  const [customAmount, setCustomAmount] = useState(() => {
+    const amount = parseToman(searchParams.get("amount") ?? "");
+    return Number.isSafeInteger(amount) && amount > 0 ? persianNumber.format(amount) : "";
+  });
   const [error, setError] = useState("");
 
   const setType = (type: "individual" | "organization") => {

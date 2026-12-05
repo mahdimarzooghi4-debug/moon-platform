@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useMemo, useState } from "react";
 import { useNavigate, useParams, useSearchParams } from "react-router-dom";
 import CheckoutSidebar from "./CheckoutSidebar";
 import ParticipantInfoCard from "./ParticipantInfoCard";
@@ -10,7 +10,7 @@ import { fetchPublicProject, type PublicProject } from "../features/projects/pub
 export default function IndividualCheckout() {
   const navigate = useNavigate();
   const { projectId = "" } = useParams();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const amount = useMemo(() => parseAmount(searchParams.get("amount")), [searchParams]);
   const [project, setProject] = useState<PublicProject | null>(null);
   const [projectLoading, setProjectLoading] = useState(true);
@@ -37,14 +37,6 @@ export default function IndividualCheckout() {
   const projectPath = projectId ? `/projects/${projectId}` : "/projects";
   const companyPath = projectId ? `/panel/company/projects/${projectId}/participate` : "/projects";
 
-  const handleAmountChange = useCallback((nextAmount: number) => {
-    setSearchParams((previous) => {
-      const next = new URLSearchParams(previous);
-      next.set("amount", String(nextAmount));
-      return next;
-    }, { replace: true });
-  }, [setSearchParams]);
-
   const handlePay = () => {
     window.alert("درگاه پرداخت هنوز به سامانه متصل نشده است؛ مشارکت یا پرداختی ثبت نشد.");
   };
@@ -60,8 +52,7 @@ export default function IndividualCheckout() {
           <CheckoutFormCards
             amount={amount}
             project={project}
-            onEditAmount={() => document.getElementById("participation-amount-options")?.scrollIntoView({ behavior: "smooth", block: "center" })}
-            onChangeAmount={handleAmountChange}
+            onEditAmount={() => navigate(`${projectPath}?amount=${amount}#project-contribution`)}
             onHowItWorks={() => navigate("/how-it-works")}
             onTerms={() => navigate("/terms")}
             onPrivacy={() => navigate("/privacy-policy")}
