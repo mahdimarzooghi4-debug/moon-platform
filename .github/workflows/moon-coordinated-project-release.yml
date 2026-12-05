@@ -90,7 +90,10 @@ jobs:
           test -n "$DEPLOY_USER"
           ssh_args=(-i "$HOME/.ssh/moon_deploy" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$HOME/.ssh/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
           target="$DEPLOY_USER@$DEPLOY_HOST"
-          gzip -dc "$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz" | ssh "${ssh_args[@]}" "$target" docker load
+          bundle="$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz"
+          echo "Transferring compressed API and Web images ($(stat -c %s "$bundle") bytes)"
+          dd if="$bundle" bs=1M status=progress | ssh "${ssh_args[@]}" "$target" docker load
+          echo "Image transfer and load completed"
           release_log="$RUNNER_TEMP/moon-coordinated-release.log"
           ssh "${ssh_args[@]}" "$target" \
             "set -eu; umask 077; script=\$(mktemp); trap 'rm -f -- \"\$script\"' EXIT; cat > \"\$script\"; \
