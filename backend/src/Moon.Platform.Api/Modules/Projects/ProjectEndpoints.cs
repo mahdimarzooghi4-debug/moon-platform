@@ -213,12 +213,14 @@ public static class ProjectEndpoints
                 return Results.BadRequest(new { code = "project_cover_invalid_data", message = "Choose a valid static image within the supported dimensions." });
 
             await using var transaction = await db.Database.BeginTransactionAsync(ct);
-            var project = await db.Projects.FromSqlInterpolated($"SELECT * FROM moon.projects WHERE \"Id\" = {projectId} FOR UPDATE")
+            var project = await db.Projects.AsNoTracking()
+                .FromSqlInterpolated($"SELECT * FROM moon.projects WHERE \"Id\" = {projectId} FOR UPDATE")
                 .SingleOrDefaultAsync(ct);
             if (project is null) return Results.NotFound(new { code = "project_not_found" });
             if (project.Status != ProjectStatuses.Draft && project.Status != ProjectStatuses.Rejected)
                 return Results.Conflict(new { code = "project_cover_locked", message = "The project was submitted while the cover was uploading." });
-            var version = await db.ProjectVersions.FromSqlInterpolated($"SELECT * FROM moon.project_versions WHERE \"ProjectId\" = {projectId} AND \"VersionNumber\" = {project.CurrentVersionNumber} FOR UPDATE")
+            var version = await db.ProjectVersions.AsNoTracking()
+                .FromSqlInterpolated($"SELECT * FROM moon.project_versions WHERE \"ProjectId\" = {projectId} AND \"VersionNumber\" = {project.CurrentVersionNumber} FOR UPDATE")
                 .SingleOrDefaultAsync(ct);
             if (version is null || version.IsLocked)
                 return Results.Conflict(new { code = "project_cover_locked", message = "The current project version is locked." });
