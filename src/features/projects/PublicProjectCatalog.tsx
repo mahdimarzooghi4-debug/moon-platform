@@ -7,9 +7,28 @@ const statusLabel=(p:PublicProject)=>p.isClosed?"خاتمه‌یافته":"فع�
 const normalize=(s:string)=>s.trim().replace(/ي/g,"ی").replace(/ك/g,"ک").toLocaleLowerCase("fa");
 function useCatalog(){const [items,setItems]=useState<PublicProject[]|null>(null),[failed,setFailed]=useState(false);useEffect(()=>{const controller=new AbortController();fetchPublicProjects(controller.signal).then(setItems).catch(()=>{if(!controller.signal.aborted)setFailed(true)});return()=>controller.abort()},[]);return{items,failed}}
 export function FundingView({project:p}:{project:PublicProject}){return <div className="mah-public-project-funding"><div><span>هدف: {formatMoney(p.targetMinor,p.fundingCurrency)}</span><strong>تأمین‌شده: {formatMoney(p.raisedMinor,p.fundingCurrency)}</strong></div>{p.fundingPercent!==null?<><progress aria-label="پیشرفت تأمین مالی" max={100} value={Math.max(0,Math.min(100,p.fundingPercent))}/><small>{numberFa.format(p.fundingPercent)}٪ تأمین‌شده</small></>:<small>هدف یا پیشرفت تأمین مالی مشخص نیست.</small>}</div>}
-export function PublicProjectCard({project:p}:{project:PublicProject}){return <article className="mah-public-project-card" dir="rtl"><div className="mah-public-project-badges"><span>پروژه منتشرشده</span><span>{statusLabel(p)}</span></div>{p.hasCoverImage&&<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+p.title}/>}<h2>{p.title}</h2><p>سازمان دریافت‌کننده: {p.receivingOrganization??"هنوز برای این پروژه تعیین نشده"}</p><p>استارتاپ مجری: {p.startup}</p>{p.impactArea&&<p>حوزه اثر: {p.impactArea}</p>}{p.region&&<p>منطقه اجرا: {p.region}</p>}{p.targetGroup&&<p>جامعه هدف: {p.targetGroup}</p>}<FundingView project={p}/><a href={"/projects/"+encodeURIComponent(p.projectId)} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده پروژه":"مشاهده و مشارکت"}</a></article>}
+export function PublicProjectCard({project:p}:{project:PublicProject}){
+ const facts: Array<[string,string]>=[
+  ["سازمان مقصد",p.receivingOrganization??"تعیین نشده"],
+  ["استارتاپ مجری",p.startup],
+  ...(p.targetGroup?[["جامعه هدف",p.targetGroup]]:[]),
+  ...(p.region?[["منطقه اجرا",p.region]]:[]),
+ ];
+ return <article className="mah-public-project-card mah-project-list-card" dir="rtl">
+  <a className="mah-project-card-image-link" href={"/projects/"+encodeURIComponent(p.projectId)} aria-label={"مشاهده پروژه "+p.title}>
+   {p.hasCoverImage?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+p.title}/>:<div className="mah-public-project-cover mah-project-card-placeholder" aria-hidden="true"><span>ماه</span><small>پروژه اثر اجتماعی</small></div>}
+  </a>
+  <div className="mah-project-card-heading">
+   <div className="mah-public-project-meta"><span>{p.impactArea?"حوزه: "+p.impactArea:"پروژه اثر اجتماعی"}</span>{p.region&&<><span aria-hidden="true">|</span><span>استان: {p.region}</span></>}</div>
+   <h2>{p.title}</h2>
+  </div>
+  <dl className="mah-project-card-facts">{facts.slice(0,4).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  <FundingView project={p}/>
+  <a href={"/projects/"+encodeURIComponent(p.projectId)} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده پروژه":"مشاهده و مشارکت"}</a>
+ </article>
+}
 function CatalogStatus({failed,items}:{failed:boolean;items:PublicProject[]|null}){return <p className="mah-public-project-status" role={failed?"alert":"status"}>{failed?"دریافت پروژه‌ها از سرور انجام نشد.":items?"هنوز پروژه‌ای برای نمایش منتشر نشده است.":"در حال دریافت پروژه‌ها…"}</p>}
-export function PublicProjectHighlights(){const {items,failed}=useCatalog();const visible=items?.filter(x=>!x.isClosed).slice(0,3);return <div className={`mah-public-project-grid mah-public-project-highlights ${visible && visible.length < 3 ? "is-sparse" : ""}`}>{visible?.length?visible.map(p=><PublicProjectCard key={p.projectId} project={p}/>):<CatalogStatus failed={failed} items={items}/>}</div>}
+export function PublicProjectHighlights(){const {items,failed}=useCatalog();const visible=items?.filter(x=>!x.isClosed).slice(0,3);return <div className="mah-public-project-grid mah-public-project-highlights">{visible?.length?visible.map(p=><PublicProjectCard key={p.projectId} project={p}/>):<CatalogStatus failed={failed} items={items}/>}</div>}
 export function PublicProjectResults(){
  const {items,failed}=useCatalog();const [draft,setDraft]=useState<Filters>(empty),[applied,setApplied]=useState<Filters>(empty),[page,setPage]=useState(1);
  const update=(key:keyof Filters,value:string)=>setDraft(x=>({...x,[key]:value}));
@@ -25,6 +44,6 @@ export function PublicProjectResults(){
  {select("impactArea","حوزه اثر",same(options("impactArea")))}{select("targetGroup","جامعه هدف",same(options("targetGroup")))}{select("region","منطقه اجرا",same(options("region")))}{select("status","وضعیت پروژه",same(["فعال","خاتمه‌یافته"]))}{select("progress","پیشرفت تأمین مالی",same(["کمتر از ۵۰٪","۵۰٪ تا ۷۵٪","بیش از ۷۵٪"]))}{select("sort","مرتب‌سازی",[["new","جدیدترین"],["old","قدیمی‌ترین"],["high","بیشترین درصد تأمین مالی"],["low","کمترین درصد تأمین مالی"]])}
  <div className="mah-project-filter-actions"><button className="mah-public-project-primary" type="submit">اعمال فیلتر</button><button type="button" onClick={clear}>پاک کردن فیلترها</button></div></form>
  <div className="mah-public-project-chips">{(Object.keys(applied) as (keyof Filters)[]).filter(k=>k!=="sort"&&applied[k]).map(k=><button key={k} type="button" onClick={()=>remove(k)}>{applied[k]} ×</button>)}</div>
- {items?.length?count?<div className={`mah-public-project-grid ${visible.length < 3 ? "is-sparse" : ""}`}>{visible.map(p=><PublicProjectCard key={p.projectId} project={p}/>)}</div>:<p role="status">پروژه‌ای مطابق فیلترها پیدا نشد.</p>:<CatalogStatus failed={failed} items={items}/>}
+ {items?.length?count?<div className="mah-public-project-grid">{visible.map(p=><PublicProjectCard key={p.projectId} project={p}/>)}</div>:<p role="status">پروژه‌ای مطابق فیلترها پیدا نشد.</p>:<CatalogStatus failed={failed} items={items}/>}
  {items!==null&&<div className="mah-public-project-pagination"><span role="status">{count?"نمایش "+numberFa.format(offset+1)+" تا "+numberFa.format(offset+visible.length)+" از "+numberFa.format(count)+" پروژه":"۰ پروژه"}</span><nav dir="ltr" aria-label="صفحات پروژه‌ها"><button type="button" disabled={current===1} onClick={()=>setPage(current-1)}>قبلی</button>{Array.from({length:pages},(_,i)=>i+1).filter(n=>n===1||n===pages||Math.abs(n-current)<=2).map(n=><button type="button" key={n} aria-current={n===current?"page":undefined} onClick={()=>setPage(n)}>{numberFa.format(n)}</button>)}<button type="button" disabled={current===pages} onClick={()=>setPage(current+1)}>بعدی</button></nav></div>}</section>
 }

@@ -64,6 +64,14 @@ export default function PublicProjectDetail() {
                   <span className="mah-project-detail-kicker">پروژه اثر اجتماعی</span>
                 </div>
                 <h1>{item.title}</h1>
+                <div className="mah-project-detail-organization-callout" aria-label="سازمان و مسیر مشارکت">
+                  <div><span>سازمان مقصد این پروژه</span><strong>{item.receivingOrganization ?? "هنوز برای این پروژه تعیین نشده"}</strong></div>
+                  {!item.isClosed && item.receivingOrganization ? (
+                    <a className="mah-public-project-primary mah-project-detail-contribute" href={participationHref}>انتخاب مبلغ و ادامه مشارکت</a>
+                  ) : (
+                    <span className="mah-public-project-primary is-disabled" aria-disabled="true">{item.isClosed ? "پروژه خاتمه یافته است" : "مشارکت پس از تعیین سازمان مقصد"}</span>
+                  )}
+                </div>
                 {item.description && <p>{item.description}</p>}
 
                 <dl>
@@ -84,15 +92,6 @@ export default function PublicProjectDetail() {
                     <strong>حمایت از این پروژه</strong>
                     <span>مبلغ مشارکت را در مرحله بعد انتخاب می‌کنید.</span>
                   </div>
-                  {!item.isClosed && item.receivingOrganization ? (
-                    <a className="mah-public-project-primary mah-project-detail-contribute" href={participationHref}>
-                      انتخاب مبلغ و ادامه مشارکت
-                    </a>
-                  ) : (
-                    <span className="mah-public-project-primary is-disabled" aria-disabled="true">
-                      {item.isClosed ? "پروژه خاتمه یافته است" : "مشارکت پس از تعیین سازمان مقصد"}
-                    </span>
-                  )}
                   <p className="mah-project-detail-payment-note">
                     پرداخت فقط پس از اتصال درگاه بانکی انجام می‌شود؛ تا آن زمان هیچ مبلغی از شما دریافت یا ثبت نخواهد شد.
                   </p>

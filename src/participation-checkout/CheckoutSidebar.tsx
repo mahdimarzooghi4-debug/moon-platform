@@ -31,7 +31,7 @@ export default function CheckoutSidebar({ amount, project, onProject, onCompany 
     <aside className="flex w-full shrink-0 flex-col lg:w-[min(34%,370px)] gap-6 text-right" dir="rtl">
       <section className="flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-6 shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
         <div className="relative flex h-40 w-full items-end overflow-hidden rounded-2xl bg-[linear-gradient(135deg,#eaf5fd,#d8ecf5_55%,#c9e6d9)] p-5">
-          {project?.hasCoverImage && <img src={publicCoverUrl(project.projectId)} alt={`تصویر پروژه ${project.title}`} className="absolute inset-0 h-full w-full object-contain" decoding="async" />}
+          {project?.hasCoverImage && <img src={publicCoverUrl(project.projectId)} alt={`تصویر پروژه ${project.title}`} className="absolute inset-0 h-full w-full object-cover" decoding="async" />}
           <span className="relative z-10 rounded-full bg-white/90 px-3 py-1 text-[12px] font-bold text-[#17324d]">پروژه اثر اجتماعی</span>
         </div>
         <div className="flex w-full flex-col items-start gap-2 text-right">

@@ -12,12 +12,12 @@ export default function ParticipantInfoCard() {
   return (
     <section className="flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
       <div className="flex w-full flex-col items-start gap-2 text-right">
-        <h1 className="m-0 w-full text-right text-[20px] font-extrabold leading-[31px]">۱. اطلاعات مشارکت‌کننده</h1>
+        <h1 className="m-0 w-full text-right text-[20px] font-extrabold leading-[31px]">۱. تأیید اطلاعات و شماره موبایل</h1>
         <p className="m-0 w-full text-right text-[14px] leading-[22px] text-[#60758a]">برای مشارکت حقیقی حساب کاربری لازم نیست. تأیید شماره پس از اتصال سرویس پیامک فعال می‌شود.</p>
       </div>
       <div className="h-px w-full bg-[#e4ebf1]" />
 
-      <div className="grid w-full gap-6 lg:grid-cols-2">
+      <div className="grid w-full gap-6 lg:grid-cols-2" dir="ltr">
         <div className="flex w-full flex-col items-start gap-4 rounded-2xl border border-[#e4ebf1] bg-[#fcfbf8] p-6 text-right" dir="rtl">
           <div className="flex w-full flex-col items-start gap-1 text-right">
             <strong className="w-full text-right text-[14px]">تأیید شماره موبایل</strong>
