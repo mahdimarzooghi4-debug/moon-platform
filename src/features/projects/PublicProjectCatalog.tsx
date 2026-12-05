@@ -17,12 +17,14 @@ export function FundingView({project:p}:{project:PublicProject}) {
  </div>;
 }
 export function PublicProjectCard({project:p}:{project:PublicProject}){
- const facts: Array<[string,string]>=[
-  ["سازمان مقصد",p.receivingOrganization??"تعیین نشده"],
-  ["استارتاپ مجری",p.startup],
-  ...(p.targetGroup?[["جامعه هدف",p.targetGroup]]:[]),
-  ...(p.region?[["منطقه اجرا",p.region]]:[]),
- ];
+ const facts: Array<[string,string]>=p.metrics?.length
+  ? p.metrics.slice(0,4).map((metric):[string,string]=>[metric.label,metric.value])
+  : [
+   ["سازمان مقصد",p.receivingOrganization??"تعیین نشده"],
+   ["استارتاپ مجری",p.startup],
+   ...(p.targetGroup?[["جامعه هدف",p.targetGroup]]:[]),
+   ...(p.region?[["منطقه اجرا",p.region]]:[]),
+  ];
  return <article className="mah-public-project-card mah-project-list-card" dir="rtl">
   <a className="mah-project-card-image-link" href={"/projects/"+encodeURIComponent(p.projectId)} aria-label={"مشاهده پروژه "+p.title}>
    {p.hasCoverImage?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+p.title}/>:<div className="mah-public-project-cover mah-project-card-placeholder" aria-hidden="true"><span>ماه</span><small>پروژه اثر اجتماعی</small></div>}
