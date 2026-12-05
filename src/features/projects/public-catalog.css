@@ -435,3 +435,15 @@
   background: #2094e3;
   transition: width 180ms ease;
 }
+
+
+/* Keep project facts readable as separate Figma-style information tiles. */
+.mah-project-list-card .mah-project-card-facts > div {
+  padding: 10px 12px;
+  border: 1px solid #e8eef3;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+.mah-project-detail-summary > p {
+  overflow-wrap: anywhere;
+}
