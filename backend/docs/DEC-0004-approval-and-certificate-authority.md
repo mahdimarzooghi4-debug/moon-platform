@@ -16,14 +16,14 @@ Scope: five-role target operating model, not an implementation or production app
 | Final operational completion approval | مدیر خانه خلاق آینه |
 | Company registration approval and activation | مدیر سامانه ماه |
 | Company certificate request | Company, from its own panel |
-| Official Emdad pilot certificate issuance | کمیته امداد امام خمینی (ره), through its external issuance process |
+| Official Emdad pilot certificate issuance | کمیته امداد امام خمینی (ره), in Moon |
 | Recording the external letter number and showing the issued certificate | Moon records the exact number from the external system and makes the issued certificate available in the requesting company's panel |
 
 A startup is reviewed and approved by the single creative house Aineh. Project approval and confirmation of satisfactory completion are also its responsibilities; these are distinct business decisions. Do not infer that approval of a project proves completion, or that completion approval automatically authorizes a payment.
 
 A company registers, is reviewed by the Moon system administrator, and becomes active upon that approval. Do not assign this approval to the organization or creative house. Activation is not a tax certificate or automatic financial entitlement.
 
-**Owner clarification (2026-12-05):** A company requests its tax certificate in Moon; for the Emdad pilot, کمیته امداد issues it through the external process. The exact external letter number is recorded in Moon, and the issued certificate is then shown in the requesting company's panel. This supersedes the earlier same-day amendment that described Moon as issuer. Do not let Moon invent or sequence the external number. Do not fabricate a request, certificate, eligibility result, signature, or external-system response. The request, issuance record, number entry and company-panel artifact are not live until durable records, access control, audit and the artifact handoff are connected; show an honest unavailable state until then. The exact mechanism by which the issued artifact is brought into Moon remains unspecified. Other certificate types still require their own approved eligibility and data contracts.
+**Owner clarification (2026-12-05):** A company requests its tax certificate in Moon; for the Emdad pilot, کمیته امداد issues it in Moon. The exact external letter number is recorded in Moon, and the issued certificate is then shown in the requesting company's panel. Do not let Moon invent or sequence the external number. Do not fabricate a request, certificate, eligibility result, signature, or external-system response. The request, issuance record, number entry and company-panel artifact are not live until durable records, access control, audit and certificate generation are connected; show an honest unavailable state until then. The operator supplies only the letter number from the external system; Moon generates the certificate from the approved request and recorded issuance data. Other certificate types still require their own approved eligibility and data contracts.
 
 ## Remaining business contracts and technical gates
 
