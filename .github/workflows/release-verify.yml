@@ -5,6 +5,9 @@ on:
     branches:
       - main
       - feat/keycloak-central-sms-login
+  push:
+    branches:
+      - fix/emdad-seven-tabs-live
   workflow_dispatch:
 
 jobs:

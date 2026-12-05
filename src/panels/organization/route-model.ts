@@ -1,17 +1,19 @@
-export const sections=[
- ["","داشبورد"],
- ["projects","پروژه‌های منتسب"],
- ["receipts","دریافت‌های مالی"],
- ["payouts","پرداخت به استارتاپ‌ها"],
- ["transactions","سوابق دریافت و پرداخت"],
- ["certificates","گواهی مالیاتی"],
- ["reports","گزارش‌ها"],
- ["stopped","پروژه‌های متوقف‌شده"],
- ["profile","هویت سازمان"],
- ["access","اختیارات کاربران"],
+export const sections = [
+  ["", "داشبورد"],
+  ["projects", "پروژه‌ها"],
+  ["release-requests", "درخواست آزادسازی"],
+  ["transactions", "سوابق دریافت و پرداخت"],
+  ["certificates", "گواهی مالیاتی"],
+  ["reports", "گزارش‌ها"],
+  ["settings", "تنظیمات"],
 ] as const;
+
 export function organizationSection(value:string|undefined){
- const key=value??"";
+ const requested=value??"";
+ const key=requested==="payouts"?"release-requests"
+   :requested==="receipts"?"transactions"
+   :requested==="profile"||requested==="access"?"settings"
+   :requested;
  return sections.some(([id])=>id===key)?key:key==="retired-fund"?"retired-fund":"unavailable";
 }
 export function sectionTitle(key:string){

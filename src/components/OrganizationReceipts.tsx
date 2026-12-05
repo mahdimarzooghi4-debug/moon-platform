@@ -3,7 +3,7 @@ import { getValidSession } from "../auth/oidc";
 import { CorrectionRequest, correctionLabel } from "./FinancialCorrections";
 
 type Receipt = { receiptId: string; projectId: string; projectTitle: string; amountRial: string;
-  receivedAtUtc: string; correctionStatus: string; canRequestCorrection: boolean };
+  receivedAtUtc: string; correctionStatus: string; canRequestCorrection: boolean; contributorKind?: string | null };
 type PendingReservation = {
   reservationId: string;
   projectId: string;
@@ -69,10 +69,11 @@ function RecordedReceipts({ organizationId }: { organizationId: string }) {
   return <>
     {data?.items.length ? <div className="overflow-x-auto">
       <table aria-label="رسیدهای ثبت‌شده">
-        <thead><tr><th scope="col">پروژه</th><th scope="col">مبلغ ثبت اولیه</th><th scope="col">زمان دریافت</th><th scope="col">وضعیت اصلاح</th></tr></thead>
+        <thead><tr><th scope="col">پروژه</th><th scope="col">مبلغ ثبت اولیه</th><th scope="col">نوع مشارکت‌کننده</th><th scope="col">زمان دریافت</th><th scope="col">وضعیت اصلاح</th></tr></thead>
         <tbody>{data.items.map(receipt => <tr key={receipt.receiptId}>
-          <td>{receipt.projectTitle || <bdi>{receipt.projectId}</bdi>}</td>
+          <td>{receipt.projectTitle || "عنوان پروژه ثبت نشده"}</td>
           <td>{currency.format(BigInt(receipt.amountRial))} ریال</td>
+          <td>{receipt.contributorKind === "COMPANY" ? "شرکت" : receipt.contributorKind === "INDIVIDUAL" ? "حقیقی" : "نامشخص"}</td>
           <td>{date.format(new Date(receipt.receivedAtUtc))}</td>
           <td>{correctionLabel(receipt.correctionStatus)}
             {receipt.canRequestCorrection && <CorrectionRequest organizationId={organizationId} projectId={receipt.projectId}
@@ -99,7 +100,7 @@ function PendingReservations({ organizationId }: { organizationId: string }) {
       <table aria-label="رزروهای در انتظار تطبیق">
         <thead><tr><th scope="col">پروژه</th><th scope="col">مبلغ رزرو</th><th scope="col">زمان رزرو</th></tr></thead>
         <tbody>{data.items.map(reservation => <tr key={reservation.reservationId}>
-          <td>{reservation.projectTitle || <bdi>{reservation.projectId}</bdi>}</td>
+          <td>{reservation.projectTitle || "عنوان پروژه ثبت نشده"}</td>
           <td>{currency.format(BigInt(reservation.amountRial))} ریال</td>
           <td>{date.format(new Date(reservation.reservedAtUtc))}</td>
         </tr>)}</tbody>
