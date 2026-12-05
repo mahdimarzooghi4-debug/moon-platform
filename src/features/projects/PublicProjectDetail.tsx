@@ -67,6 +67,16 @@ export default function PublicProjectDetail() {
                 </div>
                 <h1>{item.title}</h1>
                 <div className="mah-project-detail-recipient"><span>این پروژه برای سازمان</span><strong>{item.receivingOrganization ?? "هنوز سازمان مقصد آن تعیین نشده"}</strong></div>
+                {!item.isClosed && (
+                  <div className="mah-project-detail-top-contribution">
+                    {item.receivingOrganization ? (
+                      <a className="mah-public-project-primary" href="#project-contribution">انتخاب مبلغ مشارکت</a>
+                    ) : (
+                      <span role="status">مشارکت پس از تعیین سازمان مقصد فعال می‌شود.</span>
+                    )}
+                    <small>درگاه بانکی هنوز متصل نیست؛ انتخاب مبلغ به‌معنای ثبت پرداخت نیست.</small>
+                  </div>
+                )}
                 <dl className="mah-project-detail-facts">
                   <div><dt>منطقهٔ اجرا</dt><dd>{item.region ?? "مشخص نشده"}</dd></div>
                   <div><dt>حوزهٔ اثر</dt><dd>{item.impactArea ?? "ثبت نشده"}</dd></div>
