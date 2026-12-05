@@ -221,12 +221,16 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.ToTable("funding_commitments");
             entity.HasKey(x => x.Id);
             entity.Property(x => x.CommittedBySubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.ContributorType)
+                .HasMaxLength(16).HasDefaultValue(FundingContributorTypes.Unknown).IsRequired();
             entity.Property(x => x.Currency).HasMaxLength(3).IsRequired();
             entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
             entity.Property(x => x.IdempotencyKey).HasMaxLength(128).IsRequired();
             entity.HasIndex(x => new { x.CommittedBySubject, x.IdempotencyKey }).IsUnique();
             entity.HasIndex(x => new { x.ProjectId, x.Status });
             entity.HasOne<Project>().WithMany().HasForeignKey(x => x.ProjectId).OnDelete(DeleteBehavior.Restrict);
+            entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.ContributorOrganizationId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<FundingPayment>(entity =>
@@ -353,6 +357,10 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
                         != entry.CurrentValues.GetValue<Guid>(nameof(FundingCommitment.ProjectId))
                     || entry.OriginalValues.GetValue<string>(nameof(FundingCommitment.CommittedBySubject))
                         != entry.CurrentValues.GetValue<string>(nameof(FundingCommitment.CommittedBySubject))
+                    || entry.OriginalValues.GetValue<string?>(nameof(FundingCommitment.ContributorType))
+                        != entry.CurrentValues.GetValue<string?>(nameof(FundingCommitment.ContributorType))
+                    || entry.OriginalValues.GetValue<Guid?>(nameof(FundingCommitment.ContributorOrganizationId))
+                        != entry.CurrentValues.GetValue<Guid?>(nameof(FundingCommitment.ContributorOrganizationId))
                     || entry.OriginalValues.GetValue<long>(nameof(FundingCommitment.AmountMinor))
                         != entry.CurrentValues.GetValue<long>(nameof(FundingCommitment.AmountMinor))
                     || entry.OriginalValues.GetValue<string>(nameof(FundingCommitment.Currency))

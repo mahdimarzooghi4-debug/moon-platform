@@ -70,6 +70,8 @@ public sealed record FundingCommittedEvent(
     long AmountMinor,
     string Currency,
     string CommittedBySubject,
+    string ContributorType,
+    Guid? ContributorOrganizationId,
     DateTimeOffset CommittedAtUtc);
 
 public sealed record PaymentReconciledEvent(

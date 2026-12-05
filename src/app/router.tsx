@@ -310,13 +310,17 @@ export function AppRouter() {
         <Route path="/panel/fund-manager/reports" element={lazyElement(OperationalUnavailablePage)} />
 
         <Route path="/panel/organization" element={lazyElement(OrganizationPanelPage)} />
+        <Route path="/panel/organization/payouts" element={<Navigate to="/panel/organization/release-requests" replace />} />
+        <Route path="/panel/organization/receipts" element={<Navigate to="/panel/organization/transactions" replace />} />
+        <Route path="/panel/organization/stopped" element={<Navigate to="/panel/organization/projects" replace />} />
+        <Route path="/panel/organization/profile" element={<Navigate to="/panel/organization/settings" replace />} />
         <Route path="/panel/organization/:section" element={lazyElement(OrganizationPanelPage)} />
         <Route path="/panel/emdad/fund-payments" element={<Navigate to="/panel/organization/retired-fund" replace />} />
         <Route path="/panel/emdad/*" element={<Navigate to="/panel/organization/unavailable" replace />} />
         <Route path="/panel/emdad" element={<Navigate to="/panel/organization" replace />} />
-        <Route path="/panel/emdad/release-requests" element={<Navigate to="/panel/organization/payouts" replace />} />
-        <Route path="/panel/emdad/release-requests/detail" element={<Navigate to="/panel/organization/payouts" replace />} />
-        <Route path="/panel/emdad/release-requests/success" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests" element={<Navigate to="/panel/organization/release-requests" replace />} />
+        <Route path="/panel/emdad/release-requests/detail" element={<Navigate to="/panel/organization/release-requests" replace />} />
+        <Route path="/panel/emdad/release-requests/success" element={<Navigate to="/panel/organization/release-requests" replace />} />
         <Route path="/panel/emdad/article172-approvals" element={<Navigate to="/panel/organization/certificates" replace />} />
         <Route path="/panel/emdad/article172-approvals/detail" element={<Navigate to="/panel/organization/certificates" replace />} />
         <Route path="/panel/emdad/article172-approvals/success" element={<Navigate to="/panel/organization/certificates" replace />} />
