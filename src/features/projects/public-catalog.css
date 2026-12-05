@@ -862,3 +862,8 @@
 .mah-funding-amounts.is-detail small{color:#60758a;font-size:11px}
 .mah-funding-amounts.is-detail strong{font-size:13px;color:#17324d;overflow-wrap:anywhere}
 @media(max-width:420px){.mah-funding-amounts.is-detail{grid-template-columns:1fr}}
+
+
+/* Keep the receiving organization visible even when the card shows outcome measures. */
+.mah-project-card-recipient{margin:0;padding:8px 10px;border:1px solid #d5eaf7;border-radius:12px;background:#f3faff;color:#60758a;font-size:12px;line-height:1.6;text-align:right}
+.mah-project-card-recipient strong{color:#1476b9;font-weight:700}
