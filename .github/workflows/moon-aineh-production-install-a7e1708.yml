@@ -1,0 +1,393 @@
+name: Moon Aineh authorized production install a7e1708
+# Explicit owner release approval, exact candidate; short write-fenced maintenance window.
+# Preserve Keycloak image, realm, data volumes, and existing deployment configuration.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/moon-aineh-production-install-a7e1708.yml']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  install:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/aineh-production-install-a7e1708' && github.event.pull_request.base.sha == '11d387975e9085778f613ea55126fd0b88c43326'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 70
+    steps:
+      - name: Verify reviewed runtime provenance and successful checks
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import json, os, subprocess
+          repo = os.environ["GITHUB_REPOSITORY"]
+          def get(path):
+              return json.loads(subprocess.check_output(["gh", "api", "repos/" + repo + "/" + path]))
+          main = "11d387975e9085778f613ea55126fd0b88c43326"
+          staged = "a7e170837e2f7f29604693923519c343f2980518"
+          assert get("git/ref/heads/main")["object"]["sha"] == main
+          pr = get("pulls/367")
+          assert pr["head"]["sha"] == staged and pr["base"]["sha"] == main and pr["state"] == "open"
+          for run_id, rev, name in [
+              (46745301510, staged, "Release Verify"),
+              (46745301421, staged, "Moon SMS Login Verify"),
+              (46745301433, staged, "Moon SMS Release Bundle"),
+              (46750173875, "9caf73f0039323a568cec41ba29cb7ea87939f86", "Moon Aineh a7e1708 Artifact Transfer Only"),
+              (46752644691, "0f225af41c614f2fea0a1ca46fea90bac3382e1b", "Moon Aineh a7e1708 backup and migration rehearsal"),
+          ]:
+              run = get("actions/runs/" + str(run_id))
+              assert run["head_sha"] == rev and run["name"] == name and run["conclusion"] == "success"
+          print("REVIEWED_PAYLOAD_AND_CHECKS_VERIFIED")
+          PY
+      - name: Install only API and web with live config, rollback and health gates
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          cat > "$keydir/install.py" <<'PY'
+          import copy, datetime, fcntl, hashlib, json, os, pathlib, re, shutil, stat, subprocess, sys, tarfile, tempfile, time
+          import urllib.error, urllib.parse, urllib.request, zipfile
+
+          SHA = "a7e170837e2f7f29604693923519c343f2980518"
+          ZIP_HASH = "2646681a6461565da03d61e712e86a1bba4d07d234058c029c5579edf596dc00"
+          ROOT = pathlib.Path("/opt/moon/.sms-transfer-" + SHA)
+          CONFIG = pathlib.Path("/opt/moon/app/deploy/production")
+          ENVFILE = CONFIG / ".env.production"
+          SITE = "https://mahcsr.ir"
+          TARGETS = ("api", "web")
+          ALL = ("api", "web", "keycloak", "gateway", "moon-db", "keycloak-db", "moon-login-otp-db")
+          OLD = {"api": "4232102c06d7abd951152fe793e687fa57242527",
+                 "web": "6712753e4cbf96c1e40217ad98b17cacd2644031",
+                 "keycloak": "f8bdad2639c043806f5ff9a09f8a4f87494045d2"}
+          def require(ok, code):
+              if not ok:
+                  raise RuntimeError(code)
+          def run(*args, env=None, timeout=60):
+              try:
+                  return subprocess.check_output(args, env=env, timeout=timeout, stderr=subprocess.DEVNULL, text=True).strip()
+              except (subprocess.SubprocessError, OSError):
+                  # Report only a fixed command category, never argv, stdout or stderr.
+                  category = "_".join(args[:2]).upper() if args[:2] in (("docker", "compose"), ("docker", "load"), ("docker", "inspect"), ("docker", "image"), ("docker", "ps")) else args[0].upper()
+                  raise RuntimeError("COMMAND_FAILED_" + category.replace(" ", "_")) from None
+          def docker(*args, **kw):
+              return run("docker", *args, **kw)
+          def observe(service):
+              try:
+                  ids = docker("ps", "-a", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=moon-platform",
+                               "--filter", "label=com.docker.compose.service=" + service).splitlines()
+              except RuntimeError:
+                  raise RuntimeError("CONTAINER_LIST_FAILED_" + service) from None
+              require(len(ids) == 1 and re.fullmatch("[0-9a-f]{64}", ids[0]), "SERVICE_ID_" + service)
+              try:
+                  fields = [ids[0]] + docker("container", "inspect", "--format", "{{.Image}}|{{.Config.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]).split("|")
+              except RuntimeError:
+                  raise RuntimeError("CONTAINER_INSPECT_FAILED_" + service) from None
+              require(len(fields) == 5 and fields[3] == "true" and fields[4] in ("healthy", "none"), "SERVICE_NOT_READY_" + service)
+              require(re.fullmatch("sha256:[0-9a-f]{64}", fields[1]), "IMAGE_ID_" + service)
+              # A vendor tag may be absent even though the running immutable image is local.
+              # Only API/web tags are used by this installer and its rollback.
+              try:
+                  actual = docker("image", "inspect", "--format", "{{.Id}}", fields[1])
+              except RuntimeError:
+                  raise RuntimeError("LOCAL_IMAGE_LOOKUP_FAILED_" + service) from None
+              require(actual == fields[1], "LOCAL_IMAGE_ID_MISMATCH_" + service)
+              if service in TARGETS:
+                  try:
+                      tagged = docker("image", "inspect", "--format", "{{.Id}}", fields[2])
+                  except RuntimeError:
+                      raise RuntimeError("ROLLBACK_TAG_LOOKUP_FAILED_" + service) from None
+                  require(tagged == fields[1], "ROLLBACK_TAG_DRIFT_" + service)
+              return fields
+          def label(container, key):
+              return docker("container", "inspect", "--format", '{{index .Config.Labels "' + key + '"}}', container)
+          def private_file(path):
+              st = path.lstat()
+              require(stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o600 and st.st_nlink == 1, "PRIVATE_FILE_UNSAFE")
+          class NoRedirect(urllib.request.HTTPRedirectHandler):
+              def redirect_request(self, *args, **kwargs):
+                  return None
+          opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
+          def get(url):
+              try:
+                  with opener.open(url, timeout=15) as response:
+                      return response.status, response.headers.get("Location"), response.read(1048576)
+              except urllib.error.HTTPError as e:
+                  return e.code, e.headers.get("Location"), b""
+              except (OSError, urllib.error.URLError):
+                  return 0, None, b""
+          def healthy():
+              try:
+                  status, _, body = get(SITE + "/health/ready")
+                  return status == 200 and json.loads(body).get("status") == "ready" and get(SITE + "/auth")[0] == 200
+              except (ValueError, AttributeError):
+                  return False
+          def wait_health():
+              for _ in range(30):
+                  if healthy():
+                      return
+                  time.sleep(2)
+              raise RuntimeError("PUBLIC_HEALTH_FAILED")
+          def verify_logout_registration():
+              endpoint = SITE + "/identity/realms/moon/protocol/openid-connect/logout?"
+              def probe(uri):
+                  return get(endpoint + urllib.parse.urlencode({"client_id": "moon-web", "post_logout_redirect_uri": uri}))
+              status, location, _ = probe(SITE + "/auth")
+              bad_status, _, _ = probe(SITE + "/__moon_unregistered_logout_probe__")
+              require((status == 200 or (status in (302, 303) and location == SITE + "/auth")) and bad_status == 400, "LIVE_LOGOUT_REDIRECT_NOT_VERIFIED")
+          def replace_tags(raw, tags):
+              result = raw
+              for key, val in tags.items():
+                  pattern = re.compile(rb"(?m)^(?:export[ \t]+)?"+key.encode()+rb"[ \t]*=.*$")
+                  matches = list(pattern.finditer(result))
+                  require(len(matches) <= 1, "DUPLICATE_IMAGE_TAG")
+                  line = key.encode()+b"="+val.encode()
+                  if matches:
+                      result = pattern.sub(line, result)
+                  else:
+                      result = result.rstrip(b"\n")+b"\n"+line+b"\n"
+              return result
+          def atomic_env(raw):
+              fd, name = tempfile.mkstemp(prefix=".moon-env-", dir=CONFIG)
+              try:
+                  with os.fdopen(fd, "wb") as f:
+                      f.write(raw); f.flush(); os.fsync(f.fileno())
+                  os.replace(name, ENVFILE)
+                  d = os.open(CONFIG, os.O_RDONLY | os.O_DIRECTORY)
+                  try: os.fsync(d)
+                  finally: os.close(d)
+              finally:
+                  if os.path.exists(name): os.unlink(name)
+          def main():
+              st = ROOT.lstat()
+              require(stat.S_ISDIR(st.st_mode) and st.st_uid == os.getuid() and stat.S_IMODE(st.st_mode) == 0o700, "STAGED_DIRECTORY_UNSAFE")
+              with os.fdopen(os.open(ROOT / "targeted-install.lock", os.O_WRONLY|os.O_CREAT|os.O_NOFOLLOW, 0o600), "w") as lock:
+                  fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                  install()
+          def install():
+              before = {s: observe(s) for s in ALL}
+              print("ALL_SEVEN_RUNNING_IMAGES_VERIFIED", flush=True)
+              require(healthy(), "BASELINE_PUBLIC_HEALTH_FAILED")
+              print("BASELINE_PUBLIC_HEALTH_VERIFIED", flush=True)
+              verify_logout_registration()
+              print("LIVE_LOGOUT_REDIRECT_PROBE_PASSED", flush=True)
+              require(before["keycloak"][2] == "moon-platform/keycloak:" + OLD["keycloak"], "KEYCLOAK_BASELINE_CHANGED")
+              private_file(ENVFILE)
+              original = ENVFILE.read_bytes()
+              old_tags = {"MOON_IMAGE_TAG": OLD["web"], "MOON_API_IMAGE_TAG": OLD["api"]}
+              new_tags = {"MOON_IMAGE_TAG": SHA, "MOON_API_IMAGE_TAG": SHA}
+              require(all(before[s][2] == "moon-platform/"+s+":"+OLD[s] for s in TARGETS), "API_WEB_BASELINE_CHANGED_OR_ALREADY_INSTALLED")
+              files = label(before["api"][0], "com.docker.compose.project.config_files")
+              require(files == label(before["web"][0], "com.docker.compose.project.config_files"), "COMPOSE_FILE_SET_DIFFERS")
+              paths = [pathlib.Path(x) for x in files.split(",")]
+              allowed = {CONFIG/"compose.yaml", CONFIG/"compose.sms-candidate.yaml"}
+              require(paths and paths[0] == CONFIG/"compose.yaml" and len(set(paths)) == len(paths) and set(paths) <= allowed, "UNRECOGNIZED_LIVE_COMPOSE")
+              require(all(x.is_file() and not x.is_symlink() for x in paths), "COMPOSE_FILE_UNSAFE")
+              hashes = {x: hashlib.sha256(x.read_bytes()).hexdigest() for x in paths}
+              compose = ["docker", "compose", "--project-name", "moon-platform", "--env-file", str(ENVFILE)]
+              for path in paths: compose += ["-f", str(path)]
+              def cmd(tags, *args, timeout=60):
+                  env = {k:v for k,v in os.environ.items() if not k.startswith("MOON_") and not k.startswith("COMPOSE_")}
+                  env.update(tags)
+                  return run(*compose, *args, env=env, timeout=timeout)
+              old_cfg = json.loads(cmd(old_tags, "--profile", "migrations", "config", "--format", "json"))
+              new_cfg = json.loads(cmd(new_tags, "--profile", "migrations", "config", "--format", "json"))
+              expected = copy.deepcopy(old_cfg)
+              for s in (*TARGETS, "migrate"):
+                  if s in expected["services"]:
+                      expected["services"][s]["image"] = "moon-platform/" + ("api" if s == "migrate" else s) + ":" + SHA
+              require(expected == new_cfg, "NON_IMAGE_COMPOSE_DRIFT")
+              for s in TARGETS:
+                  line = cmd(old_tags, "config", "--hash", s).split()
+                  require(len(line) == 2 and line[0] == s and line[1] == label(before[s][0], "com.docker.compose.config-hash"), "LIVE_COMPOSE_HASH_MISMATCH_" + s)
+              print("LIVE_COMPOSE_MATCH_AND_IMAGE_ONLY_CHANGE_VERIFIED", flush=True)
+              archive = ROOT/"artifact.zip"
+              private_file(archive)
+              with archive.open("rb") as f:
+                  require(os.fstat(f.fileno()).st_size == 653936578 and hashlib.file_digest(f, "sha256").hexdigest() == ZIP_HASH, "STAGED_ZIP_MISMATCH")
+                  f.seek(0)
+                  with zipfile.ZipFile(f) as z, tempfile.TemporaryDirectory(prefix="install-", dir=ROOT) as tmp:
+                      name = "moon-sms-release-"+SHA+".tar.gz"
+                      require(sorted(z.namelist()) == sorted([name, "manifest.json"]), "UNEXPECTED_ZIP_MEMBERS")
+                      require(z.getinfo("manifest.json").file_size <= 65536, "MANIFEST_SIZE")
+                      manifest = json.loads(z.read("manifest.json"))
+                      require(manifest["version"] == 1 and manifest["releaseSha"] == SHA and manifest["archive"] == name and set(manifest["images"]) == {"api","web","keycloak"}, "MANIFEST_IDENTITY")
+                      require(shutil.disk_usage(ROOT).free > z.getinfo(name).file_size * 3, "INSUFFICIENT_FREE_DISK")
+                      tar = pathlib.Path(tmp)/name
+                      with z.open(name) as src, tar.open("xb") as dst:
+                          shutil.copyfileobj(src,dst,1024*1024)
+                      with tar.open("rb") as src:
+                          require(hashlib.file_digest(src,"sha256").hexdigest() == manifest["archiveSha256"], "IMAGE_ARCHIVE_HASH_MISMATCH")
+                      # Images were staged in the exact candidate rehearsal. Re-attest against
+                      # the pinned archive, including Docker OCI manifest IDs where applicable.
+                      with tarfile.open(tar,"r:gz") as t:
+                          entries=json.load(t.extractfile("manifest.json"))
+                          require(len(entries)==3,"IMAGE_COUNT")
+                          accepted={}
+                          for e in entries:
+                              tags=e["RepoTags"]
+                              require(len(tags)==1,"IMAGE_TAG")
+                              tag=tags[0]
+                              raw=t.extractfile(e["Config"]).read()
+                              cid="sha256:"+hashlib.sha256(raw).hexdigest()
+                              svc=next(s for s in manifest["images"] if manifest["images"][s]["tag"]==tag)
+                              require(tag=="moon-platform/"+svc+":"+SHA and manifest["images"][svc]["id"]==cid,"IMAGE_CONFIG")
+                              accepted[tag]={"ids":{cid},"layers":json.loads(raw)["rootfs"]["diff_ids"]}
+                          if "index.json" in t.getnames():
+                              for e in json.load(t.extractfile("index.json")).get("manifests",[]):
+                                  d=e["digest"]
+                                  require(re.fullmatch("sha256:[0-9a-f]{64}",d),"OCI_DIGEST")
+                                  raw=t.extractfile("blobs/sha256/"+d.split(":")[1]).read()
+                                  require("sha256:"+hashlib.sha256(raw).hexdigest()==d,"OCI_HASH")
+                                  cid=json.loads(raw).get("config",{}).get("digest")
+                                  for v in accepted.values():
+                                      if cid in v["ids"]: v["ids"].add(d)
+                      candidate_ids={}
+                      for s,image in manifest["images"].items():
+                          actual=json.loads(docker("image","inspect","--format","{{json .}}",image["tag"]))
+                          expected_image=accepted[image["tag"]]
+                          require(actual["Id"] in expected_image["ids"] and actual["RootFS"]["Layers"]==expected_image["layers"],"STAGED_IMAGE_MISMATCH")
+                          candidate_ids[s]=actual["Id"]
+              require(ENVFILE.read_bytes() == original and all(hashlib.sha256(x.read_bytes()).hexdigest()==h for x,h in hashes.items()), "CONFIG_DRIFT_BEFORE_SWITCH")
+              require({s:observe(s) for s in ALL} == before, "RUNTIME_DRIFT_BEFORE_SWITCH")
+              saved = replace_tags(original,new_tags)
+              backup = ROOT / "targeted-install-original.env"
+              fd = os.open(backup,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+              with os.fdopen(fd,"wb") as f:
+                  f.write(original); f.flush(); os.fsync(f.fileno())
+              print("CANDIDATE_IMAGES_VERIFIED_AND_CONFIG_BACKUP_SAVED",flush=True)
+              # Validate the post-Keycloak-change restore evidence before entering maintenance.
+              pre=ROOT/"pre-release-backup-f5tozjlh"/"manifest.json"
+              private_file(pre)
+              require(hashlib.sha256(pre.read_bytes()).hexdigest()=="9558741bf48b508eb48de6678ba5443d4b5970cb89d80a4e607755a0ee862dc1","PRE_RELEASE_BACKUP_MANIFEST")
+              pre_data=json.loads(pre.read_bytes())
+              require(pre_data["candidate"]==SHA and pre_data["source"]==OLD and pre_data["keycloakRestoredRoleInventoryVerified"] is True and pre_data["isolatedUnifiedIntentMigrationVerified"] is True,"PRE_RELEASE_BACKUP_LINEAGE")
+              for item in pre_data["databases"]:
+                  path=pre.parent/(item["service"]+".dump")
+                  private_file(path)
+                  with path.open("rb") as f:
+                      require(os.fstat(f.fileno()).st_size==item["bytes"] and hashlib.file_digest(f,"sha256").hexdigest()==item["sha256"],"PRE_RELEASE_BACKUP_DRIFT")
+              require({x["service"] for x in pre_data["databases"]}=={"moon-db","keycloak-db","moon-login-otp-db"},"PRE_RELEASE_BACKUP_SET")
+              require("migrate" in new_cfg["services"] and new_cfg["services"]["migrate"]["environment"].get("Database__MigrateOnly")=="true","MIGRATE_CONFIG")
+              require(new_cfg["services"]["api"]["environment"].get("Database__MigrateOnStartup")=="false","LIVE_AUTO_MIGRATION")
+              dbs=(("moon-db","moon","moon"),("keycloak-db","keycloak","keycloak"),("moon-login-otp-db","moon_login_otp_owner","moon_login_otp"))
+              def dbsql(service,user,db,sql):
+                  return docker("exec",before[service][0],"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U",user,"-d",db,"-c",sql)
+              def history():
+                  return dbsql("moon-db","moon","moon",'SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY 1').splitlines()
+              expected_migrations={"20261201200000_UnifiedAinehUserIntent"}
+              required_baseline={"20261201150000_GovernedAccountRoleDefinitions","20261201170000_InternalUserRequests","20261201180000_InternalUserDisabledProvisioning","20261201190000_InternalUserActivation"}
+              prior=history()
+              require(required_baseline<=set(prior) and not expected_migrations.intersection(prior),"LIVE_SCHEMA_BASELINE_MISMATCH")
+              sizes=[int(dbsql(s,u,d,"SELECT pg_database_size(current_database())")) for s,u,d in dbs]
+              require(shutil.disk_usage(ROOT).free>3*sum(sizes),"FINAL_BACKUP_DISK")
+              cutover=pathlib.Path(tempfile.mkdtemp(prefix="cutover-backup-",dir=ROOT))
+              # No destructive DB restore is automated. If migration changes state
+              # unexpectedly, keep public ingress stopped and require operator recovery.
+              maintenance=False
+              try:
+                  maintenance=True
+                  cmd(old_tags,"stop","gateway","api","keycloak",timeout=180)
+                  for service in ("gateway","api","keycloak"):
+                      require(docker("container","inspect","--format","{{.State.Running}}",before[service][0])=="false","WRITER_NOT_STOPPED")
+                  records=[]
+                  for s,u,d in dbs:
+                      require(dbsql(s,u,d,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()")=="0","OTHER_DATABASE_CLIENT")
+                      path=cutover/(s+".dump")
+                      with os.fdopen(os.open(path,os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),"wb") as out:
+                          subprocess.run(["docker","exec",before[s][0],"pg_dump","-Fc","-U",u,"-d",d],stdout=out,stderr=subprocess.DEVNULL,check=True,timeout=600)
+                          out.flush();os.fsync(out.fileno())
+                      require(path.stat().st_size>0,"EMPTY_CUTOVER_BACKUP")
+                      with path.open("rb") as data:
+                          digest=hashlib.file_digest(data,"sha256").hexdigest()
+                          data.seek(0)
+                          subprocess.run(["docker","exec","-i",before[s][0],"pg_restore","--list"],stdin=data,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=60)
+                      records.append({"service":s,"bytes":path.stat().st_size,"sha256":digest})
+                  require(history()==prior,"SCHEMA_DRIFT_DURING_BACKUP")
+                  for s,u,d in dbs:
+                      require(dbsql(s,u,d,"SELECT count(*) FROM pg_stat_activity WHERE datname=current_database() AND backend_type='client backend' AND pid<>pg_backend_pid()")=="0","OTHER_DATABASE_CLIENT")
+                  raw=json.dumps({"candidate":SHA,"source":OLD,"capturedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"databases":records,"limitations":["logical database dumps; existing database roles and volumes preserved","no destructive automatic DB rollback"]},sort_keys=True).encode()
+                  with os.fdopen(os.open(cutover/"manifest.json",os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600),"wb") as out:
+                      out.write(raw);out.flush();os.fsync(out.fileno())
+                  dfd=os.open(cutover,os.O_RDONLY|os.O_DIRECTORY)
+                  try: os.fsync(dfd)
+                  finally: os.close(dfd)
+                  print("WRITE_FENCED_CUTOVER_BACKUP_VERIFIED="+hashlib.sha256(raw).hexdigest(),flush=True)
+                  print("PRIVATE_CUTOVER_DIRECTORY="+str(cutover),flush=True)
+                  cmd(new_tags,"--profile","migrations","run","--rm","--no-deps","--pull","never","migrate",timeout=900)
+                  post=history()
+                  require(set(post)-set(prior)==expected_migrations and set(prior)<=set(post),"LIVE_MIGRATION_SET_MISMATCH")
+                  require(dbsql("moon-db","moon","moon","SELECT count(*) FROM moon.roles WHERE \"Code\" IN ('creative_house_manager','creative_house_user','organization_manager','organization_user','moon_internal_user')")=="5","LIVE_ROLE_DEFINITIONS_MISSING")
+                  require(dbsql("moon-db","moon","moon","SELECT count(*) FROM information_schema.columns WHERE table_schema='moon' AND table_name='internal_user_requests' AND is_nullable='YES' AND ((column_name IN ('FirstName','LastName') AND data_type='character varying' AND character_maximum_length=99) OR (column_name='InitialOperationsJson' AND data_type='text') OR (column_name='ApprovalAcceptanceEventId' AND data_type='uuid'))")=="4","UNIFIED_INTENT_SCHEMA_MISMATCH")
+                  print("EXACT_LIVE_MIGRATIONS_VERIFIED",flush=True)
+                  # Realm role definitions were added through authorized Keycloak
+                  # administration; the reviewed delta has no SMS runtime code change.
+                  cmd(old_tags,"start","keycloak",timeout=180)
+                  cmd(new_tags,"up","-d","--no-deps","--no-build","--pull","never",*TARGETS,timeout=240)
+                  for s in TARGETS:
+                      require(observe(s)[1:3]==[candidate_ids[s],manifest["images"][s]["tag"]],"TARGET_IMAGE_MISMATCH")
+                  for s in ("keycloak","moon-db","keycloak-db","moon-login-otp-db"):
+                      require(observe(s)==before[s],"UNRELATED_SERVICE_DRIFT")
+                  require(ENVFILE.read_bytes()==original,"ENV_DRIFT_DURING_SWITCH")
+                  atomic_env(saved)
+                  cmd(new_tags,"start","gateway",timeout=180)
+                  wait_health()
+                  verify_logout_registration()
+                  require(get(SITE+"/identity/admin/")[0]==403,"PUBLIC_ADMIN_NOT_BLOCKED")
+                  status,_,body=get(SITE+"/identity/realms/moon/.well-known/openid-configuration")
+                  require(status==200 and json.loads(body)["issuer"]==SITE+"/identity/realms/moon","OIDC_ISSUER")
+                  maintenance=False
+                  print("AINEH_PRODUCTION_API_WEB_INSTALL_VERIFIED",flush=True)
+              except BaseException:
+                  print("INSTALL_FAILED_ATTEMPTING_SAFE_RUNTIME_ROLLBACK",flush=True)
+                  if maintenance:
+                      try:
+                          require(ENVFILE.read_bytes() in (original,saved),"EXTERNAL_ENV_DRIFT")
+                          require(all(hashlib.sha256(p.read_bytes()).hexdigest()==h for p,h in hashes.items()),"EXTERNAL_COMPOSE_DRIFT")
+                          cmd(old_tags,"stop","gateway","api",timeout=180)
+                          # Do not revert a database snapshot after possible live writes.
+                          # Only reopen old runtime automatically when no schema change occurred.
+                          require(history()==prior,"SCHEMA_CHANGED_OPERATOR_RECOVERY_REQUIRED")
+                          atomic_env(original)
+                          cmd(old_tags,"start","keycloak",timeout=180)
+                          cmd(old_tags,"up","-d","--no-deps","--no-build","--pull","never",*TARGETS,timeout=240)
+                          cmd(old_tags,"start","gateway",timeout=180)
+                          wait_health()
+                          require(all(observe(s)[1:3]==before[s][1:3] for s in TARGETS),"ROLLBACK_IMAGE_MISMATCH")
+                          print("PRIOR_API_WEB_RESTORED",flush=True)
+                      except BaseException:
+                          print("RECOVERY_NOT_VERIFIED_OPERATOR_REQUIRED",flush=True)
+                  raise RuntimeError("INSTALL_NOT_ACCEPTED") from None
+          if __name__ == "__main__":
+              try:
+                  main()
+              except RuntimeError as error:
+                  print(str(error) if re.fullmatch("[A-Za-z0-9_-]+",str(error)) else "INSTALL_BLOCKED",flush=True)
+                  sys.exit(1)
+              except BaseException:
+                  print("INSTALL_BLOCKED_UNEXPECTED_ERROR",flush=True)
+                  sys.exit(1)
+          PY
+          python3 -m py_compile "$keydir/install.py"
+          ssh -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" python3 -u - < "$keydir/install.py"
