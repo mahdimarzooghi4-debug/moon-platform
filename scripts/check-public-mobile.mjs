@@ -28,14 +28,23 @@ try {
         // Synthetic read-only fixtures exercise populated catalog/news layouts in CI.
         const project = { projectId: "layout-fixture", title: "پروژه آزمایشی چیدمان با عنوان طولانی",
           description: "متن آزمایشی برای بررسی چیدمان در نمایشگر کوچک", startup: "استارتاپ آزمایشی",
-          impactArea: "اشتغال", region: "منطقه آزمایشی", targetGroup: "گروه آزمایشی",
-          publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false, fundingCurrency: "IRR",
-          targetMinor: "1234567890000", raisedMinor: "123456789000", fundingPercent: 10 };
+          receivingOrganization: "سازمان آزمایشی", impactArea: "اشتغال", region: "منطقه آزمایشی",
+          targetGroup: "گروه آزمایشی", publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false,
+          fundingCurrency: "IRR", targetMinor: "1234567890000", raisedMinor: "123456789000",
+          fundingPercent: 10, hasCoverImage: false };
         const news = { id: "layout-fixture", title: "خبر آزمایشی با عنوان طولانی برای چیدمان موبایل",
           summary: "متن آزمایشی چیدمان خبر در نمایشگر کوچک", status: "published", updatedAtUtc: "2026-01-01T00:00:00Z" };
         if (path.startsWith("/projects")) {
-          await page.route("**/api/v1/public/projects", route => route.fulfill({ json: [project] }));
-          await page.route("**/api/v1/public/projects/layout-fixture", route => route.fulfill({ json: project }));
+          const projectApi = "/api/v1/public/projects";
+          const detailApi = `${projectApi}/${project.projectId}`;
+          await page.route(url => url.pathname === projectApi, route =>
+            route.fulfill({ json: [project] }));
+          await page.route(url => url.pathname === detailApi, route =>
+            route.fulfill({ json: project }));
+          await page.route(url => url.pathname === `${detailApi}/approved-reports`, route =>
+            route.fulfill({ json: [] }));
+          await page.route(url => url.pathname === `${detailApi}/contribution-options`, route =>
+            route.fulfill({ status: 404, body: "" }));
         }
         if (path.startsWith("/news")) {
           await page.route("**/api/v1/public/content/news", route => route.fulfill({ json: [news] }));
@@ -59,7 +68,9 @@ try {
         const marketing = marketingPages.includes(path);
         const root = marketing ? hero : page.locator(extraPages[path]);
         await root.waitFor({ state: "visible" });
-        await page.locator("body.mah-public-rtl").waitFor();
+        await page.locator("body.mah-public-rtl").waitFor({ state: "attached" });
+        if (path === "/projects/layout-fixture")
+          await root.getByRole("heading", { name: project.title, exact: true }).waitFor();
         const header = page.locator(".mah-mobile-public-header");
         assert.equal(await header.isVisible(), width <= 1024, path + " header " + width);
         if (width <= 1024) {
@@ -83,7 +94,7 @@ try {
           } else {
             const desktop = root.locator(":scope > header, :scope > .faq-header");
             assert.equal(await desktop.isVisible(), false, path + " duplicate header");
-            if (path === "/projects" || path === "/projects/layout-fixture")
+            if (path === "/projects")
               await root.locator(".mah-public-project-card").first().waitFor();
             if (path === "/news")
               await root.locator(".mah-live-news-card").first().waitFor();

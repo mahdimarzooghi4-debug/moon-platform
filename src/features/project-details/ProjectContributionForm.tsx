@@ -2,10 +2,10 @@ import { useState } from "react";
 import { useParams } from "react-router-dom";
 
 const PRESET_AMOUNTS = [
-  { value: 1_000_000, label: "۱ میلیون تومان" },
   { value: 500_000, label: "۵۰۰ هزار تومان" },
-  { value: 10_000_000, label: "۱۰ میلیون تومان" },
+  { value: 1_000_000, label: "۱ میلیون تومان" },
   { value: 5_000_000, label: "۵ میلیون تومان" },
+  { value: 10_000_000, label: "۱۰ میلیون تومان" },
 ] as const;
 
 const persianNumber = new Intl.NumberFormat("fa-IR");
