@@ -846,3 +846,13 @@
     padding: 18px;
   }
 }
+
+
+/* Approved project outcome indicators use published, project-specific data. */
+.mah-project-impact-metrics{display:grid;gap:12px;padding-top:20px;border-top:1px solid #e4ebf1}
+.mah-project-impact-metrics h3{margin:0;color:#17324d;font-size:16px;line-height:24px}
+.mah-project-impact-metrics dl{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 24px;margin:0}
+.mah-project-impact-metrics dl>div{display:grid;min-width:0;gap:3px}
+.mah-project-impact-metrics dt{color:#60758a;font-size:12px}
+.mah-project-impact-metrics dd{margin:0;color:#17324d;font-size:14px;font-weight:700;overflow-wrap:anywhere}
+@media(max-width:420px){.mah-project-impact-metrics dl{grid-template-columns:minmax(0,1fr)}}
