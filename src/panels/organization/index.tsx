@@ -53,7 +53,7 @@ const sectionDescriptions: Record<string, string> = {
   projects: "پروژه‌های مرتبط با سازمان را ببینید؛ پرداخت‌های هر پروژه در جزئیات همان پروژه قرار می‌گیرد.",
   "release-requests": "درخواست آزادسازی فقط برای پروژه‌هایی در دسترس است که خانه خلاق تأیید کرده باشد.",
   transactions: "دریافت‌های مشارکت و پرداخت‌های ثبت‌شده به استارتاپ را در یک فهرست ببینید.",
-  certificates: "وضعیت گواهی‌های مالیاتی سازمان را مشاهده کنید.",
+  certificates: "سوابق گواهی‌های مالیاتی صادرشده برای مشارکت‌کنندگان شرکتی را پیگیری کنید.",
   reports: "گزارش‌های مربوط به پروژه‌ها و گردش مالی سازمان را ببینید.",
   settings: "اطلاعات سازمان و دسترسی‌های آن را مدیریت کنید.",
 };
@@ -62,7 +62,7 @@ const sectionNotes: Record<string, string> = {
   projects: "پروژه‌های تأییدشدهٔ منتسب به این سازمان در این بخش نمایش داده می‌شوند.",
   "release-requests": "گزارش عملکرد هر مرحله پس از تأیید خانه خلاق در این فهرست قرار می‌گیرد. مبلغ نهایی تابع توافق مالی مصوب است و این صفحه انتقال بانکی انجام نمی‌دهد.",
   transactions: "دریافت‌های مشارکت و پرداخت‌های ثبت‌شده به استارتاپ را از دفتر مالی ماه ببینید.",
-  certificates: "صدور رسمی گواهی در این صفحه فعال نیست.",
+  certificates: "سوابق رسمی صدور گواهی هنوز به این بخش متصل نشده است.",
   reports: "گزارش‌ها تا اتصال داده‌های معتبر مالی و پروژه‌ای در دسترس نیستند.",
   settings: "تغییر اطلاعات رسمی و دسترسی کاربران هنوز در این صفحه فعال نیست.",
 };
@@ -442,6 +442,22 @@ export default function OrganizationPanel() {
                           </section>
                         )}
                       </>
+                    ) : mode === "certificates" ? (
+                      <section className="moon-organization-certificate-status" aria-label="وضعیت گواهی‌های مالیاتی">
+                        <div className="moon-organization-certificate-status-heading">
+                          <span className="moon-organization-certificate-mark" aria-hidden="true">گ</span>
+                          <div>
+                            <span className="moon-organization-eyebrow">وضعیت اتصال سوابق</span>
+                            <h3>سوابق صدور رسمی هنوز در دسترس نیست</h3>
+                            <p>این بخش هنوز به پروندهٔ رسمی گواهی‌های صادرشده متصل نشده است؛ بنابراین شماره یا فایل نمونه نمایش داده نمی‌شود.</p>
+                          </div>
+                        </div>
+                        <div className="moon-organization-certificate-details">
+                          <div><span>مرجع صدور</span><strong>مقام مجاز کمیته امداد</strong></div>
+                          <div><span>مخاطب گواهی</span><strong>شرکت‌های مشارکت‌کننده در پروژه‌های سازمان</strong></div>
+                          <div><span>نمایش در سامانه</span><strong>پس از ثبت شماره و مدرک رسمی صدور</strong></div>
+                        </div>
+                      </section>
                     ) : mode === "settings" ? (
                       <div className="moon-organization-setting-row">
                         <span>نام سازمان</span>
