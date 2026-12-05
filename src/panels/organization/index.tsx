@@ -50,7 +50,7 @@ const root = "/panel/organization";
 const sectionDescriptions: Record<string, string> = {
   projects: "پروژه‌های مرتبط با سازمان را ببینید؛ پرداخت‌های هر پروژه در جزئیات همان پروژه قرار می‌گیرد.",
   "release-requests": "درخواست آزادسازی فقط برای پروژه‌هایی در دسترس است که خانه خلاق تأیید کرده باشد.",
-  transactions: "سوابق دریافت و پرداخت سازمان را در یک فهرست پیگیری کنید.",
+  transactions: "دریافت‌های مشارکت و پرداخت‌های ثبت‌شده به استارتاپ را در یک فهرست ببینید.",
   certificates: "وضعیت گواهی‌های مالیاتی سازمان را مشاهده کنید.",
   reports: "گزارش‌های مربوط به پروژه‌ها و گردش مالی سازمان را ببینید.",
   settings: "اطلاعات سازمان و دسترسی‌های آن را مدیریت کنید.",
@@ -59,7 +59,7 @@ const sectionDescriptions: Record<string, string> = {
 const sectionNotes: Record<string, string> = {
   projects: "پروژه‌های تأییدشدهٔ منتسب به این سازمان در این بخش نمایش داده می‌شوند.",
   "release-requests": "گزارش عملکرد هر مرحله پس از تأیید خانه خلاق در این فهرست قرار می‌گیرد. مبلغ نهایی تابع توافق مالی مصوب است و این صفحه انتقال بانکی انجام نمی‌دهد.",
-  transactions: "ثبت‌های مالی پروژه‌های منتسب به سازمان را از دفتر مالی ماه ببینید.",
+  transactions: "دریافت‌های مشارکت و پرداخت‌های ثبت‌شده به استارتاپ را از دفتر مالی ماه ببینید.",
   certificates: "صدور رسمی گواهی در این صفحه فعال نیست.",
   reports: "گزارش‌ها تا اتصال داده‌های معتبر مالی و پروژه‌ای در دسترس نیستند.",
   settings: "تغییر اطلاعات رسمی و دسترسی کاربران هنوز در این صفحه فعال نیست.",
@@ -330,7 +330,7 @@ export default function OrganizationPanel() {
                     </div>
                     {mode === "release-requests" ? (
                       <>
-                        <p className="moon-organization-finance-note">تأیید عملکرد مرحله توسط خانه خلاق در این فهرست دیده می‌شود. سقف مرحله مبلغ قطعی پرداخت نیست؛ سازمان طبق توافق مالی مصوب، پرداخت مستقیم را انجام می‌دهد و این صفحه پولی منتقل نمی‌کند.</p>
+                        <p className="moon-organization-finance-note">تأیید عملکرد مرحله توسط خانه خلاق در این فهرست دیده می‌شود. سقف مرحله مبلغ قطعی پرداخت نیست؛ پرداخت به استارتاپ پس از تعیین مبلغ طبق توافق مالی با ثبت آزادسازی داخلی ثبت می‌شود. این صفحه فعلاً موارد تأییدشده را نمایش می‌دهد.</p>
                         {releaseRequestsError ? <p className="moon-organization-unavailable" role="alert">{releaseRequestsError}</p> : releaseRequests === null ? (
                           <p className="moon-organization-status" role="status">در حال دریافت موارد تأییدشده…</p>
                         ) : releaseRequests.length === 0 ? (
@@ -354,7 +354,7 @@ export default function OrganizationPanel() {
                       </>
                     ) : mode === "transactions" ? (
                       <>
-                        <p className="moon-organization-finance-note">این فهرست ثبت‌های دفتر مالی ماه را نشان می‌دهد. آزادسازی داخلی، حوالهٔ بانکی به استارتاپ نیست؛ پرداخت مستقیم سازمان در سامانه فقط پس از ثبت مدرک و تطبیق مالی قابل گزارش خواهد بود.</p>
+                        <p className="moon-organization-finance-note">این فهرست دریافت مشارکت‌های ثبت‌شده و پرداخت به استارتاپ از مسیر آزادسازی داخلی را نشان می‌دهد. آزادسازی در گردش مالی ماه رویداد پرداخت است؛ مدرک انتقال بانکی فقط در صورت ثبت جداگانه نمایش داده می‌شود.</p>
                         {transactionsError ? <p className="moon-organization-unavailable" role="alert">{transactionsError}</p> : transactions === null ? (
                           <p className="moon-organization-status" role="status">در حال دریافت سوابق مالی…</p>
                         ) : transactions.length === 0 ? (
@@ -364,9 +364,9 @@ export default function OrganizationPanel() {
                             <table className="moon-organization-table moon-organization-transaction-table">
                               <thead><tr><th scope="col">تاریخ</th><th scope="col">پروژه</th><th scope="col">نوع ثبت</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
                               <tbody>{transactions.map((transaction, index) => {
-                                const kind = transaction.kind === "receipt" ? "دریافت ثبت‌شده" : transaction.stageNumber
-                                  ? `آزادسازی داخلی مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(transaction.stageNumber)}`
-                                  : "آزادسازی داخلی در دفتر مالی";
+                                const kind = transaction.kind === "receipt" ? "دریافت مشارکت" : transaction.stageNumber
+                                  ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(transaction.stageNumber)}`
+                                  : "پرداخت به استارتاپ — آزادسازی داخلی";
                                 const status = transaction.status === "reversed" ? "برگشت‌خورده" : "ثبت‌شده";
                                 return <tr key={`${transaction.occurredAtUtc}-${transaction.projectTitle}-${transaction.kind}-${index}`}>
                                   <td>{formatDate(transaction.occurredAtUtc)}</td>
@@ -411,14 +411,14 @@ export default function OrganizationPanel() {
                               <div className="moon-organization-setting-row"><span>نسخهٔ تأییدشده</span><strong>{new Intl.NumberFormat("fa-IR").format(projectDetail.project.versionNumber)}</strong></div>
                               <section className="moon-organization-project-payments">
                                 <h4>پرداخت‌های پروژه</h4>
-                                <p className="moon-organization-finance-note">دریافت‌های تطبیق‌شده و آزادسازی‌های ثبت‌شده در دفتر مالی نمایش داده می‌شوند؛ آزادسازی ثبت‌شده به‌تنهایی رسید انتقال بانکی نیست.</p>
+                                <p className="moon-organization-finance-note">دریافت‌های مشارکت و پرداخت به استارتاپ که با آزادسازی داخلی در دفتر مالی ثبت شده نمایش داده می‌شوند. مدرک انتقال بانکی، در صورت ثبت، جداگانه قابل پیگیری است.</p>
                                 {projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
                                   <div className="moon-organization-table-wrap">
                                     <table className="moon-organization-table moon-organization-finance-table">
                                       <thead><tr><th scope="col">نوع</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
                                       <tbody>{projectDetail.financeEntries.map((entry, index) => {
-                                        const label = entry.kind === "receipt" ? "دریافت پروژه" : entry.stageNumber ? `آزادسازی مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(entry.stageNumber)}` : "آزادسازی مرحله";
-                                        const status = entry.status === "reversed" ? "برگشت‌شده" : entry.kind === "receipt" ? "تطبیق‌شده در دفتر مالی" : "ثبت آزادسازی";
+                                        const label = entry.kind === "receipt" ? "دریافت مشارکت" : entry.stageNumber ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(entry.stageNumber)}` : "پرداخت به استارتاپ — آزادسازی داخلی";
+                                        const status = entry.status === "reversed" ? "برگشت‌شده" : entry.kind === "receipt" ? "تطبیق‌شده در دفتر مالی" : "پرداخت ثبت‌شده";
                                         return <tr key={`${entry.occurredAtUtc}-${entry.kind}-${index}`}>
                                           <td>{label}</td>
                                           <td>{formatDate(entry.occurredAtUtc)}</td>
