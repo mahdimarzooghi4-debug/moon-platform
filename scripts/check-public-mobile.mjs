@@ -70,7 +70,7 @@ try {
         }));
         if (await header.isVisible() !== (width <= 1024)) {
           console.error("Mobile header diagnostics", JSON.stringify({
-            path: location.pathname, width, bodyClass: await page.locator("body").getAttribute("class"),
+            path: await page.evaluate(() => window.location.pathname), width, bodyClass: await page.locator("body").getAttribute("class"),
             headerCount: await header.count(), headerState,
             appChildren: await page.locator("#app").evaluate(el => Array.from(el.children).map(child =>
               ({ tag: child.tagName, className: child.className })))
