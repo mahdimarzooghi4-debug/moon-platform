@@ -27,21 +27,27 @@ test("retired fund cannot gain admin scope; old success paths are nontransaction
  assert.equal(operationalArea("/"),"unknown");
 });
 
-test("public checkout never mounts simulated payment results or browser-only participant proof",()=>{
+test("public checkout does not simulate payment or participant verification",()=>{
  const router=read("src/app/router.tsx");
  for(const line of router.split("\n").filter(l=>/<Route path="\/(?:payment\/result\/|participation\/checkout\/|projects\/:projectId\/participate\/|participation\/modal")/.test(l))){
   assert.match(line,/lazyElement\(ParticipationUnavailablePage\)/,line);
  }
  const checkout=read("src/participation-checkout/IndividualCheckout.tsx");
- assert.doesNotMatch(checkout,/createIndividualParticipation|localStorage|ParticipantInfoCard|parseAmount|verified|redirecting/);
- assert.match(checkout,/ContributionStatus/);
+ assert.doesNotMatch(checkout,/createIndividualParticipation|localStorage|sessionStorage|verified|redirecting|ContributionStatus/);
+ assert.match(checkout,/ParticipantInfoCard/);
+ assert.match(checkout,/parseAmount\(searchParams\.get\("amount"\)\)/);
+ const participantInfo=read("src/participation-checkout/ParticipantInfoCard.tsx");
+ assert.doesNotMatch(participantInfo,/fetch\s*\(|localStorage|sessionStorage|sendBeacon|setVerified|verified/);
+ assert.match(participantInfo,/اطلاعات این فرم ارسال یا ذخیره نمی‌شود/);
+ const paymentForm=read("src/participation-checkout/CheckoutFormCards.tsx");
+ assert.match(paymentForm,/paymentGatewayAvailable = false/);
+ assert.match(paymentForm,/disabled=\{!canPay \|\| !paymentGatewayAvailable\}/);
  const status=read("src/participation-checkout/ContributionStatus.tsx");
  assert.match(status,/data\.canInitiate && <ContributionOrderForm/);
  assert.match(status,/contribution-checkout/);
  assert.match(status,/response\.status === 200 && result\.code === "checkout_ready"/);
  assert.match(status,/response\.status === 202 && result\.code === "gateway_order_pending"/);
 });
-
 test("payment return reads only the authenticated reservation status", () => {
  const router = read("src/app/router.tsx");
  assert.ok(router.includes('path="/projects/:projectId/payment-status/:reservationId" element={lazyElement(ParticipationPaymentStatusPage)}'));
