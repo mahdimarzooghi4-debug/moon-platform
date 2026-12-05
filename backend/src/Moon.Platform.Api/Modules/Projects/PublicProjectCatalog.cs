@@ -13,7 +13,10 @@ public sealed record PublicProjectCard(
     Guid ProjectId, string Title, string Description, string Startup, string? ReceivingOrganization,
     string? ImpactArea, string? Region, string? TargetGroup,
     DateTimeOffset PublishedAtUtc, bool IsClosed, string? FundingCurrency,
-    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent, bool HasCoverImage = false);
+    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent, bool HasCoverImage = false,
+    IReadOnlyList<PublicProjectMetric>? Metrics = null);
+
+public sealed record PublicProjectMetric(string Label, string Value);
 
 public static class PublicProjectCatalog
 {
@@ -72,8 +75,46 @@ public static class PublicProjectCatalog
                 ReadPublishedField(x.ProposalDataJson, "جامعه هدف"),
                 x.PublishedAtUtc!.Value, x.IsClosed, validTarget ? currency : null,
                 validTarget ? target!.Value.ToString(CultureInfo.InvariantCulture) : null,
-                raised?.ToString(CultureInfo.InvariantCulture), percent, x.CoverImageDigest != null);
+                raised?.ToString(CultureInfo.InvariantCulture), percent, x.CoverImageDigest != null,
+                ReadPublishedMetrics(x.ProposalDataJson));
         }).ToArray();
+    }
+
+    private static IReadOnlyList<PublicProjectMetric> ReadPublishedMetrics(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return [];
+        try
+        {
+            using var document = JsonDocument.Parse(json);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object
+                || !root.TryGetProperty("steps", out var steps) || steps.ValueKind != JsonValueKind.Object
+                || !steps.TryGetProperty("3", out var finance) || finance.ValueKind != JsonValueKind.Object
+                || !finance.TryGetProperty("عنوان شاخص", out var labels) || labels.ValueKind != JsonValueKind.Array)
+                return [];
+
+            static string? Cell(JsonElement source, string key, int index)
+            {
+                if (!source.TryGetProperty(key, out var values) || values.ValueKind != JsonValueKind.Array
+                    || values.GetArrayLength() <= index || values[index].ValueKind != JsonValueKind.String)
+                    return null;
+                var value = values[index].GetString()?.Trim();
+                return string.IsNullOrWhiteSpace(value) || value.Length > 120 || value.Contains('\n') || value.Contains('\r')
+                    ? null : value;
+            }
+
+            var metrics = new List<PublicProjectMetric>(4);
+            for (var index = 0; index < labels.GetArrayLength() && metrics.Count < 4; index++)
+            {
+                var label = Cell(finance, "عنوان شاخص", index);
+                var target = Cell(finance, "مقدار هدف", index);
+                var unit = Cell(finance, "واحد سنجش", index);
+                if (label is null || target is null) continue;
+                metrics.Add(new PublicProjectMetric(label, unit is null ? target : $"{target} {unit}"));
+            }
+            return metrics;
+        }
+        catch (JsonException) { return []; }
     }
 
     private static string? ReadPublishedField(string? json, string key)
