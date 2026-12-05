@@ -77,9 +77,9 @@ export default function CheckoutSidebar({ amount, project, onProject, onCompany 
       </section>
 
       <section className="flex w-full flex-col gap-4 rounded-[20px] border border-[#e4ebf1] bg-white p-5" dir="rtl">
-        <TrustItem icon={checkoutAssets.paymentLock} title="ثبت شفاف مشارکت" description="ثبت مبلغ و پروژهٔ منتخب در مسیر رسمی سامانه ماه" />
-        <TrustItem icon={checkoutAssets.phoneTrack} title="پیگیری با موبایل" description="پیگیری مشارکت‌های ثبت‌شده با شماره موبایل" />
-        <TrustItem icon={checkoutAssets.report} title="گزارش اثر واقعی" description="پیگیری گزارش پروژه طبق سطح دسترسی مشارکت‌کننده" />
+        <TrustItem icon={checkoutAssets.paymentLock} title="وضعیت پرداخت" description="تا اتصال درگاه، پرداخت یا مشارکت در سامانه ثبت نمی‌شود." />
+        <TrustItem icon={checkoutAssets.phoneTrack} title="وضعیت اطلاعات تماس" description="در وضعیت فعلی شماره موبایل و نام از این فرم ارسال یا ذخیره نمی‌شوند." />
+        <TrustItem icon={checkoutAssets.report} title="گزارش‌های پروژه" description="گزارش‌های تأییدشدهٔ پروژه در صفحهٔ عمومی همان پروژه نمایش داده می‌شوند." />
       </section>
 
       <section className="flex w-full flex-col items-start gap-3 rounded-2xl bg-[#eaf5fd] p-5 text-right" dir="rtl">

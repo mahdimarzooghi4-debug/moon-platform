@@ -23,8 +23,8 @@ export default function CheckoutFormCards({
   onPay: () => void;
   onBack: () => void;
 }) {
-  const [acceptedTerms, setAcceptedTerms] = useState(true);
-  const [acceptedPayment, setAcceptedPayment] = useState(true);
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
+  const [acceptedPayment, setAcceptedPayment] = useState(false);
   const canPay = acceptedTerms && acceptedPayment;
   const paymentGatewayAvailable = false;
 
@@ -84,7 +84,7 @@ export default function CheckoutFormCards({
         <div className="h-px w-full bg-[#e4ebf1]" />
         <div className="flex w-full items-center justify-start gap-1.5 text-right text-[12px] text-[#60758a]" dir="rtl">
           <img src={checkoutAssets.shield} alt="" className="h-3.5 w-3.5" />
-          <span>شماره موبایل شما صرفاً برای ثبت رسید، اطلاع‌رسانی پیامکی مراحل و پیگیری همین مشارکت استفاده می‌شود.</span>
+          <span>در وضعیت فعلی، شماره موبایل از این صفحه ارسال یا ذخیره نمی‌شود.</span>
           <button type="button" onClick={onPrivacy} className="cursor-pointer border-0 bg-transparent p-0 text-[#2094e3] underline">سیاست حریم خصوصی</button>
         </div>
         <div className="flex w-full flex-col items-center gap-4">
