@@ -17,6 +17,8 @@ public sealed record OrganizationPanelProjectDetails(OrganizationPanelProject Pr
     IReadOnlyList<OrganizationPanelProjectFinanceEntry> FinanceEntries);
 public sealed record OrganizationPanelReleaseRequest(string ProjectTitle, int StageNumber, string StageTitle,
     string PerformanceSummary, DateTimeOffset ApprovedAtUtc, long? StageLimitMinor, string? Currency);
+public sealed record OrganizationPanelTransaction(DateTimeOffset OccurredAtUtc, string ProjectTitle,
+    long AmountMinor, string Currency, string Kind, string Status, int? StageNumber);
 
 public static class OrganizationPanelEndpoints
 {
@@ -26,6 +28,7 @@ public static class OrganizationPanelEndpoints
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects", ListProjectsAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/projects/{projectId:guid}", GetProjectAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/release-requests", ListReleaseRequestsAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/transactions", ListTransactionsAsync).RequireAuthorization();
     }
 
     public static async Task<IResult> ListAsync(ClaimsPrincipal principal, HttpContext context,
@@ -154,6 +157,65 @@ public static class OrganizationPanelEndpoints
             projects[x.ProjectId], x.StageNumber, x.StageTitle, x.PerformanceSummary,
             x.ApprovedAtUtc, x.DisbursementLimitMinor, x.DisbursementCurrency)).ToArray();
         return Results.Ok(requests);
+    }
+
+    public static async Task<IResult> ListTransactionsAsync(Guid organizationId, ClaimsPrincipal principal,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var subject = principal.FindFirstValue("sub");
+        if (string.IsNullOrWhiteSpace(subject) || !await HasActiveOrganizationAccessAsync(db, principal, subject, organizationId, ct))
+            return Results.Forbid();
+
+        var projects = await ApprovedProjectsFor(db, organizationId)
+            .Select(x => new { x.ProjectId, x.Title })
+            .ToDictionaryAsync(x => x.ProjectId, x => x.Title, ct);
+        if (projects.Count == 0) return Results.Ok(Array.Empty<OrganizationPanelTransaction>());
+        var projectIds = projects.Keys.ToArray();
+
+        var journals = await db.LedgerJournals.AsNoTracking()
+            .Where(x => projectIds.Contains(x.ProjectId)
+                && (x.Kind == LedgerJournalKinds.PaymentReconciliation || x.Kind == LedgerJournalKinds.StageDisbursement))
+            .Select(x => new
+            {
+                x.Id,
+                x.ProjectId,
+                x.Kind,
+                x.Currency,
+                x.CreatedAtUtc,
+                x.ExecutionDisbursementId,
+                AmountMinor = db.LedgerEntries.AsNoTracking()
+                    .Where(entry => entry.JournalId == x.Id)
+                    .Select(entry => (long?)entry.AmountMinor)
+                    .Max() ?? 0
+            })
+            .OrderByDescending(x => x.CreatedAtUtc)
+            .ToListAsync(ct);
+
+        var reversedJournalIds = await db.LedgerJournals.AsNoTracking()
+            .Where(x => projectIds.Contains(x.ProjectId)
+                && x.Kind == LedgerJournalKinds.Reversal && x.ReversesJournalId != null)
+            .Select(x => x.ReversesJournalId!.Value)
+            .ToHashSetAsync(ct);
+        var disbursementIds = journals.Where(x => x.ExecutionDisbursementId.HasValue)
+            .Select(x => x.ExecutionDisbursementId!.Value).ToArray();
+        var stageNumbers = await db.Set<ExecutionDisbursement>().AsNoTracking()
+            .Where(x => disbursementIds.Contains(x.Id))
+            .Join(db.Set<ExecutionStage>().AsNoTracking(), disbursement => disbursement.StageId,
+                stage => stage.Id, (disbursement, stage) => new { disbursement.Id, stage.SequenceNumber })
+            .ToDictionaryAsync(x => x.Id, x => x.SequenceNumber, ct);
+
+        var transactions = journals.Select(x => new OrganizationPanelTransaction(
+            x.CreatedAtUtc,
+            projects[x.ProjectId],
+            x.AmountMinor,
+            x.Currency,
+            x.Kind == LedgerJournalKinds.PaymentReconciliation ? "receipt" : "ledger_release",
+            reversedJournalIds.Contains(x.Id) ? "reversed" : "posted",
+            x.ExecutionDisbursementId is { } disbursementId && stageNumbers.TryGetValue(disbursementId, out var stageNumber)
+                ? stageNumber : null)).ToArray();
+
+        return Results.Ok(transactions);
     }
 
     private static bool HasSupervisorRole(ClaimsPrincipal principal) =>

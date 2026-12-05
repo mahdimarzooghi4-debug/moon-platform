@@ -35,6 +35,15 @@ type ReleaseRequest = {
   stageLimitMinor: number | null;
   currency: string | null;
 };
+type OrganizationTransaction = {
+  occurredAtUtc: string;
+  projectTitle: string;
+  amountMinor: number;
+  currency: string;
+  kind: "receipt" | "ledger_release";
+  status: "posted" | "reversed";
+  stageNumber: number | null;
+};
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const root = "/panel/organization";
@@ -50,7 +59,7 @@ const sectionDescriptions: Record<string, string> = {
 const sectionNotes: Record<string, string> = {
   projects: "پروژه‌های تأییدشدهٔ منتسب به این سازمان در این بخش نمایش داده می‌شوند.",
   "release-requests": "گزارش عملکرد هر مرحله پس از تأیید خانه خلاق در این فهرست قرار می‌گیرد. مبلغ نهایی تابع توافق مالی مصوب است و این صفحه انتقال بانکی انجام نمی‌دهد.",
-  transactions: "سوابق واقعی دریافت و پرداخت هنوز از دفتر مالی سازمان دریافت نمی‌شود.",
+  transactions: "ثبت‌های مالی پروژه‌های منتسب به سازمان را از دفتر مالی ماه ببینید.",
   certificates: "صدور رسمی گواهی در این صفحه فعال نیست.",
   reports: "گزارش‌ها تا اتصال داده‌های معتبر مالی و پروژه‌ای در دسترس نیستند.",
   settings: "تغییر اطلاعات رسمی و دسترسی کاربران هنوز در این صفحه فعال نیست.",
@@ -67,6 +76,8 @@ export default function OrganizationPanel() {
   const [projectsError, setProjectsError] = useState("");
   const [releaseRequests, setReleaseRequests] = useState<ReleaseRequest[] | null>(null);
   const [releaseRequestsError, setReleaseRequestsError] = useState("");
+  const [transactions, setTransactions] = useState<OrganizationTransaction[] | null>(null);
+  const [transactionsError, setTransactionsError] = useState("");
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [projectDetail, setProjectDetail] = useState<OrganizationProjectDetails | null>(null);
   const [projectDetailError, setProjectDetailError] = useState("");
@@ -128,6 +139,31 @@ export default function OrganizationPanel() {
     })()
       .catch(() => {
         if (!controller.signal.aborted) setProjectsError("دریافت پروژه‌های مجاز سازمان انجام نشد.");
+      });
+    return () => controller.abort();
+  }, [current?.organizationId, mode, revision]);
+
+  useEffect(() => {
+    setTransactions(null);
+    setTransactionsError("");
+    if (mode !== "transactions" || !current) return;
+
+    const controller = new AbortController();
+    (async () => {
+      const session = await getValidSession();
+      if (!session) throw new Error("missing_session");
+      const organizationId = encodeURIComponent(current.organizationId);
+      const response = await fetch(`${base}/api/v1/organization-panel/${organizationId}/transactions`, {
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+        cache: "no-store",
+        signal: controller.signal,
+      });
+      if (!response.ok) throw new Error("transactions_unavailable");
+      const rows = (await response.json()) as OrganizationTransaction[];
+      if (!controller.signal.aborted) setTransactions(rows);
+    })()
+      .catch(() => {
+        if (!controller.signal.aborted) setTransactionsError("دریافت سوابق دفتر مالی انجام نشد.");
       });
     return () => controller.abort();
   }, [current?.organizationId, mode, revision]);
@@ -312,6 +348,34 @@ export default function OrganizationPanel() {
                                   <td>{request.stageLimitMinor !== null && request.currency ? formatMoney(request.stageLimitMinor, request.currency) : "در توافق مالی ثبت نشده"}</td>
                                 </tr>
                               ))}</tbody>
+                            </table>
+                          </div>
+                        )}
+                      </>
+                    ) : mode === "transactions" ? (
+                      <>
+                        <p className="moon-organization-finance-note">این فهرست ثبت‌های دفتر مالی ماه را نشان می‌دهد. آزادسازی داخلی، حوالهٔ بانکی به استارتاپ نیست؛ پرداخت مستقیم سازمان در سامانه فقط پس از ثبت مدرک و تطبیق مالی قابل گزارش خواهد بود.</p>
+                        {transactionsError ? <p className="moon-organization-unavailable" role="alert">{transactionsError}</p> : transactions === null ? (
+                          <p className="moon-organization-status" role="status">در حال دریافت سوابق مالی…</p>
+                        ) : transactions.length === 0 ? (
+                          <p className="moon-organization-empty" role="status">برای پروژه‌های این سازمان سابقه‌ای در دفتر مالی ماه ثبت نشده است.</p>
+                        ) : (
+                          <div className="moon-organization-table-wrap">
+                            <table className="moon-organization-table moon-organization-transaction-table">
+                              <thead><tr><th scope="col">تاریخ</th><th scope="col">پروژه</th><th scope="col">نوع ثبت</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
+                              <tbody>{transactions.map((transaction, index) => {
+                                const kind = transaction.kind === "receipt" ? "دریافت ثبت‌شده" : transaction.stageNumber
+                                  ? `آزادسازی داخلی مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(transaction.stageNumber)}`
+                                  : "آزادسازی داخلی در دفتر مالی";
+                                const status = transaction.status === "reversed" ? "برگشت‌خورده" : "ثبت‌شده";
+                                return <tr key={`${transaction.occurredAtUtc}-${transaction.projectTitle}-${transaction.kind}-${index}`}>
+                                  <td>{formatDate(transaction.occurredAtUtc)}</td>
+                                  <td>{transaction.projectTitle}</td>
+                                  <td>{kind}</td>
+                                  <td>{formatMoney(transaction.amountMinor, transaction.currency)}</td>
+                                  <td><span className={transaction.status === "reversed" ? "moon-organization-finance-reversed" : "moon-organization-finance-posted"}>{status}</span></td>
+                                </tr>;
+                              })}</tbody>
                             </table>
                           </div>
                         )}
