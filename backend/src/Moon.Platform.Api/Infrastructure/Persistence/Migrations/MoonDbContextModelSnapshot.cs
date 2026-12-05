@@ -1099,7 +1099,8 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<string>("ContributorType")
                         .IsRequired()
                         .HasMaxLength(16)
-                        .HasColumnType("character varying(16)");
+                        .HasColumnType("character varying(16)")
+                        .HasDefaultValue("unknown");
 
                     b.Property<string>("CommittedBySubject")
                         .IsRequired()

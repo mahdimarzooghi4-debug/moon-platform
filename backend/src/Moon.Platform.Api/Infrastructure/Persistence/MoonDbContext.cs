@@ -221,7 +221,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.ToTable("funding_commitments");
             entity.HasKey(x => x.Id);
             entity.Property(x => x.CommittedBySubject).HasMaxLength(200).IsRequired();
-            entity.Property(x => x.ContributorType).HasMaxLength(16).IsRequired();
+            entity.Property(x => x.ContributorType)
+                .HasMaxLength(16).HasDefaultValue(FundingContributorTypes.Unknown).IsRequired();
             entity.Property(x => x.Currency).HasMaxLength(3).IsRequired();
             entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
             entity.Property(x => x.IdempotencyKey).HasMaxLength(128).IsRequired();
