@@ -6,10 +6,10 @@ function CertificateUnavailable({ company }: { company: boolean }) {
       <section className="w-full rounded-2xl border border-slate-200 bg-white p-6 sm:p-8 text-right">
         <h1 className="mb-4 text-xl font-bold text-[#17324d]">{company ? "گواهی ماده ۱۷۲" : "بررسی و صدور گواهی ماده ۱۷۲"}</h1>
         <p role="status" className="leading-8 text-slate-700">
-          {company ? "مشاهده گواهی‌های رسمی در حال حاضر از این بخش فعال نیست." : "فرایند عملیاتی بررسی و صدور رسمی گواهی در این بخش هنوز فعال نیست."}
-          {" "}این صفحه هیچ گواهی، شماره نامه یا تأییدیه رسمی صادر نمی‌کند.
+          {company ? "مشاهده گواهی مالیاتی در حال حاضر از این بخش فعال نیست." : "فرایند تولید و ثبت گواهی مالیاتی در این بخش هنوز فعال نیست."}
+          {" "}سامانهٔ ماه گواهی را از اطلاعات معتبر تولید می‌کند و کاربر فقط شمارهٔ نامهٔ ثبت‌شده در سامانهٔ بیرونی را وارد می‌کند. این صفحه هنوز به ثبت پایدار شماره و پروندهٔ گواهی متصل نیست.
         </p>
-        <p className="mt-4 text-sm leading-7 text-slate-600">مرجع صدور رسمی گواهی کمیته امداد امام خمینی (ره) است. ثبت‌نام شرکت یا ثبت پرداخت به‌تنهایی به معنی صدور گواهی نیست.</p>
+        <p className="mt-4 text-sm leading-7 text-slate-600">تا اتصال این فرایند، شماره یا گواهی نمونه نمایش داده نمی‌شود.</p>
         <Link to={company ? "/panel/company" : "/panel/emdad"} className="mt-6 inline-block rounded-xl bg-[#1476b9] px-5 py-3 text-sm text-white">بازگشت به پنل</Link>
       </section>
     </main>
