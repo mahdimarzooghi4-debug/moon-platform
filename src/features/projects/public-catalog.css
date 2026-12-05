@@ -694,3 +694,155 @@
     border-radius: 20px;
   }
 }
+
+
+/* Approved public project reports reuse the detail-page card language. */
+.mah-project-published-reports,
+.mah-project-stoppage {
+  display: grid;
+  gap: 18px;
+  margin-top: 48px;
+}
+.mah-project-reports-heading {
+  display: grid;
+  gap: 6px;
+}
+.mah-project-reports-heading > span {
+  color: #2094e3;
+  font-size: 12px;
+  font-weight: 700;
+}
+.mah-project-reports-heading h2,
+.mah-project-stoppage h2 {
+  margin: 0;
+  color: #17324d;
+  font-size: 20px;
+  line-height: 31px;
+}
+.mah-project-reports-heading p {
+  margin: 0;
+  color: #60758a;
+  font-size: 13px;
+  line-height: 21px;
+}
+.mah-project-reports-list {
+  display: grid;
+  gap: 12px;
+}
+.mah-project-report-card,
+.mah-project-reports-empty,
+.mah-project-reports-state,
+.mah-project-stoppage {
+  box-sizing: border-box;
+  padding: 20px 24px;
+  border: 1px solid #e4ebf1;
+  border-radius: 16px;
+  background: #fff;
+}
+.mah-project-report-card {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+}
+.mah-project-report-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+}
+.mah-project-report-heading h3 {
+  margin: 0;
+  color: #17324d;
+  font-size: 15px;
+  line-height: 24px;
+}
+.mah-project-report-heading time,
+.mah-project-stoppage time {
+  color: #60758a;
+  font-size: 12px;
+}
+.mah-project-report-card p,
+.mah-project-stoppage p {
+  margin: 0;
+  color: #60758a;
+  font-size: 14px;
+  line-height: 25px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.mah-project-reports-empty {
+  display: grid;
+  gap: 4px;
+  border-color: #d5eaf7;
+  background: #eaf5fd;
+}
+.mah-project-reports-empty strong {
+  color: #176da8;
+  font-size: 14px;
+  line-height: 23px;
+}
+.mah-project-reports-empty span,
+.mah-project-reports-state {
+  color: #60758a;
+  font-size: 13px;
+  line-height: 22px;
+}
+.mah-project-reports-state {
+  margin: 0;
+}
+.mah-project-stoppage {
+  display: grid;
+  gap: 12px;
+  background: #fffaf0;
+  border-color: #f0dfb8;
+}
+.mah-project-stoppage > a,
+.mah-project-all-reports {
+  justify-self: start;
+  color: #1476b9;
+  font-weight: 700;
+  text-decoration: none;
+}
+.mah-project-all-reports {
+  margin-top: 14px;
+}
+.mah-project-detail-page .mah-contribution-status {
+  display: grid;
+  gap: 10px;
+  margin-top: 32px;
+  padding: 24px;
+  border: 1px solid #e4ebf1;
+  border-radius: 18px;
+  background: #fff;
+  color: #17324d;
+}
+.mah-project-detail-page .mah-contribution-status h2 {
+  margin: 0;
+  font-size: 18px;
+}
+.mah-project-detail-page .mah-contribution-status p {
+  margin: 0;
+  color: #60758a;
+  font-size: 13px;
+  line-height: 22px;
+}
+@media (max-width: 560px) {
+  .mah-project-published-reports,
+  .mah-project-stoppage {
+    margin-top: 32px;
+  }
+  .mah-project-report-card,
+  .mah-project-reports-empty,
+  .mah-project-reports-state,
+  .mah-project-stoppage {
+    padding: 16px;
+  }
+  .mah-project-report-heading {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+  .mah-project-detail-page .mah-contribution-status {
+    padding: 18px;
+  }
+}

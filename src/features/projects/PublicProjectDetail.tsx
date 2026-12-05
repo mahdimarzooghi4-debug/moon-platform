@@ -108,7 +108,7 @@ export default function PublicProjectDetail() {
 
             {item.isClosed && <PublishedStoppage key={item.projectId} projectId={item.projectId} />}
             <PublishedReports key={item.projectId} projectId={item.projectId} />
-            <a href="/impact-reports">مشاهده گزارش‌های منتشرشدهٔ اثر</a>
+            <a className="mah-project-all-reports" href="/impact-reports">مشاهده همهٔ گزارش‌های اثر</a>
             {!item.isClosed && <ContributionStatus key={item.projectId} projectId={item.projectId} />}
           </>
         ) : (
@@ -121,12 +121,54 @@ export default function PublicProjectDetail() {
   );
 }
 
-function PublishedReports({projectId}:{projectId:string}){
- const [reports,setReports]=useState<PublicApprovedReport[]|undefined>(undefined),[failed,setFailed]=useState(false);
- useEffect(()=>{const c=new AbortController();setReports(undefined);setFailed(false);fetchApprovedReports(projectId,c.signal).then(setReports).catch(()=>{if(!c.signal.aborted)setFailed(true)});return()=>c.abort()},[projectId]);
- return <section aria-label="گزارش‌های مصوب پروژه"><h2>گزارش‌های منتشرشده پروژه</h2>{failed?<p role="alert">دریافت گزارش‌های منتشرشده در حال حاضر ممکن نیست.</p>:reports===undefined?<p role="status">در حال دریافت گزارش‌ها…</p>:reports.length===0?<p>هنوز گزارش مصوبی منتشر نشده است.</p>:reports.map(report=><article key={report.reportId} id={"report-"+report.reportId}><h3>{report.stage===null?"گزارش جامع نهایی":"گزارش مرحله "+report.stage.toLocaleString("fa-IR")}</h3><time dateTime={report.publishedAtUtc}>{new Date(report.publishedAtUtc).toLocaleDateString("fa-IR")}</time><p style={{whiteSpace:"pre-wrap",overflowWrap:"anywhere"}}>{report.text}</p></article>)}</section>;
-}
+function PublishedReports({ projectId }: { projectId: string }) {
+  const [reports, setReports] = useState<PublicApprovedReport[] | undefined>(undefined);
+  const [failed, setFailed] = useState(false);
 
+  useEffect(() => {
+    const controller = new AbortController();
+    setReports(undefined);
+    setFailed(false);
+    fetchApprovedReports(projectId, controller.signal)
+      .then(setReports)
+      .catch(() => {
+        if (!controller.signal.aborted) setFailed(true);
+      });
+    return () => controller.abort();
+  }, [projectId]);
+
+  return (
+    <section className="mah-project-published-reports" aria-labelledby="mah-project-reports-title">
+      <header className="mah-project-reports-heading">
+        <span>گزارش اثر اجتماعی</span>
+        <h2 id="mah-project-reports-title">گزارش‌های منتشرشدهٔ پروژه</h2>
+        <p>گزارش‌های مصوب، پس از بررسی و انتشار رسمی در این بخش نمایش داده می‌شوند.</p>
+      </header>
+      {failed ? (
+        <p className="mah-project-reports-state" role="alert">دریافت گزارش‌های منتشرشده در حال حاضر ممکن نیست.</p>
+      ) : reports === undefined ? (
+        <p className="mah-project-reports-state" role="status">در حال دریافت گزارش‌ها…</p>
+      ) : reports.length === 0 ? (
+        <div className="mah-project-reports-empty" role="status">
+          <strong>هنوز گزارشی برای انتشار تأیید نشده است.</strong>
+          <span>نتایج اثر اجتماعی پس از ثبت گزارش و تأیید خانهٔ خلاق در همین صفحه نمایش داده می‌شود.</span>
+        </div>
+      ) : (
+        <div className="mah-project-reports-list">
+          {reports.map((report) => (
+            <article key={report.reportId} className="mah-project-report-card">
+              <div className="mah-project-report-heading">
+                <h3>{report.stage === null ? "گزارش جامع نهایی" : "گزارش مرحلهٔ " + report.stage.toLocaleString("fa-IR")}</h3>
+                <time dateTime={report.publishedAtUtc}>{new Date(report.publishedAtUtc).toLocaleDateString("fa-IR")}</time>
+              </div>
+              <p>{report.text}</p>
+            </article>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
 function PublishedStoppage({ projectId }: { projectId: string }) {
   const [notice, setNotice] = useState<{ text: string; publishedAtUtc: string }>();
   useEffect(() => {
@@ -146,8 +188,8 @@ function PublishedStoppage({ projectId }: { projectId: string }) {
   }, [projectId]);
 
   if (!notice) return null;
-  return <section aria-label="اعلام توقف پروژه">
-    <h2>اعلام توقف پروژه</h2>
+  return <section className="mah-project-stoppage" aria-labelledby="mah-project-stoppage-title">
+    <h2 id="mah-project-stoppage-title">اعلام توقف پروژه</h2>
     <time dateTime={notice.publishedAtUtc}>{new Date(notice.publishedAtUtc).toLocaleDateString("fa-IR")}</time>
     <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notice.text}</p>
     <a href={`/projects/${encodeURIComponent(projectId)}/residual-choice`}>تعیین تکلیف مانده مشارکت</a>
