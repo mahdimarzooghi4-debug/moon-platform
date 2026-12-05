@@ -251,8 +251,8 @@
   gap: 24px;
 }
 .mah-public-project-grid.is-sparse {
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
-  justify-content: initial;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 420px), 420px)) !important;
+  justify-content: center;
 }
 .mah-project-list-card {
   height: 567px;
@@ -414,4 +414,24 @@
   .mah-project-card-image-link { flex-basis: auto; }
   .mah-project-list-card .mah-public-project-cover { height: 180px; }
   .mah-project-list-card > .mah-public-project-primary { margin-top: 8px; }
+}
+
+
+/* Figma progress rail: unknown funding remains visibly unfilled without implying 0%. */
+.mah-project-list-card .mah-funding-progress-track {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4ebf1;
+}
+.mah-project-list-card .mah-funding-progress-track > span {
+  position: absolute;
+  inset-block: 0;
+  inset-inline-start: 0;
+  display: block;
+  border-radius: inherit;
+  background: #2094e3;
+  transition: width 180ms ease;
 }
