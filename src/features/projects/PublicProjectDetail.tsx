@@ -64,12 +64,13 @@ export default function PublicProjectDetail() {
                   <span className="mah-project-detail-kicker">پروژهٔ اثر اجتماعی</span>
                 </div>
                 <h1>{item.title}</h1>
+                <div className="mah-project-detail-recipient"><span>این پروژه برای سازمان</span><strong>{item.receivingOrganization ?? "هنوز سازمان مقصد آن تعیین نشده"}</strong></div>
                 <dl className="mah-project-detail-facts">
                   <div><dt>منطقهٔ اجرا</dt><dd>{item.region ?? "مشخص نشده"}</dd></div>
                   <div><dt>حوزهٔ اثر</dt><dd>{item.impactArea ?? "ثبت نشده"}</dd></div>
                   <div><dt>استارتاپ مجری</dt><dd>{item.startup}</dd></div>
                   <div><dt>جامعهٔ هدف</dt><dd>{item.targetGroup ?? "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
-                  <div><dt>سازمان مقصد</dt><dd>{item.receivingOrganization ?? "برای این پروژه مشخص نشده"}</dd></div>
+                  
                 </dl>
               </article>
             </section>
