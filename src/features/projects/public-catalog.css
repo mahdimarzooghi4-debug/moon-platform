@@ -137,6 +137,33 @@
   align-items: center;
   margin-top: 0;
 }
+.mah-project-list-card .mah-public-project-funding > div:first-child {
+  direction: ltr;
+  align-items: flex-start;
+}
+.mah-project-list-card .mah-public-project-funding > div:first-child > * {
+  text-align: right;
+}
+.mah-project-list-card .mah-public-project-progress {
+  position: relative;
+  width: 100%;
+  height: 8px;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e4ebf1;
+}
+.mah-project-list-card .mah-public-project-progress > span {
+  position: absolute;
+  inset-block: 0;
+  right: 0;
+  border-radius: inherit;
+  background: #2094e3;
+}
+.mah-project-list-card .mah-public-project-funding > small {
+  justify-self: end;
+  color: #2094e3;
+  font-size: 12px;
+}
 @media (max-width: 900px) {
   .mah-project-list-card { min-height: 520px; }
 }
