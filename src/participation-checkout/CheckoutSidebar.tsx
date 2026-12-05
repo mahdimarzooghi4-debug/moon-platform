@@ -26,7 +26,10 @@ function TrustItem({ icon, title, description }: { icon: string; title: string; 
 }
 
 export default function CheckoutSidebar({ amount, project, onProject, onCompany }: { amount: number; project: PublicProject | null; onProject: () => void; onCompany: () => void }) {
-  const funded = project?.fundingPercent;
+  const rawProgress = project?.fundingPercent;
+  const progress = typeof rawProgress === "number" && Number.isFinite(rawProgress)
+    ? Math.max(0, Math.min(100, rawProgress))
+    : null;
   return (
     <aside className="flex w-full shrink-0 flex-col lg:w-[min(34%,370px)] gap-6 text-right" dir="rtl">
       <section className="flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-6 shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
@@ -45,11 +48,11 @@ export default function CheckoutSidebar({ amount, project, onProject, onCompany 
           {project?.targetGroup && <Row label="جامعه هدف" value={project.targetGroup} />}
           <div className="flex flex-col gap-1.5">
             <div className="flex w-full items-start justify-between text-[13px]" dir="ltr">
-              <strong className="text-[#2094e3]" dir="rtl">{funded === null || funded === undefined ? "پیشرفت ثبت نشده" : new Intl.NumberFormat("fa-IR",{maximumFractionDigits:1}).format(funded) + "٪ تأمین شده"}</strong>
+              <strong className="text-[#2094e3]" dir="rtl">{progress === null ? "پیشرفت ثبت نشده" : new Intl.NumberFormat("fa-IR",{maximumFractionDigits:1}).format(progress) + "٪ تأمین شده"}</strong>
               <span className="text-[#60758a]" dir="rtl">هدف: {formatMoney(project?.targetMinor ?? null, project?.fundingCurrency ?? null)}</span>
             </div>
-            <div className="relative h-2 w-full overflow-hidden rounded bg-[#e4ebf1]">
-              <div className="absolute inset-y-0 right-0 bg-[#2094e3]" style={{ width: `${Math.max(0, Math.min(100, funded ?? 0))}%` }} />
+            <div aria-hidden="true" className={`relative h-2 w-full overflow-hidden rounded ${progress === null ? "bg-[repeating-linear-gradient(135deg,#e4ebf1_0_5px,#f8fafc_5px_10px)]" : "bg-[#e4ebf1]"}`}>
+              {progress === null ? null : <div className="absolute inset-y-0 right-0 bg-[#2094e3]" style={{ width: `${progress}%` }} />}
             </div>
           </div>
           <Row label="تأمین‌شده" value={formatMoney(project?.raisedMinor ?? null, project?.fundingCurrency ?? null)} />
