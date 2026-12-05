@@ -103,6 +103,14 @@ export default function PublicProjectDetail() {
                 ) : (
                   <p>توضیحات این پروژه در اطلاعات منتشرشده ثبت نشده است.</p>
                 )}
+                {item.metrics?.length ? (
+                  <section className="mah-project-impact-metrics" aria-labelledby="mah-project-impact-metrics-title">
+                    <h3 id="mah-project-impact-metrics-title">شاخص‌های اثر پروژه</h3>
+                    <dl>{item.metrics.slice(0, 4).map((metric, index) => (
+                      <div key={metric.label + index}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>
+                    ))}</dl>
+                  </section>
+                ) : null}
               </article>
             </section>
 
