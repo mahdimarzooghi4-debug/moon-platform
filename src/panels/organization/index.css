@@ -719,3 +719,62 @@
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+
+.moon-organization-report-filters {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  align-items: end;
+  gap: 12px;
+  margin: 14px 0;
+  padding: 14px;
+  border: 1px solid #e4ebf1;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+.moon-organization-report-filters label {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  color: #60758a;
+  font-size: 11px;
+}
+.moon-organization-report-filters input,
+.moon-organization-report-filters select {
+  width: 100%;
+  min-width: 0;
+  min-height: 38px;
+  box-sizing: border-box;
+  padding: 7px 9px;
+  border: 1px solid #d5e0e9;
+  border-radius: 8px;
+  background: #fff;
+  color: #17324d;
+  font: inherit;
+}
+.moon-organization-report-filters button {
+  min-height: 38px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 9px;
+  background: #1476b9;
+  color: #fff;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+.moon-organization-report-filters button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+@media (max-width: 760px) {
+  .moon-organization-report-filters {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+@media (max-width: 480px) {
+  .moon-organization-report-filters {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
