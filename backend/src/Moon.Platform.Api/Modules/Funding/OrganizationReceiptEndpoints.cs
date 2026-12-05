@@ -7,7 +7,7 @@ using Moon.Platform.Api.Modules.Identity;
 namespace Moon.Platform.Api.Modules.Funding;
 
 public sealed record OrganizationReceiptItem(Guid ReceiptId, Guid ProjectId, string ProjectTitle, string AmountRial,
-    DateTimeOffset ReceivedAtUtc, string CorrectionStatus, bool CanRequestCorrection = false);
+    DateTimeOffset ReceivedAtUtc, string CorrectionStatus, bool CanRequestCorrection = false, string? ContributorKind = null);
 
 public sealed record OrganizationReceiptPage(IReadOnlyList<OrganizationReceiptItem> Items, bool HasNextPage);
 
@@ -129,7 +129,7 @@ public static class OrganizationReceiptEndpoints
             where receipt.OrganizationId == organizationId && association.RegisteredOrganizationId == organizationId
                 && association.AssociationId == receipt.AssociationId && version.ProjectId == receipt.ProjectId
             orderby receipt.ReceivedAtUtc descending, receipt.Id descending
-            select new { receipt.Id, receipt.ProjectId, version.Title, receipt.AmountRial, receipt.ReceivedAtUtc })
+            select new { receipt.Id, receipt.ProjectId, version.Title, receipt.AmountRial, receipt.ReceivedAtUtc, receipt.ContributorKind })
             .Skip((pageNumber - 1) * PageSize).Take(PageSize + 1).ToListAsync(ct);
 
         var pageItems = matches.Take(PageSize).ToArray();
@@ -150,7 +150,7 @@ public static class OrganizationReceiptEndpoints
                 ? events.Contains(DirectFinancialCorrection.ApprovalAction) ? "approved" : "pending"
                 : "none";
             return new OrganizationReceiptItem(x.Id, x.ProjectId, x.Title,
-                x.AmountRial.ToString(CultureInfo.InvariantCulture), x.ReceivedAtUtc, status, canRequest && status == "none");
+                x.AmountRial.ToString(CultureInfo.InvariantCulture), x.ReceivedAtUtc, status, canRequest && status == "none", x.ContributorKind);
         }).ToArray();
         return Results.Ok(new OrganizationReceiptPage(items, matches.Count > PageSize));
     }

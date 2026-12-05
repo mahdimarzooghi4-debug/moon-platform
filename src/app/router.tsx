@@ -327,9 +327,9 @@ export function AppRouter() {
         <Route path="/panel/emdad/fund-payments" element={<Navigate to="/panel/organization/retired-fund" replace />} />
         <Route path="/panel/emdad/*" element={<Navigate to="/panel/organization/unavailable" replace />} />
         <Route path="/panel/emdad" element={<Navigate to="/panel/organization" replace />} />
-        <Route path="/panel/emdad/release-requests" element={<Navigate to="/panel/organization/payouts" replace />} />
-        <Route path="/panel/emdad/release-requests/detail" element={<Navigate to="/panel/organization/payouts" replace />} />
-        <Route path="/panel/emdad/release-requests/success" element={<Navigate to="/panel/organization/payouts" replace />} />
+        <Route path="/panel/emdad/release-requests" element={<Navigate to="/panel/organization/release-requests" replace />} />
+        <Route path="/panel/emdad/release-requests/detail" element={<Navigate to="/panel/organization/release-requests" replace />} />
+        <Route path="/panel/emdad/release-requests/success" element={<Navigate to="/panel/organization/release-requests" replace />} />
         <Route path="/panel/emdad/article172-approvals" element={<Navigate to="/panel/organization/certificates" replace />} />
         <Route path="/panel/emdad/article172-approvals/detail" element={<Navigate to="/panel/organization/certificates" replace />} />
         <Route path="/panel/emdad/article172-approvals/success" element={<Navigate to="/panel/organization/certificates" replace />} />

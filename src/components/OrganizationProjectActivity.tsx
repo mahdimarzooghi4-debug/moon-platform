@@ -83,7 +83,7 @@ export function OrganizationProjectActivity({ organizationId, section }: {
           {stopped && <th scope="col">سهم‌ها و اقدامات ثبت‌شده</th>}
         </tr></thead>
         <tbody>{data.items.map(row => "auditId" in row ? <tr key={row.auditId}>
-          <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
+          <td>{row.title || "عنوان پروژه ثبت نشده"}</td>
           <td>{date.format(new Date(row.paidAtUtc))}</td>
           <td>{row.isAdvance ? "پیش‌پرداخت" : row.stageSequence === null
             ? "پرداخت پروژه" : `پرداخت مرحلهٔ ${number.format(row.stageSequence)}`}</td>
@@ -91,7 +91,7 @@ export function OrganizationProjectActivity({ organizationId, section }: {
           <td>{correctionLabel(row.correctionStatus)}{row.canRequestCorrection && <CorrectionRequest organizationId={organizationId}
             projectId={row.projectId} recordId={row.auditId} kind="PAYOUT" amountRial={row.amountRial} onComplete={() => setAttempt(x => x + 1)} />}</td>
         </tr> : "stoppedAtUtc" in row ? <tr key={row.projectId}>
-          <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
+          <td>{row.title || "عنوان پروژه ثبت نشده"}</td>
           <td>{date.format(new Date(row.stoppedAtUtc))}</td>
           <td>{row.reconciliationStatus === "reconciled" ? "تطبیق ثبت‌شده"
             : row.reconciliationStatus === "not_recorded" ? "تطبیق ثبت نشده" : "نیازمند بررسی"}
@@ -106,7 +106,7 @@ export function OrganizationProjectActivity({ organizationId, section }: {
               onComplete={() => setAttempt(value => value + 1)} />}
           </td>
         </tr> : <tr key={row.projectId}>
-          <td>{row.title || <bdi>{row.projectId}</bdi>}</td>
+          <td>{row.title || "عنوان پروژه ثبت نشده"}</td>
           <td>{date.format(new Date(row.assignedAtUtc))}</td>
           <td>{status[row.status] ?? "نیازمند بررسی"}
             {row.canReadPayoutDestination && <PayoutDestination key={row.projectId} organizationId={organizationId} projectId={row.projectId} />}
