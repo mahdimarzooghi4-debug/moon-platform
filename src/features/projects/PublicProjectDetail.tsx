@@ -4,8 +4,7 @@ import PublicSiteHeader from "../../shared/PublicSiteHeader";
 import { fetchPublicProject, fetchApprovedReports, publicCoverUrl, type PublicProject, type PublicApprovedReport } from "./public-api";
 import { FundingView } from "./PublicProjectCatalog";
 import { ContributionStatus } from "../../participation-checkout/ContributionStatus";
-
-const defaultContributionAmount = 5_000_000;
+import ProjectContributionForm from "../project-details/ProjectContributionForm";
 
 export default function PublicProjectDetail() {
   const { projectId } = useParams();
@@ -28,9 +27,7 @@ export default function PublicProjectDetail() {
     return () => controller.abort();
   }, [projectId]);
 
-  const participationHref = item
-    ? `/projects/${encodeURIComponent(item.projectId)}/participate?amount=${defaultContributionAmount}`
-    : "/projects";
+  const participationHref = "#project-contribution";
 
   return (
     <div className="main-container mah-live-project-detail" dir="rtl">
@@ -87,16 +84,22 @@ export default function PublicProjectDetail() {
 
                 <FundingView project={item} />
 
-                <div className="mah-project-detail-contribution">
-                  <div>
-                    <strong>حمایت از این پروژه</strong>
-                    <span>مبلغ مشارکت را در مرحله بعد انتخاب می‌کنید.</span>
-                  </div>
-                  <p className="mah-project-detail-payment-note">
-                    پرداخت فقط پس از اتصال درگاه بانکی انجام می‌شود؛ تا آن زمان هیچ مبلغی از شما دریافت یا ثبت نخواهد شد.
-                  </p>
-                  {!item.isClosed && <a className="mah-project-company-login" href="/auth">ورود نمایندهٔ سازمان</a>}
-                </div>
+                {!item.isClosed ? (
+                  <section id="project-contribution" className="mah-project-detail-contribution" aria-label="مشارکت در پروژه">
+                    <div>
+                      <strong>مشارکت در پروژه</strong>
+                      <span>نوع و مبلغ مشارکت را همین‌جا انتخاب کنید.</span>
+                    </div>
+                    <p className="mah-project-detail-payment-note">
+                      درگاه بانکی هنوز متصل نیست؛ این مرحله مبلغی از شما دریافت یا به‌عنوان پرداخت ثبت نمی‌کند.
+                    </p>
+                    {item.receivingOrganization ? (
+                      <ProjectContributionForm />
+                    ) : (
+                      <p role="status">مشارکت پس از تعیین سازمان مقصد پروژه فعال می‌شود.</p>
+                    )}
+                  </section>
+                ) : null}
               </article>
             </section>
 
