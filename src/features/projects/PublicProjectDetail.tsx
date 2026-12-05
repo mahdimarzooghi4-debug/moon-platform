@@ -78,7 +78,7 @@ export default function PublicProjectDetail() {
               <aside className="mah-project-contribution-panel">
                 <section id="project-contribution" className="mah-project-detail-contribution" aria-labelledby="project-contribution-title">
                   <h2 id="project-contribution-title">{item.isClosed ? "وضعیت مشارکت" : "مشارکت در پروژه"}</h2>
-                  <FundingView project={item} />
+                  <FundingView project={item} showRemaining />
                   {item.isClosed ? (
                     <p className="mah-project-detail-payment-note">مشارکت جدید در این پروژه پذیرفته نمی‌شود.</p>
                   ) : (

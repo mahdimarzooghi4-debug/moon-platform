@@ -6,10 +6,26 @@ const empty:Filters={search:"",impactArea:"",targetGroup:"",region:"",status:"",
 const statusLabel=(p:PublicProject)=>p.isClosed?"خاتمه‌یافته":"فعال";
 const normalize=(s:string)=>s.trim().replace(/ي/g,"ی").replace(/ك/g,"ک").toLocaleLowerCase("fa");
 function useCatalog(){const [items,setItems]=useState<PublicProject[]|null>(null),[failed,setFailed]=useState(false);useEffect(()=>{const controller=new AbortController();fetchPublicProjects(controller.signal).then(setItems).catch(()=>{if(!controller.signal.aborted)setFailed(true)});return()=>controller.abort()},[]);return{items,failed}}
-export function FundingView({project:p}:{project:PublicProject}) {
+export function FundingView({project:p,showRemaining=false}:{project:PublicProject;showRemaining?:boolean}) {
  const progress=p.fundingPercent===null?null:Math.max(0,Math.min(100,p.fundingPercent));
+ const validAmount=(value:string|null)=>value!==null&&/^\d+$/.test(value);
+ let remaining:string|null=null;
+ if(p.fundingCurrency&&validAmount(p.targetMinor)&&validAmount(p.raisedMinor)) {
+  const target=BigInt(p.targetMinor!);
+  const raised=BigInt(p.raisedMinor!);
+  remaining=(target>raised?target-raised:0n).toString();
+ }
  return <div className="mah-public-project-funding">
-  <div className="mah-funding-amounts"><span>هدف: {formatMoney(p.targetMinor,p.fundingCurrency)}</span><strong>تأمین‌شده: {formatMoney(p.raisedMinor,p.fundingCurrency)}</strong></div>
+  <div className={"mah-funding-amounts"+(showRemaining?" is-detail":"")}>
+   {showRemaining?<>
+    <span><small>هدف</small><strong>{formatMoney(p.targetMinor,p.fundingCurrency)}</strong></span>
+    <span><small>تأمین‌شده</small><strong>{formatMoney(p.raisedMinor,p.fundingCurrency)}</strong></span>
+    <span><small>مانده تا هدف</small><strong>{remaining===null?"ثبت نشده":formatMoney(remaining,p.fundingCurrency)}</strong></span>
+   </>:<>
+    <span>هدف: {formatMoney(p.targetMinor,p.fundingCurrency)}</span>
+    <strong>تأمین‌شده: {formatMoney(p.raisedMinor,p.fundingCurrency)}</strong>
+   </>}
+  </div>
   <div className={"mah-funding-progress-track"+(progress===null?" is-unknown":"")} role={progress===null?"img":"meter"} aria-label={progress===null?"پیشرفت مالی هنوز ثبت نشده":"پیشرفت تأمین مالی"} aria-valuemin={progress===null?undefined:0} aria-valuemax={progress===null?undefined:100} aria-valuenow={progress===null?undefined:progress}>
    {progress===null?null:<span aria-hidden="true" style={{width:progress+"%"}}/>}
   </div>
