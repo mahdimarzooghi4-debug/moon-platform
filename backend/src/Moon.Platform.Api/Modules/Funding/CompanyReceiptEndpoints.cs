@@ -16,11 +16,15 @@ public static class CompanyReceiptEndpoints
 {
     public const string AttributionAction = "funding.direct_receipt.company_attributed";
     private const int PageSize = 25;
+    // Bounded complete snapshot; never silently truncate a financial report.
+    private const int ReportLimit = 5000;
 
     public static void MapCompanyReceiptEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/v1/company-panel/receipts", ListAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/company-panel/receipts/{receiptId:guid}", DetailAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/company-panel/financial-report", ReportAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/company-panel/access-status", AccessStatusAsync).RequireAuthorization();
     }
 
     public static Task<IResult> ListAsync(int? page, ClaimsPrincipal caller, HttpContext context,
@@ -29,8 +33,11 @@ public static class CompanyReceiptEndpoints
     public static Task<IResult> DetailAsync(Guid receiptId, ClaimsPrincipal caller, HttpContext context,
         MoonDbContext db, CancellationToken ct) => ReadAsync(1,receiptId,caller,context,db,ct);
 
+    public static Task<IResult> ReportAsync(ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+        => ReadAsync(1, null, caller, context, db, ct, report: true);
+
     private static async Task<IResult> ReadAsync(int? page, Guid? receiptId, ClaimsPrincipal caller, HttpContext context,
-        MoonDbContext db, CancellationToken ct)
+        MoonDbContext db, CancellationToken ct, bool report = false)
     {
         context.Response.Headers.CacheControl = "no-store";
         var number = page ?? 1;
@@ -40,6 +47,7 @@ public static class CompanyReceiptEndpoints
         if (companyId is null) return Results.Forbid();
 
         var companyKey = companyId.Value.ToString("D");
+        var limit = report ? ReportLimit : PageSize;
         var rows = await (
             from attribution in db.AuditEvents.AsNoTracking()
             join receipt in db.DirectFundingReceipts.AsNoTracking() on attribution.SubjectId equals receipt.Id.ToString()
@@ -55,9 +63,17 @@ public static class CompanyReceiptEndpoints
             orderby receipt.ReceivedAtUtc descending, receipt.Id descending
             select new { receipt.Id, receipt.ProjectId, version.Title, OrganizationName = organization.Name, receipt.AmountRial,
                 receipt.ReceivedAtUtc, receipt.AssociationId, receipt.OrganizationId, attribution.AfterJson })
-            .Skip((number - 1) * PageSize).Take(PageSize + 1).ToListAsync(ct);
-
-        var selected = rows.Take(PageSize).ToArray();
+            .Skip((number - 1) * PageSize).Take(limit + 1).ToListAsync(ct);
+        if (report)
+        {
+            if (rows.Count > ReportLimit) return Results.Conflict(new { code = "company_report_limit_exceeded" });
+            // Every company-attributed direct receipt must have a matching verified row.
+            // Missing association/attribution, or a duplicate, cannot become an incomplete total.
+            var expectedCount = await db.DirectFundingReceipts.AsNoTracking().CountAsync(x =>
+                x.ContributorRef == companyId && x.ContributorKind == "COMPANY", ct);
+            if (expectedCount != rows.Count) return Results.Conflict(new { code = "company_receipt_history_unverified" });
+        }
+        var selected = rows.Take(limit).ToArray();
         var receiptKeys = selected.Select(x => DirectFinancialCorrection.Receipt + ":" + x.Id.ToString("D")).ToArray();
         var corrections = await db.AuditEvents.AsNoTracking().Where(x => x.SubjectType == "direct_financial_correction"
             && receiptKeys.Contains(x.SubjectId)
@@ -86,6 +102,7 @@ public static class CompanyReceiptEndpoints
             if(items.Count!=1)return Results.Conflict(new{code="company_receipt_history_unverified"});
             return Results.Ok(items[0]);
         }
+        if (report) return Results.Ok(new { items, snapshotAtUtc = DateTimeOffset.UtcNow });
         return Results.Ok(new CompanyReceiptPage(items, rows.Count > PageSize));
     }
 
@@ -96,14 +113,28 @@ public static class CompanyReceiptEndpoints
     }
 
     internal static async Task<Guid?> ResolveCompanyAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
+        => (await InspectCompanyAsync(db, caller, ct)).CompanyId;
+
+    public static async Task<IResult> AccessStatusAsync(ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
     {
-        if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", SystemRoles.Company))
-            return null;
+        context.Response.Headers.CacheControl = "no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var result = await InspectCompanyAsync(db, caller, ct);
+        // Self-only diagnostic; no organization IDs, membership counts, subjects or other users.
+        return Results.Ok(new { code = result.Code });
+    }
+
+    internal static async Task<(Guid? CompanyId, string Code)> InspectCompanyAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
+    {
+        if (caller.Identity?.IsAuthenticated != true) return (null, "authentication_required");
         var subjects = caller.FindAll("sub").Select(x => x.Value).ToArray();
         if (subjects.Length != 1 || string.IsNullOrWhiteSpace(subjects[0]) || subjects[0].Length > 200)
-            return null;
+            return (null, "invalid_identity");
 
         var subject = subjects[0];
+        if (!await db.Users.AsNoTracking().AnyAsync(x => x.ExternalSubject == subject && x.IsActive, ct))
+            return (null, "active_identity_required");
+        if (!caller.HasClaim("roles", SystemRoles.Company)) return (null, "company_token_role_missing");
         var contexts = await (
             from account in db.Users.AsNoTracking()
             join member in db.Memberships.AsNoTracking() on account.Id equals member.UserId
@@ -113,7 +144,7 @@ public static class CompanyReceiptEndpoints
                 && organization.Type == "company" && organization.Status == "active"
                 && role.Id == SystemRoles.CompanyId && role.Code == SystemRoles.Company
             select new { organization.Id, UserId = account.Id }).Distinct().Take(2).ToListAsync(ct);
-        if (contexts.Count != 1) return null;
+        if (contexts.Count != 1) return (null, "company_membership_unverified");
 
         var scope = contexts[0];
         var activeUsers = await (
@@ -121,6 +152,7 @@ public static class CompanyReceiptEndpoints
             join account in db.Users.AsNoTracking() on member.UserId equals account.Id
             where member.OrganizationId == scope.Id && member.RoleId == SystemRoles.CompanyId && member.IsActive && account.IsActive
             select account.Id).Distinct().Take(2).ToListAsync(ct);
-        return activeUsers.Count == 1 && activeUsers[0] == scope.UserId ? scope.Id : null;
+        return activeUsers.Count == 1 && activeUsers[0] == scope.UserId
+            ? (scope.Id, "allowed") : (null, "company_single_account_conflict");
     }
 }

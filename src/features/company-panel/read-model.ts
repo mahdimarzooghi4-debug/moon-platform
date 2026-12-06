@@ -1,12 +1,14 @@
 import type { CurrentIdentity } from "../../auth/api";
-export type Project={projectId:string;title:string;description:string;startup:string;impactArea:string|null;region:string|null;targetGroup:string|null;publishedAtUtc:string;fundingCurrency:string|null;targetMinor:string|null};
+import type { PublicProject } from "../projects/public-api";
+export type Project=PublicProject;
 export function requireCompanyContext(identity:CurrentIdentity){
  const memberships=identity.memberships.filter(m=>m.organizationType==="company"&&m.roleCode==="company");
  if(!identity.isActive||memberships.length!==1)throw new Error("company_context_missing_or_ambiguous");
  return memberships[0];
 }
 export function selectPublicProject(p:Project):Project{
- return {projectId:p.projectId,title:p.title,description:p.description,startup:p.startup,impactArea:p.impactArea,region:p.region,targetGroup:p.targetGroup,publishedAtUtc:p.publishedAtUtc,fundingCurrency:p.fundingCurrency,targetMinor:p.targetMinor};
+ // Explicitly allowlist the published project card fields; no legacy commitments or payment state.
+ return {projectId:p.projectId,title:p.title,description:p.description,startup:p.startup,impactArea:p.impactArea,region:p.region,targetGroup:p.targetGroup,publishedAtUtc:p.publishedAtUtc,fundingCurrency:p.fundingCurrency,targetMinor:p.targetMinor,receivingOrganization:p.receivingOrganization??null,raisedMinor:p.raisedMinor??null,fundingPercent:p.fundingPercent??null,hasCoverImage:p.hasCoverImage===true,isClosed:p.isClosed!==false,metrics:p.metrics??null};
 }
 export function fundingTarget(p:Project){
  if(!p.targetMinor||!p.fundingCurrency||!/^\d+$/.test(p.targetMinor))return "ناموجود";
@@ -19,6 +21,7 @@ export function workspaceMode(path:string,projectId?:string){
  if(projectId&&path===root+"/projects/"+projectId)return "project";
  if(path===root+"/account")return "account";
  if(path===root+"/participations")return "participations";
+ if(path===root+"/reports")return "reports";
  if(/^\/panel\/company\/participations\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(path))return "receipt-detail";
  return "unavailable";
 }

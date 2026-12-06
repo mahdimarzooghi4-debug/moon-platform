@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
+import {getCurrentIdentity} from "../auth/api";
+import {requireCompanyContext} from "../features/company-panel/read-model";
 import {fetchContributionOptions,formatMoney,type PublicContributionOptions} from "../features/projects/public-api";
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -12,24 +14,25 @@ const states:Record<string,string>={
  recorded_capacity_insufficient:"مانده ثبت‌شده کمتر از حداقل مشارکت است.",
  payment_source_unavailable:"منبع معتبر پرداخت هنوز فعال نیست."
 };
-export function ContributionStatus({projectId}:{projectId:string}){
+export function ContributionStatus({projectId,companyId}:{projectId:string;companyId?:string}){
  const [data,setData]=useState<PublicContributionOptions|null|undefined>(),[error,setError]=useState(false),[retry,setRetry]=useState(0);
  useEffect(()=>{const c=new AbortController();setData(undefined);setError(false);
   fetchContributionOptions(projectId,c.signal).then(v=>{if(!c.signal.aborted)setData(v)}).catch(()=>{if(!c.signal.aborted)setError(true)});
   return()=>c.abort();
  },[projectId,retry]);
+ if(companyId)return <section aria-label="وضعیت مشارکت" className="mah-contribution-status company-contribution-status"><h3>وضعیت مشارکت مالی</h3><div className={"company-contribution-message "+(data?.canInitiate?"is-ready":"is-pending")}><span className="company-contribution-dot" aria-hidden="true"/><p role={error?"alert":"status"}>{error?"دریافت وضعیت مشارکت انجام نشد.":data===undefined?"در حال بررسی وضعیت…":data===null?"پروژه منتشرشده یافت نشد.":states[data.status]??"امکان پرداخت تأیید نشده است."}</p></div><dl className="company-contribution-facts">{[["هدف مصوب",data?.targetRial],["مانده ثبت‌شده",data?.recordedRemainingRial],["حداقل مبلغ",data?.minimumRial],["گام مبلغ",data?.incrementRial]].map(([label,amount])=><div key={label}><dt>{label}</dt><dd>{formatMoney(amount??null,"IRR")}</dd></div>)}</dl><p className="company-contribution-note">مانده ثبت‌شده، ظرفیت قطعی بانکی یا مجوز پرداخت نیست.</p>{!error&&data?.canInitiate?<ContributionOrderForm projectId={projectId} options={data} companyId={companyId}/>:<button className="company-contribution-primary" type="button" disabled>مشارکت در پروژه</button>}<button className="company-contribution-refresh" type="button" onClick={()=>{setData(undefined);setError(false);setRetry(x=>x+1)}}>بررسی مجدد</button></section>;
  return <section aria-label="وضعیت مشارکت" className="mah-contribution-status"><h2>وضعیت مشارکت مالی</h2>{error?<p role="alert">دریافت وضعیت مشارکت انجام نشد.</p>:data===undefined?<p role="status">در حال بررسی وضعیت…</p>:data===null?<p>پروژه منتشرشده یافت نشد.</p>:<>
  <p role="status">{states[data.status]??"امکان پرداخت تأیید نشده است."}</p>
  <p>هدف مصوب: {formatMoney(data.targetRial,"IRR")}</p>
  <p>مانده بر اساس سوابق ثبت‌شده: {formatMoney(data.recordedRemainingRial,"IRR")}</p>
  <p>حداقل مبلغ: {formatMoney(data.minimumRial,"IRR")}؛ گام مبلغ: {formatMoney(data.incrementRial,"IRR")}</p>
  <p>مانده ثبت‌شده صرفاً اطلاعات داخلی ثبت‌شده است و ظرفیت قطعی بانکی یا مجوز پرداخت محسوب نمی‌شود.</p>
- {data.canInitiate && <ContributionOrderForm projectId={projectId} options={data} />}
+ {data.canInitiate && <ContributionOrderForm projectId={projectId} options={data} companyId={companyId} />}
  </>}<button type="button" onClick={()=>setRetry(x=>x+1)}>بررسی مجدد</button></section>
 }
 
-function ContributionOrderForm({ projectId, options }: { projectId: string; options: PublicContributionOptions }) {
-  const storageKey = `moon-contribution-order:${projectId}`;
+function ContributionOrderForm({ projectId, options, companyId }: { projectId: string; options: PublicContributionOptions; companyId?:string }) {
+  const storageKey = companyId ? `moon-contribution-order:company:${companyId}:${projectId}` : `moon-contribution-order:${projectId}`;
   const [saved] = useState(() => {
     try {
       const value = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
@@ -72,6 +75,7 @@ function ContributionOrderForm({ projectId, options }: { projectId: string; opti
         setMessage("برای ادامه پرداخت، ابتدا با شماره موبایل وارد ماه شوید.");
         return;
       }
+      if(companyId && requireCompanyContext(await getCurrentIdentity(session)).organizationId!==companyId){setMessage("هویت شرکت تغییر کرده است؛ صفحه را دوباره باز کنید.");return;}
       const request = retry && order.current ? order.current : { commandId: crypto.randomUUID(), amountRial: rial.toString() };
       order.current = request;
       try { sessionStorage.setItem(storageKey, JSON.stringify(request)); } catch { /* Keep the in-memory order. */ }
@@ -128,7 +132,7 @@ function ContributionOrderForm({ projectId, options }: { projectId: string; opti
       <input value={amount} onChange={event => setAmount(event.target.value)}
         inputMode="numeric" maxLength={18} readOnly={retry || busy} required />
     </label>
-    <button type="submit" disabled={busy}>{busy ? "در حال بررسی…" : retry ? "پیگیری سفارش" : "ادامه و پرداخت"}</button>
+    <button className={companyId?"company-contribution-primary":undefined} type="submit" disabled={busy}>{busy ? "در حال بررسی…" : retry ? "پیگیری سفارش" : companyId?"مشارکت در پروژه":"ادامه و پرداخت"}</button>
     {message && <p role="status">{message}</p>}
   </form>;
 }

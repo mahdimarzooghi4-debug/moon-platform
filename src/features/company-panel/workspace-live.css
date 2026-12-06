@@ -132,3 +132,67 @@
   .company-live-grid strong { font-size: 21px; }
 }
 @media (max-width: 380px) { .company-live-grid { grid-template-columns: 1fr; } }
+
+/* Shared project cards, responsive company actions and payment history. */
+.company-quick-actions{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px;direction:rtl}
+.company-quick-card{display:flex;align-items:center;gap:14px;min-width:0;min-height:112px;padding:20px;border:1px solid #dfe9f3;border-radius:16px;background:linear-gradient(145deg,#fff,#f8fbff);color:#17324d;text-decoration:none;box-shadow:0 6px 16px #17324d0a;transition:box-shadow .18s,transform .18s;--action:#167ac3;--action-bg:#e8f4ff}
+.company-quick-card.green{--action:#168360;--action-bg:#e7f7ef}.company-quick-card.purple{--action:#7650b5;--action-bg:#f0eafa}.company-quick-card:hover{box-shadow:0 8px 20px #17324d18;transform:translateY(-2px);border-color:var(--action)}
+.company-quick-icon{display:grid;place-items:center;flex:0 0 48px;height:48px;border-radius:13px;background:var(--action-bg);color:var(--action)}.company-quick-icon svg{width:26px;height:26px}.company-quick-copy{display:grid;gap:7px;min-width:0;flex:1;overflow-wrap:anywhere}.company-quick-copy strong{font-size:15px;line-height:1.7}.company-quick-copy small{color:#60758a;font-size:12px;line-height:1.8}.company-quick-arrow{color:var(--action);font-size:22px;flex-shrink:0}
+.company-project-catalog,.company-project-detail{display:grid;gap:20px;min-width:0}.company-catalog-toolbar{display:flex;flex-direction:row;align-items:end;justify-content:space-between;gap:16px;flex-wrap:wrap}.company-catalog-toolbar label{display:grid;gap:8px;flex:1;min-width:0}.company-catalog-toolbar input{width:min(100%,520px)}
+#app .company-project-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:20px;align-items:stretch}.company-project-grid .mah-project-list-card{background:#fff;min-width:0}.company-project-grid .mah-project-list-card .mah-public-project-funding>div{flex-wrap:wrap;overflow-wrap:anywhere}
+.company-project-detail-grid{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(0,1fr);gap:20px;align-items:start}.company-project-cover{width:100%;height:250px;object-fit:cover;border-radius:13px;background:#e8f3fc}.company-project-cover-empty{display:grid;place-items:center;color:#60758a}.company-project-facts{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:14px}.company-project-facts dt{color:#60758a;font-size:12px}.company-project-facts dd{font-weight:600;overflow-wrap:anywhere}.company-project-payment .mah-contribution-status{display:grid;gap:10px;border-top:1px solid #dfe9f3;padding-top:14px}.company-project-payment .mah-contribution-status form{display:grid;gap:10px}.company-project-payment .mah-contribution-status input{margin-top:7px;width:100%}.company-project-payment .mah-contribution-status button[type=submit]{background:#167ac3;color:#fff}.company-project-payment .mah-funding-amounts{overflow-wrap:anywhere}.company-project-payment .mah-public-project-funding{margin-top:0}
+.company-payment-table-wrap{max-width:100%;overflow-x:auto;border:1px solid #e4ebf1;border-radius:12px}.company-payment-table-wrap table{min-width:760px}.company-payment-table-wrap th{white-space:nowrap}.company-payment-table-wrap td{vertical-align:middle}.company-payment-table-wrap .company-payment-status{display:inline-block;padding:5px 10px;border-radius:20px;background:#eef3f8;color:#536a84;white-space:nowrap;font-size:12px}.company-payment-table-wrap .company-payment-status.is-recorded{background:#e8f7ef;color:#176e48}.company-payment-table-wrap .company-payment-status.is-review{background:#fff5e0;color:#8a590e}.company-payment-table-wrap .company-payment-detail{display:inline-block;padding:7px 12px;border:1px solid #cfe3f6;border-radius:8px;text-decoration:none;white-space:nowrap}.company-payment-table-wrap .company-payment-empty{text-align:center;padding:30px 12px;color:#60758a}
+@media(max-width:1250px){#app .company-project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.company-quick-card{padding:14px;gap:10px}.company-quick-icon{flex-basis:38px;height:38px}}
+@media(max-width:1000px){.company-quick-actions{grid-template-columns:1fr}.company-project-detail-grid{grid-template-columns:1fr}}
+@media(max-width:600px){#app .company-project-grid{grid-template-columns:1fr}.company-project-cover{height:180px}.company-project-facts{grid-template-columns:1fr}}
+
+.company-payment-table-wrap.mah-tax-table table{min-width:920px}.company-payment-table-wrap.mah-tax-table button{white-space:nowrap}.company-payment-table-wrap.mah-tax-table td{overflow-wrap:anywhere}
+
+.company-settings{display:grid;gap:18px;min-width:0}.company-settings-banner{flex-direction:row;align-items:center;gap:16px;flex-wrap:wrap}.company-settings-avatar{display:grid;place-items:center;background:#e8f4ff;color:#1267bf;font-size:26px;font-weight:800;border-radius:16px;width:62px;height:62px}.company-settings-banner>div{flex:1}.company-settings-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.company-settings-fields{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:0}.company-settings-fields>div{padding:14px;background:#f7faff;border:1px solid #e6eef7;border-radius:11px;min-width:0}.company-settings-fields dt{font-size:12px;color:#60758a}.company-settings-fields dd{margin:5px 0 0;font-weight:600;overflow-wrap:anywhere}.company-settings-form{border-top:1px solid #dfe9f3;padding-top:14px}.company-settings-form fieldset{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;border:0;padding:0;min-width:0}.company-settings-form label{display:grid;gap:6px;min-width:0}.company-settings-form input,.company-settings-form textarea{width:100%;min-width:0;box-sizing:border-box}.company-settings-form textarea{border:1px solid #d5e4ef;border-radius:9px;padding:10px;min-height:90px}.company-settings-wide{grid-column:1/-1}.company-settings-request{display:flex;gap:14px;align-items:center;flex-wrap:wrap;padding:12px;background:#f7faff;border-radius:11px}@media(max-width:900px){.company-settings-fields{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.company-settings-fields,.company-settings-form fieldset{grid-template-columns:1fr}}
+
+.company-financial-report{display:grid;gap:18px;min-width:0}.company-report-filter-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:14px;align-items:end}.company-report-filter-grid label{display:grid;gap:6px;min-width:0}.company-report-filter-grid input,.company-report-filter-grid select{width:100%;min-width:0;box-sizing:border-box;padding:10px;border:1px solid #d5e4ef;border-radius:9px;background:white}.company-report-export{display:flex;gap:8px;flex-wrap:wrap}.company-report-print{display:none}.company-report-results nav{align-items:center}@media(max-width:900px){.company-report-filter-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}@media(max-width:560px){.company-report-filter-grid{grid-template-columns:1fr}}@media print{body:has(.company-financial-report) .company-sidebar,body:has(.company-financial-report) .company-live-header,body:has(.company-financial-report) .company-report-filters,body:has(.company-financial-report) .company-report-screen,body:has(.company-financial-report) .company-report-export{display:none!important}.company-report-print{display:block}.company-report-print table{min-width:0!important;width:100%;font-size:10px}.company-report-print th,.company-report-print td{padding:5px!important}.company-report-print tr{break-inside:avoid}body:has(.company-financial-report) #app .company-panel-shell.company-live-shell{width:100%;display:block;background:white}body:has(.company-financial-report) #app .company-live-shell .company-live-main{width:100%;padding:0}}
+
+/* Company-only contribution card: separate verified funding figures from payment availability. */
+#app .company-project-payment{display:grid;gap:18px;padding:22px;min-width:0;align-content:start}
+.company-project-payment .company-contribution-heading{display:flex;align-items:center;gap:12px}
+.company-contribution-heading h2{margin:0;font-size:19px;line-height:1.55}
+.company-contribution-heading p{margin:4px 0 0;font-size:12px}
+.company-contribution-icon{width:44px;height:44px;flex:0 0 44px;display:grid;place-items:center;background:#e8f4ff;color:#1267bf;border-radius:12px}
+.company-contribution-icon svg,.company-contribution-history svg{width:22px;height:22px}
+#app .company-project-payment .mah-public-project-funding{display:grid;gap:12px;margin:0;padding:0;min-width:0}
+#app .company-project-payment .mah-funding-amounts.is-detail{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;align-items:stretch}
+#app .company-project-payment .mah-funding-amounts.is-detail>span{display:grid;align-content:start;gap:8px;padding:12px 9px;background:#f4f8fc;border:1px solid #e1eaf4;border-radius:12px;min-width:0}
+#app .company-project-payment .mah-funding-amounts.is-detail small{font-size:11px;color:#536a84;line-height:1.6}
+#app .company-project-payment .mah-funding-amounts.is-detail strong{font-size:clamp(12px,1vw,16px);color:#102946;font-weight:800;line-height:1.65;overflow-wrap:anywhere}
+#app .company-project-payment .mah-funding-progress-track{height:11px;background:#e5edf5}
+#app .company-project-payment .mah-funding-progress-track.is-unknown{background:repeating-linear-gradient(135deg,#dce7f1 0 6px,#f2f6fa 6px 12px)}
+#app .company-project-payment .mah-public-project-funding>small{font-size:12px;color:#536a84;font-weight:600}
+.company-contribution-identity{display:flex;justify-content:space-between;align-items:center;gap:10px;flex-wrap:wrap;border:1px solid #e3ecf6;border-radius:10px;padding:11px 12px;font-size:12px;color:#536a84}
+.company-contribution-identity strong{color:#102946;overflow-wrap:anywhere}
+#app .company-project-payment .company-contribution-status{display:grid;gap:14px;padding:16px;border:1px solid #e1ebf5;border-radius:14px;background:#f8fbff;min-width:0}
+.company-contribution-status h3{margin:0;color:#102946;font-size:16px;font-weight:750}
+.company-contribution-message{display:flex;align-items:flex-start;gap:9px;padding:12px;background:#fff7e6;border:1px solid #f1dfb5;border-radius:10px}
+.company-contribution-message.is-ready{background:#eaf7ef;border-color:#cbe6d6}
+.company-contribution-dot{width:8px;height:8px;border-radius:50%;background:#a97519;flex:0 0 8px;margin-top:8px}
+.is-ready .company-contribution-dot{background:#21764b}
+#app .company-contribution-message p{margin:0;color:#6b542d;font-size:13px;line-height:1.8}
+#app .company-contribution-message.is-ready p{color:#205d3b}
+.company-contribution-facts{display:grid;gap:0;margin:0;min-width:0}
+.company-contribution-facts>div{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;align-items:center;padding:10px 0;border-bottom:1px solid #e2ebf4}
+.company-contribution-facts>div:last-child{border-bottom:0}
+.company-contribution-facts dt{color:#536a84;font-size:12px}
+.company-contribution-facts dd{margin:0;color:#102946;font-weight:700;font-size:13px;text-align:end;overflow-wrap:anywhere}
+#app .company-contribution-note,#app .company-contribution-footer p{margin:0;font-size:12px;color:#536a84;line-height:1.85}
+#app .company-project-payment .company-contribution-refresh{width:100%;min-height:44px;border:1px solid #a9cbea;border-radius:10px;background:#fff;color:#075db6;font-weight:700}
+#app .company-project-payment .company-contribution-refresh:hover{background:#e8f2ff;color:#075db6}
+.company-contribution-footer{display:grid;gap:12px;border-top:1px solid #e1ebf5;padding-top:14px}
+#app .company-project-payment .company-contribution-history{display:flex;align-items:center;gap:10px;padding:12px;border:1px solid #cfe0f3;border-radius:11px;color:#075db6;background:#f3f8ff;text-decoration:none;font-weight:700;font-size:13px}
+.company-contribution-history>span:nth-child(2){flex:1}
+#app .company-project-payment .company-contribution-history:hover{background:#e6f1fd}
+@media(max-width:600px){#app .company-project-payment{padding:16px;gap:14px}#app .company-project-payment .mah-funding-amounts.is-detail>span{padding:9px 6px}.company-contribution-facts>div{gap:6px}}
+@media(max-width:350px){#app .company-project-payment .mah-funding-amounts.is-detail{grid-template-columns:1fr}}
+
+#app .company-project-payment .company-contribution-primary{width:100%;min-height:48px;border:1px solid #1267bf;border-radius:11px;background:#1267bf;color:white;font-size:14px;font-weight:750}
+#app .company-project-payment .company-contribution-primary:not(:disabled):hover{background:#07549f;color:white}
+#app .company-project-payment .company-contribution-primary:disabled{background:#e2e8ef;border-color:#d6e0ea;color:#52657a;opacity:1;cursor:not-allowed}
+#app .company-project-payment .company-contribution-refresh{width:auto;min-height:34px;justify-self:center;padding:6px 12px;border:0;background:transparent;color:#075db6;font-size:12px;text-decoration:underline;text-underline-offset:3px}

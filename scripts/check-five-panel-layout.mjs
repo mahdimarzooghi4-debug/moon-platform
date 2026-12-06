@@ -276,10 +276,21 @@ try {
         return route.continue();
       });
       const root = "/panel/company/certificates";
+      denyRead = true;
       await company.goto(base + root, { waitUntil: "domcontentloaded" });
-      await company.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByText("نیازمند بررسی مالی").waitFor();
+      const certificateTable=company.getByRole("table",{name:"گواهی مالیاتی پرداخت‌ها"});
+      await certificateTable.getByRole("alert").waitFor();
+      assert.equal(await certificateTable.getByRole("columnheader").count(),8);
+      assert.equal(await certificateTable.getByRole("button",{name:"درخواست گواهی",exact:true}).count(),0);
+      assert.equal(await certificateTable.getByRole("link",{name:"دریافت گواهی"}).count(),0);
+      assert.equal(await certificateTable.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").count(),0);
+      assert.equal(companyPosts,0);
+      denyRead = false;
+      await certificateTable.getByRole("button",{name:"تلاش مجدد"}).click();
+      await certificateTable.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByText("نیازمند بررسی مالی").waitFor();
+      assert.equal(await certificateTable.getByRole("columnheader").count(),8);
       assert.equal(await company.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByRole("button").count(), 0);
-      await company.getByRole("button", { name: "درخواست گواهی", exact: true }).click();
+      await certificateTable.getByRole("row").filter({hasText:snapshot.projectTitle}).getByRole("button", { name: "درخواست گواهی", exact: true }).click();
       await company.getByText("در انتظار بررسی و صدور امداد", { exact: true }).waitFor();
       await company.getByRole("link", { name: "مشاهده درخواست" }).click();
       await company.getByText(/در انتظار بررسی و صدور امداد/).waitFor();
@@ -293,7 +304,8 @@ try {
       await emdad.getByRole("button", { name: "صدور گواهی", exact: true }).click();
       await emdad.getByText(letter, { exact: true }).waitFor();
       await company.getByRole("link", { name: "بازگشت به فهرست" }).click();
-      await company.getByRole("link", { name: "دریافت گواهی" }).click();
+      await certificateTable.getByRole("row").filter({hasText:snapshot.projectTitle}).getByText(letter,{exact:true}).waitFor();
+      await certificateTable.getByRole("link", { name: "دریافت گواهی" }).click();
       await company.locator(".mah-tax-letter").getByText(letter, { exact: true }).waitFor();
       await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
       await company.waitForFunction(() => window.__certificatePrintCount === 1);
@@ -314,6 +326,99 @@ try {
       assert.equal(await company.evaluate(() => window.__certificatePrintCount), 1);
       console.log("Company certificate two-actor mock browser workflow:", width);
     } finally { await company.close(); await emdad.close(); }
+  }
+
+
+  // Real browser UI with mocked published catalog and company-scoped receipt API.
+  for(const width of [1440,390]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const id="00000000-0000-0000-0000-000000000201",receiptId="00000000-0000-0000-0000-000000000202";
+    const project={projectId:id,title:"پروژه کارت آزمایشی",description:"شرح پروژه",startup:"استارتاپ آزمایشی",receivingOrganization:"کمیته امداد",impactArea:"آموزش",region:"تهران",targetGroup:"خانواده",publishedAtUtc:"2026-12-01T04:30:00Z",isClosed:false,fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:"2500000",fundingPercent:25,hasCoverImage:false};
+    let empty=true,posts=0,receiptDenied=true,reportDenied=true,settingsDenied=true;
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","company");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-company-token",expiresAt:Date.now()+600000,roles:["company"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname==="/api/v1/me")return route.fulfill({json:{userId:"fixture-user",externalSubject:"fixture",isActive:true,identityRoles:[],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-company",organizationName:"شرکت آزمایشی",organizationType:"company",roleCode:"company",roleName:"Company"}]}});
+        if(url.pathname==="/api/v1/public/projects")return route.fulfill({json:[project]});
+        if(url.pathname.endsWith("/contribution-options"))return route.fulfill({json:{projectId:id,status:"payment_source_unavailable",minimumRial:"1000000",incrementRial:"1000000",targetRial:"10000000",recordedRemainingRial:"7500000",canInitiate:false}});
+        if(url.pathname.endsWith("/contribution-checkout")){posts++;return route.fulfill({status:503,body:""});}
+        if(url.pathname==="/api/v1/company-panel/settings")return settingsDenied?route.fulfill({status:403,body:""}):route.fulfill({json:{profile:{name:"شرکت آزمایشی",nationalIdentifier:"12345678901",registrationNumber:"12",legalForm:"سهامی",registrationDate:"1405/01/01",activityField:"آموزش",province:"تهران",city:"تهران",address:"آزمایشی",email:"test@example.invalid",representativeFirstName:"نماینده",representativeLastName:"آزمایشی",representativeNationalId:"1234567890",representativePosition:"مدیر",mobile:"09123456789",taxFileStatus:"ثبت شده",economicCode:"123",taxIdentifier:"456",submittedAtUtc:project.publishedAtUtc,hasRepresentativeLetter:true,hasEstablishmentNotice:true,hasArticles:true,hasLatestChanges:true}}});
+        if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(reportDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
+        if(url.pathname==="/api/v1/company-panel/access-status")return route.fulfill({json:{code:"company_token_role_missing"}});
+        if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(receiptDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      await page.goto(base+"/panel/company",{waitUntil:"domcontentloaded"});
+      await page.locator(".company-quick-card").first().waitFor();
+      assert.equal(await page.locator(".company-quick-card").count(),3);
+      assert.equal(await page.getByText("مسیر پیگیری",{exact:true}).count(),0);
+      await page.locator(".company-quick-card").first().click();
+      const card=page.locator(".company-project-grid .mah-project-list-card");await card.waitFor();
+      assert.equal(await card.count(),1);
+      await card.getByRole("link",{name:"مشاهده پروژه و انتخاب مبلغ"}).click();
+      await page.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
+      const payment=page.locator(".company-project-payment");
+      assert.equal(await payment.locator(".mah-funding-amounts.is-detail>span").count(),3);
+      assert.equal(await payment.getByRole("meter").getAttribute("aria-valuenow"),"25");
+      assert.equal(await payment.locator(".company-contribution-facts>div").count(),4);
+      assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
+      assert.equal(await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).isEnabled(),true);
+      await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).click();
+      await payment.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
+      assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
+      assert.equal(await payment.getByRole("link",{name:/سوابق مشارکت شرکت/}).count(),1);
+      assert.ok(await payment.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      assert.equal(await page.getByRole("button",{name:"ادامه و پرداخت",exact:true}).count(),0);
+      assert.equal(posts,0);
+      await page.locator(".company-nav a[href='/panel/company/participations']").click();
+      const table=page.getByRole("table",{name:"پرداخت‌های شرکت"});
+      await table.getByRole("alert").waitFor();
+      assert.equal(await table.getByRole("columnheader").count(),7);
+      assert.match(await table.getByRole("alert").innerText(),/نقش شرکت در توکن ورود تأیید نشد/);
+      assert.equal(await table.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").count(),0);
+      receiptDenied=false;
+      await table.getByRole("button",{name:"تلاش مجدد"}).click();
+      await table.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").waitFor();
+      assert.equal(await table.getByRole("columnheader").count(),7);
+      empty=false;
+      await page.locator(".company-nav a[href='/panel/company/reports']").click();
+      await table.getByRole("alert").waitFor();
+      assert.equal(await table.getByRole("columnheader").count(),6);
+      assert.match(await table.getByRole("alert").innerText(),/نقش شرکت در توکن ورود تأیید نشد/);
+      assert.equal(await page.getByLabel("وضعیت پرداخت").isDisabled(),true);
+      assert.equal(await page.getByRole("button",{name:"خروجی CSV (Excel)"}).isDisabled(),true);
+      assert.equal(await page.getByRole("button",{name:"چاپ / ذخیره PDF"}).isDisabled(),true);
+      assert.equal(await page.locator(".company-financial-report .company-live-grid strong").allTextContents().then(x=>x.every(v=>v==="—")),true);
+      reportDenied=false;
+      await table.getByRole("button",{name:"تلاش مجدد"}).click();
+      await table.getByText(project.title,{exact:true}).waitFor();
+      await page.getByLabel("وضعیت پرداخت").selectOption("none");
+      await table.getByText("تطبیق‌شده",{exact:true}).waitFor();
+      assert.equal(await table.getByText("پروژه دیگر",{exact:true}).count(),0);
+      assert.equal(await table.getByRole("link",{name:"مشاهده رسید"}).getAttribute("href"),"/panel/company/participations/"+receiptId);
+      await page.getByRole("button",{name:"پاک کردن فیلترها"}).click();
+      await table.getByText("پروژه دیگر",{exact:true}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      await page.locator(".company-nav a[href='/panel/company/account']").click();
+      const settings=page.locator(".company-settings");
+      await settings.getByRole("alert").waitFor();
+      assert.equal(await settings.getByRole("heading",{name:"اطلاعات حقوقی شرکت"}).count(),1);
+      assert.equal(await settings.getByRole("heading",{name:"نماینده ثبت‌شده شرکت"}).count(),1);
+      assert.equal(await settings.getByRole("heading",{name:"اسناد و اطلاعات مالیاتی"}).count(),1);
+      assert.equal(await settings.locator("dd").allTextContents().then(x=>x.length===22&&x.every(v=>v==="—")),true);
+      assert.equal(await settings.getByText("عضویت فعال",{exact:true}).count(),0);
+      assert.equal(await settings.getByText("ثبت نشده",{exact:true}).count(),0);
+      settingsDenied=false;
+      await settings.getByRole("button",{name:"تلاش مجدد"}).click();
+      await page.getByText("نماینده آزمایشی",{exact:true}).waitFor();
+      await settings.getByText("دسترسی پرونده تأیید شد",{exact:true}).waitFor();
+      assert.equal(await page.getByRole("button",{name:"درخواست تغییر نماینده شرکت"}).count(),0);
+      assert.equal(await page.locator(".company-settings").getByText("fixture-company",{exact:true}).count(),0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      console.log("Company cards, payment history and read-only settings:",width);
+    }finally{await page.close();}
   }
 
   // Legacy central-admin pages must share the same shell and remain within the viewport.

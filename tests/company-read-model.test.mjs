@@ -5,13 +5,16 @@ import ts from "typescript";
 const src=readFileSync(new URL("../src/features/company-panel/read-model.ts",import.meta.url),"utf8");
 const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
 const {requireCompanyContext,selectPublicProject,fundingTarget,workspaceMode}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
-test("company context fails closed and project projection omits legacy funding data",()=>{
+test("company context fails closed and canonical project card omits unrelated payment data",()=>{
  const member={organizationType:"company",roleCode:"company",organizationId:"a"};
  assert.equal(requireCompanyContext({isActive:true,memberships:[member]}).organizationId,"a");
  for(const identity of [{isActive:false,memberships:[member]},{isActive:true,memberships:[{...member,roleCode:"supervisor"}]},{isActive:true,memberships:[member,{...member,organizationId:"b"}]}])assert.throws(()=>requireCompanyContext(identity));
- const row=selectPublicProject({projectId:"x",targetMinor:"9007199254740993",fundingCurrency:"IRR",raisedMinor:"123",fundingPercent:99});
- assert.equal("raisedMinor" in row,false);
- assert.equal("fundingPercent" in row,false);
+ const row=selectPublicProject({projectId:"x",targetMinor:"9007199254740993",fundingCurrency:"IRR",raisedMinor:"123",fundingPercent:99,legacyPayment:"fake",hasCoverImage:true,isClosed:false});
+ assert.equal(row.raisedMinor,"123");
+ assert.equal(row.fundingPercent,99);
+ assert.equal(row.hasCoverImage,true);
+ assert.equal("legacyPayment" in row,false);
+ assert.equal(selectPublicProject({projectId:"unknown"}).isClosed,true);
  assert.match(fundingTarget(row),/ریال/);
  assert.equal(fundingTarget({...row,targetMinor:null}),"ناموجود");
 });
@@ -20,5 +23,6 @@ test("direct legacy payment and receipt URLs never show success",()=>{
  assert.equal(workspaceMode("/panel/company/projects/x","x"),"project");
  assert.equal(workspaceMode("/panel/company/projects"),"catalog");
  assert.equal(workspaceMode("/panel/company/participations"),"participations");
+ assert.equal(workspaceMode("/panel/company/reports"),"reports");
  assert.equal(workspaceMode("/panel/company/participations/00000000-0000-0000-0000-000000000001"),"receipt-detail");
 });
