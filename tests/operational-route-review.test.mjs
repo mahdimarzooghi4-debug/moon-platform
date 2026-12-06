@@ -65,7 +65,12 @@ test("Aineh workspaces read real lifecycle and allowlisted history rather than l
  assert.match(s,/view=\{mode\}/);
  assert.match(s,/\/api\/v1\/creative-house\/evaluation-history/);
  assert.match(s,/\/api\/v1\/creative-house\/project-followup/);
- assert.match(read("src/panels/creative-house/AinehShell.tsx"),/logout\(\)/);
+ assert.match(read("src/panels/creative-house/AinehShell.tsx"),/<PanelLogoutButton\s*\/>/);
+ const button=read("src/components/PanelLogoutButton.tsx");
+ assert.match(button,/import\s*\{\s*logout\s*\}\s*from "\.\.\/auth\/oidc"/);
+ assert.match(button,/onLogout\s*=\s*logout/);
+ assert.match(button,/onClick=\{onLogout\}/);
+ assert.doesNotMatch(button,/<(?:img|svg)\b/);
 });
 
 test("startup approval is explicit and passwordless in the active frontend and API contract",()=>{
