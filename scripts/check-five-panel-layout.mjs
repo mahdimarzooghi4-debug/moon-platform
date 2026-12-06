@@ -334,6 +334,7 @@ try {
         if(url.pathname==="/api/v1/public/projects")return route.fulfill({json:[project]});
         if(url.pathname.endsWith("/contribution-options"))return route.fulfill({json:{projectId:id,status:"payment_source_unavailable",minimumRial:"1000000",incrementRial:"1000000",targetRial:"10000000",recordedRemainingRial:"7500000",canInitiate:false}});
         if(url.pathname.endsWith("/contribution-checkout")){posts++;return route.fulfill({status:503,body:""});}
+        if(url.pathname==="/api/v1/company-panel/settings")return route.fulfill({json:{profile:{name:"شرکت آزمایشی",nationalIdentifier:"12345678901",registrationNumber:"12",legalForm:"سهامی",registrationDate:"1405/01/01",activityField:"آموزش",province:"تهران",city:"تهران",address:"آزمایشی",email:"test@example.invalid",representativeFirstName:"نماینده",representativeLastName:"آزمایشی",representativeNationalId:"1234567890",representativePosition:"مدیر",mobile:"09123456789",taxFileStatus:"ثبت شده",economicCode:"123",taxIdentifier:"456",submittedAtUtc:project.publishedAtUtc,hasRepresentativeLetter:true,hasEstablishmentNotice:true,hasArticles:true,hasLatestChanges:true}}});
         if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
         if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
@@ -362,7 +363,12 @@ try {
       await page.getByRole("button",{name:"پاک کردن فیلترها"}).click();
       await table.getByText("پروژه دیگر",{exact:true}).waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
-      console.log("Company cards and payment history:",width);
+      await page.locator(".company-nav a[href='/panel/company/account']").click();
+      await page.getByText("نماینده آزمایشی",{exact:true}).waitFor();
+      assert.equal(await page.getByRole("button",{name:"درخواست تغییر نماینده شرکت"}).count(),0);
+      assert.equal(await page.locator(".company-settings").getByText("fixture-company",{exact:true}).count(),0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      console.log("Company cards, payment history and read-only settings:",width);
     }finally{await page.close();}
   }
 

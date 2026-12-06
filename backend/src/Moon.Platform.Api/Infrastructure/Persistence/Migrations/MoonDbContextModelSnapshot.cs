@@ -84,30 +84,6 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("admin_user_provisioning_requests", "moon");
                 });
 
-            modelBuilder.Entity("Moon.Platform.Api.Modules.CompanyRegistration.CompanyRepresentativeChange", b =>
-                {
-                    b.Property<Guid>("Id").HasColumnType("uuid");
-                    b.Property<Guid>("CompanyId").HasColumnType("uuid");
-                    b.Property<string>("RequestedBySubject").IsRequired().HasMaxLength(200).HasColumnType("character varying(200)");
-                    b.Property<string>("FirstName").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)");
-                    b.Property<string>("LastName").IsRequired().HasMaxLength(100).HasColumnType("character varying(100)");
-                    b.Property<string>("NationalId").IsRequired().HasMaxLength(10).HasColumnType("character varying(10)");
-                    b.Property<string>("Mobile").IsRequired().HasMaxLength(11).HasColumnType("character varying(11)");
-                    b.Property<string>("Position").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
-                    b.Property<string>("Reason").IsRequired().HasMaxLength(2000).HasColumnType("character varying(2000)");
-                    b.Property<byte[]>("RepresentativeLetter").IsRequired().HasColumnType("bytea");
-                    b.Property<DateTimeOffset>("RequestedAtUtc").HasColumnType("timestamp with time zone");
-                    b.HasKey("Id");
-                    b.Property<string>("Status").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
-                    b.Property<string>("ReviewedBySubject").HasMaxLength(200).HasColumnType("character varying(200)");
-                    b.Property<string>("ReviewReason").HasMaxLength(2000).HasColumnType("character varying(2000)");
-                    b.Property<DateTimeOffset?>("ReviewedAtUtc").HasColumnType("timestamp with time zone");
-                    b.Property<Guid?>("ReviewCommandId").HasColumnType("uuid");
-                    b.HasIndex("CompanyId").IsUnique().HasFilter("\"Status\" <> 'rejected'");
-                    b.HasIndex("ReviewCommandId").IsUnique();
-                    b.ToTable("company_representative_changes", "moon");
-                });
-
             modelBuilder.Entity("Moon.Platform.Api.Modules.CompanyRegistration.CompanyApplication", b =>
                 {
                     b.Property<Guid>("Id").ValueGeneratedOnAdd().HasColumnType("uuid");

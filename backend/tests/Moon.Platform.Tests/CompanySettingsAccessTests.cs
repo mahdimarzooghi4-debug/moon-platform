@@ -1,4 +1,5 @@
 using System.Security.Claims;
+using System.Text.Json;
 using Microsoft.AspNetCore.Http;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
@@ -21,7 +22,7 @@ public sealed class CompanySettingsAccessTests : IAsyncLifetime
         ? 403 : ((IStatusCodeHttpResult)result).StatusCode;
 
     [Fact]
-    public async Task AccessDiagnosticDoesNotRelaxCompanyScopeAndUnauthorisedReviewCannotChangeAccount()
+    public async Task PublicDiagnosticAndReadOnlyProfilePreserveCompanyScope()
     {
         await using var db = Db();
         var company = new Organization { Name = "Fixture", Type = "company", Status = "active" };
@@ -29,21 +30,29 @@ public sealed class CompanySettingsAccessTests : IAsyncLifetime
         var other = new AppUser { ExternalSubject = "other-fixture" };
         db.Organizations.Add(company); db.Users.AddRange(user, other);
         db.Memberships.Add(new Membership { OrganizationId = company.Id, UserId = user.Id, RoleId = SystemRoles.CompanyId });
+        var application = CompanyApprovalTests.Application();
+        application.ActivatedOrganizationId = company.Id; application.ActivationSubject = user.ExternalSubject;
+        application.Status = "approved"; db.CompanyApplications.Add(application);
         await db.SaveChangesAsync();
-        Assert.Equal("company_token_role_missing", (await CompanyReceiptEndpoints.InspectCompanyAsync(db, Caller(user, "startup"), default)).Code);
-        Assert.Equal("allowed", (await CompanyReceiptEndpoints.InspectCompanyAsync(db, Caller(user, SystemRoles.Company), default)).Code);
-        Assert.Equal("company_membership_unverified", (await CompanyReceiptEndpoints.InspectCompanyAsync(db, Caller(other, SystemRoles.Company), default)).Code);
-        var id = Guid.NewGuid();
-        db.Set<CompanyRepresentativeChange>().Add(new CompanyRepresentativeChange { Id = id, CompanyId = company.Id,
-            RequestedBySubject = user.ExternalSubject, FirstName = "New", LastName = "Person", NationalId = "0123456789",
-            Mobile = "09123456789", Position = "Representative", Reason = "Fixture", RepresentativeLetter = "%PDF-"u8.ToArray() });
-        await db.SaveChangesAsync();
-        Assert.Equal(403, Status(await CompanySettingsEndpoints.ReviewAsync(id, new(Guid.NewGuid(), "approve_documents", "Review"),
-            Caller(user, SystemRoles.Company), new DefaultHttpContext(), db, default)));
-        Assert.Equal("submitted", (await db.Set<CompanyRepresentativeChange>().AsNoTracking().SingleAsync()).Status);
+        async Task<string?> Diagnostic(AppUser actor, string role)
+        {
+            var result = await CompanyReceiptEndpoints.AccessStatusAsync(Caller(actor, role), new DefaultHttpContext(), db, default);
+            Assert.Equal(200, Status(result));
+            return JsonSerializer.SerializeToElement(((IValueHttpResult)result).Value).GetProperty("code").GetString();
+        }
+        Assert.Equal("company_token_role_missing", await Diagnostic(user, "startup"));
+        Assert.Equal("allowed", await Diagnostic(user, SystemRoles.Company));
+        Assert.Equal("company_membership_unverified", await Diagnostic(other, SystemRoles.Company));
+        Assert.Equal(403, Status(await CompanySettingsEndpoints.ReadAsync(Caller(other, SystemRoles.Company), new DefaultHttpContext(), db, default)));
+        var profile = await CompanySettingsEndpoints.ReadAsync(Caller(user, SystemRoles.Company), new DefaultHttpContext(), db, default);
+        Assert.Equal(200, Status(profile));
+        var json = JsonSerializer.SerializeToElement(((IValueHttpResult)profile).Value);
+        Assert.Equal(application.Name, json.GetProperty("profile").GetProperty("Name").GetString());
+        Assert.False(json.GetProperty("profile").TryGetProperty("Id", out _));
         db.Memberships.Add(new Membership { OrganizationId = company.Id, UserId = other.Id, RoleId = SystemRoles.CompanyId });
         await db.SaveChangesAsync();
-        Assert.Equal("company_single_account_conflict", (await CompanyReceiptEndpoints.InspectCompanyAsync(db, Caller(user, SystemRoles.Company), default)).Code);
+        Assert.Equal("company_single_account_conflict", await Diagnostic(user, SystemRoles.Company));
         Assert.Equal(403, Status(await CompanyReceiptEndpoints.ListAsync(1, Caller(user, SystemRoles.Company), new DefaultHttpContext(), db, default)));
+        Assert.Equal(403, Status(await CompanySettingsEndpoints.ReadAsync(Caller(user, SystemRoles.Company), new DefaultHttpContext(), db, default)));
     }
 }
