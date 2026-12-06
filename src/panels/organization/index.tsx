@@ -46,6 +46,8 @@ type OrganizationProjectDetails = {
 };
 type ReleaseRequest = {
   reportId: string;
+  projectId: string;
+  requestedAtUtc: string | null;
   projectTitle: string;
   stageNumber: number;
   stageTitle: string;
@@ -446,7 +448,7 @@ export default function OrganizationPanel() {
                           <table className="moon-organization-table moon-organization-release-table">
                             <thead><tr>
                               <th scope="col">پروژه</th><th scope="col">مرحله</th><th scope="col">گزارش کار</th>
-                              <th scope="col">تأیید آینه</th><th scope="col">درخواست آزادسازی کاربر</th>
+                              <th scope="col">تأیید آینه</th><th scope="col">درخواست آزادسازی آینه</th>
                               <th scope="col">سقف مرحله</th>
                             </tr></thead>
                             <tbody>
@@ -460,14 +462,19 @@ export default function OrganizationPanel() {
                                 </td></tr>
                               )}
                               {releaseRequests?.map((request) => (
-                                <tr key={request.reportId}>
+                                <tr key={`${request.projectId}/${request.reportId}`}>
                                   <td>{request.projectTitle}</td>
                                   <td>مرحلهٔ {new Intl.NumberFormat("fa-IR").format(request.stageNumber)}{request.stageTitle && ` · ${request.stageTitle}`}</td>
                                   <td className="moon-organization-release-summary">
                                     <details><summary>مشاهدهٔ گزارش</summary><p>{request.performanceSummary}</p></details>
                                   </td>
                                   <td><span className="moon-organization-finance-posted">تأییدشده</span> <time dateTime={request.approvedAtUtc}>{formatDate(request.approvedAtUtc)}</time></td>
-                                  <td>سابقهٔ درخواست در سامانه در دسترس نیست</td>
+                                  <td>{request.requestedAtUtc ? (
+                                    <>
+                                      <span className="moon-organization-finance-posted">ثبت‌شده</span>{" "}
+                                      <time dateTime={request.requestedAtUtc}>{formatDate(request.requestedAtUtc)}</time>
+                                    </>
+                                  ) : "درخواستی ثبت نشده"}</td>
                                   <td>{request.stageLimitMinor !== null && request.currency ? formatMoney(request.stageLimitMinor, request.currency) : "—"}</td>
                                 </tr>
                               ))}

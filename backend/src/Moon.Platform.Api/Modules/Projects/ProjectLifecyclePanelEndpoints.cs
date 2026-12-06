@@ -17,7 +17,8 @@ public sealed record ProjectReportHistoryEntry(int Revision, string Status, stri
 
 public sealed record ProjectLifecycleReport(int? Stage, string Status, int Revision = 0, Guid? ReportId = null,
     string? ReportDigest = null, bool CanSubmit = false, bool CanApprove = false, bool CanReject = false, bool CanUploadArtifact = false, bool CanDownloadArtifact = false, string? RejectionReason = null, bool CanPreparePublicDraft = false, ProposedStageTerms? StageTerms = null, string? EvidenceManifestDigest = null, bool CanRecordStageFindings = false, bool CanRecordFinalFindings = false,
-    IReadOnlyList<ProjectReportHistoryEntry>? History = null);
+    IReadOnlyList<ProjectReportHistoryEntry>? History = null,
+    bool CanRequestRelease = false, DateTimeOffset? ReleaseRequestedAtUtc = null);
 public sealed record ProjectReportSubmission(Guid VersionId, string PlanDigest, int? Stage, Guid ReportId,
     string ReportDigest, int ExpectedRevision, Guid CommandId, StageEvidenceSubmission? StageEvidence = null,
     FinalReportEvidenceSubmission? FinalReportEvidence = null);
@@ -76,6 +77,8 @@ public static class ProjectLifecyclePanelEndpoints
         endpoints.MapGet("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/artifact", DownloadReportAsync)
             .RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/startup-panel/projects/{projectId:guid}/reports", SubmitReportAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/{reportId:guid}/release-request",
+            AinehStageReleaseRequests.RegisterAsync).RequireAuthorization(AinehWorkspaceAdmission.Policy);
         endpoints.MapPost("/api/v1/creative-house/project-followup/{projectId:guid}/reports/review", ReviewReportAsync)
             .RequireAuthorization(AinehWorkspaceAdmission.Policy);
     }
@@ -528,6 +531,7 @@ public static class ProjectLifecyclePanelEndpoints
         var lifecycle = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId == key
             && (x.Action == StartAction || x.Action == StopAction || x.Action == CloseAction
                 || x.Action == ReportAction || x.Action == DirectFundingClosure.Action
+                || x.Action == AinehStageReleaseRequests.Action
                 || x.Action == ApprovedProjectPublication.RequestedAction || x.Action == ApprovedProjectPublication.CompletedAction)).ToListAsync(ct);
         var projectEvents = lifecycle.Where(x => x.SubjectType == "project" && x.SubjectId == key
             && x.OrganizationId == project.OrganizationId.ToString("D")).ToArray();
@@ -550,6 +554,10 @@ public static class ProjectLifecyclePanelEndpoints
         var approvedRedesign = redesign.Last?.Kind == ShortfallRedesignCommands.Approved ? redesign.Last : null;
         var executionVersion = approvedRedesign is null ? version : await db.ProjectVersions.AsNoTracking()
             .SingleOrDefaultAsync(x => x.ProjectId == projectId && x.Id == approvedRedesign.VersionId, ct);
+        var receiver = await (from assignment in db.ProjectReceivingOrganizations.AsNoTracking()
+            join organization in db.Organizations.AsNoTracking() on assignment.RegisteredOrganizationId equals organization.Id
+            where assignment.ProjectId == projectId
+            select new { organization.Name, assignment.AssociationId, assignment.RegisteredOrganizationId }).SingleOrDefaultAsync(ct);
         var reports = new List<ProjectLifecycleReport>();
         var reportActionsAvailable = state == "started";
         var scopeAuthority = new ScopedCapabilityService(db);
@@ -606,15 +614,28 @@ public static class ProjectLifecyclePanelEndpoints
                     if (admission is StoredReportDraftAdmission)
                         canApprove = canApprove && canPrepare && (stage is null || terms?.RequiredEvidence is not null)
                             && ApprovedReportingBoundary.ValidDigest(manifestDigest);
+                    DateTimeOffset? releaseRequestedAt = null;
+                    var canRequestRelease = false;
+                    if (!includeDraft && receiver is not null && stage is int sequence
+                        && reportState.State is ApprovedReportingBoundary.Approved or ApprovedReportingBoundary.Published)
+                    {
+                        var approval = orderedEvents.Single(x => x.Kind == ApprovedReportingBoundary.Approved);
+                        releaseRequestedAt = AinehStageReleaseRequests.RecordedAt(lifecycle, projectId,
+                            new(approval.ReportId, executionVersion.Id, sequence, approval.EventId,
+                                receiver.AssociationId, receiver.RegisteredOrganizationId));
+                        canRequestRelease = state == "started" && approveStage && artifactIntakeAvailable
+                            && releaseRequestedAt is null;
+                    }
                     reports.Add(new(stage, reportState.State, reportState.Revision,
-                        canApprove || canReject || canDownload ? reportState.ReportId : null,
+                        canApprove || canReject || canDownload || canRequestRelease ? reportState.ReportId : null,
                         canApprove || canReject || canDownload ? reportState.ReportDigest : null, canSubmit, canApprove, canReject, canUpload, canDownload,
                         includeDraft && reportState.State == ApprovedReportingBoundary.Rejected ? events.MaxBy(e=>e.Revision)?.RejectionReason : null, canPrepare, terms,
                         canDownload && ApprovedReportingBoundary.ValidDigest(manifestDigest) ? manifestDigest : null,
                         canPrepare && stage is not null && terms?.RequiredEvidence is not null && ApprovedReportingBoundary.ValidDigest(manifestDigest),
                         canPrepare && stage is null && ApprovedReportingBoundary.ValidDigest(manifestDigest),
                         orderedEvents.Select(e => new ProjectReportHistoryEntry(e.Revision, e.Kind,
-                            includeDraft ? e.RejectionReason : null)).ToArray()));
+                            includeDraft ? e.RejectionReason : null)).ToArray(),
+                        canRequestRelease, releaseRequestedAt));
                 }
                 catch (Exception e) when (e is InvalidOperationException or JsonException or OverflowException)
                 {
@@ -623,10 +644,6 @@ public static class ProjectLifecyclePanelEndpoints
             }
         }
 
-        var receiver = await (from assignment in db.ProjectReceivingOrganizations.AsNoTracking()
-            join organization in db.Organizations.AsNoTracking() on assignment.RegisteredOrganizationId equals organization.Id
-            where assignment.ProjectId == projectId
-            select new { organization.Name, assignment.AssociationId }).SingleOrDefaultAsync(ct);
         ProjectExecutionActions? executionActions = null;
         if (!includeDraft && project.Status == ProjectStatuses.Published && !uncertain && !stopped.Any() && !completed.Any()
             && redesign.Code == "ok" && executionVersion is { IsLocked: true } && executionVersion.LockedAtUtc is not null

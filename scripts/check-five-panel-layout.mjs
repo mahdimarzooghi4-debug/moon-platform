@@ -106,16 +106,19 @@ try {
       await sidebar.getByRole("link", { name: "درخواست آزادسازی", exact: true }).click();
       const queue = page.locator(".moon-organization-release-table");
       await queue.getByText("گزارش مرحله‌ای تأییدشده‌ای برای بررسی آزادسازی وجود ندارد.").waitFor();
-      assert.equal(await queue.getByRole("columnheader", { name: "درخواست آزادسازی کاربر" }).count(), 1);
+      assert.equal(await queue.getByRole("columnheader", { name: "درخواست آزادسازی آینه" }).count(), 1);
       releaseRequests = [{
-        reportId: "fixture-report", projectTitle: project.title, stageNumber: 1, stageTitle: "مرحله اول",
+        reportId: "fixture-report", projectId: project.projectId, projectTitle: project.title, stageNumber: 1, stageTitle: "مرحله اول",
         performanceSummary: "گزارش نمونه", approvedAtUtc: project.createdAtUtc, stageLimitMinor: null, currency: null,
       }];
       await page.getByRole("button", { name: "به‌روزرسانی" }).click();
       await queue.getByText("مشاهدهٔ گزارش", { exact: true }).click();
       await queue.getByText("گزارش نمونه", { exact: true }).waitFor();
       assert.equal(await queue.getByText("تأییدشده", { exact: true }).count(), 1);
-      assert.equal(await queue.getByText("سابقهٔ درخواست در سامانه در دسترس نیست", { exact: true }).count(), 1);
+      assert.equal(await queue.getByText("درخواستی ثبت نشده", { exact: true }).count(), 1);
+      releaseRequests = [{ ...releaseRequests[0], requestedAtUtc: "2026-12-02T04:30:00Z" }];
+      await page.getByRole("button", { name: "به‌روزرسانی" }).click();
+      await queue.getByText("ثبت‌شده", { exact: true }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
       console.log("Emdad organization review tables:", width);
     } finally { await page.close(); }

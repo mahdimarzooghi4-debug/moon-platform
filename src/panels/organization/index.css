@@ -596,3 +596,20 @@
     max-width: 220px;
   }
 }
+
+.moon-organization-main > .aineh-page-header {
+  flex: 0 0 auto;
+}
+
+@media (max-width: 900px) {
+  #app .moon-organization-shell.aineh-workspace > .moon-organization-main[data-name="Main Content"] {
+    flex: 0 0 auto !important;
+  }
+
+  .moon-organization-main > .aineh-page-header {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 12px;
+  }
+}

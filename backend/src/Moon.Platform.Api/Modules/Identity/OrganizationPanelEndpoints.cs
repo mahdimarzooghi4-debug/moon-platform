@@ -20,8 +20,9 @@ public sealed record OrganizationPanelProjectDetails(OrganizationPanelProject Pr
     long? FundingTargetMinor, string? FundingCurrency, decimal? ReceivedMinor, decimal? PaidMinor,
     bool HasCoverImage, bool FinanceAvailable);
 
-public sealed record OrganizationPanelReleaseRequest(Guid ReportId, string ProjectTitle, int StageNumber, string StageTitle,
-    string PerformanceSummary, DateTimeOffset ApprovedAtUtc, long? StageLimitMinor, string? Currency);
+public sealed record OrganizationPanelReleaseRequest(Guid ReportId, Guid ProjectId, string ProjectTitle, int StageNumber, string StageTitle,
+    string PerformanceSummary, DateTimeOffset ApprovedAtUtc, long? StageLimitMinor, string? Currency,
+    DateTimeOffset? RequestedAtUtc = null);
 public sealed record OrganizationPanelTransaction(DateTimeOffset OccurredAtUtc, string ProjectTitle,
     long AmountMinor, string Currency, string Kind, string Status, int? StageNumber, string? ContributorType);
 
@@ -174,7 +175,7 @@ public static class OrganizationPanelEndpoints
                 ApprovedAtUtc = report.ReviewedAtUtc!.Value, stage.DisbursementLimitMinor, stage.DisbursementCurrency
             }).ToListAsync(ct);
 
-        var rows = approvedStages.Select(x => new OrganizationPanelReleaseRequest(x.Id,
+        var rows = approvedStages.Select(x => new OrganizationPanelReleaseRequest(x.Id, x.ProjectId,
             projects[x.ProjectId].Title, x.SequenceNumber, x.Title, x.Summary, x.ApprovedAtUtc,
             x.DisbursementLimitMinor, x.DisbursementCurrency)).ToList();
 
@@ -189,8 +190,18 @@ public static class OrganizationPanelEndpoints
                 var publication = context.RequestServices.GetService<ApprovedReportPublication>();
                 if (publication is null) return Results.StatusCode(503);
                 var approved = await publication.ReadOrganizationStageReportsAsync(directProjects.Keys, ct);
-                rows.AddRange(approved.Select(x => new OrganizationPanelReleaseRequest(x.ReportId,
-                    directProjects[x.ProjectId], x.StageNumber, "", x.Text, x.ApprovedAtUtc, null, null)));
+                var projectIds = directProjects.Keys.ToArray();
+                var assignments = await db.ProjectReceivingOrganizations.AsNoTracking().Where(x =>
+                    x.RegisteredOrganizationId == organizationId && projectIds.Contains(x.ProjectId))
+                    .ToDictionaryAsync(x => x.ProjectId, ct);
+                var releaseEvents = await db.AuditEvents.AsNoTracking().Where(x =>
+                    x.OrganizationId == organizationId.ToString() && x.ProjectId != null
+                    && keys.Contains(x.ProjectId) && x.Action == AinehStageReleaseRequests.Action).ToListAsync(ct);
+                var byReport = releaseEvents.ToLookup(x => (x.ProjectId, x.SubjectId));
+                rows.AddRange(approved.Select(x => new OrganizationPanelReleaseRequest(x.ReportId, x.ProjectId,
+                    directProjects[x.ProjectId], x.StageNumber, "", x.Text, x.ApprovedAtUtc, null, null,
+                    AinehStageReleaseRequests.RecordedAt(byReport[(x.ProjectId.ToString("D"), x.ReportId.ToString("D"))], x.ProjectId,
+                        x.Bind(assignments[x.ProjectId])))));
             }
         }
 
@@ -343,8 +354,11 @@ public static class OrganizationPanelEndpoints
                 equals new { version.ProjectId, Number = version.VersionNumber }
             let directApproval = db.AuditEvents.Any(x => x.SubjectType == "project"
                 && x.SubjectId == project.Id.ToString() && x.ProjectId == x.SubjectId
-                && x.OrganizationId == project.OrganizationId.ToString() && x.Action == "project.initial_approval"
-                && x.ActorSubject == association.SelectedBySubject && x.CorrelationId == association.CorrelationId)
+                && x.OrganizationId == project.OrganizationId.ToString() && x.CorrelationId == association.CorrelationId
+                && ((x.Action == "project.initial_approval" && x.ActorSubject == association.SelectedBySubject)
+                    || (x.Action == ApprovedProjectPublication.CompletedAction
+                        && x.ActorSubject == ApprovedProjectPublication.SystemActor
+                        && project.PublishedBySubject == ApprovedProjectPublication.SystemActor)))
             where association.RegisteredOrganizationId == organizationId
                 && association.ReviewedVersionNumber == version.VersionNumber
                 && version.IsLocked && version.LockedAtUtc != null
