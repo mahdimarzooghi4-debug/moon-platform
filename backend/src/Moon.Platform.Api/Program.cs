@@ -392,6 +392,7 @@ app.MapFinancialCorrectionPanelEndpoints();
 app.MapAdminProjectFinanceEndpoints();
 app.MapMoonOwnFinanceEndpoints();
 app.MapCompanyReceiptEndpoints();
+app.MapCompanySettingsEndpoints();
 app.MapTaxCertificateEndpoints();
 app.MapTaxCertificateIssuerSettings();
 app.MapOrganizationProjectActivityEndpoints();

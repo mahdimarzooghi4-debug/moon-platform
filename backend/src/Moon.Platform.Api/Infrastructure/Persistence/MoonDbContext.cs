@@ -153,6 +153,13 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId)
                 .OnDelete(DeleteBehavior.Restrict);
         });
+        modelBuilder.Entity<CompanyRepresentativeChange>(entity =>
+        {
+            entity.ToTable("company_representative_changes");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.HasIndex(x => x.CompanyId).IsUnique();
+        });
         modelBuilder.Entity<CompanyApplication>(entity =>
         {
             entity.ToTable("company_applications");
