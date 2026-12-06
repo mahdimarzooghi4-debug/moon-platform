@@ -1,0 +1,54 @@
+.mah-tax-table {
+  overflow-x: auto;
+  border: 1px solid #e4ebf1;
+  border-radius: 10px;
+}
+.mah-tax-table table {
+  width: 100%;
+  min-width: 580px;
+  border-collapse: collapse;
+  text-align: right;
+}
+.mah-tax-table th,
+.mah-tax-table td {
+  padding: 10px 12px;
+  border-bottom: 1px solid #e4ebf1;
+}
+.mah-tax-table th { background: #f5f8fb; }
+.mah-tax-issue {
+  display: grid;
+  gap: 8px;
+  min-width: 180px;
+}
+.mah-tax-issue label { display: grid; gap: 4px; }
+.mah-tax-letter {
+  background: #fff;
+  border: 1px solid #94a5b7;
+  border-radius: 12px;
+  padding: 24px;
+}
+.mah-tax-letter > header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 16px;
+  border-bottom: 1px solid #e4ebf1;
+}
+.mah-tax-letter img { width: 65px; height: auto; }
+.mah-tax-letter header dl { margin-inline-start: auto; }
+.mah-tax-letter-fields {
+  display: grid;
+  grid-template-columns: minmax(100px, 1fr) 2fr;
+  gap: 12px;
+}
+.mah-tax-letter dd { margin: 0; }
+@media print {
+  body:has(.mah-tax-letter) * { visibility: hidden; }
+  body:has(.mah-tax-letter) .mah-tax-letter,
+  body:has(.mah-tax-letter) .mah-tax-letter * { visibility: visible; }
+  .mah-tax-letter {
+    position: absolute;
+    inset: 0 0 auto;
+    border: 0;
+  }
+}

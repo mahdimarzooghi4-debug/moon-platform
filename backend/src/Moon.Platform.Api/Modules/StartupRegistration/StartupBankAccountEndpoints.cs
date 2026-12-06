@@ -68,7 +68,7 @@ public static class StartupBankAccountEndpoints
             select membership.Id).AnyAsync(ct);
     }
 
-    private static string? Normalize(string? raw)
+    internal static string? Normalize(string? raw)
     {
         if (string.IsNullOrWhiteSpace(raw) || raw.Length > 96)
             return null;

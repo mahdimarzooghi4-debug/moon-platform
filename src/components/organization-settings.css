@@ -1,0 +1,15 @@
+.moon-organization-settings-block {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+  padding: 14px;
+  margin-block: 8px;
+  border: 1px solid #e4ebf1;
+  border-radius: 12px;
+}
+.moon-organization-settings-block form { display: grid; gap: 10px; max-width: 34rem; }
+.moon-organization-settings-block label { display: grid; gap: 4px; }
+.moon-organization-settings-block label.moon-organization-settings-confirm { display: flex; gap: 8px; align-items: flex-start; }
+.moon-organization-settings-block button { justify-self: start; }
+.moon-organization-settings-block summary { cursor: pointer; color: #1267a5; }
+.moon-organization-settings-block details form { margin-top: 12px; }

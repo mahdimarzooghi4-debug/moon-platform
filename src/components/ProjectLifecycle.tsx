@@ -9,6 +9,8 @@ type ReportHistoryEntry = { revision: number; status: string; rejectionReason?: 
 
 type LifecycleReport = {
   history?: ReportHistoryEntry[] | null;
+  canRequestRelease?: boolean;
+  releaseRequestedAtUtc?: string | null;
   stage: number | null; status: string; revision: number;
   reportId?: string; reportDigest?: string;
   canSubmit: boolean; canApprove: boolean; canReject: boolean; canUploadArtifact?: boolean; canDownloadArtifact?: boolean; rejectionReason?: string; canPreparePublicDraft?: boolean; stageTerms?:StageTerms; evidenceManifestDigest?:string; canRecordStageFindings?:boolean; canRecordFinalFindings?:boolean;
@@ -156,9 +158,52 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
         {panel === "aineh" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject || report.canDownloadArtifact) &&
           <ProjectReportForm key={JSON.stringify([projectId,data.reportVersionId,report.stage,report.revision,report.reportId])} projectId={projectId} report={report} versionId={data.reportVersionId}
             planDigest={data.reportPlanDigest} onComplete={() => setAttempt(value => value + 1)} />}
+        {panel === "aineh" && report.releaseRequestedAtUtc &&
+          <p>درخواست آزادسازی در {date.format(new Date(report.releaseRequestedAtUtc))} ثبت شد.</p>}
+        {panel === "aineh" && report.canRequestRelease && report.reportId &&
+          <StageReleaseRequestButton key={report.reportId} projectId={projectId} reportId={report.reportId}
+            onComplete={() => setAttempt(value => value + 1)} />}
       </li>)}
     </ul></>}
   </>;
+}
+
+function StageReleaseRequestButton({ projectId, reportId, onComplete }: {
+  projectId: string; reportId: string; onComplete: () => void;
+}) {
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  async function register() {
+    setBusy(true);
+    setError("");
+    try {
+      const session = await getValidSession();
+      if (!session) throw new Error();
+      const path = `/api/v1/creative-house/project-followup/${encodeURIComponent(projectId)}/reports/${encodeURIComponent(reportId)}/release-request`;
+      const response = await fetch(base + path, {
+        method: "POST",
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      });
+      if (!response.ok) {
+        setError(response.status === 403 ? "اختیار ثبت درخواست تأیید نشد."
+          : response.status === 409 ? "وضعیت مرحله تغییر کرده است. گزارش را دوباره بررسی کنید."
+          : "ثبت درخواست آزادسازی انجام نشد.");
+        return;
+      }
+      onComplete();
+    } catch {
+      setError("ثبت درخواست آزادسازی انجام نشد.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return <div>
+    <button type="button" disabled={busy} onClick={() => void register()}>
+      {busy ? "در حال ثبت…" : "ثبت درخواست آزادسازی"}
+    </button>
+    {error && <p role="alert">{error}</p>}
+  </div>;
 }
 
 function ProjectReportForm({ projectId, report, versionId, planDigest, onComplete }: {

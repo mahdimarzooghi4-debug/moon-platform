@@ -387,6 +387,28 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.DoesNotContain(guest.Mobile,JsonSerializer.Serialize(await db.AuditEvents.AsNoTracking().ToListAsync()));
             var receipt=await db.DirectFundingReceipts.AsNoTracking().SingleAsync();
             Assert.Equal(100_001L,receipt.AmountRial);
+            await using (var reader = Db())
+            {
+                var context = new DefaultHttpContext { RequestServices = noReceiptSource };
+                var projectsResult = await OrganizationPanelEndpoints.ListProjectsAsync(
+                    association.RegisteredOrganizationId, receiptCaller, context, reader, default);
+                var projectRows = Assert.IsAssignableFrom<IEnumerable<OrganizationPanelProject>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(projectsResult).Value);
+                Assert.Equal(project.Id, Assert.Single(projectRows).ProjectId);
+
+                var detailsResult = await OrganizationPanelEndpoints.GetProjectAsync(
+                    association.RegisteredOrganizationId, project.Id, receiptCaller, context, reader, default);
+                var details = Assert.IsType<OrganizationPanelProjectDetails>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(detailsResult).Value);
+                Assert.True(details.FinanceAvailable);
+                Assert.Equal<decimal?>(100_001m, details.ReceivedMinor);
+                Assert.Equal("individual", Assert.Single(details.FinanceEntries).ContributorType);
+
+                var releaseResult = await OrganizationPanelEndpoints.ListReleaseRequestsAsync(
+                    association.RegisteredOrganizationId, receiptCaller, context, reader, default);
+                Assert.Empty(Assert.IsAssignableFrom<IEnumerable<OrganizationPanelReleaseRequest>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(releaseResult).Value));
+            }
             Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action=="funding.direct_receipt.reconciled"));
             Assert.Empty(await db.FundingPayments.ToListAsync());
             Assert.Empty(await db.LedgerJournals.ToListAsync());
@@ -1278,15 +1300,26 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 new Membership { UserId = companyUser.Id, OrganizationId = company.Id, RoleId = SystemRoles.CompanyId },
                 new Membership { UserId = unrelatedUser.Id, OrganizationId = unrelatedCompany.Id, RoleId = SystemRoles.CompanyId });
             await db.SaveChangesAsync();
-            var companyReceipt = receiptCommand with { CommandId = Guid.NewGuid(), EvidenceId = Guid.NewGuid() };
-            var companyEvidence = receiptProof with { EvidenceId = companyReceipt.EvidenceId, ContributorRef = company.Id,
-                ContributorKind = "COMPANY", AmountRial = 150000, ReceivedAtUtc = DateTimeOffset.UtcNow,
-                TransactionFingerprint = new string('0', 63) + "1" };
-            var recordedCompanyReceipt = await Record(companyReceipt, companyEvidence);
-            Assert.Equal("recorded", recordedCompanyReceipt.Code);
-            var individualReceipt = companyReceipt with { CommandId = Guid.NewGuid(), EvidenceId = Guid.NewGuid() };
-            Assert.Equal("recorded", (await Record(individualReceipt, companyEvidence with { EvidenceId = individualReceipt.EvidenceId,
-                ContributorKind = "INDIVIDUAL", TransactionFingerprint = new string('0', 63) + "2" })).Code);
+            RecordDirectReceiptResult recordedCompanyReceipt;
+            await using (var writer = Db())
+            {
+                var bank = new OrganizationBankEvidence(150_000, DateTimeOffset.UtcNow,
+                    "FIXTURE-RECEIPT-123", "statement", "fixture-statement", true);
+                var input = new ManualOrganizationReceipt(Guid.NewGuid(), "COMPANY", company.Id, null, bank);
+                var http = new DefaultHttpContext();
+                var result = await OrganizationBankRecording.RecordReceiptAsync(association.RegisteredOrganizationId,
+                    project.Id, input, officerCaller, http, writer, default);
+                recordedCompanyReceipt = Assert.IsType<RecordDirectReceiptResult>(Assert.IsAssignableFrom<IValueHttpResult>(result).Value);
+                Assert.Equal("recorded", recordedCompanyReceipt.Code);
+                var duplicate = await OrganizationBankRecording.RecordReceiptAsync(association.RegisteredOrganizationId,
+                    project.Id, input with { CommandId = Guid.NewGuid() }, officerCaller, http, writer, default);
+                Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(duplicate).StatusCode);
+                var individual = await OrganizationBankRecording.RecordReceiptAsync(association.RegisteredOrganizationId,
+                    project.Id, new(Guid.NewGuid(), "INDIVIDUAL", null, "09120000000",
+                        bank with { TransactionReference = "FIXTURE-INDIVIDUAL-123" }), officerCaller, http, writer, default);
+                Assert.Equal("recorded", Assert.IsType<RecordDirectReceiptResult>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(individual).Value).Code);
+            }
 
             ClaimsPrincipal CompanyCaller(AppUser account) => new(new ClaimsIdentity(
                 [new Claim("sub", account.ExternalSubject), new Claim("roles", SystemRoles.Company)], "fixture"));
@@ -1306,6 +1339,65 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.Empty(Assert.IsType<CompanyReceiptPage>(Assert.IsAssignableFrom<IValueHttpResult>(unrelated).Value).Items);
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
                     await CompanyReceiptEndpoints.ListAsync(1, officerCaller, new DefaultHttpContext(), writer, default));
+            }
+            db.CompanyApplications.Add(new()
+            {
+                Name = company.Name, NationalIdentifier = "00123456789", RegistrationNumber = "1234", LegalForm = "Fixture",
+                RegistrationDate = "1404/01/01", ActivityField = "Fixture", Province = "Fixture", City = "Fixture",
+                Address = "Fixture", PostalCode = "0123456789", RepresentativeFirstName = "Fixture",
+                RepresentativeLastName = "Representative", RepresentativeNationalId = "0123456789",
+                RepresentativePosition = "Fixture", Mobile = "09120000000", Email = "fixture@example.test",
+                EconomicCode = "123", TaxIdentifier = "123", TaxFileStatus = "Fixture",
+                TrackingCode = "1234567890", Status = "approved", ActivatedOrganizationId = company.Id,
+                RepresentativeLetter = [], EstablishmentNotice = [], ArticlesOfAssociation = [], LatestChangesNotice = [],
+            });
+            await db.SaveChangesAsync();
+            var issuerConfig = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["TaxCertificates:EmdadOrganizationId"] = association.RegisteredOrganizationId.ToString("D"),
+                ["TaxCertificates:AuthorizedIssuerSubject"] = officer.ExternalSubject,
+            }).Build();
+            await using (var writer = Db())
+            {
+                var receiptId = recordedCompanyReceipt.ReceiptId!.Value;
+                var http = new DefaultHttpContext();
+                var wrong = await TaxCertificateEndpoints.RequestAsync(new(receiptId), CompanyCaller(unrelatedUser),
+                    http, writer, issuerConfig, default);
+                Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(wrong).StatusCode);
+                var requested = await TaxCertificateEndpoints.RequestAsync(new(receiptId), CompanyCaller(companyUser),
+                    http, writer, issuerConfig, default);
+                Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(requested).StatusCode);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId, new("123/الف"),
+                        moonCaller, http, writer, issuerConfig, default));
+                var issuer = new SetTaxCertificateIssuer(officer.Id, "fixture-authorization", null);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId, issuer,
+                        officerCaller, http, writer, issuerConfig, default));
+                Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId, issuer,
+                        moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId, issuer,
+                        moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                var issued = await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId,
+                    new("123/الف"), officerCaller, http, writer, issuerConfig, default);
+                Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(issued).StatusCode);
+                var own = await TaxCertificateEndpoints.ListCompanyAsync(CompanyCaller(companyUser), http, writer, default);
+                var visible = Assert.Single(Assert.IsAssignableFrom<IReadOnlyList<TaxCertificateView>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(own).Value));
+                Assert.Equal("123/الف", visible.LetterNumber);
+                Assert.NotNull(visible.IssuedAtUtc);
+                var unrelated = await TaxCertificateEndpoints.ListCompanyAsync(CompanyCaller(unrelatedUser), http, writer, default);
+                Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<TaxCertificateView>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(unrelated).Value));
+                var designation = await writer.AuditEvents.AsNoTracking().SingleAsync(x => x.Action == "tax_certificate.issuer_recorded");
+                Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId,
+                        new(null, "fixture-revocation", designation.Id), moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId, new("123/الف"),
+                        officerCaller, http, writer, issuerConfig, default));
             }
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }
