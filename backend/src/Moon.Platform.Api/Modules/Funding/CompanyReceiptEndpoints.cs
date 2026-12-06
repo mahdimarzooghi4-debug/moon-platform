@@ -24,6 +24,7 @@ public static class CompanyReceiptEndpoints
         endpoints.MapGet("/api/v1/company-panel/receipts", ListAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/company-panel/receipts/{receiptId:guid}", DetailAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/company-panel/financial-report", ReportAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/company-panel/access-status", AccessStatusAsync).RequireAuthorization();
     }
 
     public static Task<IResult> ListAsync(int? page, ClaimsPrincipal caller, HttpContext context,
@@ -112,14 +113,28 @@ public static class CompanyReceiptEndpoints
     }
 
     internal static async Task<Guid?> ResolveCompanyAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
+        => (await InspectCompanyAsync(db, caller, ct)).CompanyId;
+
+    public static async Task<IResult> AccessStatusAsync(ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
     {
-        if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", SystemRoles.Company))
-            return null;
+        context.Response.Headers.CacheControl = "no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(System.Data.IsolationLevel.RepeatableRead, ct);
+        var result = await InspectCompanyAsync(db, caller, ct);
+        // Self-only diagnostic; no organization IDs, membership counts, subjects or other users.
+        return Results.Ok(new { code = result.Code });
+    }
+
+    internal static async Task<(Guid? CompanyId, string Code)> InspectCompanyAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
+    {
+        if (caller.Identity?.IsAuthenticated != true) return (null, "authentication_required");
         var subjects = caller.FindAll("sub").Select(x => x.Value).ToArray();
         if (subjects.Length != 1 || string.IsNullOrWhiteSpace(subjects[0]) || subjects[0].Length > 200)
-            return null;
+            return (null, "invalid_identity");
 
         var subject = subjects[0];
+        if (!await db.Users.AsNoTracking().AnyAsync(x => x.ExternalSubject == subject && x.IsActive, ct))
+            return (null, "active_identity_required");
+        if (!caller.HasClaim("roles", SystemRoles.Company)) return (null, "company_token_role_missing");
         var contexts = await (
             from account in db.Users.AsNoTracking()
             join member in db.Memberships.AsNoTracking() on account.Id equals member.UserId
@@ -129,7 +144,7 @@ public static class CompanyReceiptEndpoints
                 && organization.Type == "company" && organization.Status == "active"
                 && role.Id == SystemRoles.CompanyId && role.Code == SystemRoles.Company
             select new { organization.Id, UserId = account.Id }).Distinct().Take(2).ToListAsync(ct);
-        if (contexts.Count != 1) return null;
+        if (contexts.Count != 1) return (null, "company_membership_unverified");
 
         var scope = contexts[0];
         var activeUsers = await (
@@ -137,6 +152,7 @@ public static class CompanyReceiptEndpoints
             join account in db.Users.AsNoTracking() on member.UserId equals account.Id
             where member.OrganizationId == scope.Id && member.RoleId == SystemRoles.CompanyId && member.IsActive && account.IsActive
             select account.Id).Distinct().Take(2).ToListAsync(ct);
-        return activeUsers.Count == 1 && activeUsers[0] == scope.UserId ? scope.Id : null;
+        return activeUsers.Count == 1 && activeUsers[0] == scope.UserId
+            ? (scope.Id, "allowed") : (null, "company_single_account_conflict");
     }
 }

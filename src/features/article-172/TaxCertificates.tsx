@@ -1,3 +1,4 @@
+import {companyAccessMessage} from "../company-panel/company-access";
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession } from "../../auth/oidc";
@@ -44,7 +45,7 @@ async function call(path: string, signal?: AbortSignal, data?: object) {
   });
   if (!response.ok) {
     const problem = await response.json().catch(() => null) as { code?: string } | null;
-    throw new Error(response.status === 403 ? "دسترسی به این عملیات تأیید نشد." :
+    throw new Error(response.status === 403 ? (path.startsWith("/api/v1/company-panel/") ? await companyAccessMessage("دسترسی به این عملیات تأیید نشد.",signal) : "دسترسی به این عملیات تأیید نشد.") :
       messages[problem?.code ?? ""] ?? "دریافت یا ثبت اطلاعات گواهی انجام نشد.");
   }
   return response;

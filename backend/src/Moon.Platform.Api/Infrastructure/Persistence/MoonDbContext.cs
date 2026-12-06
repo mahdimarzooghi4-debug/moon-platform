@@ -158,7 +158,8 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.ToTable("company_representative_changes");
             entity.HasKey(x => x.Id);
             entity.Property(x => x.Id).ValueGeneratedNever();
-            entity.HasIndex(x => x.CompanyId).IsUnique();
+            entity.HasIndex(x => x.CompanyId).IsUnique().HasFilter("\"Status\" <> 'rejected'");
+            entity.HasIndex(x => x.ReviewCommandId).IsUnique();
         });
         modelBuilder.Entity<CompanyApplication>(entity =>
         {

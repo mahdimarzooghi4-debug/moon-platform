@@ -1,3 +1,4 @@
+import {companyAccessMessage} from "./company-access";
 import { useEffect, useState } from "react";
 import {Link} from "react-router-dom";
 import { getValidSession } from "../../auth/oidc";
@@ -24,7 +25,8 @@ export function CompanyParticipations({receiptId,financialReport=false}:{receipt
         cache: "no-store", signal: controller.signal,
         headers: { Accept: "application/json", Authorization: `Bearer ${session.accessToken}` },
       });
-      if (!response.ok) throw new Error(response.status === 403 ? "access" : response.status === 409 ? "history" : "unavailable");
+      if (response.status === 403) { const message=await companyAccessMessage("دسترسی فعال شما به سوابق شرکت تأیید نشد.",controller.signal); if(!controller.signal.aborted)setState({page,error:message}); return; }
+      if (!response.ok) throw new Error(response.status === 409 ? "history" : "unavailable");
       const body=await response.json();
       if(receiptId&&body.receiptId!==receiptId)throw Error("history");
       const data:Page=receiptId?{items:[body as Receipt],hasNextPage:false}:body as Page;

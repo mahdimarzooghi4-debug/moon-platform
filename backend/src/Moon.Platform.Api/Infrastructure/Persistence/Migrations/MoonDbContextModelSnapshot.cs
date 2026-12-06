@@ -98,7 +98,13 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Property<byte[]>("RepresentativeLetter").IsRequired().HasColumnType("bytea");
                     b.Property<DateTimeOffset>("RequestedAtUtc").HasColumnType("timestamp with time zone");
                     b.HasKey("Id");
-                    b.HasIndex("CompanyId").IsUnique();
+                    b.Property<string>("Status").IsRequired().HasMaxLength(32).HasColumnType("character varying(32)");
+                    b.Property<string>("ReviewedBySubject").HasMaxLength(200).HasColumnType("character varying(200)");
+                    b.Property<string>("ReviewReason").HasMaxLength(2000).HasColumnType("character varying(2000)");
+                    b.Property<DateTimeOffset?>("ReviewedAtUtc").HasColumnType("timestamp with time zone");
+                    b.Property<Guid?>("ReviewCommandId").HasColumnType("uuid");
+                    b.HasIndex("CompanyId").IsUnique().HasFilter("\"Status\" <> 'rejected'");
+                    b.HasIndex("ReviewCommandId").IsUnique();
                     b.ToTable("company_representative_changes", "moon");
                 });
 
