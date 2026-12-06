@@ -129,6 +129,7 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
             if (context.Principal is null || !await PrincipalSessionFence.AllowsAsync(db,
                 context.Principal, DateTimeOffset.UtcNow, context.HttpContext.RequestAborted))
                 context.Fail("Session authentication must be renewed.");
+            else CompanyRealmRoleCompatibility.NormalizeValidatedPrincipal(context.Principal);
         }
     };
 });
