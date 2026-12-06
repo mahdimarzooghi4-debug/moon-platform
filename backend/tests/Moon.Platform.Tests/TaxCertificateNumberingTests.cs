@@ -15,7 +15,24 @@ public sealed class TaxCertificateNumberingTests
             ["TaxCertificates:AutomaticLetterNumberPrefix"] = "TEST",
             ["TaxCertificates:AutomaticLetterNumberStart"] = "7",
         }).Build();
-        Assert.Null(TaxCertificateNumbering.FromConfiguration(config));
+        Assert.Null(TaxCertificateNumbering.FromConfiguration(config, Guid.NewGuid()));
+    }
+
+    [Fact]
+    public void NumberingConfigurationIsScopedToTheAuthorizedOrganization()
+    {
+        var organization = Guid.NewGuid();
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["TaxCertificates:AutomaticLetterNumberingEnabled"] = "true",
+            ["TaxCertificates:AutomaticLetterNumberOrganizationId"] = organization.ToString("D"),
+            ["TaxCertificates:AutomaticLetterNumberPrefix"] = "TEST",
+            ["TaxCertificates:AutomaticLetterNumberStart"] = "7",
+            ["TaxCertificates:AutomaticLetterNumberAuthorizationReference"] = "fixture-only",
+        }).Build();
+        Assert.Null(TaxCertificateNumbering.FromConfiguration(config, Guid.NewGuid()));
+        Assert.Equal(new TaxCertificateNumberingPolicy("TEST", 7, "fixture-only"),
+            TaxCertificateNumbering.FromConfiguration(config, organization));
     }
 
     [Fact]

@@ -9,9 +9,11 @@ public sealed record TaxCertificateNumberingPolicy(string Prefix, long Start, st
 // issuing organization. No default namespace or official sequence is invented.
 public static class TaxCertificateNumbering
 {
-    public static TaxCertificateNumberingPolicy? FromConfiguration(IConfiguration configuration)
+    public static TaxCertificateNumberingPolicy? FromConfiguration(IConfiguration configuration, Guid organizationId)
     {
-        if (!configuration.GetValue<bool>("TaxCertificates:AutomaticLetterNumberingEnabled")) return null;
+        if (!configuration.GetValue<bool>("TaxCertificates:AutomaticLetterNumberingEnabled")
+            || !Guid.TryParse(configuration["TaxCertificates:AutomaticLetterNumberOrganizationId"], out var authorizedOrganization)
+            || authorizedOrganization == Guid.Empty || authorizedOrganization != organizationId) return null;
         var prefix = configuration["TaxCertificates:AutomaticLetterNumberPrefix"];
         var reference = configuration["TaxCertificates:AutomaticLetterNumberAuthorizationReference"];
         if (prefix is not { Length: > 0 and <= 40 }

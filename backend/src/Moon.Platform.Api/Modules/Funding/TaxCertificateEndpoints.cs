@@ -62,7 +62,7 @@ public static class TaxCertificateEndpoints
         return Results.Ok(new { items = await ViewsAsync(db, events, null, ct),
             canIssue = await TaxCertificateIssuerSettings.AllowedAsync(db,configuration,organizationId,caller,ct),
             automaticNumbering = configuration.GetValue<bool>("TaxCertificates:AutomaticLetterNumberingEnabled"),
-            automaticNumberingReady = TaxCertificateNumbering.FromConfiguration(configuration) is not null });
+            automaticNumberingReady = TaxCertificateNumbering.FromConfiguration(configuration, organizationId) is not null });
     }
 
     public static async Task<IResult> RequestAsync(RequestTaxCertificate input, ClaimsPrincipal caller, HttpContext context,
@@ -153,7 +153,7 @@ public static class TaxCertificateEndpoints
         string? numberingAuthorization = null;
         if (automatic)
         {
-            var policy = TaxCertificateNumbering.FromConfiguration(configuration);
+            var policy = TaxCertificateNumbering.FromConfiguration(configuration, organizationId);
             if (policy is null)
                 return Results.Conflict(new { code = "certificate_numbering_unavailable" });
             // The organization advisory transaction lock serializes all issuance and numbering.
