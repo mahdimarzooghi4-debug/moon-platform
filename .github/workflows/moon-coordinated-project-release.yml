@@ -24,8 +24,8 @@ jobs:
           fetch-depth: 0
       - name: Validate the pinned project release and remote script
         env:
-          RELEASE_SHA: 6b57def4be2e7c58a1f04977da309755385d1ff9
-          EXPECTED_TREE: 81890779d21ab824f440cc80aceffe6ff125b9c2
+          RELEASE_SHA: 6b787049561898eac378721ad9e02c755e339c88
+          EXPECTED_TREE: 33f9f87497147e7f690e76d56f209e940d961003
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RELEASE_SHA: 6b57def4be2e7c58a1f04977da309755385d1ff9
+      RELEASE_SHA: 6b787049561898eac378721ad9e02c755e339c88
     steps:
       - uses: actions/checkout@v4
         with:
@@ -49,11 +49,11 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
           git merge-base --is-ancestor c3e5150703173cc4d6e4a702a7d867a996fceaba "$RELEASE_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 81890779d21ab824f440cc80aceffe6ff125b9c2
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 33f9f87497147e7f690e76d56f209e940d961003
           git diff --exit-code c3e5150703173cc4d6e4a702a7d867a996fceaba "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production
       - uses: actions/checkout@v4
         with:
-          ref: 6b57def4be2e7c58a1f04977da309755385d1ff9
+          ref: 6b787049561898eac378721ad9e02c755e339c88
           path: release-source
       - name: Build the reviewed API and Web images
         run: |
