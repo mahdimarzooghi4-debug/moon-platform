@@ -71,6 +71,31 @@ public sealed class ApprovedReportPublication(MoonDbContext db, IReportArtifactS
         }
     }
 
+    internal sealed record OrganizationStageReport(Guid ProjectId, Guid ReportId, int StageNumber,
+        string Text, DateTimeOffset ApprovedAtUtc);
+
+    internal async Task<IReadOnlyList<OrganizationStageReport>> ReadOrganizationStageReportsAsync(
+        IEnumerable<Guid> projectIds, CancellationToken ct)
+    {
+        var ids = projectIds.ToHashSet();
+        var keys = ids.Select(x => x.ToString("D")).ToArray();
+        var requests = await db.AuditEvents.AsNoTracking()
+            .Where(x => x.ProjectId != null && keys.Contains(x.ProjectId) && x.Action == RequestedAction)
+            .ToListAsync(ct);
+        var reports = new List<OrganizationStageReport>();
+        foreach (var row in requests)
+        {
+            var request = ReadRequest(row);
+            if (request?.Identity is not { StageSequence: int stage } identity || !ids.Contains(identity.ProjectId))
+                continue;
+            var candidate = await LoadAsync(identity, ct);
+            if (candidate is null || candidate.Request.Id != row.Id)
+                throw new InvalidDataException("Invalid approved stage report lineage.");
+            reports.Add(new(identity.ProjectId, candidate.Approval.ReportId, stage, candidate.Text, row.OccurredAtUtc));
+        }
+        return reports;
+    }
+
     // A public read is fail-closed and exposes only the approved representation, never the private artifacts.
     public async Task<IReadOnlyList<PublicApprovedReport>?> ReadPublicAsync(Guid projectId,CancellationToken ct=default)
     {

@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession, logout } from "../../auth/oidc";
 import { sections, organizationSection, sectionTitle } from "./route-model";
@@ -8,6 +8,9 @@ import { OfficialAccountStatus } from "../../components/OfficialAccountStatus";
 import { PrincipalAcceptance } from "../../components/PrincipalAcceptance";
 import { InternalUserRequests } from "../../components/InternalUserRequests";
 import { PanelDelegation } from "../../components/PanelDelegation";
+import "../creative-house/index.css";
+import "../creative-house/project-evaluations/live-review.css";
+import "../creative-house/workspace.css";
 import "./index.css";
 
 type Context = { organizationId: string; name: string };
@@ -32,8 +35,17 @@ type ProjectFinanceEntry = {
 type OrganizationProjectDetails = {
   project: OrganizationProject;
   financeEntries: ProjectFinanceEntry[];
+  description: string;
+  startupName: string;
+  fundingTargetMinor: number | null;
+  fundingCurrency: string | null;
+  receivedMinor: number | null;
+  paidMinor: number | null;
+  hasCoverImage: boolean;
+  financeAvailable: boolean;
 };
 type ReleaseRequest = {
+  reportId: string;
   projectTitle: string;
   stageNumber: number;
   stageTitle: string;
@@ -55,6 +67,16 @@ type OrganizationTransaction = {
 
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const root = "/panel/organization";
+const iconRoot = "/assets/creative-house/dashboard";
+const icons: Record<string, string> = {
+  "": iconRoot + "/nav-dashboard.svg",
+  projects: iconRoot + "/nav-projects.svg",
+  "release-requests": iconRoot + "/nav-milestones.svg",
+  transactions: iconRoot + "/nav-history.svg",
+  certificates: "/assets/company-panel/nav-certificate.svg",
+  reports: iconRoot + "/nav-reports.svg",
+  settings: iconRoot + "/nav-settings.svg",
+};
 const sectionDescriptions: Record<string, string> = {
   projects: "پروژه‌های مرتبط با سازمان را ببینید؛ پرداخت‌های هر پروژه در جزئیات همان پروژه قرار می‌گیرد.",
   "release-requests": "درخواست آزادسازی فقط برای پروژه‌هایی در دسترس است که خانه خلاق تأیید کرده باشد.",
@@ -87,8 +109,10 @@ export default function OrganizationPanel() {
   const [transactions, setTransactions] = useState<OrganizationTransaction[] | null>(null);
   const [transactionsError, setTransactionsError] = useState("");
   const [reportFilters, setReportFilters] = useState({ project: "", from: "", to: "", kind: "", status: "" });
+  const detailRef = useRef<HTMLElement>(null);
   const [selectedProjectId, setSelectedProjectId] = useState("");
   const [projectDetail, setProjectDetail] = useState<OrganizationProjectDetails | null>(null);
+  const [projectCoverUrl, setProjectCoverUrl] = useState("");
   const [projectDetailError, setProjectDetailError] = useState("");
   const [projectDetailLoading, setProjectDetailLoading] = useState(false);
 
@@ -233,7 +257,39 @@ export default function OrganizationPanel() {
         if (!controller.signal.aborted) setProjectDetailLoading(false);
       });
     return () => controller.abort();
-  }, [current?.organizationId, mode, selectedProjectId]);
+  }, [current?.organizationId, mode, selectedProjectId, revision]);
+
+  useEffect(() => {
+    setProjectCoverUrl("");
+    if (!current || !projectDetail?.hasCoverImage || projectDetail.project.projectId !== selectedProjectId || mode !== "projects")
+      return;
+    const controller = new AbortController();
+    const path = `/api/v1/organization-panel/${current.organizationId}/workspace/projects/${selectedProjectId}/cover`;
+    let objectUrl = "";
+    void (async () => {
+      const session = await getValidSession();
+      if (!session) return;
+      const response = await fetch(base + path, {
+        cache: "no-store",
+        signal: controller.signal,
+        headers: { Authorization: `Bearer ${session.accessToken}` },
+      });
+      if (!response.ok) return;
+      const blob = await response.blob();
+      if (controller.signal.aborted) return;
+      objectUrl = URL.createObjectURL(blob);
+      setProjectCoverUrl(objectUrl);
+    })().catch(() => {});
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [current?.organizationId, mode, projectDetail, selectedProjectId]);
+
+  useEffect(() => {
+    if (selectedProjectId && projectDetail)
+      detailRef.current?.scrollIntoView({ block: "nearest" });
+  }, [selectedProjectId, projectDetail]);
 
   const projectStatus = (status: string) => status === "published" ? "منتشرشده" : status === "approved" ? "تأییدشده" : "در حال بررسی";
   const formatDate = (value: string) => new Date(value).toLocaleDateString("fa-IR");
@@ -246,6 +302,16 @@ export default function OrganizationPanel() {
       return `${new Intl.NumberFormat("fa-IR").format(amountMinor)} ${currency}`;
     }
   };
+
+  const funding = projectDetail?.fundingCurrency && projectDetail.fundingTargetMinor != null
+    && projectDetail.fundingTargetMinor > 0 ? {
+      target: projectDetail.fundingTargetMinor,
+      currency: projectDetail.fundingCurrency,
+      received: projectDetail.receivedMinor,
+      paid: projectDetail.paidMinor,
+    } : null;
+  const fundingPercent = funding?.received == null ? null : 100 * funding.received / funding.target;
+  const percentFormat = new Intl.NumberFormat("fa-IR", { style: "percent", maximumFractionDigits: 1 });
 
   const reportRows = (transactions ?? []).filter((row) => {
     const day = row.occurredAtUtc.slice(0, 10);
@@ -281,34 +347,38 @@ export default function OrganizationPanel() {
   };
 
   return (
-    <div className="moon-organization-shell" dir="rtl">
-      <aside className="moon-organization-sidebar">
-        <Link to={root} className="moon-organization-brand" aria-label="داشبورد سامانه ماه">
+    <div className="moon-organization-shell creative-house-dashboard aineh-live-review aineh-workspace" dir="rtl">
+      <aside className="moon-organization-sidebar aineh-review-sidebar aineh-sidebar" data-name="colored-sidebar">
+        <Link to={root} className="moon-organization-brand aineh-review-brand" data-name="brand-logo" aria-label="داشبورد سامانه ماه">
           <img src="/assets/emdad/dashboard/logo.png" alt="سامانه ماه" />
         </Link>
-        <div className="moon-organization-identity">
+        <div className="moon-organization-identity" data-name="panel-identity">
           <strong>پنل سازمان</strong>
           {current && <span>{current.name}</span>}
         </div>
         <nav className="moon-organization-nav" aria-label="منوی سازمان">
           {sections.map(([id, label]) => (
             <Link key={id} to={id ? `${root}/${id}` : root} aria-current={mode === id ? "page" : undefined}>
-              {label}
+              <img src={icons[id]} alt="" /><span>{label}</span>
             </Link>
           ))}
         </nav>
-        <button className="moon-organization-logout" type="button" onClick={logout}>خروج از سیستم</button>
+        <button type="button" data-name="logout-nav" onClick={logout}>
+          <img src={iconRoot + "/nav-logout.svg"} alt="" width="18" height="18" /> خروج از سیستم
+        </button>
       </aside>
 
-      <main className="moon-organization-main">
-        <header className="moon-organization-header">
+      <main className="moon-organization-main aineh-review-main" data-name="Main Content">
+        <header className="aineh-page-header">
           <div>
+            <p className="aineh-eyebrow">{current?.name ?? "پنل سازمان"}</p>
             <h1>{sectionTitle(mode)}</h1>
-            <p>پنل مشترک سازمان‌ها — اطلاعات ثبت‌شده و دسترسی کنترل‌شده</p>
           </div>
-          <button type="button" onClick={() => setRevision((value) => value + 1)} disabled={contexts === null}>
-            به‌روزرسانی
-          </button>
+          <div className="aineh-header-actions">
+            <button type="button" onClick={() => setRevision((value) => value + 1)} disabled={contexts === null}>
+              به‌روزرسانی
+            </button>
+          </div>
         </header>
 
         {error ? (
@@ -349,18 +419,18 @@ export default function OrganizationPanel() {
                       <p>برای مشاهده هر بخش، آن را انتخاب کنید.</p>
                     </section>
                     <section className="moon-organization-grid" aria-label="بخش‌های پنل سازمان">
-                      {sections.filter(([id]) => id !== "" && id !== "settings").map(([id, label]) => (
-                        <Link key={id} className="moon-organization-card moon-organization-action-card" to={`${root}/${id}`}>
-                          <span className="moon-organization-card-title">{label}</span>
-                          <span className="moon-organization-card-description">{sectionDescriptions[id]}</span>
-                          <span className="moon-organization-card-link">ورود به بخش ←</span>
+                      {sections.filter(([id]) => id !== "").map(([id, label]) => (
+                        <Link key={id} className="aineh-operation-tile" to={`${root}/${id}`}>
+                          <span className="aineh-operation-icon">
+                            <img className="aineh-inline-icon" src={icons[id]} alt="" />
+                          </span>
+                          <span className="aineh-operation-copy">
+                            <strong>{label}</strong>
+                            <small>{sectionDescriptions[id]}</small>
+                          </span>
+                          <span className="aineh-operation-arrow" aria-hidden="true">←</span>
                         </Link>
                       ))}
-                      <Link className="moon-organization-card moon-organization-action-card" to={`${root}/settings`}>
-                        <span className="moon-organization-card-title">تنظیمات</span>
-                        <span className="moon-organization-card-description">{sectionDescriptions.settings}</span>
-                        <span className="moon-organization-card-link">ورود به بخش ←</span>
-                      </Link>
                     </section>
                     <p className="moon-organization-footnote">عضویت فعال به‌تنهایی دسترسی ثبت شمارهٔ نامهٔ بیرونی یا عملیات مالی را فعال نمی‌کند.</p>
                   </>
@@ -372,27 +442,38 @@ export default function OrganizationPanel() {
                     </div>
                     {mode === "release-requests" ? (
                       <>
-                        <p className="moon-organization-finance-note">تأیید عملکرد مرحله توسط خانه خلاق در این فهرست دیده می‌شود. سقف مرحله مبلغ قطعی پرداخت نیست؛ پرداخت به استارتاپ پس از تعیین مبلغ طبق توافق مالی با ثبت آزادسازی داخلی ثبت می‌شود. این صفحه فعلاً موارد تأییدشده را نمایش می‌دهد.</p>
-                        {releaseRequestsError ? <p className="moon-organization-unavailable" role="alert">{releaseRequestsError}</p> : releaseRequests === null ? (
-                          <p className="moon-organization-status" role="status">در حال دریافت موارد تأییدشده…</p>
-                        ) : releaseRequests.length === 0 ? (
-                          <p className="moon-organization-empty" role="status">مورد تأییدشده‌ای برای بررسی آزادسازی ثبت نشده است.</p>
-                        ) : (
-                          <div className="moon-organization-table-wrap">
-                            <table className="moon-organization-table moon-organization-release-table">
-                              <thead><tr><th scope="col">پروژه</th><th scope="col">مرحلهٔ تأییدشده</th><th scope="col">گزارش عملکرد</th><th scope="col">تاریخ تأیید</th><th scope="col">سقف مرحله</th></tr></thead>
-                              <tbody>{releaseRequests.map((request, index) => (
-                                <tr key={`${request.projectTitle}-${request.stageNumber}-${request.approvedAtUtc}-${index}`}>
+                        <div className="moon-organization-table-wrap">
+                          <table className="moon-organization-table moon-organization-release-table">
+                            <thead><tr>
+                              <th scope="col">پروژه</th><th scope="col">مرحله</th><th scope="col">گزارش کار</th>
+                              <th scope="col">تأیید آینه</th><th scope="col">درخواست آزادسازی کاربر</th>
+                              <th scope="col">سقف مرحله</th>
+                            </tr></thead>
+                            <tbody>
+                              {(releaseRequestsError || !releaseRequests?.length) && (
+                                <tr><td colSpan={6}>
+                                  <span role={releaseRequestsError ? "alert" : "status"}>
+                                    {releaseRequestsError || (releaseRequests === null
+                                      ? "در حال دریافت گزارش‌های تأییدشده…"
+                                      : "گزارش مرحله‌ای تأییدشده‌ای برای بررسی آزادسازی وجود ندارد.")}
+                                  </span>
+                                </td></tr>
+                              )}
+                              {releaseRequests?.map((request) => (
+                                <tr key={request.reportId}>
                                   <td>{request.projectTitle}</td>
-                                  <td>{new Intl.NumberFormat("fa-IR").format(request.stageNumber)} — {request.stageTitle}</td>
-                                  <td className="moon-organization-release-summary">{request.performanceSummary}</td>
-                                  <td>{formatDate(request.approvedAtUtc)}</td>
-                                  <td>{request.stageLimitMinor !== null && request.currency ? formatMoney(request.stageLimitMinor, request.currency) : "در توافق مالی ثبت نشده"}</td>
+                                  <td>مرحلهٔ {new Intl.NumberFormat("fa-IR").format(request.stageNumber)}{request.stageTitle && ` · ${request.stageTitle}`}</td>
+                                  <td className="moon-organization-release-summary">
+                                    <details><summary>مشاهدهٔ گزارش</summary><p>{request.performanceSummary}</p></details>
+                                  </td>
+                                  <td><span className="moon-organization-finance-posted">تأییدشده</span> <time dateTime={request.approvedAtUtc}>{formatDate(request.approvedAtUtc)}</time></td>
+                                  <td>سابقهٔ درخواست در سامانه در دسترس نیست</td>
+                                  <td>{request.stageLimitMinor !== null && request.currency ? formatMoney(request.stageLimitMinor, request.currency) : "—"}</td>
                                 </tr>
-                              ))}</tbody>
-                            </table>
-                          </div>
-                        )}
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                       </>
                     ) : mode === "transactions" ? (
                       <>
@@ -427,37 +508,66 @@ export default function OrganizationPanel() {
                       </>
                     ) : mode === "projects" ? (
                       <>
-                        {projectsError ? <p className="moon-organization-unavailable" role="alert">{projectsError}</p> : projects === null ? (
-                          <p className="moon-organization-status" role="status">در حال دریافت پروژه‌های سازمان…</p>
-                        ) : projects.length === 0 ? (
-                          <p className="moon-organization-empty" role="status">پروژهٔ تأییدشده‌ای به این سازمان منتسب نشده است.</p>
-                        ) : (
-                          <div className="moon-organization-table-wrap">
-                            <table className="moon-organization-table">
-                              <thead><tr><th scope="col">نام پروژه</th><th scope="col">وضعیت</th><th scope="col">تاریخ ثبت</th><th scope="col">جزئیات</th></tr></thead>
-                              <tbody>{projects.map((project) => (
+                        <div className="moon-organization-table-wrap">
+                          <table className="moon-organization-table">
+                            <thead><tr><th scope="col">نام پروژه</th><th scope="col">وضعیت</th><th scope="col">تاریخ ثبت</th><th scope="col">جزئیات</th></tr></thead>
+                            <tbody>
+                              {(projectsError || !projects?.length) && (
+                                <tr><td colSpan={4}>
+                                  <span role={projectsError ? "alert" : "status"}>
+                                    {projectsError || (projects === null
+                                      ? "در حال دریافت پروژه‌های سازمان…"
+                                      : "پروژهٔ تأییدشده‌ای به این سازمان منتسب نشده است.")}
+                                  </span>
+                                </td></tr>
+                              )}
+                              {projects?.map((project) => (
                                 <tr key={project.projectId}>
                                   <td>{project.title}</td>
                                   <td><span className="moon-organization-project-status">{projectStatus(project.status)}</span></td>
                                   <td>{formatDate(project.createdAtUtc)}</td>
-                                  <td><button className="moon-organization-project-open" type="button" aria-expanded={selectedProjectId === project.projectId} onClick={() => setSelectedProjectId(project.projectId)}>مشاهدهٔ پروژه</button></td>
+                                  <td><button className="moon-organization-project-open" type="button" aria-expanded={selectedProjectId === project.projectId} onClick={() => setSelectedProjectId(selectedProjectId === project.projectId ? "" : project.projectId)}>مشاهدهٔ پروژه</button></td>
                                 </tr>
-                              ))}</tbody>
-                            </table>
-                          </div>
-                        )}
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
                         {selectedProjectId && (
-                          <section className="moon-organization-project-detail" aria-label="جزئیات پروژه">
+                          <section ref={detailRef} className="moon-organization-project-detail" aria-label="جزئیات پروژه">
                             {projectDetailLoading ? <p role="status">در حال دریافت جزئیات پروژه…</p> : projectDetailError ? <p role="alert">{projectDetailError}</p> : projectDetail && <>
                               <div className="moon-organization-project-heading">
                                 <div><span className="moon-organization-eyebrow">جزئیات پروژه</span><h3>{projectDetail.project.title}</h3></div>
                                 <div className="moon-organization-project-heading-actions"><span className="moon-organization-project-status">{projectStatus(projectDetail.project.status)}</span><button type="button" onClick={() => setSelectedProjectId("")}>بستن جزئیات</button></div>
                               </div>
-                              <div className="moon-organization-setting-row"><span>نسخهٔ تأییدشده</span><strong>{new Intl.NumberFormat("fa-IR").format(projectDetail.project.versionNumber)}</strong></div>
+                              <div className="moon-organization-project-overview">
+                                {projectCoverUrl && <img src={projectCoverUrl} alt={projectDetail.project.title} />}
+                                <div>
+                                  <div className="moon-organization-setting-row"><span>استارتاپ مجری</span><strong>{projectDetail.startupName}</strong></div>
+                                  <p>{projectDetail.description}</p>
+                                </div>
+                              </div>
+                              <section className="moon-organization-project-payments">
+                                <h4>وضعیت تأمین مالی</h4>
+                                {funding ? (
+                                  <>
+                                    <dl className="moon-organization-funding">
+                                      <div><dt>هدف تأمین مالی</dt><dd>{formatMoney(funding.target, funding.currency)}</dd></div>
+                                      <div><dt>دریافتی تأییدشده</dt><dd>{funding.received == null ? "در دسترس نیست" : formatMoney(funding.received, funding.currency)}</dd></div>
+                                      <div><dt>مانده تا هدف</dt><dd>{funding.received == null ? "در دسترس نیست" : formatMoney(Math.max(0, funding.target - funding.received), funding.currency)}</dd></div>
+                                      <div><dt>پرداخت ثبت‌شده به استارتاپ</dt><dd>{funding.paid == null ? "در دسترس نیست" : formatMoney(funding.paid, funding.currency)}</dd></div>
+                                    </dl>
+                                    {fundingPercent !== null && (
+                                      <label className="moon-organization-funding-progress">
+                                        <span>پیشرفت تأمین مالی {percentFormat.format(fundingPercent / 100)}</span>
+                                        <progress value={Math.min(100, fundingPercent)} max={100} />
+                                      </label>
+                                    )}
+                                  </>
+                                ) : <p>هدف تأمین مالی برای این پروژه ثبت نشده است.</p>}
+                              </section>
                               <section className="moon-organization-project-payments">
                                 <h4>پرداخت‌های پروژه</h4>
-                                <p className="moon-organization-finance-note">دریافت‌های مشارکت و پرداخت به استارتاپ که با آزادسازی داخلی در دفتر مالی ثبت شده نمایش داده می‌شوند. مدرک انتقال بانکی، در صورت ثبت، جداگانه قابل پیگیری است.</p>
-                                {projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
+                                {projectDetail.financeAvailable === false ? <p role="status">سوابق مالی در دسترس نیست.</p> : projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
                                   <div className="moon-organization-table-wrap">
                                     <table className="moon-organization-table moon-organization-finance-table">
                                       <thead><tr><th scope="col">نوع</th><th scope="col">مشارکت‌کننده / طرف پرداخت</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
@@ -555,11 +665,11 @@ export default function OrganizationPanel() {
                         <OrganizationReceipts key={current.organizationId} organizationId={current.organizationId} />
                       </section>
                     )}
-                    {mode === "release-requests" && (
-                      <section className="moon-organization-card moon-organization-table-wrap">
-                        <h3>ثبت پرداخت انجام‌شده برای پروژه</h3>
-                        <OrganizationProjectActivity key={current.organizationId} organizationId={current.organizationId} section="projects" />
-                      </section>
+                    {mode === "projects" && selectedProjectId && projectDetail && (
+                      <details className="moon-organization-project-payments">
+                        <summary>ثبت پرداخت انجام‌شده</summary>
+                        <OrganizationProjectActivity key={selectedProjectId} organizationId={current.organizationId} section="projects" projectId={selectedProjectId} />
+                      </details>
                     )}
                     {mode === "settings" && (
                       <section className="moon-organization-card">

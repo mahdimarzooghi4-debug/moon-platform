@@ -387,6 +387,28 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             Assert.DoesNotContain(guest.Mobile,JsonSerializer.Serialize(await db.AuditEvents.AsNoTracking().ToListAsync()));
             var receipt=await db.DirectFundingReceipts.AsNoTracking().SingleAsync();
             Assert.Equal(100_001L,receipt.AmountRial);
+            await using (var reader = Db())
+            {
+                var context = new DefaultHttpContext { RequestServices = noReceiptSource };
+                var projectsResult = await OrganizationPanelEndpoints.ListProjectsAsync(
+                    association.RegisteredOrganizationId, receiptCaller, context, reader, default);
+                var projectRows = Assert.IsAssignableFrom<IEnumerable<OrganizationPanelProject>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(projectsResult).Value);
+                Assert.Equal(project.Id, Assert.Single(projectRows).ProjectId);
+
+                var detailsResult = await OrganizationPanelEndpoints.GetProjectAsync(
+                    association.RegisteredOrganizationId, project.Id, receiptCaller, context, reader, default);
+                var details = Assert.IsType<OrganizationPanelProjectDetails>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(detailsResult).Value);
+                Assert.True(details.FinanceAvailable);
+                Assert.Equal<decimal?>(100_001m, details.ReceivedMinor);
+                Assert.Equal("individual", Assert.Single(details.FinanceEntries).ContributorType);
+
+                var releaseResult = await OrganizationPanelEndpoints.ListReleaseRequestsAsync(
+                    association.RegisteredOrganizationId, receiptCaller, context, reader, default);
+                Assert.Empty(Assert.IsAssignableFrom<IEnumerable<OrganizationPanelReleaseRequest>>(
+                    Assert.IsAssignableFrom<IValueHttpResult>(releaseResult).Value));
+            }
             Assert.Equal(1,await db.AuditEvents.CountAsync(x=>x.Action=="funding.direct_receipt.reconciled"));
             Assert.Empty(await db.FundingPayments.ToListAsync());
             Assert.Empty(await db.LedgerJournals.ToListAsync());

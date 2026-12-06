@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - fix/emdad-seven-tabs-live
+      - fix/emdad-project-and-release-tables
   workflow_dispatch:
 
 jobs:

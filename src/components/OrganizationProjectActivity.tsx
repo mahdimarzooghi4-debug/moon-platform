@@ -32,14 +32,15 @@ const status: Record<string, string> = {
   operationally_closed: "پایان اجرا",
 };
 
-export function OrganizationProjectActivity({ organizationId, section }: {
+export function OrganizationProjectActivity({ organizationId, section, projectId }: {
   organizationId: string;
+  projectId?: string;
   section: "projects" | "payouts" | "stopped";
 }) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const resource = section === "stopped" ? "stopped-projects" : section;
-  const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/${resource}?page=${page}`;
+  const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/${resource}?page=${page}${projectId ? "&projectId=" + encodeURIComponent(projectId) : ""}`;
   const [result, setResult] = useState<{ path: string; data?: ActivityPage; error?: string }>();
 
   useEffect(() => {
