@@ -633,3 +633,140 @@
   align-items: flex-start;
   gap: 8px;
 }
+
+.moon-organization-settings-layout {
+  flex: 0 0 auto;
+  display: grid;
+  gap: 24px;
+  min-width: 0;
+  padding-bottom: 4px;
+}
+
+.moon-organization-settings-group {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.moon-organization-settings-group > h2 {
+  margin: 0;
+  color: #17324d;
+  font-size: 15px;
+  font-weight: 750;
+}
+
+.moon-organization-settings-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 14px;
+  min-width: 0;
+}
+
+.moon-organization-settings-grid-profile {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 17rem), 1fr));
+}
+
+.moon-organization-settings-grid > section {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+  margin: 0;
+  padding: clamp(14px, 2vw, 22px);
+  border: 1px solid #dfe8f3;
+  border-radius: 14px;
+  background: #fff;
+  box-shadow: 0 3px 8px #17324d0a;
+}
+
+.moon-organization-settings-grid > .internal-user-requests {
+  grid-column: 1 / -1;
+}
+
+.moon-organization-settings-grid > section > :is(h2, h3) {
+  margin: 0;
+  color: #17324d;
+  font-size: 15px;
+  font-weight: 740;
+  line-height: 1.65;
+}
+
+.moon-organization-settings-grid p,
+.moon-organization-settings-grid label {
+  margin: 0;
+  color: #50677d;
+  font-size: 13px;
+  line-height: 1.8;
+  overflow-wrap: anywhere;
+}
+
+.moon-organization-settings-grid [role="alert"] {
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fff4e5;
+  color: #805225;
+}
+
+.moon-organization-settings-grid :is(form, details, ul, .moon-organization-permission-fields) {
+  width: 100%;
+  min-width: 0;
+}
+
+.moon-organization-settings-grid form {
+  align-items: end;
+}
+
+.moon-organization-settings-grid button {
+  min-height: 38px;
+  max-width: 100%;
+  padding: 7px 12px;
+  border: 1px solid #d5e4ef;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.6;
+}
+
+body.mah-panel-actions .moon-organization-settings-grid > section > button:only-of-type {
+  background: #f3f8fd !important;
+  border-color: #d7e5f1 !important;
+  color: #185e95 !important;
+}
+
+body.mah-panel-actions .moon-organization-settings-grid > section > button:only-of-type:hover:not(:disabled) {
+  background: #e6f1fc !important;
+}
+
+.moon-organization-settings-grid :is(input:not([type="checkbox"]), select) {
+  min-height: 42px;
+  width: 100%;
+  max-width: 100%;
+}
+
+.moon-organization-settings-grid .internal-user-form {
+  display: grid;
+  grid-template-columns: minmax(0, 28rem) auto;
+  justify-content: start;
+  gap: 10px;
+}
+
+.moon-organization-permission-fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 10px;
+}
+
+.moon-organization-permission-fields label {
+  display: grid;
+  gap: 4px;
+}
+
+@media (max-width: 680px) {
+  .moon-organization-settings-grid,
+  .moon-organization-settings-grid .internal-user-form,
+  .moon-organization-permission-fields {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}

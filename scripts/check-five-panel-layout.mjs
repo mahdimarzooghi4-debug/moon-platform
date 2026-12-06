@@ -195,8 +195,29 @@ try {
         await page.getByRole("button", { name: "صدور گواهی" }).click();
         await page.getByText("گواهی صادر شد و در پنل شرکت قرار گرفت.").waitFor();
         await page.getByText("۱۴۰۵/۱۲۳۴", { exact: true }).waitFor();
-        await sidebar.getByRole("link", { name: "تنظیمات", exact: true }).click();
-        await page.getByText("صادرکننده آزمایشی", { exact: true }).waitFor();
+      }
+      await sidebar.getByRole("link", { name: "تنظیمات", exact: true }).click();
+      const settings = page.locator(".moon-organization-settings-layout");
+      await settings.getByText("صادرکننده آزمایشی", { exact: true }).waitFor();
+      assert.equal(await settings.locator(".moon-organization-settings-grid > section").count(), 6);
+      const geometry = await settings.evaluate(layout => {
+        const bounds = layout.getBoundingClientRect();
+        const cards = [...layout.querySelectorAll(".moon-organization-settings-grid > section")];
+        const rightEdges = [...layout.querySelectorAll(".moon-organization-settings-grid-profile > section")]
+          .map(card => card.getBoundingClientRect().right);
+        return {
+          cardsInside: cards.every(card => {
+            const box = card.getBoundingClientRect();
+            return box.left >= bounds.left - 1 && box.right <= bounds.right + 1
+              && box.top >= bounds.top - 1 && box.bottom <= bounds.bottom + 1;
+          }),
+          columns: new Set(rightEdges.map(Math.round)).size,
+        };
+      });
+      assert.ok(geometry.cardsInside, "settings card content inside its layout");
+      assert.equal(geometry.columns, width === 390 ? 1 : 3);
+      if (width === 1440) {
+
         await page.getByLabel("نام سازمان", { exact: true }).fill("امداد آزمایشی");
         await page.getByRole("button", { name: "ذخیرهٔ نام سازمان" }).click();
         await sidebar.getByText("امداد آزمایشی", { exact: true }).waitFor();
