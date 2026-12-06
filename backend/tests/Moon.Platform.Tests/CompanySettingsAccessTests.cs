@@ -42,6 +42,18 @@ public sealed class CompanySettingsAccessTests : IAsyncLifetime
         }
         Assert.Equal("company_token_role_missing", await Diagnostic(user, "startup"));
         Assert.Equal("allowed", await Diagnostic(user, SystemRoles.Company));
+        ClaimsPrincipal StandardRealmCaller(AppUser actor)
+        {
+            var caller = new ClaimsPrincipal(new ClaimsIdentity(
+                [new Claim("sub", actor.ExternalSubject), new Claim("azp", "moon-web"),
+                 new Claim("realm_access", "{\"roles\":[\"company\"]}")], "fixture"));
+            CompanyRealmRoleCompatibility.NormalizeValidatedPrincipal(caller);
+            return caller;
+        }
+        Assert.Equal(200, Status(await CompanySettingsEndpoints.ReadAsync(StandardRealmCaller(user), new DefaultHttpContext(), db, default)));
+        Assert.Equal(403, Status(await CompanySettingsEndpoints.ReadAsync(StandardRealmCaller(other), new DefaultHttpContext(), db, default)));
+        Assert.Equal(403, Status(await CompanySettingsEndpoints.ReadAsync(Caller(user, "startup"), new DefaultHttpContext(), db, default)));
+
         Assert.Equal("company_membership_unverified", await Diagnostic(other, SystemRoles.Company));
         Assert.Equal(403, Status(await CompanySettingsEndpoints.ReadAsync(Caller(other, SystemRoles.Company), new DefaultHttpContext(), db, default)));
         var profile = await CompanySettingsEndpoints.ReadAsync(Caller(user, SystemRoles.Company), new DefaultHttpContext(), db, default);

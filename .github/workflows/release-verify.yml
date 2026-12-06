@@ -14,6 +14,7 @@ on:
       - fix/company-panel-shared-style
       - fix/company-project-cards-and-actions
       - codex/public-project-pages-polish
+      - fix/company-role-on-public-release
   workflow_dispatch:
 
 jobs:
