@@ -25,7 +25,7 @@ public sealed class CompanyRealmRoleCompatibilityTests
             Expires = DateTime.UtcNow.AddMinutes(5),
             SigningCredentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256),
             Claims = new Dictionary<string, object> { ["sub"] = "fixture", ["azp"] = "moon-web",
-                ["realm_access"] = new { roles = new[] { "company", "offline_access" } } }
+                ["realm_access"] = JsonSerializer.SerializeToElement(new { roles = new[] { "company", "offline_access" } }) }
         });
         var validated = await handler.ValidateTokenAsync(token, new TokenValidationParameters
         {
