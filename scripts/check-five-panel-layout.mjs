@@ -146,13 +146,13 @@ try {
           return route.fulfill({ json: { revision: 1 } });
         }
         if (url.pathname === workspace + "/certificates") {
-          return route.fulfill({ json: { canIssue: true, items: [{
+          return route.fulfill({ json: { canIssue: true, automaticNumbering: true, automaticNumberingReady: true, items: [{
             ...certificate, letterNumber: issuedLetter, issuedAtUtc: issuedLetter ? project.createdAtUtc : null,
           }] } });
         }
         if (url.pathname === workspace + "/certificates/fixture-receipt/issue") {
-          issuedLetter = route.request().postDataJSON().letterNumber;
-          assert.equal(issuedLetter, "۱۴۰۵/۱۲۳۴");
+          assert.deepEqual(route.request().postDataJSON(), {});
+          issuedLetter = "FIXTURE-00000001";
           return route.fulfill({ status: 200, body: "" });
         }
         if (url.pathname === workspace + "/transactions") return route.fulfill({ json: [] });
@@ -232,10 +232,11 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
       if (width === 1440) {
         await sidebar.getByRole("link", { name: "گواهی مالیاتی", exact: true }).click();
-        await page.getByLabel("شمارهٔ نامهٔ بیرونی").fill("۱۴۰۵/۱۲۳۴");
+        assert.equal(await page.getByLabel("شمارهٔ نامهٔ بیرونی").count(), 0);
+        await page.getByText("شمارهٔ نامه هنگام صدور در ماه تولید می‌شود.").waitFor();
         await page.getByRole("button", { name: "صدور گواهی" }).click();
         await page.getByText("گواهی صادر شد و در پنل شرکت قرار گرفت.").waitFor();
-        await page.getByText("۱۴۰۵/۱۲۳۴", { exact: true }).waitFor();
+        await page.getByText("FIXTURE-00000001", { exact: true }).waitFor();
       }
       await sidebar.getByRole("link", { name: "سوابق دریافت و پرداخت", exact: true }).click();
       const transactions=page.getByRole("table",{name:"سوابق دریافت و پرداخت",exact:true});

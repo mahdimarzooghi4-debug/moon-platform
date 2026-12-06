@@ -22,33 +22,57 @@
 }
 .mah-tax-issue label { display: grid; gap: 4px; }
 .mah-tax-letter {
+  box-sizing: border-box;
   background: #fff;
-  border: 1px solid #94a5b7;
-  border-radius: 12px;
-  padding: 24px;
+  color: #17212b;
+  border: 1px solid #53616d;
+  border-radius: 22px;
+  padding: clamp(18px, 5vw, 48px);
+  width: min(100%, 794px);
+  min-height: 820px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  line-height: 2;
+  overflow-wrap: anywhere;
 }
 .mah-tax-letter > header {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 16px;
-  border-bottom: 1px solid #e4ebf1;
-}
-.mah-tax-letter img { width: 65px; height: auto; }
-.mah-tax-letter header dl { margin-inline-start: auto; }
-.mah-tax-letter-fields {
   display: grid;
-  grid-template-columns: minmax(100px, 1fr) 2fr;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
   gap: 12px;
+  padding-bottom: 20px;
+  border-bottom: 1px solid #53616d;
 }
-.mah-tax-letter dd { margin: 0; }
+.mah-tax-letter header p, .mah-tax-letter h2 { margin: 0; }
+.mah-tax-letter-organization, .mah-tax-letter-heading { text-align: center; }
+.mah-tax-letter img { width: 65px; height: auto; margin: 0 auto; display: block; }
+.mah-tax-letter header dl { margin: 0; font-size: 13px; }
+.mah-tax-letter dd { margin: 0 0 6px; font-weight: 600; }
+.mah-tax-letter-body { margin-top: 30px; text-align: justify; font-size: 15px; }
+.mah-tax-letter-subject { font-weight: 700; text-align: right; }
+.mah-tax-letter-signature { align-self: flex-end; text-align: center; margin: 50px 0 28px; font-size: 12px; }
+.mah-tax-letter footer { margin-top: auto; border-top: 1px solid #53616d; padding-top: 12px; font-size: 12px; text-align: center; }
+@media (max-width: 520px) {
+  .mah-tax-letter { min-height: 0; }
+  .mah-tax-letter > header { grid-template-columns: 1fr; }
+  .mah-tax-letter header dl { text-align: center; }
+}
+@page mah-tax-a4 { size: A4 portrait; margin: 12mm; }
 @media print {
   body:has(.mah-tax-letter) * { visibility: hidden; }
   body:has(.mah-tax-letter) .mah-tax-letter,
   body:has(.mah-tax-letter) .mah-tax-letter * { visibility: visible; }
   .mah-tax-letter {
+    page: mah-tax-a4;
     position: absolute;
     inset: 0 0 auto;
-    border: 0;
+    width: 186mm;
+    min-height: 270mm;
+    margin: 0 auto;
+    padding: 10mm;
+    border: 1px solid #53616d;
+    break-inside: avoid;
   }
+  .mah-tax-letter > header { grid-template-columns: 1fr 1fr 1fr; }
 }

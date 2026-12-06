@@ -17,7 +17,7 @@ type Certificate = {
 
 type Receipt = { receiptId: string; projectTitle: string; organizationName: string; amountRial: string; receivedAtUtc: string; correctionStatus: string };
 type ReceiptPage = { items: Receipt[]; hasNextPage: boolean };
-type OrganizationQueue = { items: Certificate[]; canIssue: boolean };
+type OrganizationQueue = { items: Certificate[]; canIssue: boolean; automaticNumbering?: boolean; automaticNumberingReady?: boolean };
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const companyPath = "/api/v1/company-panel/certificates";
 const panelRoot = "/panel/company/certificates";
@@ -33,6 +33,8 @@ const messages: Record<string, string> = {
   certificate_already_issued: "برای این رسید پیش‌تر گواهی صادر شده است.",
   certificate_letter_in_use: "این شمارهٔ نامه قبلاً برای گواهی دیگری ثبت شده است.",
   invalid_official_letter_number: "شمارهٔ نامهٔ رسمی را بررسی کنید.",
+  automatic_letter_number_required: "شمارهٔ نامه در سامانه تولید می‌شود.",
+  certificate_numbering_unavailable: "شماره‌گذاری مجاز نامه هنوز پیکربندی نشده است.",
 };
 
 async function call(path: string, signal?: AbortSignal, data?: object) {
@@ -60,19 +62,22 @@ function status(row: Certificate) {
 }
 
 function CertificateLetter({ certificate }: { certificate: Certificate }) {
-  return <article className="mah-tax-letter" dir="rtl">
+  const identity = certificate.nationalIdentifier.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
+  return <article className="mah-tax-letter" dir="rtl" aria-label="نامه گواهی مالیاتی">
     <header>
-      <img src="/assets/company-panel/emdad-logo-official.png" alt="" />
-      <div><p>{certificate.organizationName}</p><h2>گواهی مالیاتی</h2></div>
-      <dl><dt>شمارهٔ نامه</dt><dd><bdi>{certificate.letterNumber}</bdi></dd>
-        <dt>تاریخ ثبت صدور</dt><dd>{date(certificate.issuedAtUtc!)}</dd></dl>
+      <div className="mah-tax-letter-organization"><img src="/assets/company-panel/emdad-logo-official.png" alt="نشان امداد" /><p>{certificate.organizationName}</p></div>
+      <div className="mah-tax-letter-heading"><p>بسمه تعالی</p><h2>گواهی مالیاتی</h2></div>
+      <dl><dt>شمارهٔ نامه:</dt><dd><bdi>{certificate.letterNumber}</bdi></dd>
+        <dt>تاریخ ثبت صدور:</dt><dd>{date(certificate.issuedAtUtc!)}</dd></dl>
     </header>
-    <dl className="mah-tax-letter-fields">
-      <dt>شرکت</dt><dd>{certificate.companyName}</dd>
-      <dt>شناسهٔ ملی شرکت</dt><dd>{certificate.nationalIdentifier.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)])}</dd>
-      <dt>پروژه</dt><dd>{certificate.projectTitle}</dd>
-      <dt>مبلغ مشارکت</dt><dd>{money(certificate.amountRial)}</dd>
-    </dl>
+    <div className="mah-tax-letter-body">
+      <p className="mah-tax-letter-subject">موضوع: گواهی مشارکت مالی شرکت {certificate.companyName}</p>
+      <p>با سلام و احترام</p>
+      <p>بدین‌وسیله اعلام می‌شود، مشارکت مالی شرکت <strong>{certificate.companyName}</strong> به شناسهٔ ملی <bdi>{identity}</bdi>، به مبلغ <strong>{money(certificate.amountRial)}</strong> برای پروژهٔ «{certificate.projectTitle}» در سوابق سامانه ماه ثبت و گواهی آن توسط حساب مجاز سازمان صادرکننده صادر شده است.</p>
+      <p>این نامه منعکس‌کنندهٔ اطلاعات ثبت‌شده در سامانه ماه است؛ احراز شرایط قانونی و پذیرش مالیاتی در صلاحیت مراجع مربوط است.</p>
+    </div>
+    <div className="mah-tax-letter-signature"><p>مرجع صادرکننده: {certificate.organizationName}</p><p>امضا و مهر رسمی در این نسخه درج نشده است.</p></div>
+    <footer>سامانه ماه — سابقهٔ صدور گواهی مالیاتی</footer>
   </article>;
 }
 
@@ -229,11 +234,12 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
 
   async function issue(event: FormEvent<HTMLFormElement>, receiptId: string) {
     event.preventDefault();
+    if (busy || !queue?.canIssue || (queue.automaticNumbering && !queue.automaticNumberingReady)) return;
     const letterNumber = String(new FormData(event.currentTarget).get("letterNumber") ?? "");
     setBusy(receiptId);
     setNotice("");
     try {
-      await call(path + "/" + encodeURIComponent(receiptId) + "/issue", undefined, { letterNumber });
+      await call(path + "/" + encodeURIComponent(receiptId) + "/issue", undefined, queue.automaticNumbering ? {} : { letterNumber });
       setNotice("گواهی صادر شد و در پنل شرکت قرار گرفت.");
     } catch (cause) {
       setNotice((cause as Error).message);
@@ -245,6 +251,7 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
     {error && <p role="alert">{error}</p>}
     <button type="button" disabled={!!busy} onClick={() => { setQueue(null); setError(""); setRevision(value => value + 1); }}>به‌روزرسانی درخواست‌ها</button>
     {queue && !queue.canIssue && <p>صدور گواهی با حساب صادرکنندهٔ مجاز امداد انجام می‌شود.</p>}
+    {queue?.canIssue && queue.automaticNumbering && !queue.automaticNumberingReady && <p role="alert">شماره‌گذاری مجاز نامه هنوز پیکربندی نشده است.</p>}
     <div className="mah-tax-table"><table className="moon-organization-table">
       <thead><tr><th>شرکت</th><th>پروژه</th><th>مبلغ مشارکت</th><th>تاریخ درخواست</th><th>وضعیت</th><th>شمارهٔ نامه و صدور</th></tr></thead>
       <tbody>
@@ -255,8 +262,8 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
           <td>{row.issuedAtUtc ? <><bdi>{row.letterNumber}</bdi> · {date(row.issuedAtUtc)}</>
             : queue.canIssue && !row.receiptUnderCorrection ? (
               <form className="mah-tax-issue" onSubmit={event => void issue(event, row.receiptId)}>
-                <label>شمارهٔ نامهٔ بیرونی<input name="letterNumber" maxLength={100} required /></label>
-                <button type="submit" disabled={!!busy}>صدور گواهی</button>
+                {queue.automaticNumbering ? <p>شمارهٔ نامه هنگام صدور در ماه تولید می‌شود.</p> : <label>شمارهٔ نامهٔ بیرونی<input name="letterNumber" maxLength={100} required /></label>}
+                <button type="submit" disabled={!!busy || (queue.automaticNumbering === true && !queue.automaticNumberingReady)}>صدور گواهی</button>
               </form>
             ) : "—"}</td>
         </tr>)}
