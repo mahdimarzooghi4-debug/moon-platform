@@ -69,6 +69,9 @@ public sealed class OfficialAccountFoundationTests : IAsyncLifetime
         var review = entry with { ExpectedRevision = 1, CommandId = Guid.NewGuid(), DocumentationReference = "fixture-bank-2" };
         Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
             await OfficialAccountPanelEndpoints.VerifyDocumentAsync(org.Id,review,orgCaller,http,writer,default));
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await OfficialAccountPanelEndpoints.VerifyDocumentAsync(org.Id,review with { Sheba = "IR220000000000000000000001" },
+                moonCaller,http,writer,default)).StatusCode);
         Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
             await OfficialAccountPanelEndpoints.VerifyDocumentAsync(org.Id,review,moonCaller,http,writer,default)).StatusCode);
         var rows = await db.OfficialAccountEvents.AsNoTracking().OrderBy(x => x.Revision).ToListAsync();

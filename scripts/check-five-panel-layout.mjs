@@ -71,6 +71,8 @@ try {
       const workspace = api + "/fixture-org/workspace";
       let releaseRequests = [];
       let receivedMinor = 30000;
+      let organizationName = "کمیته امداد";
+      let accountRegistered = false;
       let issuedLetter;
       const certificate = {
         receiptId: "fixture-receipt", companyName: "شرکت آزمایشی", nationalIdentifier: "00123456789",
@@ -81,7 +83,7 @@ try {
         const url = new URL(route.request().url());
         if (url.origin !== base) return route.abort();
         if (url.pathname === api + "/contexts")
-          return route.fulfill({ json: [{ organizationId: "fixture-org", name: "کمیته امداد" }] });
+          return route.fulfill({ json: [{ organizationId: "fixture-org", name: organizationName }] });
         if (url.pathname === workspace + "/projects")
           return route.fulfill({ json: [project] });
         if (url.pathname === workspace + "/projects/fixture-project")
@@ -98,6 +100,26 @@ try {
           assert.equal(wire.evidence.statementMatched, true);
           receivedMinor += 1000;
           return route.fulfill({ json: { code: "recorded" } });
+        }
+        if (url.pathname === workspace + "/profile") {
+          const wire = route.request().postDataJSON();
+          assert.equal(wire.expectedName, organizationName);
+          organizationName = wire.name;
+          return route.fulfill({ json: { organizationId: "fixture-org", name: organizationName } });
+        }
+        if (url.pathname === workspace + "/certificate-issuer")
+          return route.fulfill({ json: { supported: true, hasIssuer: true, issuerName: "صادرکننده آزمایشی" } });
+        if (url.pathname === api + "/fixture-org/official-account") {
+          return route.fulfill({ json: { organizationId: "fixture-org", revision: accountRegistered ? 1 : 0,
+            status: accountRegistered ? "registration_recorded" : "not_recorded",
+            lastFour: accountRegistered ? "1001" : null } });
+        }
+        if (url.pathname === api + "/fixture-org/official-account/document") {
+          const wire = route.request().postDataJSON();
+          assert.equal(wire.expectedRevision, 0);
+          assert.equal(wire.confirmed, true);
+          accountRegistered = true;
+          return route.fulfill({ json: { revision: 1 } });
         }
         if (url.pathname === workspace + "/certificates") {
           return route.fulfill({ json: { canIssue: true, items: [{
@@ -165,6 +187,19 @@ try {
         await page.getByRole("button", { name: "صدور گواهی" }).click();
         await page.getByText("گواهی صادر شد و در پنل شرکت قرار گرفت.").waitFor();
         await page.getByText("۱۴۰۵/۱۲۳۴", { exact: true }).waitFor();
+        await sidebar.getByRole("link", { name: "تنظیمات", exact: true }).click();
+        await page.getByText("صادرکننده آزمایشی", { exact: true }).waitFor();
+        await page.getByLabel("نام سازمان", { exact: true }).fill("امداد آزمایشی");
+        await page.getByRole("button", { name: "ذخیرهٔ نام سازمان" }).click();
+        await sidebar.getByText("امداد آزمایشی", { exact: true }).waitFor();
+        await page.getByText("ثبت حساب رسمی", { exact: true }).click();
+        await page.getByLabel("شماره شبا", { exact: true }).fill("IR710570029971601460641001");
+        await page.getByLabel("شمارهٔ مرجع گواهی حساب از بانک").fill("FIXTURE-ACCOUNT");
+        await page.getByRole("checkbox", { name: "شبا را از مستند رسمی حسابِ به‌نام سازمان وارد کردم." }).check();
+        await page.getByRole("button", { name: "ثبت برای تأیید" }).click();
+        await page.getByText("در انتظار تأیید مدیر ماه", { exact: true }).waitFor();
+        assert.equal(await page.getByText("۱۰۰۱", { exact: true }).count(), 1);
+
       }
       console.log("Emdad organization review tables:", width);
     } finally { await page.close(); }

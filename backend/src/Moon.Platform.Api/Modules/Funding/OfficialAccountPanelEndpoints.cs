@@ -111,6 +111,11 @@ public static class OfficialAccountPanelEndpoints
         HttpContext context, MoonDbContext db, bool verify, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
+        await using (var tx = await db.Database.BeginTransactionAsync(ct))
+        {
+            if (!(await AuthorizeAsync(db,caller,organizationId,verify,ct)).Allowed) return Results.Forbid();
+            if (!await IsReceivingOrganization(db,organizationId,ct)) return Results.NotFound();
+        }
         var sheba = StartupBankAccountEndpoints.Normalize(input.Sheba);
         var evidence = input.DocumentationReference?.Trim();
         if (sheba is null || evidence is not { Length: > 0 and <= 120 } || evidence.Any(char.IsControl)
