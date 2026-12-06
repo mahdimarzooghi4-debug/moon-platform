@@ -50,7 +50,7 @@ public static class ProjectCoverEndpoints
         return await VerifiedAsync(db, version, http, ct);
     }
 
-    private static async Task<IResult> VerifiedAsync(MoonDbContext db, ProjectVersion? version, HttpContext http, CancellationToken ct)
+    internal static async Task<IResult> VerifiedAsync(MoonDbContext db, ProjectVersion? version, HttpContext http, CancellationToken ct)
     {
         http.Response.Headers.CacheControl = "no-store";
         http.Response.Headers["X-Content-Type-Options"] = "nosniff";

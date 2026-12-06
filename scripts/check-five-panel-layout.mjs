@@ -53,6 +53,158 @@ try {
       }
     }
   }
+  // The Emdad workspace must preserve readable tiles and review tables independently of data state.
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.addInitScript(() => {
+        sessionStorage.setItem("moon.auth.dev-panel-preview", "internal");
+        sessionStorage.setItem("moon.auth.session", JSON.stringify({
+          accessToken: "fixture-token", expiresAt: Date.now() + 600000, roles: ["organization_manager"],
+        }));
+      });
+      const project = {
+        projectId: "fixture-project", title: "پروژه آزمایشی", status: "published",
+        createdAtUtc: "2026-12-01T04:30:00Z",
+      };
+      const api = "/api/v1/organization-panel";
+      const workspace = api + "/fixture-org/workspace";
+      let releaseRequests = [];
+      let receivedMinor = 30000;
+      let organizationName = "کمیته امداد";
+      let accountRegistered = false;
+      let issuedLetter;
+      const certificate = {
+        receiptId: "fixture-receipt", companyName: "شرکت آزمایشی", nationalIdentifier: "00123456789",
+        organizationName: "کمیته امداد", projectTitle: project.title, amountRial: "1000",
+        requestedAtUtc: project.createdAtUtc, receiptUnderCorrection: false,
+      };
+      await page.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === api + "/contexts")
+          return route.fulfill({ json: [{ organizationId: "fixture-org", name: organizationName }] });
+        if (url.pathname === workspace + "/projects")
+          return route.fulfill({ json: [project] });
+        if (url.pathname === workspace + "/projects/fixture-project")
+          return route.fulfill({ json: {
+            project, description: "شرح آزمایشی", startupName: "استارتاپ آزمایشی", hasCoverImage: false,
+            fundingTargetMinor: 100000, fundingCurrency: "IRR", receivedMinor, paidMinor: 5000,
+            financeEntries: [], financeAvailable: true, canRecordReceipt: true,
+          } });
+        if (url.pathname === workspace + "/projects/fixture-project/record-receipt") {
+          const wire = route.request().postDataJSON();
+          assert.equal(wire.contributorKind, "INDIVIDUAL");
+          assert.equal(wire.mobile, "09120000000");
+          assert.equal(wire.evidence.amountRial, 1000);
+          assert.equal(wire.evidence.statementMatched, true);
+          receivedMinor += 1000;
+          return route.fulfill({ json: { code: "recorded" } });
+        }
+        if (url.pathname === workspace + "/profile") {
+          const wire = route.request().postDataJSON();
+          assert.equal(wire.expectedName, organizationName);
+          organizationName = wire.name;
+          return route.fulfill({ json: { organizationId: "fixture-org", name: organizationName } });
+        }
+        if (url.pathname === workspace + "/certificate-issuer")
+          return route.fulfill({ json: { supported: true, hasIssuer: true, issuerName: "صادرکننده آزمایشی" } });
+        if (url.pathname === api + "/fixture-org/official-account") {
+          return route.fulfill({ json: { organizationId: "fixture-org", revision: accountRegistered ? 1 : 0,
+            status: accountRegistered ? "registration_recorded" : "not_recorded",
+            lastFour: accountRegistered ? "1001" : null } });
+        }
+        if (url.pathname === api + "/fixture-org/official-account/document") {
+          const wire = route.request().postDataJSON();
+          assert.equal(wire.expectedRevision, 0);
+          assert.equal(wire.confirmed, true);
+          accountRegistered = true;
+          return route.fulfill({ json: { revision: 1 } });
+        }
+        if (url.pathname === workspace + "/certificates") {
+          return route.fulfill({ json: { canIssue: true, items: [{
+            ...certificate, letterNumber: issuedLetter, issuedAtUtc: issuedLetter ? project.createdAtUtc : null,
+          }] } });
+        }
+        if (url.pathname === workspace + "/certificates/fixture-receipt/issue") {
+          issuedLetter = route.request().postDataJSON().letterNumber;
+          assert.equal(issuedLetter, "۱۴۰۵/۱۲۳۴");
+          return route.fulfill({ status: 200, body: "" });
+        }
+        if (url.pathname === workspace + "/release-requests")
+          return route.fulfill({ json: releaseRequests });
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
+        return route.continue();
+      });
+
+      await page.goto(base + "/panel/organization", { waitUntil: "domcontentloaded" });
+      const tiles = page.locator(".aineh-operation-tile");
+      await tiles.first().waitFor();
+      assert.equal(await tiles.count(), 6);
+      assert.match(await tiles.first().evaluate(tile => getComputedStyle(tile).backgroundImage), /249, 251, 254/);
+      const sidebar = page.locator(".moon-organization-sidebar");
+      assert.equal(await sidebar.locator("nav a img").count(), 7);
+
+      await sidebar.getByRole("link", { name: "پروژه‌ها", exact: true }).click();
+      await page.getByRole("button", { name: "مشاهدهٔ پروژه" }).click();
+      const overview = page.locator(".moon-organization-project-overview");
+      await overview.getByText("شرح آزمایشی").waitFor();
+      assert.equal(await page.locator("progress").evaluate(progress => progress.value), 30);
+      if (width === 1440) {
+        await page.getByText("ثبت دریافت مشارکت", { exact: true }).click();
+        const form = page.locator(".moon-organization-bank-entry");
+        await form.getByLabel("موبایل مشارکت‌کننده").fill("۰۹۱۲۰۰۰۰۰۰۰");
+        await form.getByLabel("مبلغ به ریال").fill("۱۰۰۰");
+        await form.getByLabel("تاریخ و ساعت بانکی (به وقت دستگاه)").fill("2026-12-01T10:00");
+        await form.getByLabel("شمارهٔ پیگیری تراکنش").fill("RECEIPT-1");
+        await form.getByLabel("مرجع مدرک بانکی").fill("STATEMENT-1");
+        await form.getByRole("checkbox").check();
+        await form.getByRole("button", { name: "ثبت در سوابق مالی" }).click();
+        await page.getByText("دریافت مشارکت در سوابق پروژه ثبت شد.").waitFor();
+        assert.equal(await page.locator("progress").evaluate(progress => progress.value), 31);
+      }
+
+      await sidebar.getByRole("link", { name: "درخواست آزادسازی", exact: true }).click();
+      const queue = page.locator(".moon-organization-release-table");
+      await queue.getByText("گزارش مرحله‌ای تأییدشده‌ای برای بررسی آزادسازی وجود ندارد.").waitFor();
+      assert.equal(await queue.getByRole("columnheader", { name: "درخواست آزادسازی آینه" }).count(), 1);
+      releaseRequests = [{
+        reportId: "fixture-report", projectId: project.projectId, projectTitle: project.title, stageNumber: 1, stageTitle: "مرحله اول",
+        performanceSummary: "گزارش نمونه", approvedAtUtc: project.createdAtUtc, stageLimitMinor: null, currency: null,
+      }];
+      await page.getByRole("button", { name: "به‌روزرسانی" }).click();
+      await queue.getByText("مشاهدهٔ گزارش", { exact: true }).click();
+      await queue.getByText("گزارش نمونه", { exact: true }).waitFor();
+      assert.equal(await queue.getByText("تأییدشده", { exact: true }).count(), 1);
+      assert.equal(await queue.getByText("درخواستی ثبت نشده", { exact: true }).count(), 1);
+      releaseRequests = [{ ...releaseRequests[0], requestedAtUtc: "2026-12-02T04:30:00Z" }];
+      await page.getByRole("button", { name: "به‌روزرسانی" }).click();
+      await queue.getByText("ثبت‌شده", { exact: true }).waitFor();
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
+      if (width === 1440) {
+        await sidebar.getByRole("link", { name: "گواهی مالیاتی", exact: true }).click();
+        await page.getByLabel("شمارهٔ نامهٔ بیرونی").fill("۱۴۰۵/۱۲۳۴");
+        await page.getByRole("button", { name: "صدور گواهی" }).click();
+        await page.getByText("گواهی صادر شد و در پنل شرکت قرار گرفت.").waitFor();
+        await page.getByText("۱۴۰۵/۱۲۳۴", { exact: true }).waitFor();
+        await sidebar.getByRole("link", { name: "تنظیمات", exact: true }).click();
+        await page.getByText("صادرکننده آزمایشی", { exact: true }).waitFor();
+        await page.getByLabel("نام سازمان", { exact: true }).fill("امداد آزمایشی");
+        await page.getByRole("button", { name: "ذخیرهٔ نام سازمان" }).click();
+        await sidebar.getByText("امداد آزمایشی", { exact: true }).waitFor();
+        await page.getByText("ثبت حساب رسمی", { exact: true }).click();
+        await page.getByLabel("شماره شبا", { exact: true }).fill("IR710570029971601460641001");
+        await page.getByLabel("شمارهٔ مرجع گواهی حساب از بانک").fill("FIXTURE-ACCOUNT");
+        await page.getByRole("checkbox", { name: "شبا را از مستند رسمی حسابِ به‌نام سازمان وارد کردم." }).check();
+        await page.getByRole("button", { name: "ثبت برای تأیید" }).click();
+        await page.getByText("در انتظار تأیید مدیر ماه", { exact: true }).waitFor();
+        assert.equal(await page.getByText("۱۰۰۱", { exact: true }).count(), 1);
+
+      }
+      console.log("Emdad organization review tables:", width);
+    } finally { await page.close(); }
+  }
+
   // Legacy central-admin pages must share the same shell and remain within the viewport.
   const adminPages = [
     ["/panel/admin/individual-participations", "پایش تأمین مالی", "funding"],

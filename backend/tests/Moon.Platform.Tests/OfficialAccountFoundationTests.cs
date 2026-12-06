@@ -31,6 +31,55 @@ public sealed class OfficialAccountFoundationTests : IAsyncLifetime
             MoonDbContext db, CancellationToken ct) => Task.FromResult(proof);
     }
     [Fact]
+    public async Task SettingsRequireOrganizationPrincipalAndIndependentDocumentVerification()
+    {
+        await using var db = Db();
+        var org = new Organization { Name = "Fixture Emdad", Type = "emdad" };
+        var user = new AppUser { ExternalSubject = "fixture-org-manager" };
+        var admin = new AppUser { ExternalSubject = "fixture-moon-reviewer" };
+        db.Organizations.Add(org);
+        db.Users.AddRange(user,admin);
+        db.Memberships.Add(new Membership { UserId = user.Id, OrganizationId = org.Id, RoleId = SystemRoles.OrganizationManagerId });
+        await db.SaveChangesAsync();
+        var orgCaller = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub",user.ExternalSubject),new Claim("roles",AccountRoleContract.OrganizationManager)],"fixture"));
+        var moonCaller = new ClaimsPrincipal(new ClaimsIdentity(
+            [new Claim("sub",admin.ExternalSubject),new Claim("roles",SystemRoles.SystemAdmin)],"fixture"));
+        var http = new DefaultHttpContext();
+        await using var writer = Db();
+        var name = new UpdateOrganizationName("نام جدید",org.Name);
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await OrganizationPanelEndpoints.UpdateProfileAsync(org.Id,name,orgCaller,http,writer,default));
+        await PrincipalAcceptanceFixture.AcceptAsync(db,PrincipalDesignationHistory.OrganizationScope(org.Id),org.Id,user);
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await OrganizationPanelEndpoints.UpdateProfileAsync(org.Id,name,orgCaller,http,writer,default)).StatusCode);
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await OrganizationPanelEndpoints.UpdateProfileAsync(org.Id,name with { Name = "نام دیگر" },orgCaller,http,writer,default)).StatusCode);
+
+        const string sheba = "IR710570029971601460641001";
+        var entry = new OfficialAccountDocument(sheba,"fixture-bank-1",true,0,Guid.NewGuid());
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await OfficialAccountPanelEndpoints.RegisterDocumentAsync(org.Id,entry,moonCaller,http,writer,default));
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await OfficialAccountPanelEndpoints.RegisterDocumentAsync(org.Id,entry,orgCaller,http,writer,default)).StatusCode);
+        var pending = Assert.IsType<OfficialAccountPanelView>(Assert.IsAssignableFrom<IValueHttpResult>(
+            await OfficialAccountPanelEndpoints.ReadAsync(org.Id,orgCaller,http,writer,default)).Value);
+        Assert.Equal("registration_recorded",pending.Status);
+        Assert.Equal("1001",pending.LastFour);
+        var review = entry with { ExpectedRevision = 1, CommandId = Guid.NewGuid(), DocumentationReference = "fixture-bank-2" };
+        Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await OfficialAccountPanelEndpoints.VerifyDocumentAsync(org.Id,review,orgCaller,http,writer,default));
+        Assert.Equal(409,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await OfficialAccountPanelEndpoints.VerifyDocumentAsync(org.Id,review with { Sheba = "IR220000000000000000000001" },
+                moonCaller,http,writer,default)).StatusCode);
+        Assert.Equal(200,Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+            await OfficialAccountPanelEndpoints.VerifyDocumentAsync(org.Id,review,moonCaller,http,writer,default)).StatusCode);
+        var rows = await db.OfficialAccountEvents.AsNoTracking().OrderBy(x => x.Revision).ToListAsync();
+        Assert.True(OfficialAccountHistory.Replay(org.Id,rows).HasRecordedVerification);
+        Assert.DoesNotContain(sheba,JsonSerializer.Serialize(rows));
+    }
+
+    [Fact]
     public async Task RegistrationVerificationReplacementAndConcurrentWritesPreserveHistory()
     {
         await using var db = Db();

@@ -41,7 +41,7 @@ public static class OrganizationProjectActivityEndpoints
     }
 
     public static async Task<IResult> ListProjectsAsync(Guid organizationId, int? page, ClaimsPrincipal caller,
-        HttpContext context, MoonDbContext db, CancellationToken ct)
+        HttpContext context, MoonDbContext db, CancellationToken ct, Guid? projectId = null)
     {
         context.Response.Headers.CacheControl = "no-store";
         if (!TryPage(page, out var offset)) return Results.BadRequest(new { code = "invalid_page" });
@@ -61,6 +61,7 @@ public static class OrganizationProjectActivityEndpoints
                 on new { ProjectId = project.Id, Number = project.CurrentVersionNumber }
                 equals new { version.ProjectId, Number = version.VersionNumber }
             where assignment.RegisteredOrganizationId == organizationId
+                && (!projectId.HasValue || project.Id == projectId.Value)
             orderby assignment.SelectedAtUtc descending, project.Id descending
             select new { project.Id, project.Status, version.Title, assignment.SelectedAtUtc })
             .Skip(offset).Take(PageSize + 1).ToListAsync(ct);

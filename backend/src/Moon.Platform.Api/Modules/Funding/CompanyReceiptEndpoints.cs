@@ -89,13 +89,13 @@ public static class CompanyReceiptEndpoints
         return Results.Ok(new CompanyReceiptPage(items, rows.Count > PageSize));
     }
 
-    private static bool MatchesAttribution(string? json, CompanyReceiptAttribution expected)
+    internal static bool MatchesAttribution(string? json, CompanyReceiptAttribution expected)
     {
         try { return JsonSerializer.Deserialize<CompanyReceiptAttribution>(json ?? "null") == expected; }
         catch (JsonException) { return false; }
     }
 
-    private static async Task<Guid?> ResolveCompanyAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
+    internal static async Task<Guid?> ResolveCompanyAsync(MoonDbContext db, ClaimsPrincipal caller, CancellationToken ct)
     {
         if (caller.Identity?.IsAuthenticated != true || !caller.HasClaim("roles", SystemRoles.Company))
             return null;

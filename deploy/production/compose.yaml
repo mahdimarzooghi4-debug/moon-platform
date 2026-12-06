@@ -66,6 +66,8 @@ services:
       CompanyRegistration__Enabled: ${MOON_COMPANY_REGISTRATION_ENABLED:-false}
       CompanyRegistration__ReviewEnabled: ${MOON_COMPANY_REVIEW_ENABLED:-false}
       CompanyRegistration__ApprovalEnabled: ${MOON_COMPANY_APPROVAL_ENABLED:-false}
+      TaxCertificates__EmdadOrganizationId: ${MOON_CERTIFICATE_EMDAD_ORGANIZATION_ID:-}
+      TaxCertificates__AuthorizedIssuerSubject: ${MOON_CERTIFICATE_ISSUER_SUBJECT:-}
       ExternalServices__Payment__Provider: Disabled
       MehradSso__Enabled: "false"
     volumes:

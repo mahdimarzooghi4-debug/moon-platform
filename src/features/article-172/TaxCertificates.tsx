@@ -1,0 +1,210 @@
+import { useEffect, useState, type FormEvent } from "react";
+import { Link, useParams } from "react-router-dom";
+import { getValidSession } from "../../auth/oidc";
+import { CompanySidebar } from "../company-panel/components/CompanySidebar";
+import "../company-panel/index.css";
+import "../company-panel/workspace-live.css";
+import "./tax-certificates.css";
+
+type Certificate = {
+  receiptId: string; companyName: string; nationalIdentifier: string; organizationName: string;
+  projectTitle: string; amountRial: string; requestedAtUtc: string; letterNumber?: string;
+  issuedAtUtc?: string; receiptUnderCorrection: boolean;
+};
+
+type Receipt = { receiptId: string; projectTitle: string; organizationName: string; amountRial: string; receivedAtUtc: string };
+type ReceiptPage = { items: Receipt[]; hasNextPage: boolean };
+type OrganizationQueue = { items: Certificate[]; canIssue: boolean };
+const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
+const companyPath = "/api/v1/company-panel/certificates";
+const panelRoot = "/panel/company/certificates";
+const numbers = new Intl.NumberFormat("fa-IR");
+const dates = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeZone: "Asia/Tehran" });
+const money = (amount: string) => numbers.format(BigInt(amount)) + " ریال";
+const date = (value: string) => dates.format(new Date(value));
+
+const messages: Record<string, string> = {
+  certificate_issuer_unavailable: "صدور گواهی برای سازمان دریافت‌کنندهٔ این مشارکت فعال نیست.",
+  certificate_receipt_under_correction: "این رسید در چرخهٔ اصلاح مالی است.",
+  certificate_receipt_incomplete: "اطلاعات هویتی شرکت یا رسید برای درخواست گواهی کامل نیست.",
+  certificate_already_issued: "برای این رسید پیش‌تر گواهی صادر شده است.",
+  certificate_letter_in_use: "این شمارهٔ نامه قبلاً برای گواهی دیگری ثبت شده است.",
+  invalid_official_letter_number: "شمارهٔ نامهٔ رسمی را بررسی کنید.",
+};
+
+async function call(path: string, signal?: AbortSignal, data?: object) {
+  const session = await getValidSession();
+  if (!session) throw new Error("نشست کاربری در دسترس نیست.");
+  const response = await fetch(base + path, {
+    method: data ? "POST" : "GET", signal, cache: "no-store",
+    headers: { Authorization: `Bearer ${session.accessToken}`, ...(data ? { "Content-Type": "application/json" } : {}) },
+    ...(data ? { body: JSON.stringify(data) } : {}),
+  });
+  if (!response.ok) {
+    const problem = await response.json().catch(() => null) as { code?: string } | null;
+    throw new Error(response.status === 403 ? "دسترسی به این عملیات تأیید نشد." :
+      messages[problem?.code ?? ""] ?? "دریافت یا ثبت اطلاعات گواهی انجام نشد.");
+  }
+  return response;
+}
+
+function status(row: Certificate) {
+  return row.receiptUnderCorrection ? "نیازمند بررسی مالی" : row.issuedAtUtc ? "صادرشده" : "در انتظار صدور";
+}
+
+function CertificateLetter({ certificate }: { certificate: Certificate }) {
+  return <article className="mah-tax-letter" dir="rtl">
+    <header>
+      <img src="/assets/company-panel/emdad-logo-official.png" alt="" />
+      <div><p>{certificate.organizationName}</p><h2>گواهی مالیاتی</h2></div>
+      <dl><dt>شمارهٔ نامه</dt><dd><bdi>{certificate.letterNumber}</bdi></dd>
+        <dt>تاریخ ثبت صدور</dt><dd>{date(certificate.issuedAtUtc!)}</dd></dl>
+    </header>
+    <dl className="mah-tax-letter-fields">
+      <dt>شرکت</dt><dd>{certificate.companyName}</dd>
+      <dt>شناسهٔ ملی شرکت</dt><dd>{certificate.nationalIdentifier.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)])}</dd>
+      <dt>پروژه</dt><dd>{certificate.projectTitle}</dd>
+      <dt>مبلغ مشارکت</dt><dd>{money(certificate.amountRial)}</dd>
+    </dl>
+  </article>;
+}
+
+export default function CompanyTaxCertificates() {
+  const { certificateId } = useParams();
+  const [rows, setRows] = useState<Certificate[] | null>(null);
+  const [receipts, setReceipts] = useState<ReceiptPage | null>(null);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
+  const [revision, setRevision] = useState(0);
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    setError("");
+    void (async () => {
+      const result = await call(companyPath, controller.signal);
+      const certificates = await result.json() as Certificate[];
+      if (!controller.signal.aborted) setRows(certificates);
+      if (certificateId) return;
+      const response = await call(`/api/v1/company-panel/receipts?page=${page}`, controller.signal);
+      const receiptPage = await response.json() as ReceiptPage;
+      if (!controller.signal.aborted) setReceipts(receiptPage);
+    })().catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message); });
+    return () => controller.abort();
+  }, [page, revision, certificateId]);
+
+  async function submit(receiptId: string) {
+    setBusy(receiptId);
+    setNotice("");
+    try {
+      await call(companyPath, undefined, { receiptId });
+      setNotice("درخواست گواهی ثبت شد.");
+      setRevision(value => value + 1);
+    } catch (cause) {
+      setNotice((cause as Error).message);
+    } finally { setBusy(""); }
+  }
+
+  const certificate = rows?.find(row => row.receiptId === certificateId);
+  const existing = new Set(rows?.map(row => row.receiptId));
+  return <div className="company-panel-shell company-live-shell mah-tax-workspace">
+    <main className="company-dashboard company-live-main" dir="rtl">
+      <header className="company-live-header mah-tax-hide-print"><h1>گواهی مالیاتی</h1>
+        {certificateId && <Link to={panelRoot}>بازگشت به فهرست</Link>}
+      </header>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      {rows === null && !error ? <p role="status">در حال دریافت گواهی‌ها…</p> : certificateId ? (
+        certificate ? <section className="company-live-card">
+          {certificate.issuedAtUtc && !certificate.receiptUnderCorrection && certificate.letterNumber
+            ? <><CertificateLetter certificate={certificate} />
+              <button type="button" className="mah-tax-hide-print" onClick={() => window.print()}>چاپ گواهی</button></>
+            : <p>{certificate.projectTitle} · {status(certificate)}</p>}
+        </section> : !error && <p>گواهی برای این مشارکت یافت نشد.</p>
+      ) : <>
+        <section className="company-live-card">
+          <h2>درخواست‌ها و گواهی‌ها</h2>
+          <div className="mah-tax-table"><table><thead><tr>
+            <th>پروژه</th><th>سازمان</th><th>تاریخ درخواست</th><th>وضعیت</th><th>جزئیات</th>
+          </tr></thead><tbody>
+            {!rows?.length && <tr><td colSpan={5}>درخواستی ثبت نشده است.</td></tr>}
+            {rows?.map(row => <tr key={row.receiptId}>
+              <td>{row.projectTitle}</td><td>{row.organizationName}</td><td>{date(row.requestedAtUtc)}</td>
+              <td>{status(row)}</td><td><Link to={panelRoot + "/" + row.receiptId}>مشاهده</Link></td>
+            </tr>)}
+          </tbody></table></div>
+        </section>
+        <section className="company-live-card">
+          <h2>ثبت درخواست از رسید مشارکت</h2>
+          <div className="mah-tax-table"><table><thead><tr>
+            <th>پروژه</th><th>سازمان</th><th>مبلغ</th><th>تاریخ دریافت</th><th>درخواست</th>
+          </tr></thead><tbody>
+            {receipts && !receipts.items.length && <tr><td colSpan={5}>رسید قابل نمایش نیست.</td></tr>}
+            {receipts?.items.map(receipt => <tr key={receipt.receiptId}>
+              <td>{receipt.projectTitle}</td><td>{receipt.organizationName}</td><td>{money(receipt.amountRial)}</td>
+              <td>{date(receipt.receivedAtUtc)}</td>
+              <td>{existing.has(receipt.receiptId) ? "ثبت‌شده" :
+                <button type="button" disabled={!!busy} onClick={() => void submit(receipt.receiptId)}>درخواست گواهی</button>}</td>
+            </tr>)}
+          </tbody></table></div>
+          {(page > 1 || receipts?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدها">
+            <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>صفحهٔ قبل</button>
+            <button type="button" disabled={!receipts?.hasNextPage} onClick={() => setPage(page + 1)}>صفحهٔ بعد</button>
+          </nav>}
+        </section>
+      </>}
+    </main>
+    <CompanySidebar active="certificates" companyName={certificate?.companyName ?? rows?.[0]?.companyName} />
+  </div>;
+}
+
+export function OrganizationTaxCertificates({ organizationId }: { organizationId: string }) {
+  const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/workspace/certificates`;
+  const [queue, setQueue] = useState<OrganizationQueue | null>(null);
+  const [revision, setRevision] = useState(0);
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    void call(path, controller.signal).then(result => result.json())
+      .then(data => { if (!controller.signal.aborted) setQueue(data); })
+      .catch(cause => { if (!controller.signal.aborted) setNotice(cause.message); });
+    return () => controller.abort();
+  }, [path, revision]);
+
+  async function issue(event: FormEvent<HTMLFormElement>, receiptId: string) {
+    event.preventDefault();
+    const letterNumber = String(new FormData(event.currentTarget).get("letterNumber") ?? "");
+    setBusy(receiptId);
+    setNotice("");
+    try {
+      await call(path + "/" + encodeURIComponent(receiptId) + "/issue", undefined, { letterNumber });
+      setNotice("گواهی صادر شد و در پنل شرکت قرار گرفت.");
+      setRevision(value => value + 1);
+    } catch (cause) {
+      setNotice((cause as Error).message);
+    } finally { setBusy(""); }
+  }
+
+  return <>
+    {notice && <p role="status">{notice}</p>}
+    {queue && !queue.canIssue && <p>صدور گواهی با حساب صادرکنندهٔ مجاز امداد انجام می‌شود.</p>}
+    <div className="mah-tax-table"><table className="moon-organization-table">
+      <thead><tr><th>شرکت</th><th>پروژه</th><th>مبلغ مشارکت</th><th>تاریخ درخواست</th><th>وضعیت</th><th>شمارهٔ نامه و صدور</th></tr></thead>
+      <tbody>
+        {!queue?.items.length && <tr><td colSpan={6}>{queue ? "درخواستی ثبت نشده است." : notice || "در حال دریافت درخواست‌ها…"}</td></tr>}
+        {queue?.items.map(row => <tr key={row.receiptId}>
+          <td>{row.companyName}</td><td>{row.projectTitle}</td><td>{money(row.amountRial)}</td>
+          <td>{date(row.requestedAtUtc)}</td><td>{status(row)}</td>
+          <td>{row.issuedAtUtc ? <><bdi>{row.letterNumber}</bdi> · {date(row.issuedAtUtc)}</>
+            : queue.canIssue && !row.receiptUnderCorrection ? (
+              <form className="mah-tax-issue" onSubmit={event => void issue(event, row.receiptId)}>
+                <label>شمارهٔ نامهٔ بیرونی<input name="letterNumber" maxLength={100} required /></label>
+                <button type="submit" disabled={!!busy}>صدور گواهی</button>
+              </form>
+            ) : "—"}</td>
+        </tr>)}
+      </tbody>
+    </table></div>
+  </>;
+}

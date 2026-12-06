@@ -39,7 +39,7 @@ const NewsDetailsPage = lazy(() => import("../news-details/LiveNewsDetails"));
 const PrivacyPolicyPage = lazy(() => import("../privacy-policy"));
 const TermsPage = lazy(() => import("../terms"));
 const Article172GuidePage = lazy(() => import("../article-172-guide"));
-const CompanyCertificateUnavailablePage = lazy(() => import("../features/article-172/Unavailable").then(module => ({ default: module.CompanyCertificateUnavailable })));
+const CompanyTaxCertificatesPage = lazy(() => import("../features/article-172/TaxCertificates"));
 const SearchResultsPage = lazy(() => import("../search-results"));
 const SearchResultsInitialPage = lazy(() => import("../search-results/states/initial"));
 const SearchResultsLoadingPage = lazy(() => import("../search-results/states/loading"));
@@ -257,9 +257,9 @@ export function AppRouter() {
         <Route path="/panel/company/participations/:participationId" element={lazyElement(CompanyParticipationDetailPage)} />
         <Route path="/panel/company/reports" element={lazyElement(CompanyReportsPage)} />
         <Route path="/panel/company/reports/:reportId" element={lazyElement(CompanyReportDetailPage)} />
-        <Route path="/panel/company/certificates" element={lazyElement(CompanyCertificateUnavailablePage)} />
-        <Route path="/panel/company/certificates/:certificateId/issued" element={lazyElement(CompanyCertificateUnavailablePage)} />
-        <Route path="/panel/company/certificates/:certificateId" element={lazyElement(CompanyCertificateUnavailablePage)} />
+        <Route path="/panel/company/certificates" element={lazyElement(CompanyTaxCertificatesPage)} />
+        <Route path="/panel/company/certificates/:certificateId/issued" element={lazyElement(CompanyTaxCertificatesPage)} />
+        <Route path="/panel/company/certificates/:certificateId" element={lazyElement(CompanyTaxCertificatesPage)} />
         <Route path="/panel/company/account" element={lazyElement(CompanyOrganizationAccountPage)} />
         <Route path="/panel/company/account/edit/organization" element={lazyElement(CompanyEditOrganizationInfoPage)} />
         <Route path="/panel/company/account/edit/representative" element={lazyElement(CompanyEditOrganizationRepresentativePage)} />

@@ -11,6 +11,8 @@ public sealed record RegisteredIndividualContact(Guid ProjectId,Guid Contributor
 
 public static class IndividualReceiptContact
 {
+    internal const string ManualBankSourcePrefix = "manual-bank:";
+
     public static bool Matches(VerifiedDirectReceipt receipt,RegisteredIndividualContact contact)=>
         receipt.ContributorKind=="INDIVIDUAL"&&receipt.ProjectId==contact.ProjectId
         &&receipt.ContributorRef==contact.ContributorRef&&contact.ContributorRef!=Guid.Empty
@@ -37,6 +39,20 @@ public static class IndividualReceiptContact
             WHERE r."ProjectId"={contact.ProjectId} AND (r."ContributorRef"={contact.ContributorRef} OR c."Mobile"={contact.Mobile})
             """).ToListAsync(ct);
         return rows.All(x=>x.ContributorRef==contact.ContributorRef&&x.Mobile==contact.Mobile);
+    }
+
+    internal static async Task<Guid?> FindContributorAsync(MoonDbContext db, Guid projectId, string mobile, CancellationToken ct)
+    {
+        var matches = await db.Database.SqlQuery<Guid>($"""
+            SELECT r."ContributorRef" AS "Value"
+            FROM moon.direct_funding_receipts r JOIN moon.individual_receipt_contacts c ON c."ReceiptId"=r."Id"
+            WHERE r."ProjectId"={projectId} AND c."Mobile"={mobile}
+            UNION
+            SELECT r."ContributorRef" AS "Value"
+            FROM moon.direct_contribution_reservations r JOIN moon.individual_reservation_contacts c ON c."ReservationId"=r."Id"
+            WHERE r."ProjectId"={projectId} AND c."Mobile"={mobile}
+            """).ToListAsync(ct);
+        return matches.Count == 1 ? matches[0] : null;
     }
 
     internal static async Task RecordReservationAsync(MoonDbContext db,DirectContributionReservation row,RegisteredIndividualContact contact,CancellationToken ct)
@@ -108,7 +124,10 @@ public static class IndividualReceiptContact
             ||string.IsNullOrWhiteSpace(x.SourceRef)))return null;
         var mobiles=own.Select(x=>x.Mobile).Distinct(StringComparer.Ordinal).ToArray();
         if(mobiles.Length!=1||rows.Any(x=>x.ContributorRef!=contributorRef&&x.Mobile==mobiles[0]))return null;
-        return mobiles[0];
+        // A bank operator records the phone as participation information. Only
+        // a separately sourced checkout contact is usable for report notices.
+        return own.Any(x => !x.SourceRef!.StartsWith(ManualBankSourcePrefix, StringComparison.Ordinal))
+            ? mobiles[0] : null;
     }
 
     private sealed class PrivateContactRow
