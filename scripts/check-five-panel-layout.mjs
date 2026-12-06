@@ -362,6 +362,11 @@ try {
       assert.equal(await payment.locator(".mah-funding-amounts.is-detail>span").count(),3);
       assert.equal(await payment.getByRole("meter").getAttribute("aria-valuenow"),"25");
       assert.equal(await payment.locator(".company-contribution-facts>div").count(),4);
+      assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
+      assert.equal(await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).isEnabled(),true);
+      await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).click();
+      await payment.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
+      assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
       assert.equal(await payment.getByRole("link",{name:/سوابق مشارکت شرکت/}).count(),1);
       assert.ok(await payment.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));

@@ -191,3 +191,8 @@
 #app .company-project-payment .company-contribution-history:hover{background:#e6f1fd}
 @media(max-width:600px){#app .company-project-payment{padding:16px;gap:14px}#app .company-project-payment .mah-funding-amounts.is-detail>span{padding:9px 6px}.company-contribution-facts>div{gap:6px}}
 @media(max-width:350px){#app .company-project-payment .mah-funding-amounts.is-detail{grid-template-columns:1fr}}
+
+#app .company-project-payment .company-contribution-primary{width:100%;min-height:48px;border:1px solid #1267bf;border-radius:11px;background:#1267bf;color:white;font-size:14px;font-weight:750}
+#app .company-project-payment .company-contribution-primary:not(:disabled):hover{background:#07549f;color:white}
+#app .company-project-payment .company-contribution-primary:disabled{background:#e2e8ef;border-color:#d6e0ea;color:#52657a;opacity:1;cursor:not-allowed}
+#app .company-project-payment .company-contribution-refresh{width:auto;min-height:34px;justify-self:center;padding:6px 12px;border:0;background:transparent;color:#075db6;font-size:12px;text-decoration:underline;text-underline-offset:3px}
