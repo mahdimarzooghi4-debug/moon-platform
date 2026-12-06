@@ -5,6 +5,9 @@ on:
     branches:
       - main
       - feat/keycloak-central-sms-login
+  push:
+    branches:
+      - codex/public-project-pages-polish
   workflow_dispatch:
 
 jobs:
