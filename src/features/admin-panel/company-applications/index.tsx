@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { Link } from "react-router-dom";
 import { getValidSession, toPersianLoginDigits } from "../../../auth/oidc";
 import { AdminSidebar } from "../components/AdminSidebar";
+import {RepresentativeChanges} from "./RepresentativeChanges";
 import "../index.css";
 import "../../../panels/creative-house/AinehShell";
 import "../../startup-panel/startup-workspace.css";
@@ -114,5 +115,6 @@ export default function CompanyApplications() {
  <label className="grid gap-2">دلیل رد درخواست<textarea required rows={3} maxLength={2000} disabled={busy} value={rejection.reason} onChange={event=>setRejection({id:detail.id,reason:event.target.value})}/></label>
  <div className="aineh-header-actions"><button type="submit" disabled={busy||!rejection.reason.trim()}>ثبت رد درخواست</button><button type="button" disabled={busy} onClick={()=>setRejection(undefined)}>بازگشت</button></div>
  </form>:<button type="button" className="aineh-action" disabled={busy} onClick={()=>{setConfirmed(false);setRejection({id:detail.id,reason:""});}}>رد درخواست</button>)}{detail.status==="rejected"&&<p role="status">درخواست شرکت رد شده است.</p>}{detail.status==="approved"&&<p role="status" className="mt-4 text-green-700">حساب سازمانی فعال شده است.</p>}</section>}
+ <RepresentativeChanges/>
  </main><AdminSidebar active="companies" shared/></div>;
 }

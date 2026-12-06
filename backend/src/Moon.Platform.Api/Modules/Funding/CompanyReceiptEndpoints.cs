@@ -16,11 +16,14 @@ public static class CompanyReceiptEndpoints
 {
     public const string AttributionAction = "funding.direct_receipt.company_attributed";
     private const int PageSize = 25;
+    // Bounded complete snapshot; never silently truncate a financial report.
+    private const int ReportLimit = 5000;
 
     public static void MapCompanyReceiptEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/v1/company-panel/receipts", ListAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/company-panel/receipts/{receiptId:guid}", DetailAsync).RequireAuthorization();
+        endpoints.MapGet("/api/v1/company-panel/financial-report", ReportAsync).RequireAuthorization();
     }
 
     public static Task<IResult> ListAsync(int? page, ClaimsPrincipal caller, HttpContext context,
@@ -29,8 +32,11 @@ public static class CompanyReceiptEndpoints
     public static Task<IResult> DetailAsync(Guid receiptId, ClaimsPrincipal caller, HttpContext context,
         MoonDbContext db, CancellationToken ct) => ReadAsync(1,receiptId,caller,context,db,ct);
 
+    public static Task<IResult> ReportAsync(ClaimsPrincipal caller, HttpContext context, MoonDbContext db, CancellationToken ct)
+        => ReadAsync(1, null, caller, context, db, ct, report: true);
+
     private static async Task<IResult> ReadAsync(int? page, Guid? receiptId, ClaimsPrincipal caller, HttpContext context,
-        MoonDbContext db, CancellationToken ct)
+        MoonDbContext db, CancellationToken ct, bool report = false)
     {
         context.Response.Headers.CacheControl = "no-store";
         var number = page ?? 1;
@@ -40,6 +46,7 @@ public static class CompanyReceiptEndpoints
         if (companyId is null) return Results.Forbid();
 
         var companyKey = companyId.Value.ToString("D");
+        var limit = report ? ReportLimit : PageSize;
         var rows = await (
             from attribution in db.AuditEvents.AsNoTracking()
             join receipt in db.DirectFundingReceipts.AsNoTracking() on attribution.SubjectId equals receipt.Id.ToString()
@@ -55,9 +62,17 @@ public static class CompanyReceiptEndpoints
             orderby receipt.ReceivedAtUtc descending, receipt.Id descending
             select new { receipt.Id, receipt.ProjectId, version.Title, OrganizationName = organization.Name, receipt.AmountRial,
                 receipt.ReceivedAtUtc, receipt.AssociationId, receipt.OrganizationId, attribution.AfterJson })
-            .Skip((number - 1) * PageSize).Take(PageSize + 1).ToListAsync(ct);
-
-        var selected = rows.Take(PageSize).ToArray();
+            .Skip((number - 1) * PageSize).Take(limit + 1).ToListAsync(ct);
+        if (report)
+        {
+            if (rows.Count > ReportLimit) return Results.Conflict(new { code = "company_report_limit_exceeded" });
+            // Every company-attributed direct receipt must have a matching verified row.
+            // Missing association/attribution, or a duplicate, cannot become an incomplete total.
+            var expectedCount = await db.DirectFundingReceipts.AsNoTracking().CountAsync(x =>
+                x.ContributorRef == companyId && x.ContributorKind == "COMPANY", ct);
+            if (expectedCount != rows.Count) return Results.Conflict(new { code = "company_receipt_history_unverified" });
+        }
+        var selected = rows.Take(limit).ToArray();
         var receiptKeys = selected.Select(x => DirectFinancialCorrection.Receipt + ":" + x.Id.ToString("D")).ToArray();
         var corrections = await db.AuditEvents.AsNoTracking().Where(x => x.SubjectType == "direct_financial_correction"
             && receiptKeys.Contains(x.SubjectId)
@@ -86,6 +101,7 @@ public static class CompanyReceiptEndpoints
             if(items.Count!=1)return Results.Conflict(new{code="company_receipt_history_unverified"});
             return Results.Ok(items[0]);
         }
+        if (report) return Results.Ok(new { items, snapshotAtUtc = DateTimeOffset.UtcNow });
         return Results.Ok(new CompanyReceiptPage(items, rows.Count > PageSize));
     }
 

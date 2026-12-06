@@ -334,6 +334,7 @@ try {
         if(url.pathname==="/api/v1/public/projects")return route.fulfill({json:[project]});
         if(url.pathname.endsWith("/contribution-options"))return route.fulfill({json:{projectId:id,status:"payment_source_unavailable",minimumRial:"1000000",incrementRial:"1000000",targetRial:"10000000",recordedRemainingRial:"7500000",canInitiate:false}});
         if(url.pathname.endsWith("/contribution-checkout")){posts++;return route.fulfill({status:503,body:""});}
+        if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
         if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
       });
@@ -354,8 +355,12 @@ try {
       empty=false;
       await page.locator(".company-nav a[href='/panel/company/reports']").click();
       await table.getByText(project.title,{exact:true}).waitFor();
+      await page.getByLabel("وضعیت پرداخت").selectOption("none");
       await table.getByText("تطبیق‌شده",{exact:true}).waitFor();
+      assert.equal(await table.getByText("پروژه دیگر",{exact:true}).count(),0);
       assert.equal(await table.getByRole("link",{name:"مشاهده رسید"}).getAttribute("href"),"/panel/company/participations/"+receiptId);
+      await page.getByRole("button",{name:"پاک کردن فیلترها"}).click();
+      await table.getByText("پروژه دیگر",{exact:true}).waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
       console.log("Company cards and payment history:",width);
     }finally{await page.close();}
