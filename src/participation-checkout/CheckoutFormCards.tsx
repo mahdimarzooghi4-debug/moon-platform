@@ -1,6 +1,6 @@
 import React, { useState } from "react";
-import { amountInWords, checkoutAssets, formatAmount } from "./checkout-utils";
-import { toPersianDigits, type PublicProject } from "../features/projects/public-api";
+import { amountInWords, checkoutAssets, formatAmount, toFaDigits as toPersianDigits } from "./checkout-utils";
+import { type PublicProject } from "../features/projects/public-api";
 
 export default function CheckoutFormCards({
   amount,

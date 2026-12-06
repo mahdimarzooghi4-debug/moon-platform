@@ -1,6 +1,6 @@
 import React from "react";
-import { checkoutAssets, formatAmount } from "./checkout-utils";
-import { formatMoney, publicCoverUrl, toPersianDigits, type PublicProject } from "../features/projects/public-api";
+import { checkoutAssets, formatAmount, toFaDigits as toPersianDigits } from "./checkout-utils";
+import { formatMoney, publicCoverUrl, type PublicProject } from "../features/projects/public-api";
 
 function Row({ label, value, valueClass = "" }: { label: string; value: string; valueClass?: string }) {
   return (
