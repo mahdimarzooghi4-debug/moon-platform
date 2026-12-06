@@ -1,7 +1,7 @@
 import {useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {Link,Outlet,useLocation} from "react-router-dom";
 import {AinehRouteAdmission} from "../../auth/AuthGate";
-import {logout} from "../../auth/oidc";
+import {PanelLogoutButton} from "../../components/PanelLogoutButton";
 import {getStartupOrganizationId} from "./projects/api";
 import {StartupFrameContext} from "./components/StartupFrameContext";
 import "../../panels/creative-house/index.css";
@@ -36,7 +36,7 @@ export function StartupLayout(){
    <nav aria-label="پنل استارتاپ">{nav.map(([path,label,icon])=>{
     const active=activePath!==undefined?activePath===path:path===""?pathname===startupRoot:pathname===startupRoot+path||pathname.startsWith(startupRoot+path+"/");
     return <Link key={path} to={startupRoot+path} aria-current={active?"page":undefined}>{icon==="finance"?<span aria-hidden="true" className="startup-finance-icon">٪</span>:<img src={assets+"/nav-"+icon+".svg"} alt=""/>}<span>{label}</span></Link>;
-   })}</nav><button type="button" onClick={()=>logout()} data-name="logout-nav"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8"><path d="M10 17l5-5-5-5m5 5H3m12-8h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/></svg>خروج از سیستم</button>
+   })}</nav><PanelLogoutButton />
   </aside>
  </div>;
 }

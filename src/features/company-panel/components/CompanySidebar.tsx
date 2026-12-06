@@ -1,5 +1,5 @@
 import { Link } from "react-router-dom";
-import { logout } from "../../../auth/oidc";
+import { PanelLogoutButton } from "../../../components/PanelLogoutButton";
 
 const SHARED_ASSETS = "/assets/creative-house/dashboard";
 const COMPANY_ASSETS = "/assets/company-panel";
@@ -19,9 +19,6 @@ const sidebarItems = [
 ] as const;
 
 export function CompanySidebar({ active, companyName }: CompanySidebarProps) {
-  const handleLogout = () => {
-    logout();
-  };
 
   return (
     <aside className="company-sidebar" aria-label="ناوبری پنل شرکت" dir="rtl">
@@ -47,17 +44,7 @@ export function CompanySidebar({ active, companyName }: CompanySidebarProps) {
 
       <div className="company-sidebar-spacer" />
 
-      <button
-        className="company-logout"
-        type="button"
-        onClick={handleLogout}
-      >
-        <img
-          src={`${SHARED_ASSETS}/nav-logout.svg`}
-          alt=""
-        />
-        <span>خروج از سیستم</span>
-      </button>
+      <PanelLogoutButton className="company-logout" />
     </aside>
   );
 }

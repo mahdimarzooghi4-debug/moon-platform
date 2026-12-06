@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
-import { getValidSession, logout } from "../../auth/oidc";
+import { getValidSession } from "../../auth/oidc";
+import {PanelLogoutButton} from "../../components/PanelLogoutButton";
 import { sections, organizationSection, sectionTitle } from "./route-model";
 import { OrganizationBankForm } from "../../components/OrganizationBankForm";
 import { OrganizationTaxCertificates } from "../../features/article-172/TaxCertificates";
@@ -376,9 +377,7 @@ export default function OrganizationPanel() {
             </Link>
           ))}
         </nav>
-        <button type="button" data-name="logout-nav" onClick={logout}>
-          <img src={iconRoot + "/nav-logout.svg"} alt="" width="18" height="18" /> خروج از سیستم
-        </button>
+        <PanelLogoutButton />
       </aside>
 
       <main className="moon-organization-main aineh-review-main" data-name="Main Content">

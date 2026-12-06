@@ -1,7 +1,7 @@
 import { Link } from "react-router-dom";
 import { useContext } from "react";
 import { StartupFrameContext } from "./StartupFrameContext";
-import { logout } from "../../../auth/oidc";
+import { PanelLogoutButton } from "../../../components/PanelLogoutButton";
 import "./startup-sidebar-figma.css";
 
 const ASSET_ROOT = "/assets/startup-panel";
@@ -24,9 +24,6 @@ const sidebarItems = [
 export function StartupSidebar({ active }: StartupSidebarProps) {
   const framed = useContext(StartupFrameContext);
   if (framed) return null;
-  const handleLogout = () => {
-    logout();
-  };
 
   return (
     <aside className="startup-sidebar" aria-label="ناوبری پنل استارتاپ">
@@ -60,10 +57,7 @@ export function StartupSidebar({ active }: StartupSidebarProps) {
 
       <div className="startup-sidebar-spacer" />
 
-      <button className="startup-logout" type="button" onClick={handleLogout}>
-        <span>خروج از سیستم</span>
-        <span className="startup-logout-icon" aria-hidden="true" />
-      </button>
+      <PanelLogoutButton className="startup-logout" />
     </aside>
   );
 }
