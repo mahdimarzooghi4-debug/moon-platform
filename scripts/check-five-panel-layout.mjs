@@ -276,8 +276,17 @@ try {
         return route.continue();
       });
       const root = "/panel/company/certificates";
+      denyRead = true;
       await company.goto(base + root, { waitUntil: "domcontentloaded" });
       const certificateTable=company.getByRole("table",{name:"گواهی مالیاتی پرداخت‌ها"});
+      await certificateTable.getByRole("alert").waitFor();
+      assert.equal(await certificateTable.getByRole("columnheader").count(),8);
+      assert.equal(await certificateTable.getByRole("button",{name:"درخواست گواهی",exact:true}).count(),0);
+      assert.equal(await certificateTable.getByRole("link",{name:"دریافت گواهی"}).count(),0);
+      assert.equal(await certificateTable.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").count(),0);
+      assert.equal(companyPosts,0);
+      denyRead = false;
+      await certificateTable.getByRole("button",{name:"تلاش مجدد"}).click();
       await certificateTable.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByText("نیازمند بررسی مالی").waitFor();
       assert.equal(await certificateTable.getByRole("columnheader").count(),8);
       assert.equal(await company.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByRole("button").count(), 0);

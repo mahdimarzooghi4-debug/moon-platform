@@ -172,10 +172,9 @@ function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string
       <header className="company-live-header mah-tax-hide-print"><div><span className="company-live-eyebrow">پنل شرکت‌ها</span><h1>گواهی مالیاتی</h1><p>{companyName ?? "پیگیری درخواست و دریافت گواهی"}</p></div>
         <div>{certificateId && <Link to={panelRoot}>بازگشت به فهرست</Link>} <button type="button" disabled={!!busy} onClick={refresh}>به‌روزرسانی</button></div>
       </header>
-      {error && <section className="company-live-card mah-tax-hide-print"><p role="alert">{error}</p><p>تا زمان تأیید دسترسی، اطلاعات پرداخت و گواهی قابل نمایش نیست. اگر خطا ادامه دارد، وضعیت حساب شرکت را با مدیر ماه بررسی کنید.</p><button type="button" disabled={!!busy} onClick={refresh}>تلاش مجدد</button></section>}
+      {certificateId && error && <section className="company-live-card mah-tax-hide-print"><p role="alert">{error}</p><p>تا زمان تأیید دسترسی، اطلاعات پرداخت و گواهی قابل نمایش نیست. اگر خطا ادامه دارد، وضعیت حساب شرکت را با مدیر ماه بررسی کنید.</p><button type="button" disabled={!!busy} onClick={refresh}>تلاش مجدد</button></section>}
       {notice && <p role="status" className="mah-tax-hide-print">{notice}</p>}
-      {error ? null : rows === null ? <p role="status">در حال دریافت گواهی‌ها…</p> : certificateId ? (
-        certificate ? <section className="company-live-card">
+      {certificateId ? (error ? null : rows === null ? <p role="status">در حال دریافت گواهی‌ها…</p> : certificate ? <section className="company-live-card">
           {isIssued(certificate)
             ? <><CertificateLetter certificate={certificate} />
               <button type="button" className="mah-tax-hide-print" disabled={!!busy} onClick={() => void printCertificate(certificate)}>چاپ / ذخیره گواهی به صورت PDF</button></>
@@ -186,10 +185,10 @@ function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string
           <h2>گواهی مالیاتی پرداخت‌های شرکت</h2>
           <p>برای هر پرداخت تطبیق‌شده یک درخواست مستقل ثبت کنید. پس از بررسی و صدور توسط کاربر مجاز امداد، گواهی همان پرداخت از این جدول قابل دریافت است.</p>
           <div className="mah-tax-table company-payment-table-wrap"><table aria-label="گواهی مالیاتی پرداخت‌ها"><thead><tr>
-            <th scope="col">پروژه</th><th scope="col">سازمان دریافت‌کننده</th><th scope="col">مبلغ ثبت اولیه</th><th scope="col">تاریخ پرداخت</th><th scope="col">تاریخ درخواست</th><th scope="col">وضعیت گواهی</th><th scope="col">شماره نامه</th><th scope="col">عملیات</th>
+            <th scope="col">پروژه</th><th scope="col">سازمان دریافت‌کننده</th><th scope="col">مبلغ ثبت اولیه</th><th scope="col">تاریخ دریافت</th><th scope="col">تاریخ درخواست</th><th scope="col">وضعیت گواهی</th><th scope="col">شماره نامه</th><th scope="col">عملیات</th>
           </tr></thead><tbody>
-            {!receipts?.items.length && <tr><td className="company-payment-empty" colSpan={8}>هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.</td></tr>}
-            {receipts?.items.map(receipt => {
+            {error ? <tr><td className="company-payment-empty" colSpan={8}><div role="alert"><p>{error}</p><p>تا زمان تأیید دسترسی، اطلاعات پرداخت و گواهی قابل نمایش نیست. خطای دسترسی به معنی نبود پرداخت نیست.</p><button type="button" disabled={!!busy} onClick={refresh}>تلاش مجدد</button></div></td></tr> : rows === null || receipts === null ? <tr><td className="company-payment-empty" colSpan={8}><p role="status">در حال دریافت گواهی‌ها…</p></td></tr> : !receipts.items.length ? <tr><td className="company-payment-empty" colSpan={8}>هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.</td></tr> : null}
+            {!error && rows !== null && receipts?.items.map(receipt => {
               const row=existing.get(receipt.receiptId);
               const blocked=receipt.correctionStatus!=="none"||row?.receiptUnderCorrection===true;
               const issued=!!row&&!blocked&&isIssued(row);
@@ -201,7 +200,7 @@ function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string
               </tr>;
             })}
           </tbody></table></div>
-          {(page > 1 || receipts?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدها">
+          {!error && rows !== null && receipts !== null && (page > 1 || receipts.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدها">
             <button type="button" disabled={page === 1 || !!busy} onClick={() => changePage(page - 1)}>صفحهٔ قبل</button>
             <button type="button" disabled={!receipts?.hasNextPage || !!busy} onClick={() => changePage(page + 1)}>صفحهٔ بعد</button>
           </nav>}
