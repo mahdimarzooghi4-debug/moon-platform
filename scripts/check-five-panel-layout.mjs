@@ -358,6 +358,13 @@ try {
       assert.equal(await card.count(),1);
       await card.getByRole("link",{name:"مشاهده پروژه و انتخاب مبلغ"}).click();
       await page.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
+      const payment=page.locator(".company-project-payment");
+      assert.equal(await payment.locator(".mah-funding-amounts.is-detail>span").count(),3);
+      assert.equal(await payment.getByRole("meter").getAttribute("aria-valuenow"),"25");
+      assert.equal(await payment.locator(".company-contribution-facts>div").count(),4);
+      assert.equal(await payment.getByRole("link",{name:/سوابق مشارکت شرکت/}).count(),1);
+      assert.ok(await payment.evaluate(el=>el.scrollWidth<=el.clientWidth+2));
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
       assert.equal(await page.getByRole("button",{name:"ادامه و پرداخت",exact:true}).count(),0);
       assert.equal(posts,0);
       await page.locator(".company-nav a[href='/panel/company/participations']").click();
@@ -395,7 +402,7 @@ try {
       assert.equal(await settings.getByRole("heading",{name:"اطلاعات حقوقی شرکت"}).count(),1);
       assert.equal(await settings.getByRole("heading",{name:"نماینده ثبت‌شده شرکت"}).count(),1);
       assert.equal(await settings.getByRole("heading",{name:"اسناد و اطلاعات مالیاتی"}).count(),1);
-      assert.equal(await settings.locator("dd").allTextContents().then(x=>x.length===23&&x.every(v=>v==="—")),true);
+      assert.equal(await settings.locator("dd").allTextContents().then(x=>x.length===22&&x.every(v=>v==="—")),true);
       assert.equal(await settings.getByText("عضویت فعال",{exact:true}).count(),0);
       assert.equal(await settings.getByText("ثبت نشده",{exact:true}).count(),0);
       settingsDenied=false;
