@@ -47,22 +47,20 @@ export function CompanyParticipations({receiptId,financialReport=false}:{receipt
     <h2>{receiptId?"جزئیات رسید ثبت‌شده":financialReport?"گزارش پرداخت‌های شرکت":"سوابق پرداخت‌های شرکت"}</h2>
     <p>فقط پرداخت‌های دارای رسید تطبیق‌شده نمایش داده می‌شوند. مبلغ ثبت اولیه، مبلغ خالص پس از اصلاح نیست.</p>
     {receiptId&&<Link to="/panel/company/participations">بازگشت به سوابق مشارکت</Link>}
-    {!current ? <p role="status">در حال دریافت رسیدها…</p>
-      : current.error ? <div role="alert"><p>{current.error}</p><p>خطای دسترسی به معنی نبود پرداخت نیست؛ در صورت تداوم، وضعیت حساب شرکت را با مدیر ماه بررسی کنید.</p>
-        <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>
-      : <div className="company-payment-table-wrap">
+    <div className="company-payment-table-wrap">
+
         <table aria-label="پرداخت‌های شرکت">
-          <thead><tr><th scope="col">ردیف</th><th scope="col">پروژه</th><th scope="col">سازمان دریافت‌کننده</th><th scope="col">مبلغ ثبت اولیه (ریال)</th><th scope="col">تاریخ و زمان پرداخت</th><th scope="col">وضعیت</th><th scope="col">جزئیات</th></tr></thead>
-          <tbody>{data?.items.length?data.items.map((receipt,index) => <tr key={receipt.receiptId}>
-            <td>{number.format(index+1)}</td><td>{receipt.projectTitle || <bdi>{receipt.projectId}</bdi>}</td>
+          <thead><tr><th scope="col">ردیف</th><th scope="col">پروژه</th><th scope="col">سازمان دریافت‌کننده</th><th scope="col">مبلغ ثبت اولیه (ریال)</th><th scope="col">تاریخ و زمان دریافت</th><th scope="col">وضعیت</th><th scope="col">جزئیات</th></tr></thead>
+          <tbody>{!current?<tr><td className="company-payment-empty" colSpan={7}><p role="status">در حال دریافت رسیدها…</p></td></tr>:current.error?<tr><td className="company-payment-empty" colSpan={7}><div role="alert"><p>{current.error}</p><p>خطای دسترسی به معنی نبود پرداخت نیست؛ در صورت تداوم، وضعیت حساب شرکت را با مدیر ماه بررسی کنید.</p><button type="button" onClick={()=>setAttempt(value=>value+1)}>تلاش مجدد</button></div></td></tr>:data?.items.length?data.items.map((receipt,index) => <tr key={receipt.receiptId}>
+            <td>{number.format((page-1)*25+index+1)}</td><td>{receipt.projectTitle || <bdi>{receipt.projectId}</bdi>}</td>
             <td>{receipt.organizationName}</td><td>{number.format(BigInt(receipt.amountRial))}</td>
             <td>{date.format(new Date(receipt.receivedAtUtc))}</td>
             <td><span className={"company-payment-status "+(receipt.correctionStatus==="none"?"is-recorded":"is-review")}>{receipt.correctionStatus === "approved" ? "اصلاح تأییدشده" : receipt.correctionStatus === "pending" ? "اصلاح در انتظار تأیید" : receipt.correctionStatus==="none"?"تطبیق‌شده":"نیازمند بررسی"}</span></td>
             <td>{receiptId?<bdi>{receipt.receiptId}</bdi>:<Link className="company-payment-detail" to={"/panel/company/participations/"+receipt.receiptId}>مشاهده رسید</Link>}</td>
           </tr>):<tr><td className="company-payment-empty" colSpan={7}>هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.</td></tr>}</tbody>
         </table>
-      </div>}
-    {!current?.error && (page > 1 || data?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدهای شرکت">
+      </div>
+    {current?.data && (page > 1 || data?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدهای شرکت">
       <button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>صفحهٔ قبل</button>
       <button type="button" disabled={!data?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>
     </nav>}

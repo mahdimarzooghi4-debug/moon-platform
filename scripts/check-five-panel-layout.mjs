@@ -325,7 +325,7 @@ try {
     const page=await browser.newPage({viewport:{width,height:900}});
     const id="00000000-0000-0000-0000-000000000201",receiptId="00000000-0000-0000-0000-000000000202";
     const project={projectId:id,title:"پروژه کارت آزمایشی",description:"شرح پروژه",startup:"استارتاپ آزمایشی",receivingOrganization:"کمیته امداد",impactArea:"آموزش",region:"تهران",targetGroup:"خانواده",publishedAtUtc:"2026-12-01T04:30:00Z",isClosed:false,fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:"2500000",fundingPercent:25,hasCoverImage:false};
-    let empty=true,posts=0;
+    let empty=true,posts=0,receiptDenied=true;
     try{
       await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","company");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-company-token",expiresAt:Date.now()+600000,roles:["company"]}));});
       await page.route("**/*",route=>{
@@ -336,7 +336,8 @@ try {
         if(url.pathname.endsWith("/contribution-checkout")){posts++;return route.fulfill({status:503,body:""});}
         if(url.pathname==="/api/v1/company-panel/settings")return route.fulfill({json:{profile:{name:"شرکت آزمایشی",nationalIdentifier:"12345678901",registrationNumber:"12",legalForm:"سهامی",registrationDate:"1405/01/01",activityField:"آموزش",province:"تهران",city:"تهران",address:"آزمایشی",email:"test@example.invalid",representativeFirstName:"نماینده",representativeLastName:"آزمایشی",representativeNationalId:"1234567890",representativePosition:"مدیر",mobile:"09123456789",taxFileStatus:"ثبت شده",economicCode:"123",taxIdentifier:"456",submittedAtUtc:project.publishedAtUtc,hasRepresentativeLetter:true,hasEstablishmentNotice:true,hasArticles:true,hasLatestChanges:true}}});
         if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
-        if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
+        if(url.pathname==="/api/v1/company-panel/access-status")return route.fulfill({json:{code:"company_token_role_missing"}});
+        if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(receiptDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
       });
       await page.goto(base+"/panel/company",{waitUntil:"domcontentloaded"});
@@ -351,7 +352,14 @@ try {
       assert.equal(await page.getByRole("button",{name:"ادامه و پرداخت",exact:true}).count(),0);
       assert.equal(posts,0);
       await page.locator(".company-nav a[href='/panel/company/participations']").click();
-      const table=page.getByRole("table",{name:"پرداخت‌های شرکت"});await table.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").waitFor();
+      const table=page.getByRole("table",{name:"پرداخت‌های شرکت"});
+      await table.getByRole("alert").waitFor();
+      assert.equal(await table.getByRole("columnheader").count(),7);
+      assert.match(await table.getByRole("alert").innerText(),/نقش شرکت در توکن ورود تأیید نشد/);
+      assert.equal(await table.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").count(),0);
+      receiptDenied=false;
+      await table.getByRole("button",{name:"تلاش مجدد"}).click();
+      await table.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").waitFor();
       assert.equal(await table.getByRole("columnheader").count(),7);
       empty=false;
       await page.locator(".company-nav a[href='/panel/company/reports']").click();
