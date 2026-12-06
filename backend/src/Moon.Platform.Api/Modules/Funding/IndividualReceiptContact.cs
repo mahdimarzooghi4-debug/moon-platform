@@ -11,6 +11,8 @@ public sealed record RegisteredIndividualContact(Guid ProjectId,Guid Contributor
 
 public static class IndividualReceiptContact
 {
+    internal const string ManualBankSourcePrefix = "manual-bank:";
+
     public static bool Matches(VerifiedDirectReceipt receipt,RegisteredIndividualContact contact)=>
         receipt.ContributorKind=="INDIVIDUAL"&&receipt.ProjectId==contact.ProjectId
         &&receipt.ContributorRef==contact.ContributorRef&&contact.ContributorRef!=Guid.Empty
@@ -122,7 +124,10 @@ public static class IndividualReceiptContact
             ||string.IsNullOrWhiteSpace(x.SourceRef)))return null;
         var mobiles=own.Select(x=>x.Mobile).Distinct(StringComparer.Ordinal).ToArray();
         if(mobiles.Length!=1||rows.Any(x=>x.ContributorRef!=contributorRef&&x.Mobile==mobiles[0]))return null;
-        return mobiles[0];
+        // A bank operator records the phone as participation information. Only
+        // a separately sourced checkout contact is usable for report notices.
+        return own.Any(x => !x.SourceRef!.StartsWith(ManualBankSourcePrefix, StringComparison.Ordinal))
+            ? mobiles[0] : null;
     }
 
     private sealed class PrivateContactRow

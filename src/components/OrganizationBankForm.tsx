@@ -130,7 +130,7 @@ export function OrganizationBankForm({ organizationId, projectId, reportId, onSa
         </> : <label>موبایل مشارکت‌کننده<input name="mobile" type="tel" dir="ltr" maxLength={15} required /></label>}
       </>}
       <label>مبلغ به ریال<input name="amount" inputMode="numeric" dir="ltr" maxLength={16} required /></label>
-      <label>تاریخ و ساعت بانکی<input name="occurredAt" type="datetime-local" required /></label>
+      <label>تاریخ و ساعت بانکی (به وقت دستگاه)<input name="occurredAt" type="datetime-local" required /></label>
       <label>شمارهٔ پیگیری تراکنش<input name="transactionReference" dir="ltr" maxLength={100} required /></label>
       <label>نوع مدرک بانکی<select name="source">
         <option value="statement">صورتحساب رسمی بانک</option><option value="confirmation">تأییدیهٔ رسمی بانک</option>

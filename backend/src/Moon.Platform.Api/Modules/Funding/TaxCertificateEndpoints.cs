@@ -35,7 +35,7 @@ public static class TaxCertificateEndpoints
         endpoints.MapPost(organization + "/{receiptId:guid}/issue", IssueAsync).RequireAuthorization();
     }
 
-    private static async Task<IResult> ListCompanyAsync(ClaimsPrincipal caller, HttpContext context,
+    public static async Task<IResult> ListCompanyAsync(ClaimsPrincipal caller, HttpContext context,
         MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";

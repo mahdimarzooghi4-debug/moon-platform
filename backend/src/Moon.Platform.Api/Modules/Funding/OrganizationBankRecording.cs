@@ -158,7 +158,8 @@ public static class OrganizationBankRecording
             {
                 var mobile = KeycloakAccountClient.NormalizeMobile(input.Mobile)!;
                 contributor = await IndividualReceiptContact.FindContributorAsync(db, command.ProjectId, mobile, ct) ?? Guid.NewGuid();
-                contact = new(command.ProjectId, contributor, mobile, statement.EvidenceReference);
+                contact = new(command.ProjectId, contributor, mobile,
+                    IndividualReceiptContact.ManualBankSourcePrefix + statement.EvidenceReference);
             }
             return new(command.EvidenceId, command.ProjectId, command.OrganizationId, command.ExpectedVersionId,
                 command.ExpectedAssociationId, statement.AccountRef, statement.VerificationId, contributor,
