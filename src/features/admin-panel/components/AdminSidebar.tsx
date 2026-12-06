@@ -1,6 +1,7 @@
 import { useLayoutEffect, useRef } from "react";
 import { Link, useLocation } from "react-router-dom";
 import { logout } from "../../../auth/oidc";
+import { PanelLogoutButton } from "../../../components/PanelLogoutButton";
 import "../../../panels/creative-house/index.css";
 import "../../../panels/creative-house/project-evaluations/live-review.css";
 import "../../../panels/creative-house/workspace.css";
@@ -69,7 +70,7 @@ export function AdminSidebar({ active, shared = false }: AdminSidebarProps) {
         <img src={ASSET_ROOT+"/"+(item.icon ?? "nav-projects.svg")} alt="" /><span>{item.label}</span>
       </Link>)}
     </nav>
-    <button type="button" data-name="logout-nav" onClick={handleLogout}>خروج از سیستم</button>
+    <PanelLogoutButton onLogout={handleLogout} />
   </aside>;
 
   return (
@@ -107,15 +108,7 @@ export function AdminSidebar({ active, shared = false }: AdminSidebarProps) {
 
       <div className="admin-sidebar-spacer" />
 
-      <button
-        className="admin-logout"
-        type="button"
-        aria-label="خروج از سیستم"
-        onClick={handleLogout}
-        style={{ justifyContent: "center", direction: "rtl" }}
-      >
-        <span style={{ direction: "rtl", textAlign: "center", width: "auto" }}>خروج از سیستم</span>
-      </button>
+      <PanelLogoutButton className="admin-logout" onLogout={handleLogout} />
     </aside>
   );
 }

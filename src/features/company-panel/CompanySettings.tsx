@@ -1,6 +1,7 @@
 import {useEffect,useState} from "react";
 import {getValidSession} from "../../auth/oidc";
 import {companyAccessMessage} from "./company-access";
+import {persianDisplayDigits} from "./display-digits";
 
 type Profile={name:string;nationalIdentifier:string;registrationNumber:string;legalForm:string;registrationDate:string;activityField:string;province:string;city:string;address:string;email:string;telephone?:string;representativeFirstName:string;representativeLastName:string;representativeNationalId:string;representativePosition:string;mobile:string;taxFileStatus:string;economicCode:string;taxIdentifier:string;submittedAtUtc:string;hasRepresentativeLetter:boolean;hasEstablishmentNotice:boolean;hasArticles:boolean;hasLatestChanges:boolean};
 type Settings={profile:Profile};
@@ -14,7 +15,7 @@ async function call(signal?:AbortSignal){
  if(!response.ok){const e=await response.json().catch(()=>null);throw Error(response.status===403?await companyAccessMessage("دسترسی به پرونده شرکت تأیید نشد.",signal):e?.code==="company_profile_unavailable"?"پرونده تأییدشده شرکت قابل دریافت نیست.":"دریافت اطلاعات انجام نشد.");}
  return response.json();
 }
-function Fields({items,available}:{items:[string,string|undefined][];available:boolean}){return <dl className="company-settings-fields">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{available?(value||"ثبت نشده"):"—"}</dd></div>)}</dl>}
+function Fields({items,available}:{items:[string,string|undefined][];available:boolean}){return <dl className="company-settings-fields">{items.map(([label,value])=><div key={label}><dt>{label}</dt><dd>{available?(value?(label==="ایمیل"?value:persianDisplayDigits(value)):"ثبت نشده"):"—"}</dd></div>)}</dl>}
 const documentStatus=(value:boolean|undefined)=>value===undefined?undefined:value?"ثبت شده":"ثبت نشده";
 export function CompanySettings({companyName}:{companyName:string}){
  const [data,setData]=useState<Settings>(),[error,setError]=useState(""),[revision,setRevision]=useState(0);

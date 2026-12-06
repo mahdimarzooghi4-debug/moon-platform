@@ -1,12 +1,12 @@
 import { useEffect } from "react";
 import { clearSession } from "../../auth/oidc";
+import { PanelLogoutButton } from "../../components/PanelLogoutButton";
 import "./shared-sidebar.css";
 
 const logo = "/assets/fund-manager/investments/logo.png";
 const dashboardIcon = "/assets/fund-manager/investments/dashboard.svg";
 const resourcesIcon = "/assets/fund-manager/investments/resources.svg";
 const investmentsIcon = "/assets/fund-manager/investments/investments.svg";
-const logoutIcon = "/assets/fund-manager/investments/logout.svg";
 
 type FundManagerSection = "dashboard" | "resources" | "investments" | "financials" | "reports";
 
@@ -88,18 +88,7 @@ export default function FundManagerSharedSidebar({ pathname }: Props) {
 
       <div className="fund-manager-shared-spacer" />
 
-      <button
-        type="button"
-        data-name="logout-nav"
-        className="fund-manager-shared-nav fund-manager-shared-logout"
-        onClick={(event) => {
-          event.stopPropagation();
-          logout();
-        }}
-      >
-        <span>خروج از سیستم</span>
-        <span className="fund-manager-shared-icon"><img src={logoutIcon} alt="" /></span>
-      </button>
+      <PanelLogoutButton className="fund-manager-shared-logout" onLogout={logout} />
     </aside>
   );
 }

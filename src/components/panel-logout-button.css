@@ -1,0 +1,34 @@
+/* Shared visual contract, overriding legacy sidebar-specific rules. */
+#app button.moon-panel-logout {
+  position: static !important;
+  inset: auto !important;
+  transform: none !important;
+  display: flex !important;
+  flex: 0 0 auto !important;
+  align-items: center !important;
+  justify-content: center !important;
+  align-self: stretch !important;
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: none !important;
+  min-width: 0 !important;
+  height: 44px !important;
+  min-height: 44px !important;
+  padding: 0 12px !important;
+  gap: 0 !important;
+  border: 1px solid #2387df !important;
+  border-radius: 10px !important;
+  background: linear-gradient(135deg, #249ff1, #086bce) !important;
+  color: #fff !important;
+  font-family: inherit !important;
+  font-size: 13px !important;
+  font-weight: 700 !important;
+  line-height: 1.5 !important;
+  text-align: center !important;
+  direction: rtl !important;
+  box-shadow: none !important;
+  cursor: pointer;
+}
+#app button.moon-panel-logout:hover { background: #086bce !important; }
+#app button.moon-panel-logout:focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+#app button.moon-panel-logout::before, #app button.moon-panel-logout::after { content: none !important; }

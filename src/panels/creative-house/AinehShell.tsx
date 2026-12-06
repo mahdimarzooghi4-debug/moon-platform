@@ -1,7 +1,8 @@
 import {useContext,useEffect,useLayoutEffect,useRef,useState,type ReactNode} from "react";
 import {Link,Outlet,useLocation} from "react-router-dom";
 import {AinehRouteAdmission} from "../../auth/AuthGate";
-import {logout,currentPanelRoles,getValidSession} from "../../auth/oidc";
+import {currentPanelRoles,getValidSession} from "../../auth/oidc";
+import {PanelLogoutButton} from "../../components/PanelLogoutButton";
 import "./index.css";
 import "./project-evaluations/live-review.css";
 import "./workspace.css";
@@ -38,7 +39,7 @@ export function AinehSidebar(){
  <nav aria-label="پنل خانه خلاق">{visible.map(([path,label,icon,marker])=>{
  const active=path===""?pathname===ainehRoot:pathname===ainehRoot+path||pathname.startsWith(ainehRoot+path+"/")||(path==="/settings"&&pathname===ainehRoot+"/delegation");
  return <Link key={path} to={ainehRoot+path+(worker&&path==="/project-evaluations"&&access?.canReadProjectReview!==true?"?view=followup":"")} data-name={marker} aria-current={active?"page":undefined}><img src={assets+"/nav-"+icon+".svg"} alt=""/><span>{label}</span></Link>;
- })}</nav><button type="button" onClick={()=>void logout()} data-name="logout-nav"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M10 17l5-5-5-5m5 5H3m12-8h4a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-4"/></svg>خروج از سیستم</button></aside>;
+ })}</nav><PanelLogoutButton /></aside>;
 }
 // One persistent frame per Aineh panel; lazy page changes and identity checks only replace the outlet.
 export function AinehLayout(){

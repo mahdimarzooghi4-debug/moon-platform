@@ -1,5 +1,6 @@
 import { useEffect } from "react";
 import { clearSession } from "../../auth/oidc";
+import { PanelLogoutButton } from "../../components/PanelLogoutButton";
 import "./shared-sidebar.css";
 
 const logo = "/assets/emdad/dashboard/logo.png";
@@ -9,7 +10,6 @@ const certificateIcon = "/assets/emdad/dashboard/certificate-icon.svg";
 const synergyIcon = "/assets/emdad/dashboard/fund-synergy-icon.svg";
 const historyIcon = "/assets/emdad/dashboard/group2.svg";
 const reportsIcon = "/assets/emdad/dashboard/group3.svg";
-const logoutIcon = "/assets/emdad/dashboard/group4.svg";
 
 type Props = {
   pathname: string;
@@ -132,18 +132,7 @@ export default function EmdadSharedSidebar({ pathname }: Props) {
       <a className="emdad-shared-nav" href="/panel/organization" style={{textDecoration:"none"}}><span>نمای مشترک سازمان</span></a>
       <div className="emdad-shared-spacer" />
 
-      <button
-        type="button"
-        data-name="logout-nav"
-        className="emdad-shared-nav emdad-shared-logout"
-        onClick={(event) => {
-          event.stopPropagation();
-          logout();
-        }}
-      >
-        <span>خروج از سیستم</span>
-        <span className="emdad-shared-icon"><img src={logoutIcon} alt="" /></span>
-      </button>
+      <PanelLogoutButton className="emdad-shared-logout" onLogout={logout} />
     </aside>
   );
 }

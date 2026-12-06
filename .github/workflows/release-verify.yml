@@ -15,6 +15,7 @@ on:
       - fix/company-project-cards-and-actions
       - codex/public-project-pages-polish
       - fix/company-role-on-public-release
+      - fix/shared-panel-logout-persian-digits
   workflow_dispatch:
 
 jobs:
