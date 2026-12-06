@@ -145,3 +145,5 @@
 @media(max-width:1250px){#app .company-project-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.company-quick-card{padding:14px;gap:10px}.company-quick-icon{flex-basis:38px;height:38px}}
 @media(max-width:1000px){.company-quick-actions{grid-template-columns:1fr}.company-project-detail-grid{grid-template-columns:1fr}}
 @media(max-width:600px){#app .company-project-grid{grid-template-columns:1fr}.company-project-cover{height:180px}.company-project-facts{grid-template-columns:1fr}}
+
+.company-payment-table-wrap.mah-tax-table table{min-width:920px}.company-payment-table-wrap.mah-tax-table button{white-space:nowrap}.company-payment-table-wrap.mah-tax-table td{overflow-wrap:anywhere}

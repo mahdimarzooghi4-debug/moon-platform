@@ -165,14 +165,14 @@ function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string
   }
 
   const certificate = rows?.find(row => row.receiptId === certificateId);
-  const existing = new Set(rows?.map(row => row.receiptId));
+  const existing = new Map(rows?.map(row => [row.receiptId,row]));
   return <div className="company-panel-shell company-live-shell mah-tax-workspace">
     <main className="company-dashboard company-live-main" dir="rtl">
       <header className="company-live-header mah-tax-hide-print"><div><span className="company-live-eyebrow">پنل شرکت‌ها</span><h1>گواهی مالیاتی</h1><p>{companyName ?? "پیگیری درخواست و دریافت گواهی"}</p></div>
         <div>{certificateId && <Link to={panelRoot}>بازگشت به فهرست</Link>} <button type="button" disabled={!!busy} onClick={refresh}>به‌روزرسانی</button></div>
       </header>
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
+      {error && <section className="company-live-card mah-tax-hide-print"><p role="alert">{error}</p><p>تا زمان تأیید دسترسی، اطلاعات پرداخت و گواهی قابل نمایش نیست. اگر خطا ادامه دارد، وضعیت حساب شرکت را با مدیر ماه بررسی کنید.</p><button type="button" disabled={!!busy} onClick={refresh}>تلاش مجدد</button></section>}
+      {notice && <p role="status" className="mah-tax-hide-print">{notice}</p>}
       {error ? null : rows === null ? <p role="status">در حال دریافت گواهی‌ها…</p> : certificateId ? (
         certificate ? <section className="company-live-card">
           {isIssued(certificate)
@@ -181,32 +181,24 @@ function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string
             : <p>{certificate.projectTitle} · {status(certificate)}</p>}
         </section> : !error && <p>گواهی برای این مشارکت یافت نشد.</p>
       ) : <>
-        <section className="company-live-card">
-          <h2>درخواست‌ها و گواهی‌ها</h2>
-          <p>پس از بررسی و صدور توسط کاربر مجاز امداد، گواهی رسمی از همین فهرست قابل دریافت است.</p>
-          <div className="mah-tax-table"><table><thead><tr>
-            <th>پروژه</th><th>سازمان</th><th>تاریخ درخواست</th><th>وضعیت</th><th>جزئیات</th>
+        <section className="company-live-card mah-tax-hide-print">
+          <h2>گواهی مالیاتی پرداخت‌های شرکت</h2>
+          <p>برای هر پرداخت تطبیق‌شده یک درخواست مستقل ثبت کنید. پس از بررسی و صدور توسط کاربر مجاز امداد، گواهی همان پرداخت از این جدول قابل دریافت است.</p>
+          <div className="mah-tax-table company-payment-table-wrap"><table aria-label="گواهی مالیاتی پرداخت‌ها"><thead><tr>
+            <th scope="col">پروژه</th><th scope="col">سازمان دریافت‌کننده</th><th scope="col">مبلغ ثبت اولیه</th><th scope="col">تاریخ پرداخت</th><th scope="col">تاریخ درخواست</th><th scope="col">وضعیت گواهی</th><th scope="col">شماره نامه</th><th scope="col">عملیات</th>
           </tr></thead><tbody>
-            {!rows?.length && <tr><td colSpan={5}>درخواستی ثبت نشده است.</td></tr>}
-            {rows?.map(row => <tr key={row.receiptId}>
-              <td>{row.projectTitle}</td><td>{row.organizationName}</td><td>{date(row.requestedAtUtc)}</td>
-              <td>{status(row)}</td><td><Link to={panelRoot + "/" + row.receiptId}>{isIssued(row) ? "دریافت گواهی" : "مشاهده درخواست"}</Link></td>
-            </tr>)}
-          </tbody></table></div>
-        </section>
-        <section className="company-live-card">
-          <h2>ثبت درخواست گواهی</h2>
-          <p>برای پرداخت ثبت و تطبیق‌شده در هر پروژه، رسید مشارکت را انتخاب و درخواست گواهی را ثبت کنید.</p>
-          <div className="mah-tax-table"><table><thead><tr>
-            <th>پروژه</th><th>سازمان</th><th>مبلغ</th><th>تاریخ دریافت</th><th>درخواست</th>
-          </tr></thead><tbody>
-            {receipts && !receipts.items.length && <tr><td colSpan={5}>رسید قابل نمایش نیست.</td></tr>}
-            {receipts?.items.map(receipt => <tr key={receipt.receiptId}>
-              <td>{receipt.projectTitle}</td><td>{receipt.organizationName}</td><td>{money(receipt.amountRial)}</td>
-              <td>{date(receipt.receivedAtUtc)}</td>
-              <td>{existing.has(receipt.receiptId) ? "ثبت‌شده" : receipt.correctionStatus !== "none" ? "نیازمند بررسی مالی" :
-                <button type="button" disabled={!!busy} onClick={() => void submit(receipt.receiptId)}>درخواست گواهی</button>}</td>
-            </tr>)}
+            {!receipts?.items.length && <tr><td className="company-payment-empty" colSpan={8}>هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.</td></tr>}
+            {receipts?.items.map(receipt => {
+              const row=existing.get(receipt.receiptId);
+              const blocked=receipt.correctionStatus!=="none"||row?.receiptUnderCorrection===true;
+              const issued=!!row&&!blocked&&isIssued(row);
+              return <tr key={receipt.receiptId}>
+                <td>{receipt.projectTitle}</td><td>{receipt.organizationName}</td><td>{money(receipt.amountRial)}</td><td>{date(receipt.receivedAtUtc)}</td>
+                <td>{row?date(row.requestedAtUtc):"—"}</td><td><span className={"company-payment-status "+(issued?"is-recorded":blocked||row?"is-review":"")}>{blocked?"نیازمند بررسی مالی":row?status(row):"درخواست نشده"}</span></td>
+                <td>{issued?<bdi>{row?.letterNumber}</bdi>:"—"}</td>
+                <td>{blocked?"—":row?<Link className="company-payment-detail" to={panelRoot+"/"+receipt.receiptId}>{issued?"دریافت گواهی":"مشاهده درخواست"}</Link>:<button type="button" disabled={!!busy} onClick={()=>void submit(receipt.receiptId)}>درخواست گواهی</button>}</td>
+              </tr>;
+            })}
           </tbody></table></div>
           {(page > 1 || receipts?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدها">
             <button type="button" disabled={page === 1 || !!busy} onClick={() => changePage(page - 1)}>صفحهٔ قبل</button>

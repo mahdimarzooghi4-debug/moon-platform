@@ -46,7 +46,7 @@ export function CompanyParticipations({receiptId,financialReport=false}:{receipt
     <p>فقط پرداخت‌های دارای رسید تطبیق‌شده نمایش داده می‌شوند. مبلغ ثبت اولیه، مبلغ خالص پس از اصلاح نیست.</p>
     {receiptId&&<Link to="/panel/company/participations">بازگشت به سوابق مشارکت</Link>}
     {!current ? <p role="status">در حال دریافت رسیدها…</p>
-      : current.error ? <div role="alert"><p>{current.error}</p>
+      : current.error ? <div role="alert"><p>{current.error}</p><p>خطای دسترسی به معنی نبود پرداخت نیست؛ در صورت تداوم، وضعیت حساب شرکت را با مدیر ماه بررسی کنید.</p>
         <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>
       : <div className="company-payment-table-wrap">
         <table aria-label="پرداخت‌های شرکت">

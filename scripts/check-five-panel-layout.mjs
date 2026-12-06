@@ -277,9 +277,11 @@ try {
       });
       const root = "/panel/company/certificates";
       await company.goto(base + root, { waitUntil: "domcontentloaded" });
-      await company.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByText("نیازمند بررسی مالی").waitFor();
+      const certificateTable=company.getByRole("table",{name:"گواهی مالیاتی پرداخت‌ها"});
+      await certificateTable.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByText("نیازمند بررسی مالی").waitFor();
+      assert.equal(await certificateTable.getByRole("columnheader").count(),8);
       assert.equal(await company.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByRole("button").count(), 0);
-      await company.getByRole("button", { name: "درخواست گواهی", exact: true }).click();
+      await certificateTable.getByRole("row").filter({hasText:snapshot.projectTitle}).getByRole("button", { name: "درخواست گواهی", exact: true }).click();
       await company.getByText("در انتظار بررسی و صدور امداد", { exact: true }).waitFor();
       await company.getByRole("link", { name: "مشاهده درخواست" }).click();
       await company.getByText(/در انتظار بررسی و صدور امداد/).waitFor();
@@ -293,7 +295,8 @@ try {
       await emdad.getByRole("button", { name: "صدور گواهی", exact: true }).click();
       await emdad.getByText(letter, { exact: true }).waitFor();
       await company.getByRole("link", { name: "بازگشت به فهرست" }).click();
-      await company.getByRole("link", { name: "دریافت گواهی" }).click();
+      await certificateTable.getByRole("row").filter({hasText:snapshot.projectTitle}).getByText(letter,{exact:true}).waitFor();
+      await certificateTable.getByRole("link", { name: "دریافت گواهی" }).click();
       await company.locator(".mah-tax-letter").getByText(letter, { exact: true }).waitFor();
       await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
       await company.waitForFunction(() => window.__certificatePrintCount === 1);
