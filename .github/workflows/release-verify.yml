@@ -10,6 +10,7 @@ on:
       - fix/emdad-seven-tabs-live
       - fix/emdad-project-and-release-tables
       - release/emdad-manager-on-current-production
+      - release/emdad-company-layout-candidate
       - fix/company-panel-shared-style
       - fix/company-project-cards-and-actions
   workflow_dispatch:

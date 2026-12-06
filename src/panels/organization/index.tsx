@@ -417,13 +417,15 @@ export default function OrganizationPanel() {
 
             {current ? (
               <>
-                <section className="moon-organization-card moon-organization-context">
-                  <div>
-                    <span className="moon-organization-eyebrow">سازمان فعال</span>
-                    <h2>{current.name}</h2>
-                  </div>
-                  <span className="moon-organization-badge">عضویت فعال</span>
-                </section>
+                {mode !== "settings" && (
+                  <section className="moon-organization-card moon-organization-context">
+                    <div>
+                      <span className="moon-organization-eyebrow">سازمان فعال</span>
+                      <h2>{current.name}</h2>
+                    </div>
+                    <span className="moon-organization-badge">عضویت فعال</span>
+                  </section>
+                )}
 
                 {dashboard ? (
                   <>
@@ -447,6 +449,27 @@ export default function OrganizationPanel() {
                     </section>
                     <p className="moon-organization-footnote">عضویت فعال به‌تنهایی دسترسی ثبت شمارهٔ نامهٔ بیرونی یا عملیات مالی را فعال نمی‌کند.</p>
                   </>
+                ) : mode === "settings" ? (
+                  <div className="moon-organization-settings-layout" key={current.organizationId}>
+                    <section className="moon-organization-settings-group" aria-labelledby="organization-settings-heading">
+                      <h2 id="organization-settings-heading">مشخصات و حساب سازمان</h2>
+                      <div className="moon-organization-settings-grid moon-organization-settings-grid-profile">
+                        <OrganizationProfile organizationId={current.organizationId} name={current.name}
+                          onSaved={name => setContexts(rows => rows?.map(row =>
+                            row.organizationId === current.organizationId ? { ...row, name } : row) ?? null)} />
+                        <OfficialAccountStatus organizationId={current.organizationId} />
+                        <TaxCertificateIssuerSetting organizationId={current.organizationId} />
+                      </div>
+                    </section>
+                    <section className="moon-organization-settings-group" aria-labelledby="organization-access-heading">
+                      <h2 id="organization-access-heading">مدیریت و دسترسی‌ها</h2>
+                      <div className="moon-organization-settings-grid">
+                        <PrincipalAcceptance panel="organization" organizationId={current.organizationId} />
+                        <PanelDelegation panel="organization" organizationId={current.organizationId} />
+                        <InternalUserRequests panel="organization" organizationId={current.organizationId} />
+                      </div>
+                    </section>
+                  </div>
                 ) : (
                   <section className="moon-organization-card moon-organization-section-card">
                     <div className="moon-organization-section-heading">
@@ -664,10 +687,6 @@ export default function OrganizationPanel() {
                           </>
                         )}
                       </>
-                    ) : mode === "settings" ? (
-                      <OrganizationProfile key={current.organizationId} organizationId={current.organizationId} name={current.name}
-                        onSaved={name => setContexts(rows => rows?.map(row =>
-                          row.organizationId === current.organizationId ? { ...row, name } : row) ?? null)} />
                     ) : <p className="moon-organization-unavailable" role="status">{sectionNotes[mode] ?? "اطلاعات این بخش در دسترس نیست."}</p>}
                     {mode === "transactions" && (
                       <section className="moon-organization-card moon-organization-table-wrap">
@@ -679,15 +698,6 @@ export default function OrganizationPanel() {
                         <summary>ثبت پرداخت انجام‌شده</summary>
                         <OrganizationProjectActivity key={selectedProjectId} organizationId={current.organizationId} section="projects" projectId={selectedProjectId} />
                       </details>
-                    )}
-                    {mode === "settings" && (
-                      <section className="moon-organization-card">
-                        <PrincipalAcceptance key={`accept:${current.organizationId}`} panel="organization" organizationId={current.organizationId} />
-                        <OfficialAccountStatus key={`account:${current.organizationId}`} organizationId={current.organizationId} />
-                        <TaxCertificateIssuerSetting key={`issuer:${current.organizationId}`} organizationId={current.organizationId} />
-                        <InternalUserRequests key={`users:${current.organizationId}`} panel="organization" organizationId={current.organizationId} />
-                        <PanelDelegation key={`delegation:${current.organizationId}`} panel="organization" organizationId={current.organizationId} />
-                      </section>
                     )}
                     <Link className="moon-organization-back" to={root}>بازگشت به داشبورد</Link>
                   </section>
