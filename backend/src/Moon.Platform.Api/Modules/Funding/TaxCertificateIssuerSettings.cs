@@ -99,7 +99,7 @@ public static class TaxCertificateIssuerSettings
             .OrderByDescending(x => x.OccurredAtUtc).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
     }
 
-    private static async Task<IResult> SetSignatureAsync(Guid organizationId, SignatureChange input,
+    public static async Task<IResult> SetSignatureAsync(Guid organizationId, SignatureChange input,
         ClaimsPrincipal caller, HttpContext context, MoonDbContext db, IConfiguration configuration, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";

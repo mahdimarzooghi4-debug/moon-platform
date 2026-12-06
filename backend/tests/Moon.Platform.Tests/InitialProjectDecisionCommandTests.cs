@@ -312,7 +312,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
             // Exact actual bank receipts are not subject to initiation rounding
             // or capacity; excess must remain observable for later refund.
             var association=await db.ProjectReceivingOrganizations.AsNoTracking().SingleAsync();
-            var officer=new AppUser{ExternalSubject="fixture-bank-reviewer"};
+            var officer=new AppUser{ExternalSubject="fixture-bank-reviewer", DisplayName="Fixture certificate issuer"};
             db.Users.Add(officer);
             db.Memberships.Add(new Membership{UserId=officer.Id,OrganizationId=association.RegisteredOrganizationId,
                 RoleId=SystemRoles.SupervisorId});
@@ -1380,6 +1380,28 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
                     await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId, issuer,
                         moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                var missingSignature = await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId,
+                    new("123/الف"), officerCaller, http, writer, issuerConfig, default);
+                Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(missingSignature).StatusCode);
+                Assert.False(await writer.AuditEvents.AnyAsync(x => x.Action == "tax_certificate.issued"));
+                var issuerDesignation = await writer.AuditEvents.AsNoTracking().SingleAsync(x => x.Action == "tax_certificate.issuer_recorded");
+                using var signatureSurface = SkiaSharp.SKSurface.Create(new SkiaSharp.SKImageInfo(32, 16));
+                signatureSurface.Canvas.Clear(SkiaSharp.SKColors.Transparent);
+                using var signaturePaint = new SkiaSharp.SKPaint { Color = SkiaSharp.SKColors.Black };
+                signatureSurface.Canvas.DrawLine(2, 2, 28, 12, signaturePaint);
+                using var signatureImage = signatureSurface.Snapshot();
+                using var signaturePng = signatureImage.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
+                var approval = new TaxCertificateIssuerSettings.SignatureChange(issuerDesignation.Id, null, true,
+                    "Fixture title", "fixture-signature-authorization", Convert.ToBase64String(signaturePng.ToArray()));
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await TaxCertificateIssuerSettings.SetSignatureAsync(association.RegisteredOrganizationId,
+                        approval, officerCaller, http, writer, issuerConfig, default));
+                Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetSignatureAsync(association.RegisteredOrganizationId,
+                        approval, moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetSignatureAsync(association.RegisteredOrganizationId,
+                        approval, moonCaller, http, writer, issuerConfig, default)).StatusCode);
                 var issued = await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId,
                     new("123/الف"), officerCaller, http, writer, issuerConfig, default);
                 Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(issued).StatusCode);

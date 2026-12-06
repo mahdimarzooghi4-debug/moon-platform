@@ -19,7 +19,7 @@ public sealed class TaxCertificateSignatureArtifact
         if (bytes.Length is < 8 or > MaxBytes) return null;
         using var data = SKData.CreateCopy(bytes);
         using var codec = SKCodec.Create(data);
-        if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Png || codec.FrameCount != 1
+        if (codec is null || codec.EncodedFormat != SKEncodedImageFormat.Png || codec.FrameCount > 1
             || codec.Info.Width is < 1 or > 1600 || codec.Info.Height is < 1 or > 800) return null;
         using var bitmap = new SKBitmap(new SKImageInfo(codec.Info.Width, codec.Info.Height,
             SKColorType.Rgba8888, SKAlphaType.Premul));
