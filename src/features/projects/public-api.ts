@@ -5,6 +5,7 @@ export function publicCoverUrl(id:string){return base+"/api/v1/public/projects/"
 export async function fetchPublicProjects(signal?:AbortSignal){const r=await fetch(base+"/api/v1/public/projects",{signal,headers:{Accept:"application/json"}});if(!r.ok)throw new Error("project_list_"+r.status);return await r.json() as PublicProject[]}
 export async function fetchPublicProject(id:string,signal?:AbortSignal){const r=await fetch(base+"/api/v1/public/projects/"+encodeURIComponent(id),{signal,headers:{Accept:"application/json"}});if(r.status===404)return null;if(!r.ok)throw new Error("project_detail_"+r.status);return await r.json() as PublicProject}
 export const numberFa=new Intl.NumberFormat("fa-IR",{maximumFractionDigits:1});
+export function toPersianDigits(value:string){return value.replace(/[0-9]/g,d=>"۰۱۲۳۴۵۶۷۸۹"[Number(d)])}
 export function formatMoney(value:string|null,currency:string|null){if(value===null||!currency)return "—";if(!/^\d+(?:\.0+)?$/.test(value))return "—";const amount=BigInt(value.split(".")[0]);const fmt=new Intl.NumberFormat("fa-IR");if(currency==="IRR"){const tail=amount%10n;return fmt.format(amount/10n)+(tail?"٫"+fmt.format(tail):"")+" تومان"}return fmt.format(amount)+" "+currency}
 
 export type PublicApprovedReport={reportId:string;stage:number|null;text:string;publishedAtUtc:string};

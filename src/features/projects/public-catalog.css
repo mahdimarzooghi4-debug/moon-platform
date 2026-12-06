@@ -905,4 +905,65 @@
 .mah-project-detail-recipient span{color:#60758a;font-size:12px;line-height:1.6}
 .mah-project-detail-recipient strong{color:#1476b9;font-size:15px;line-height:1.7}
 
+/* Final public project polish: unified type, compact rhythm, recipient badge. */
+.mah-public-project-results,
+.mah-public-project-card,
+.mah-project-detail-page,
+.mah-project-detail-page button,
+.mah-project-detail-page input,
+.mah-project-detail-page select {
+  font-family: "Vazirmatn", Arial, sans-serif;
+}
+.mah-public-project-results { padding-block: 48px; }
+.mah-public-project-heading { margin-bottom: 28px; }
+.mah-project-list-card { min-height: 0; }
+.mah-project-card-image-link { position: relative; flex-basis: 180px; }
+.mah-project-image-recipient {
+  position: absolute;
+  z-index: 4;
+  inset-inline-start: 12px;
+  inset-block-end: 12px;
+  max-width: calc(100% - 24px);
+  overflow: hidden;
+  padding: 7px 12px;
+  border: 1px solid #ffffffa8;
+  border-radius: 999px;
+  background: #102b46eF;
+  color: #fff;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.5;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  box-shadow: 0 4px 14px #102b4630;
+}
+.mah-project-detail-page { padding-top: 24px; }
+.mah-project-detail-hero { gap: 20px; }
+.mah-project-detail-cover { min-height: 360px; }
+.mah-project-detail-summary { gap: 13px; }
+.mah-project-detail-recipient { padding: 11px 14px; }
+.mah-project-detail-facts { gap: 12px 20px; }
+.mah-project-content-grid { margin-top: 28px; gap: 24px; }
+.mah-project-detail-cover > .mah-project-image-recipient {
+  inset-inline-start: 18px;
+  inset-block-end: 18px;
+  max-width: min(65%, 360px);
+}
+.mah-project-detail-cover > .mah-project-detail-cover-label {
+  position: absolute;
+  inset-inline-end: 18px;
+  inset-block-start: 18px;
+}
+.mah-project-detail-page .mah-project-detail-recipient,
+.mah-project-detail-page .mah-project-detail-facts { font-family: inherit; }
+@media (max-width: 900px) {
+  .mah-project-detail-cover { min-height: 280px; }
+  .mah-project-content-grid { margin-top: 24px; }
+}
+@media (max-width: 560px) {
+  .mah-public-project-results { padding-block: 32px; }
+  .mah-project-detail-page { padding-top: 18px; }
+  .mah-project-detail-cover { min-height: 210px; }
+}
+
 .mah-project-card-placeholder.is-unavailable span{font-size:14px;text-align:center;}

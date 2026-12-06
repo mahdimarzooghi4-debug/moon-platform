@@ -1,5 +1,5 @@
 import {useEffect,useState} from "react";
-import {fetchPublicProjects,formatMoney,numberFa,publicCoverUrl,type PublicProject} from "./public-api";
+import {fetchPublicProjects,formatMoney,numberFa,publicCoverUrl,toPersianDigits,type PublicProject} from "./public-api";
 import "./public-catalog.css";
 type Filters={search:string;impactArea:string;targetGroup:string;region:string;status:string;progress:string;sort:string};
 const empty:Filters={search:"",impactArea:"",targetGroup:"",region:"",status:"",progress:"",sort:"new"};
@@ -43,15 +43,15 @@ export function PublicProjectCard({project:p,detailHref}:{project:PublicProject;
    ...(p.region?[["منطقه اجرا",p.region]]:[]),
   ];
  return <article className="mah-public-project-card mah-project-list-card" dir="rtl">
-  <a className="mah-project-card-image-link" href={href} aria-label={"مشاهده پروژه "+p.title}>
-   {p.hasCoverImage&&unavailableCoverId!==p.projectId?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+p.title} onError={()=>setUnavailableCoverId(p.projectId)}/>:<div className={"mah-public-project-cover mah-project-card-placeholder"+(p.hasCoverImage?" is-unavailable":"")} aria-hidden="true"><span>{p.hasCoverImage?"تصویر قابل نمایش نیست":"ماه"}</span><small>پروژه اثر اجتماعی</small></div>}
+  <a className="mah-project-card-image-link" href={href} aria-label={"مشاهده پروژه "+toPersianDigits(p.title)}>
+   {p.hasCoverImage&&unavailableCoverId!==p.projectId?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+toPersianDigits(p.title)} onError={()=>setUnavailableCoverId(p.projectId)}/>:<div className={"mah-public-project-cover mah-project-card-placeholder"+(p.hasCoverImage?" is-unavailable":"")} aria-hidden="true"><span>{p.hasCoverImage?"تصویر قابل نمایش نیست":"ماه"}</span><small>پروژه اثر اجتماعی</small></div>}
+   {p.receivingOrganization&&<span className="mah-project-image-recipient" aria-label="سازمان دریافت‌کننده">{toPersianDigits(p.receivingOrganization)}</span>}
   </a>
   <div className="mah-project-card-heading">
-   <div className="mah-public-project-meta"><span>{p.impactArea?"حوزه: "+p.impactArea:"پروژه اثر اجتماعی"}</span><span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{p.isClosed?"خاتمه‌یافته":"فعال"}</span>{p.region&&<><span aria-hidden="true">|</span><span>استان: {p.region}</span></>}</div>
-   <h2>{p.title}</h2>
-   <div className="mah-project-card-recipient"><span>سازمان دریافت‌کننده</span><strong>{p.receivingOrganization??"در انتظار تعیین سازمان"}</strong></div>
+   <div className="mah-public-project-meta"><span>{p.impactArea?toPersianDigits("حوزه: "+p.impactArea):"پروژه اثر اجتماعی"}</span><span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{p.isClosed?"خاتمه‌یافته":"فعال"}</span>{p.region&&<><span aria-hidden="true">|</span><span>{toPersianDigits("استان: "+p.region)}</span></>}</div>
+   <h2>{toPersianDigits(p.title)}</h2>
   </div>
-  <dl className="mah-project-card-facts">{facts.slice(0,4).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+  <dl className="mah-project-card-facts">{facts.slice(0,4).map(([label,value])=><div key={label}><dt>{toPersianDigits(label)}</dt><dd>{toPersianDigits(value)}</dd></div>)}</dl>
   <FundingView project={p}/>
   <a href={href} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده جزئیات پروژه":"مشاهده پروژه و انتخاب مبلغ"}</a>
  </article>

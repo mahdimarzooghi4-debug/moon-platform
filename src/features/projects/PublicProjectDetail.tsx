@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { useLocation, useParams } from "react-router-dom";
 import PublicSiteHeader from "../../shared/PublicSiteHeader";
-import { fetchPublicProject, fetchApprovedReports, publicCoverUrl, type PublicProject, type PublicApprovedReport } from "./public-api";
+import { fetchPublicProject, fetchApprovedReports, publicCoverUrl, toPersianDigits, type PublicProject, type PublicApprovedReport } from "./public-api";
 import { FundingView } from "./PublicProjectCatalog";
 import { ContributionStatus } from "../../participation-checkout/ContributionStatus";
 import ProjectContributionForm from "../project-details/ProjectContributionForm";
@@ -43,7 +43,7 @@ export default function PublicProjectDetail() {
           <a href="/">صفحه اصلی</a>
           <span aria-hidden="true">/</span>
           <a href="/projects">پروژه‌ها</a>
-          {item && <><span aria-hidden="true">/</span><span>{item.title}</span></>}
+          {item && <><span aria-hidden="true">/</span><span>{toPersianDigits(item.title)}</span></>}
         </nav>
 
         {item ? (
@@ -56,7 +56,7 @@ export default function PublicProjectDetail() {
                     src={publicCoverUrl(item.projectId)}
                     loading="eager"
                     decoding="async"
-                    alt={"تصویر پروژه " + item.title}
+                    alt={"تصویر پروژه " + toPersianDigits(item.title)}
                     onError={() => setUnavailableCoverId(item.projectId)}
                   />
                 ) : (
@@ -65,6 +65,7 @@ export default function PublicProjectDetail() {
                   </div>
                 )}
                 <span className="mah-project-detail-cover-label">تصویر پروژه</span>
+                {item.receivingOrganization && <span className="mah-project-image-recipient" aria-label="سازمان دریافت‌کننده">{toPersianDigits(item.receivingOrganization)}</span>}
               </div>
 
               <article className="mah-project-detail-summary">
@@ -72,23 +73,12 @@ export default function PublicProjectDetail() {
                   <span className="mah-project-status">{item.isClosed ? "خاتمه‌یافته" : "فعال"}</span>
                   <span className="mah-project-detail-kicker">پروژهٔ اثر اجتماعی</span>
                 </div>
-                <h1>{item.title}</h1>
-                <div className="mah-project-detail-recipient"><span>این پروژه برای سازمان</span><strong>{item.receivingOrganization ?? "هنوز سازمان مقصد آن تعیین نشده"}</strong></div>
-                {!item.isClosed && (
-                  <div className="mah-project-detail-top-contribution">
-                    {item.receivingOrganization ? (
-                      <a className="mah-public-project-primary" href="#project-contribution">انتخاب مبلغ مشارکت</a>
-                    ) : (
-                      <span role="status">مشارکت پس از تعیین سازمان مقصد فعال می‌شود.</span>
-                    )}
-                    <small>درگاه بانکی هنوز متصل نیست؛ انتخاب مبلغ به‌معنای ثبت پرداخت نیست.</small>
-                  </div>
-                )}
+                <h1>{toPersianDigits(item.title)}</h1>
                 <dl className="mah-project-detail-facts">
-                  <div><dt>منطقهٔ اجرا</dt><dd>{item.region ?? "مشخص نشده"}</dd></div>
-                  <div><dt>حوزهٔ اثر</dt><dd>{item.impactArea ?? "ثبت نشده"}</dd></div>
-                  <div><dt>استارتاپ مجری</dt><dd>{item.startup}</dd></div>
-                  <div><dt>جامعهٔ هدف</dt><dd>{item.targetGroup ?? "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
+                  <div><dt>منطقهٔ اجرا</dt><dd>{item.region ? toPersianDigits(item.region) : "مشخص نشده"}</dd></div>
+                  <div><dt>حوزهٔ اثر</dt><dd>{item.impactArea ? toPersianDigits(item.impactArea) : "ثبت نشده"}</dd></div>
+                  <div><dt>استارتاپ مجری</dt><dd>{toPersianDigits(item.startup)}</dd></div>
+                  <div><dt>جامعهٔ هدف</dt><dd>{item.targetGroup ? toPersianDigits(item.targetGroup) : "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
                   
                 </dl>
               </article>
@@ -119,7 +109,7 @@ export default function PublicProjectDetail() {
               <article className="mah-project-story">
                 <h2>دربارهٔ پروژه</h2>
                 {item.description ? (
-                  <p>{item.description}</p>
+                  <p>{toPersianDigits(item.description)}</p>
                 ) : (
                   <p>توضیحات این پروژه در اطلاعات منتشرشده ثبت نشده است.</p>
                 )}
@@ -127,7 +117,7 @@ export default function PublicProjectDetail() {
                   <section className="mah-project-impact-metrics" aria-labelledby="mah-project-impact-metrics-title">
                     <h3 id="mah-project-impact-metrics-title">شاخص‌های اثر پروژه</h3>
                     <dl>{item.metrics.slice(0, 4).map((metric, index) => (
-                      <div key={metric.label + index}><dt>{metric.label}</dt><dd>{metric.value}</dd></div>
+                      <div key={metric.label + index}><dt>{toPersianDigits(metric.label)}</dt><dd>{toPersianDigits(metric.value)}</dd></div>
                     ))}</dl>
                   </section>
                 ) : null}
@@ -189,7 +179,7 @@ function PublishedReports({ projectId }: { projectId: string }) {
                 <h3>{report.stage === null ? "گزارش جامع نهایی" : "گزارش مرحلهٔ " + report.stage.toLocaleString("fa-IR")}</h3>
                 <time dateTime={report.publishedAtUtc}>{new Date(report.publishedAtUtc).toLocaleDateString("fa-IR")}</time>
               </div>
-              <p>{report.text}</p>
+              <p>{toPersianDigits(report.text)}</p>
             </article>
           ))}
         </div>
@@ -219,7 +209,7 @@ function PublishedStoppage({ projectId }: { projectId: string }) {
   return <section className="mah-project-stoppage" aria-labelledby="mah-project-stoppage-title">
     <h2 id="mah-project-stoppage-title">اعلام توقف پروژه</h2>
     <time dateTime={notice.publishedAtUtc}>{new Date(notice.publishedAtUtc).toLocaleDateString("fa-IR")}</time>
-    <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{notice.text}</p>
+    <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{toPersianDigits(notice.text)}</p>
     <a href={`/projects/${encodeURIComponent(projectId)}/residual-choice`}>تعیین تکلیف مانده مشارکت</a>
   </section>;
 }
