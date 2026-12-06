@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession } from "../../auth/oidc";
 import { getCurrentIdentity } from "../../auth/api";
@@ -14,7 +14,7 @@ type Certificate = {
   issuedAtUtc?: string; receiptUnderCorrection: boolean;
 };
 
-type Receipt = { receiptId: string; projectTitle: string; organizationName: string; amountRial: string; receivedAtUtc: string };
+type Receipt = { receiptId: string; projectTitle: string; organizationName: string; amountRial: string; receivedAtUtc: string; correctionStatus: string };
 type ReceiptPage = { items: Receipt[]; hasNextPage: boolean };
 type OrganizationQueue = { items: Certificate[]; canIssue: boolean };
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -50,8 +50,12 @@ async function call(path: string, signal?: AbortSignal, data?: object) {
   return response;
 }
 
+function isIssued(row: Certificate) {
+  return Boolean(row.issuedAtUtc && row.letterNumber && !row.receiptUnderCorrection);
+}
+
 function status(row: Certificate) {
-  return row.receiptUnderCorrection ? "نیازمند بررسی مالی" : row.issuedAtUtc ? "صادرشده" : "در انتظار بررسی و صدور امداد";
+  return row.receiptUnderCorrection ? "نیازمند بررسی مالی" : isIssued(row) ? "صادرشده" : "در انتظار بررسی و صدور امداد";
 }
 
 function CertificateLetter({ certificate }: { certificate: Certificate }) {
@@ -73,6 +77,10 @@ function CertificateLetter({ certificate }: { certificate: Certificate }) {
 
 export default function CompanyTaxCertificates() {
   const { certificateId } = useParams();
+  return <CompanyCertificateWorkspace key={certificateId ?? "list"} certificateId={certificateId} />;
+}
+
+function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string }) {
   const [companyName, setCompanyName] = useState<string>();
   const [rows, setRows] = useState<Certificate[] | null>(null);
   const [receipts, setReceipts] = useState<ReceiptPage | null>(null);
@@ -81,6 +89,21 @@ export default function CompanyTaxCertificates() {
   const [page, setPage] = useState(1);
   const [revision, setRevision] = useState(0);
   const [busy, setBusy] = useState("");
+  const printController = useRef<AbortController | null>(null);
+  useEffect(() => () => printController.current?.abort(), []);
+  function invalidate() {
+    setRows(null);
+    setReceipts(null);
+    setError("");
+  }
+  function refresh() {
+    invalidate();
+    setRevision(value => value + 1);
+  }
+  function changePage(next: number) {
+    invalidate();
+    setPage(next);
+  }
   useEffect(() => {
     const controller = new AbortController();
     setError("");
@@ -92,12 +115,17 @@ export default function CompanyTaxCertificates() {
       setCompanyName(identity.organizationName);
       const result = await call(companyPath, controller.signal);
       const certificates = await result.json() as Certificate[];
-      if (!controller.signal.aborted) setRows(certificates);
-      if (certificateId) return;
-      const response = await call(`/api/v1/company-panel/receipts?page=${page}`, controller.signal);
-      const receiptPage = await response.json() as ReceiptPage;
-      if (!controller.signal.aborted) setReceipts(receiptPage);
-    })().catch((cause: Error) => { if (!controller.signal.aborted) setError(cause.message); });
+      const receiptPage = certificateId ? null : await (await call(`/api/v1/company-panel/receipts?page=${page}`, controller.signal)).json() as ReceiptPage;
+      if (!controller.signal.aborted) {
+        setRows(certificates);
+        setReceipts(receiptPage);
+      }
+    })().catch((cause: Error) => {
+      if (!controller.signal.aborted) {
+        setRows(null); setReceipts(null); setCompanyName(undefined);
+        setError(cause.message);
+      }
+    });
     return () => controller.abort();
   }, [page, revision, certificateId]);
 
@@ -107,10 +135,33 @@ export default function CompanyTaxCertificates() {
     try {
       await call(companyPath, undefined, { receiptId });
       setNotice("درخواست گواهی ثبت شد؛ وضعیت آن را در همین بخش پیگیری کنید.");
-      setRevision(value => value + 1);
     } catch (cause) {
       setNotice((cause as Error).message);
-    } finally { setBusy(""); }
+    } finally { refresh(); setBusy(""); }
+  }
+
+  async function printCertificate(displayed: Certificate) {
+    const controller = new AbortController();
+    printController.current?.abort();
+    printController.current = controller;
+    setBusy("print");
+    setNotice("");
+    try {
+      const result = await call(companyPath, controller.signal);
+      const latest = (await result.json() as Certificate[]).find(row => row.receiptId === displayed.receiptId);
+      if (controller.signal.aborted) return;
+      if (!latest || !isIssued(latest) || JSON.stringify(latest) !== JSON.stringify(displayed)) {
+        setNotice("وضعیت گواهی تغییر کرده است؛ اطلاعات به‌روز را بررسی کنید.");
+        refresh();
+        return;
+      }
+      window.print();
+    } catch (cause) {
+      if (!controller.signal.aborted) {
+        invalidate();
+        setError((cause as Error).message);
+      }
+    } finally { if (!controller.signal.aborted) setBusy(""); }
   }
 
   const certificate = rows?.find(row => row.receiptId === certificateId);
@@ -118,15 +169,15 @@ export default function CompanyTaxCertificates() {
   return <div className="company-panel-shell company-live-shell mah-tax-workspace">
     <main className="company-dashboard company-live-main" dir="rtl">
       <header className="company-live-header mah-tax-hide-print"><div><span className="company-live-eyebrow">پنل شرکت‌ها</span><h1>گواهی مالیاتی</h1><p>{companyName ?? "پیگیری درخواست و دریافت گواهی"}</p></div>
-        {certificateId && <Link to={panelRoot}>بازگشت به فهرست</Link>}
+        <div>{certificateId && <Link to={panelRoot}>بازگشت به فهرست</Link>} <button type="button" disabled={!!busy} onClick={refresh}>به‌روزرسانی</button></div>
       </header>
       {error && <p role="alert">{error}</p>}
       {notice && <p role="status">{notice}</p>}
-      {rows === null && !error ? <p role="status">در حال دریافت گواهی‌ها…</p> : certificateId ? (
+      {error ? null : rows === null ? <p role="status">در حال دریافت گواهی‌ها…</p> : certificateId ? (
         certificate ? <section className="company-live-card">
-          {certificate.issuedAtUtc && !certificate.receiptUnderCorrection && certificate.letterNumber
+          {isIssued(certificate)
             ? <><CertificateLetter certificate={certificate} />
-              <button type="button" className="mah-tax-hide-print" onClick={() => window.print()}>چاپ / ذخیره گواهی به صورت PDF</button></>
+              <button type="button" className="mah-tax-hide-print" disabled={!!busy} onClick={() => void printCertificate(certificate)}>چاپ / ذخیره گواهی به صورت PDF</button></>
             : <p>{certificate.projectTitle} · {status(certificate)}</p>}
         </section> : !error && <p>گواهی برای این مشارکت یافت نشد.</p>
       ) : <>
@@ -139,7 +190,7 @@ export default function CompanyTaxCertificates() {
             {!rows?.length && <tr><td colSpan={5}>درخواستی ثبت نشده است.</td></tr>}
             {rows?.map(row => <tr key={row.receiptId}>
               <td>{row.projectTitle}</td><td>{row.organizationName}</td><td>{date(row.requestedAtUtc)}</td>
-              <td>{status(row)}</td><td><Link to={panelRoot + "/" + row.receiptId}>{row.issuedAtUtc && row.letterNumber && !row.receiptUnderCorrection ? "دریافت گواهی" : "مشاهده درخواست"}</Link></td>
+              <td>{status(row)}</td><td><Link to={panelRoot + "/" + row.receiptId}>{isIssued(row) ? "دریافت گواهی" : "مشاهده درخواست"}</Link></td>
             </tr>)}
           </tbody></table></div>
         </section>
@@ -153,13 +204,13 @@ export default function CompanyTaxCertificates() {
             {receipts?.items.map(receipt => <tr key={receipt.receiptId}>
               <td>{receipt.projectTitle}</td><td>{receipt.organizationName}</td><td>{money(receipt.amountRial)}</td>
               <td>{date(receipt.receivedAtUtc)}</td>
-              <td>{existing.has(receipt.receiptId) ? "ثبت‌شده" :
+              <td>{existing.has(receipt.receiptId) ? "ثبت‌شده" : receipt.correctionStatus !== "none" ? "نیازمند بررسی مالی" :
                 <button type="button" disabled={!!busy} onClick={() => void submit(receipt.receiptId)}>درخواست گواهی</button>}</td>
             </tr>)}
           </tbody></table></div>
           {(page > 1 || receipts?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدها">
-            <button type="button" disabled={page === 1} onClick={() => setPage(page - 1)}>صفحهٔ قبل</button>
-            <button type="button" disabled={!receipts?.hasNextPage} onClick={() => setPage(page + 1)}>صفحهٔ بعد</button>
+            <button type="button" disabled={page === 1 || !!busy} onClick={() => changePage(page - 1)}>صفحهٔ قبل</button>
+            <button type="button" disabled={!receipts?.hasNextPage || !!busy} onClick={() => changePage(page + 1)}>صفحهٔ بعد</button>
           </nav>}
         </section>
       </>}
@@ -171,14 +222,16 @@ export default function CompanyTaxCertificates() {
 export function OrganizationTaxCertificates({ organizationId }: { organizationId: string }) {
   const path = `/api/v1/organization-panel/${encodeURIComponent(organizationId)}/workspace/certificates`;
   const [queue, setQueue] = useState<OrganizationQueue | null>(null);
+  const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState("");
   useEffect(() => {
     const controller = new AbortController();
+    setError("");
     void call(path, controller.signal).then(result => result.json())
       .then(data => { if (!controller.signal.aborted) setQueue(data); })
-      .catch(cause => { if (!controller.signal.aborted) setNotice(cause.message); });
+      .catch(cause => { if (!controller.signal.aborted) { setQueue(null); setError(cause.message); } });
     return () => controller.abort();
   }, [path, revision]);
 
@@ -190,19 +243,20 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
     try {
       await call(path + "/" + encodeURIComponent(receiptId) + "/issue", undefined, { letterNumber });
       setNotice("گواهی صادر شد و در پنل شرکت قرار گرفت.");
-      setRevision(value => value + 1);
     } catch (cause) {
       setNotice((cause as Error).message);
-    } finally { setBusy(""); }
+    } finally { setQueue(null); setRevision(value => value + 1); setBusy(""); }
   }
 
   return <>
     {notice && <p role="status">{notice}</p>}
+    {error && <p role="alert">{error}</p>}
+    <button type="button" disabled={!!busy} onClick={() => { setQueue(null); setError(""); setRevision(value => value + 1); }}>به‌روزرسانی درخواست‌ها</button>
     {queue && !queue.canIssue && <p>صدور گواهی با حساب صادرکنندهٔ مجاز امداد انجام می‌شود.</p>}
     <div className="mah-tax-table"><table className="moon-organization-table">
       <thead><tr><th>شرکت</th><th>پروژه</th><th>مبلغ مشارکت</th><th>تاریخ درخواست</th><th>وضعیت</th><th>شمارهٔ نامه و صدور</th></tr></thead>
       <tbody>
-        {!queue?.items.length && <tr><td colSpan={6}>{queue ? "درخواستی ثبت نشده است." : notice || "در حال دریافت درخواست‌ها…"}</td></tr>}
+        {!queue?.items.length && <tr><td colSpan={6}>{queue ? "درخواستی ثبت نشده است." : error || "در حال دریافت درخواست‌ها…"}</td></tr>}
         {queue?.items.map(row => <tr key={row.receiptId}>
           <td>{row.companyName}</td><td>{row.projectTitle}</td><td>{money(row.amountRial)}</td>
           <td>{date(row.requestedAtUtc)}</td><td>{status(row)}</td>
