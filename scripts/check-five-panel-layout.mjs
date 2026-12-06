@@ -17,7 +17,7 @@ try {
   for (const width of [1440, 390]) {
     const gap = width < 768 ? 16 : 24;
     for (const [account, home, nested, sidebar, brand] of panels) {
-      for (const path of [home,nested]) {
+      for (const path of account === "company" ? [home, nested, home + "/participations", home + "/reports", home + "/certificates", home + "/account"] : [home,nested]) {
         const page = await browser.newPage({viewport:{width,height:900}});
         try {
           // Existing dev-only preview. No production credentials or API operations.
@@ -47,6 +47,14 @@ try {
           if(path.startsWith("/panel/emdad")) {
             assert.ok(new URL(page.url()).pathname.startsWith("/panel/organization"),path+" legacy route redirected");
             assert.ok(Math.abs(geometry.top-gap)<=1,path+" organization has one gap, not doubled");
+          }
+          if (account === "company") {
+            assert.deepEqual(await side.locator("nav a").allTextContents(), ["داشبورد", "پروژه‌ها", "مشارکت‌های شرکت", "گزارش مالی", "گواهی مالیاتی", "تنظیمات"]);
+            assert.equal(await side.locator("nav a img").count(), 6);
+            assert.equal(await side.locator("nav a[aria-current=page]").getAttribute("href"), path);
+            const icons = await side.locator("nav a img").evaluateAll(images => Promise.all(images.map(async img => { try { await img.decode(); return img.naturalWidth > 0; } catch { return false; } })));
+            assert.ok(icons.every(Boolean), path + " all navigation icons load");
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), path + " no horizontal overflow");
           }
           console.log("Panel layout:",path,width);
         } finally {await page.close();}
@@ -203,6 +211,109 @@ try {
       }
       console.log("Emdad organization review tables:", width);
     } finally { await page.close(); }
+  }
+
+
+  // Connected company-to-Emdad certificate browser regression with shared mock API state.
+  // This is a UI contract test, not real bank settlement or official issuance evidence.
+  for (const width of [1440, 390]) {
+    const company = await browser.newPage({ viewport: { width, height: 900 } });
+    const emdad = await browser.newPage({ viewport: { width, height: 900 } });
+    const receiptId = "00000000-0000-0000-0000-000000000101";
+    const blockedId = "00000000-0000-0000-0000-000000000102";
+    const when = "2026-12-01T04:30:00Z";
+    const letter = "۱۴۰۵/۱۲۳۴";
+    const receipt = { receiptId, projectTitle: "پروژه گواهی آزمایشی", organizationName: "کمیته امداد", amountRial: "9007199254740993", receivedAtUtc: when, correctionStatus: "none" };
+    const snapshot = { receiptId, companyName: "شرکت گواهی آزمایشی", nationalIdentifier: "00123456789", organizationName: receipt.organizationName, projectTitle: receipt.projectTitle, amountRial: receipt.amountRial, requestedAtUtc: when, receiptUnderCorrection: false };
+    let requested = false, issued = false, corrected = false, denyRead = false, canIssue = false, companyPosts = 0, issuerPosts = 0;
+    const rows = () => requested ? [{ ...snapshot, receiptUnderCorrection: corrected, letterNumber: issued ? letter : null, issuedAtUtc: issued ? when : null }] : [];
+    const companyApi = "/api/v1/company-panel/certificates";
+    const orgApi = "/api/v1/organization-panel";
+    const queueApi = orgApi + "/fixture-org/workspace/certificates";
+    try {
+      await company.addInitScript(() => {
+        sessionStorage.setItem("moon.auth.dev-panel-preview", "company");
+        sessionStorage.setItem("moon.auth.session", JSON.stringify({ accessToken: "fixture-company-token", expiresAt: Date.now()+600000, roles: ["company"] }));
+        window.__certificatePrintCount = 0;
+        window.print = () => { window.__certificatePrintCount++; };
+      });
+      await emdad.addInitScript(() => {
+        sessionStorage.setItem("moon.auth.dev-panel-preview", "internal");
+        sessionStorage.setItem("moon.auth.session", JSON.stringify({ accessToken: "fixture-issuer-token", expiresAt: Date.now()+600000, roles: ["organization_manager"] }));
+      });
+      await company.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === "/api/v1/me") return route.fulfill({ json: { userId: "fixture-user", externalSubject: "fixture", isActive: true, identityRoles: [], memberships: [{ membershipId: "fixture-membership", organizationId: "fixture-company", organizationName: snapshot.companyName, organizationType: "company", roleCode: "company", roleName: "Company" }] } });
+        if (url.pathname === companyApi) {
+          assert.equal(route.request().headers().authorization, "Bearer fixture-company-token");
+          if (route.request().method() === "POST") {
+            companyPosts++;
+            assert.deepEqual(route.request().postDataJSON(), { receiptId });
+            requested = true;
+            return route.fulfill({ status: 200, body: "" });
+          }
+          return denyRead ? route.fulfill({ status: 403, body: "" }) : route.fulfill({ json: rows() });
+        }
+        if (url.pathname === "/api/v1/company-panel/receipts") return route.fulfill({ json: { items: [receipt, { ...receipt, receiptId: blockedId, projectTitle: "رسید در اصلاح", correctionStatus: "pending" }], hasNextPage: false } });
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
+        return route.continue();
+      });
+      await emdad.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === orgApi + "/contexts") return route.fulfill({ json: [{ organizationId: "fixture-org", name: receipt.organizationName }] });
+        if (url.pathname === queueApi) return route.fulfill({ json: { canIssue, items: rows() } });
+        if (url.pathname === queueApi + "/" + receiptId + "/issue") {
+          assert.equal(route.request().headers().authorization, "Bearer fixture-issuer-token");
+          assert.ok(canIssue && requested && !corrected);
+          assert.deepEqual(route.request().postDataJSON(), { letterNumber: letter });
+          issuerPosts++;
+          issued = true;
+          return route.fulfill({ status: 200, body: "" });
+        }
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
+        return route.continue();
+      });
+      const root = "/panel/company/certificates";
+      await company.goto(base + root, { waitUntil: "domcontentloaded" });
+      await company.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByText("نیازمند بررسی مالی").waitFor();
+      assert.equal(await company.getByRole("row").filter({ hasText: "رسید در اصلاح" }).getByRole("button").count(), 0);
+      await company.getByRole("button", { name: "درخواست گواهی", exact: true }).click();
+      await company.getByText("در انتظار بررسی و صدور امداد", { exact: true }).waitFor();
+      await company.getByRole("link", { name: "مشاهده درخواست" }).click();
+      await company.getByText(/در انتظار بررسی و صدور امداد/).waitFor();
+      assert.equal(await company.locator(".mah-tax-letter").count(), 0);
+      await emdad.goto(base + "/panel/organization/certificates", { waitUntil: "domcontentloaded" });
+      await emdad.getByText("صدور گواهی با حساب صادرکنندهٔ مجاز امداد انجام می‌شود.").waitFor();
+      assert.equal(await emdad.getByRole("button", { name: "صدور گواهی", exact: true }).count(), 0);
+      canIssue = true;
+      await emdad.getByRole("button", { name: "به‌روزرسانی درخواست‌ها" }).click();
+      await emdad.getByLabel("شمارهٔ نامهٔ بیرونی").fill(letter);
+      await emdad.getByRole("button", { name: "صدور گواهی", exact: true }).click();
+      await emdad.getByText(letter, { exact: true }).waitFor();
+      await company.getByRole("link", { name: "بازگشت به فهرست" }).click();
+      await company.getByRole("link", { name: "دریافت گواهی" }).click();
+      await company.locator(".mah-tax-letter").getByText(letter, { exact: true }).waitFor();
+      await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
+      await company.waitForFunction(() => window.__certificatePrintCount === 1);
+      assert.equal(companyPosts, 1);
+      assert.equal(issuerPosts, 1);
+      denyRead = true;
+      await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
+      await company.getByRole("alert").getByText("دسترسی به این عملیات تأیید نشد.").waitFor();
+      assert.equal(await company.locator(".mah-tax-letter").count(), 0);
+      assert.equal(await company.evaluate(() => window.__certificatePrintCount), 1);
+      denyRead = false;
+      await company.getByRole("button", { name: "به‌روزرسانی", exact: true }).click();
+      await company.locator(".mah-tax-letter").waitFor();
+      corrected = true;
+      await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
+      await company.getByText(/نیازمند بررسی مالی/).waitFor();
+      assert.equal(await company.locator(".mah-tax-letter").count(), 0);
+      assert.equal(await company.evaluate(() => window.__certificatePrintCount), 1);
+      console.log("Company certificate two-actor mock browser workflow:", width);
+    } finally { await company.close(); await emdad.close(); }
   }
 
   // Legacy central-admin pages must share the same shell and remain within the viewport.
