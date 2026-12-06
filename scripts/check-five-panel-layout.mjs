@@ -53,6 +53,74 @@ try {
       }
     }
   }
+  // The Emdad workspace must preserve readable tiles and review tables independently of data state.
+  for (const width of [1440, 390]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.addInitScript(() => {
+        sessionStorage.setItem("moon.auth.dev-panel-preview", "internal");
+        sessionStorage.setItem("moon.auth.session", JSON.stringify({
+          accessToken: "fixture-token", expiresAt: Date.now() + 600000, roles: ["organization_manager"],
+        }));
+      });
+      const project = {
+        projectId: "fixture-project", title: "پروژه آزمایشی", status: "published",
+        createdAtUtc: "2026-12-01T04:30:00Z",
+      };
+      const api = "/api/v1/organization-panel";
+      const workspace = api + "/fixture-org/workspace";
+      let releaseRequests = [];
+      await page.route("**/*", route => {
+        const url = new URL(route.request().url());
+        if (url.origin !== base) return route.abort();
+        if (url.pathname === api + "/contexts")
+          return route.fulfill({ json: [{ organizationId: "fixture-org", name: "کمیته امداد" }] });
+        if (url.pathname === workspace + "/projects")
+          return route.fulfill({ json: [project] });
+        if (url.pathname === workspace + "/projects/fixture-project")
+          return route.fulfill({ json: {
+            project, description: "شرح آزمایشی", startupName: "استارتاپ آزمایشی", hasCoverImage: false,
+            fundingTargetMinor: 100000, fundingCurrency: "IRR", receivedMinor: 30000, paidMinor: 5000,
+            financeEntries: [], financeAvailable: true,
+          } });
+        if (url.pathname === workspace + "/release-requests")
+          return route.fulfill({ json: releaseRequests });
+        if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
+        return route.continue();
+      });
+
+      await page.goto(base + "/panel/organization", { waitUntil: "domcontentloaded" });
+      const tiles = page.locator(".aineh-operation-tile");
+      await tiles.first().waitFor();
+      assert.equal(await tiles.count(), 6);
+      assert.match(await tiles.first().evaluate(tile => getComputedStyle(tile).backgroundImage), /249, 251, 254/);
+      const sidebar = page.locator(".moon-organization-sidebar");
+      assert.equal(await sidebar.locator("nav a img").count(), 7);
+
+      await sidebar.getByRole("link", { name: "پروژه‌ها", exact: true }).click();
+      await page.getByRole("button", { name: "مشاهدهٔ پروژه" }).click();
+      const overview = page.locator(".moon-organization-project-overview");
+      await overview.getByText("شرح آزمایشی").waitFor();
+      assert.equal(await page.locator("progress").evaluate(progress => progress.value), 30);
+
+      await sidebar.getByRole("link", { name: "درخواست آزادسازی", exact: true }).click();
+      const queue = page.locator(".moon-organization-release-table");
+      await queue.getByText("گزارش مرحله‌ای تأییدشده‌ای برای بررسی آزادسازی وجود ندارد.").waitFor();
+      assert.equal(await queue.getByRole("columnheader", { name: "درخواست آزادسازی کاربر" }).count(), 1);
+      releaseRequests = [{
+        reportId: "fixture-report", projectTitle: project.title, stageNumber: 1, stageTitle: "مرحله اول",
+        performanceSummary: "گزارش نمونه", approvedAtUtc: project.createdAtUtc, stageLimitMinor: null, currency: null,
+      }];
+      await page.getByRole("button", { name: "به‌روزرسانی" }).click();
+      await queue.getByText("مشاهدهٔ گزارش", { exact: true }).click();
+      await queue.getByText("گزارش نمونه", { exact: true }).waitFor();
+      assert.equal(await queue.getByText("تأییدشده", { exact: true }).count(), 1);
+      assert.equal(await queue.getByText("سابقهٔ درخواست در سامانه در دسترس نیست", { exact: true }).count(), 1);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
+      console.log("Emdad organization review tables:", width);
+    } finally { await page.close(); }
+  }
+
   // Legacy central-admin pages must share the same shell and remain within the viewport.
   const adminPages = [
     ["/panel/admin/individual-participations", "پایش تأمین مالی", "funding"],
