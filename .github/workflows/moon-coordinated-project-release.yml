@@ -24,8 +24,8 @@ jobs:
           fetch-depth: 0
       - name: Validate the pinned project release and remote script
         env:
-          RELEASE_SHA: c3e5150703173cc4d6e4a702a7d867a996fceaba
-          EXPECTED_TREE: 79d1a037d7928c8d6a52f4a2bd85f37f86ea562d
+          RELEASE_SHA: 55bc9afac97eef4444fccb3b0af717ea918a5cb8
+          EXPECTED_TREE: d1f57c5761c0997c952c1d9300f2f0d8fafbbdc0
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
@@ -39,7 +39,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RELEASE_SHA: c3e5150703173cc4d6e4a702a7d867a996fceaba
+      RELEASE_SHA: 55bc9afac97eef4444fccb3b0af717ea918a5cb8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -48,12 +48,12 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
-          git merge-base --is-ancestor 0244bdaa3b685d6ae8c10799711f11569335f792 "$RELEASE_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 79d1a037d7928c8d6a52f4a2bd85f37f86ea562d
-          git diff --exit-code 0244bdaa3b685d6ae8c10799711f11569335f792 "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production
+          git merge-base --is-ancestor c3e5150703173cc4d6e4a702a7d867a996fceaba "$RELEASE_SHA"
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = d1f57c5761c0997c952c1d9300f2f0d8fafbbdc0
+          git diff --exit-code c3e5150703173cc4d6e4a702a7d867a996fceaba "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production
       - uses: actions/checkout@v4
         with:
-          ref: c3e5150703173cc4d6e4a702a7d867a996fceaba
+          ref: 55bc9afac97eef4444fccb3b0af717ea918a5cb8
           path: release-source
       - name: Build the reviewed API and Web images
         run: |
@@ -98,6 +98,6 @@ jobs:
           ssh "${ssh_args[@]}" "$target" \
             "set -eu; umask 077; script=\$(mktemp); trap 'rm -f -- \"\$script\"' EXIT; cat > \"\$script\"; \
             IMAGE_TAG='$RELEASE_SHA' RUN_ID='$GITHUB_RUN_ID' RUN_ATTEMPT='$GITHUB_RUN_ATTEMPT' \
-            EXPECTED_API_TAG='cd547efe24774441b3ab103a55a9b02832ed434a' bash \"\$script\" </dev/null" \
+            EXPECTED_API_TAG='c3e5150703173cc4d6e4a702a7d867a996fceaba' bash \"\$script\" </dev/null" \
             < .github/scripts/moon-coordinated-project-release-remote.sh | tee "$release_log"
           grep -Fxq "COORDINATED_PROJECT_RELEASE_VERIFIED" "$release_log"
