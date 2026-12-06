@@ -1370,6 +1370,16 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
                     await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId, new("123/الف"),
                         moonCaller, http, writer, issuerConfig, default));
+                var issuer = new SetTaxCertificateIssuer(officer.Id, "fixture-authorization", null);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId, issuer,
+                        officerCaller, http, writer, issuerConfig, default));
+                Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId, issuer,
+                        moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId, issuer,
+                        moonCaller, http, writer, issuerConfig, default)).StatusCode);
                 var issued = await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId,
                     new("123/الف"), officerCaller, http, writer, issuerConfig, default);
                 Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(issued).StatusCode);
@@ -1381,6 +1391,13 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 var unrelated = await TaxCertificateEndpoints.ListCompanyAsync(CompanyCaller(unrelatedUser), http, writer, default);
                 Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<TaxCertificateView>>(
                     Assert.IsAssignableFrom<IValueHttpResult>(unrelated).Value));
+                var designation = await writer.AuditEvents.AsNoTracking().SingleAsync(x => x.Action == "tax_certificate.issuer_recorded");
+                Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
+                    await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId,
+                        new(null, "fixture-revocation", designation.Id), moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+                    await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId, new("123/الف"),
+                        officerCaller, http, writer, issuerConfig, default));
             }
             await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>db.Database.ExecuteSqlRawAsync("DELETE FROM moon.direct_contribution_reservations"));
         }

@@ -60,7 +60,7 @@ public static class TaxCertificateEndpoints
         var events = await db.AuditEvents.AsNoTracking().Where(x =>
             x.SubjectType == SubjectType && x.OrganizationId == key).ToListAsync(ct);
         return Results.Ok(new { items = await ViewsAsync(db, events, null, ct),
-            canIssue = IssuerGranted(configuration, organizationId, caller) });
+            canIssue = await TaxCertificateIssuerSettings.AllowedAsync(db,configuration,organizationId,caller,ct) });
     }
 
     public static async Task<IResult> RequestAsync(RequestTaxCertificate input, ClaimsPrincipal caller, HttpContext context,
@@ -92,7 +92,7 @@ public static class TaxCertificateEndpoints
         var binding = new CompanyReceiptAttribution(receipt.Id, companyId, receipt.ProjectId, receipt.AssociationId);
         if (attribution.Count != 1 || !CompanyReceiptEndpoints.MatchesAttribution(attribution[0].AfterJson, binding))
             return Results.NotFound();
-        if (!Guid.TryParse(configuration["TaxCertificates:EmdadOrganizationId"], out var emdad) || emdad != receipt.OrganizationId)
+        if (!await TaxCertificateIssuerSettings.IsEmdadAsync(db,configuration,receipt.OrganizationId,ct))
             return Results.Conflict(new { code = "certificate_issuer_unavailable" });
         if (await HasCorrectionAsync(db, receiptKey, ct))
             return Results.Conflict(new { code = "certificate_receipt_under_correction" });
@@ -123,13 +123,12 @@ public static class TaxCertificateEndpoints
         if (letter is not { Length: > 0 and <= 100 } || !letter.Any(char.IsLetterOrDigit) || letter.Any(char.IsControl))
             return Results.BadRequest(new { code = "invalid_official_letter_number" });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
-        if (!IssuerGranted(configuration, organizationId, caller)
+        await TaxCertificateIssuerSettings.LockAsync(db,organizationId,ct);
+        if (!await TaxCertificateIssuerSettings.AllowedAsync(db,configuration,organizationId,caller,ct)
             || !(await OrganizationPanelEndpoints.GetContextsAsync(caller, db, ct)).Any(x => x.OrganizationId == organizationId))
             return Results.Forbid();
         var key = organizationId.ToString("D");
         var receiptKey = receiptId.ToString("D");
-        await db.Database.ExecuteSqlInterpolatedAsync(
-            $"SELECT pg_advisory_xact_lock(hashtextextended({"moon.tax-certificate:" + key},0))", ct);
         var receipt = await db.DirectFundingReceipts.AsNoTracking().SingleOrDefaultAsync(x =>
             x.Id == receiptId && x.OrganizationId == organizationId, ct);
         if (receipt is null) return Results.NotFound();
@@ -153,13 +152,6 @@ public static class TaxCertificateEndpoints
             AfterJson: JsonSerializer.Serialize(new IssuedLetter(request.Id, letter))), ct);
         await tx.CommitAsync(ct);
         return Results.Ok();
-    }
-
-    private static bool IssuerGranted(IConfiguration config, Guid organizationId, ClaimsPrincipal caller)
-    {
-        var authorized = config["TaxCertificates:AuthorizedIssuerSubject"];
-        return Guid.TryParse(config["TaxCertificates:EmdadOrganizationId"], out var emdad) && emdad == organizationId
-            && !string.IsNullOrWhiteSpace(authorized) && caller.FindAll("sub").Select(x => x.Value).SequenceEqual([authorized]);
     }
 
     private static string NormalizeNumber(string number) => string.Concat(number.Normalize(NormalizationForm.FormKC)

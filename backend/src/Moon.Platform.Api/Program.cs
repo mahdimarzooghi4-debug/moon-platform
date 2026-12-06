@@ -393,6 +393,7 @@ app.MapAdminProjectFinanceEndpoints();
 app.MapMoonOwnFinanceEndpoints();
 app.MapCompanyReceiptEndpoints();
 app.MapTaxCertificateEndpoints();
+app.MapTaxCertificateIssuerSettings();
 app.MapOrganizationProjectActivityEndpoints();
 app.MapPaymentEndpoints();
 app.MapLedgerEndpoints();

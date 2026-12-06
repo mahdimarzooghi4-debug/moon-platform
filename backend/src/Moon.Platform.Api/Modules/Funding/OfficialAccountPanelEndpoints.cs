@@ -1,3 +1,6 @@
+using System.Security.Cryptography;
+using System.Text;
+using Moon.Platform.Api.Modules.StartupRegistration;
 using System.Security.Claims;
 using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
@@ -6,7 +9,9 @@ using Moon.Platform.Api.Modules.Identity;
 namespace Moon.Platform.Api.Modules.Funding;
 
 public sealed record OfficialAccountPanelView(Guid OrganizationId,int Revision,string Status,
-    Guid? AccountRef=null,bool EvidenceSourceAvailable=false);
+    Guid? AccountRef=null,bool EvidenceSourceAvailable=false, string? LastFour=null, string? DocumentationReference=null);
+public sealed record OfficialAccountDocument(string Sheba, string DocumentationReference, bool Confirmed,
+    int ExpectedRevision, Guid CommandId);
 public sealed record RegisterOfficialAccount(Guid AccountRef,int ExpectedRevision,Guid CommandId);
 public sealed record VerifyOfficialAccount(Guid AccountRef,int ExpectedRevision,Guid CommandId);
 
@@ -18,6 +23,8 @@ public static class OfficialAccountPanelEndpoints
         endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/official-account",RegisterAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/admin-panel/organizations/{organizationId:guid}/official-account",ReadMoonAsync).RequireAuthorization();
         endpoints.MapPost("/api/v1/admin-panel/organizations/{organizationId:guid}/official-account/verify",VerifyAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/official-account/document", RegisterDocumentAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/admin-panel/organizations/{organizationId:guid}/official-account/document", VerifyDocumentAsync).RequireAuthorization();
     }
 
     // Exactly one trusted source. A client-supplied account reference is only
@@ -55,7 +62,7 @@ public static class OfficialAccountPanelEndpoints
         try
         {
             var current=OfficialAccountHistory.Replay(organizationId,rows);
-            return Results.Ok(View(current,Admission(context)is not null));
+            return Results.Ok(View(current,Admission(context)is not null, rows.LastOrDefault(x => x.Id == current.RegistrationEventId)));
         }
         catch(InvalidOperationException){return Results.Conflict(new{code="official_account_history_invalid"});}
         catch(OverflowException){return Results.Conflict(new{code="official_account_history_invalid"});}
@@ -92,7 +99,73 @@ public static class OfficialAccountPanelEndpoints
         return Results.Conflict(new{code=result.Code});
     }
 
-    private static OfficialAccountPanelView View(RecordedOfficialAccount account,bool sourceAvailable)=>
-        new(account.OrganizationId,account.Revision,account.HasRecordedVerification?"verification_recorded":
-            account.RegistrationEventId.HasValue?"registration_recorded":"not_recorded",account.AccountRef,sourceAvailable);
+    public static Task<IResult> RegisterDocumentAsync(Guid organizationId, OfficialAccountDocument input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct) =>
+        RecordDocumentAsync(organizationId,input,caller,context,db,false,ct);
+
+    public static Task<IResult> VerifyDocumentAsync(Guid organizationId, OfficialAccountDocument input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct) =>
+        RecordDocumentAsync(organizationId,input,caller,context,db,true,ct);
+
+    private static async Task<IResult> RecordDocumentAsync(Guid organizationId, OfficialAccountDocument input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, bool verify, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var sheba = StartupBankAccountEndpoints.Normalize(input.Sheba);
+        var evidence = input.DocumentationReference?.Trim();
+        if (sheba is null || evidence is not { Length: > 0 and <= 120 } || evidence.Any(char.IsControl)
+            || evidence.Contains(sheba, StringComparison.OrdinalIgnoreCase) || !input.Confirmed)
+            return Results.BadRequest(new { code = "invalid_account_document" });
+
+        // Both operators enter the account independently from the bank evidence.
+        // Persist only the stable opaque reference and the masked display suffix.
+        var digest = SHA256.HashData(Encoding.UTF8.GetBytes("moon.official-bank-account:" + sheba));
+        var reference = new Guid(digest.AsSpan(0, 16));
+        var command = new OfficialAccountCommand(organizationId, reference,
+            verify ? OfficialAccountHistory.Verified : OfficialAccountHistory.Registered, input.ExpectedRevision, input.CommandId);
+        var proof = new DocumentAdmission(verify, sheba[^4..], evidence);
+        var result = await new OfficialAccountCommands(db,proof).ExecuteAsync(caller,command,ct);
+        return result.Code switch
+        {
+            "applied" => Results.Ok(new { revision = result.Account!.Revision }),
+            "account_authority_required" => Results.Forbid(),
+            "registered_organization_required" => Results.NotFound(),
+            "invalid_account_command" => Results.BadRequest(new { code = result.Code }),
+            _ => Results.Conflict(new { code = result.Code }),
+        };
+    }
+
+    private const string DocumentPrefix = "bank-document-v1:";
+
+    private sealed class DocumentAdmission(bool verify, string lastFour, string evidence) : IOfficialAccountAdmission
+    {
+        public async Task<OfficialAccountCommandProof?> VerifyAsync(ClaimsPrincipal caller, OfficialAccountCommand command,
+            MoonDbContext db, CancellationToken ct)
+        {
+            var subject = caller.FindFirstValue("sub")!;
+            if (verify)
+            {
+                var registered = await db.OfficialAccountEvents.AsNoTracking().SingleOrDefaultAsync(x =>
+                    x.OrganizationId == command.OrganizationId && x.Revision == command.ExpectedRevision
+                    && x.Kind == OfficialAccountHistory.Registered, ct);
+                if (registered is null || registered.AccountRef != command.AccountRef
+                    || registered.ActorSubject == subject || !registered.EvidenceRef.StartsWith(DocumentPrefix, StringComparison.Ordinal))
+                    return null;
+            }
+            if (!verify && await db.OfficialAccountEvents.AsNoTracking().AnyAsync(x =>
+                x.OrganizationId == command.OrganizationId && x.Revision == command.ExpectedRevision
+                && x.AccountRef == command.AccountRef, ct)) return null;
+            return new(subject, DocumentPrefix + lastFour + ":" + evidence);
+        }
+    }
+
+    private static OfficialAccountPanelView View(RecordedOfficialAccount account, bool sourceAvailable,
+        OfficialAccountEvent? registration = null)
+    {
+        var document = registration?.EvidenceRef.Split(':', 3);
+        var hasDocument = document is { Length: 3 } && document[0] == "bank-document-v1";
+        return new(account.OrganizationId,account.Revision,account.HasRecordedVerification?"verification_recorded":
+            account.RegistrationEventId.HasValue?"registration_recorded":"not_recorded",account.AccountRef,sourceAvailable,
+            hasDocument ? document![1] : null, hasDocument ? document![2] : null);
+    }
 }

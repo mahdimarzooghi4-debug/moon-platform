@@ -33,9 +33,6 @@ public sealed class OfficialAccountCommands(MoonDbContext db, IOfficialAccountAd
         if (command.OrganizationId == Guid.Empty || command.AccountRef == Guid.Empty || command.CommandId == Guid.Empty
             || command.ExpectedRevision < 0 || command.Kind is not (OfficialAccountHistory.Registered or OfficialAccountHistory.Verified))
             return new("invalid_account_command");
-        var role = command.Kind == OfficialAccountHistory.Registered ? SystemRoles.Supervisor : SystemRoles.SystemAdmin;
-        if (!caller.HasClaim("roles", role)) return new("account_authority_required");
-
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await db.Organizations.AsNoTracking().AnyAsync(o => o.Id==command.OrganizationId && o.Status=="active"
             && (o.Type=="supervisor" || o.Type=="emdad"),ct))
@@ -61,21 +58,6 @@ public sealed class OfficialAccountCommands(MoonDbContext db, IOfficialAccountAd
             $"SELECT 1 FROM moon.users WHERE \"ExternalSubject\" = {subject} FOR UPDATE", ct);
         if (!await db.Users.AsNoTracking().AnyAsync(u => u.ExternalSubject == subject && u.IsActive, ct))
             return new("account_authority_required");
-        if (command.Kind == OfficialAccountHistory.Registered)
-        {
-            await db.Database.ExecuteSqlInterpolatedAsync(
-                $"SELECT m.\"Id\" FROM moon.memberships m JOIN moon.users u ON u.\"Id\" = m.\"UserId\" WHERE u.\"ExternalSubject\" = {subject} AND m.\"OrganizationId\" = {command.OrganizationId} FOR UPDATE OF m", ct);
-            if (!await (
-                from user in db.Users.AsNoTracking()
-                join membership in db.Memberships.AsNoTracking() on user.Id equals membership.UserId
-                join memberRole in db.Roles.AsNoTracking() on membership.RoleId equals memberRole.Id
-                where user.IsActive && user.ExternalSubject == subject && membership.IsActive
-                    && membership.OrganizationId == command.OrganizationId
-                    && memberRole.Id == SystemRoles.SupervisorId && memberRole.Code == SystemRoles.Supervisor
-                select membership.Id).AnyAsync(ct))
-                return new("account_authority_required");
-        }
-
         var correlation = command.CommandId.ToString("D");
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"SELECT pg_advisory_xact_lock(hashtextextended({"moon.official-account-command:" + correlation}, 0))", ct);

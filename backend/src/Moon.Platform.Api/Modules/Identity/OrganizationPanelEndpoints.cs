@@ -1,3 +1,4 @@
+using Moon.Platform.Api.Common.Auditing;
 using System.Data;
 using System.Text.Json;
 using System.Security.Claims;
@@ -10,6 +11,7 @@ using Moon.Platform.Api.Modules.Projects;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
+public sealed record UpdateOrganizationName(string Name, string ExpectedName);
 public sealed record OrganizationPanelContext(Guid OrganizationId, string Name);
 public sealed record OrganizationPanelProject(Guid ProjectId, string Title, string Status, int VersionNumber,
     DateTimeOffset CreatedAtUtc, DateTimeOffset? ApprovedAtUtc, DateTimeOffset? PublishedAtUtc);
@@ -31,11 +33,43 @@ public static class OrganizationPanelEndpoints
     public static void MapOrganizationPanelEndpoints(this IEndpointRouteBuilder endpoints)
     {
         endpoints.MapGet("/api/v1/organization-panel/contexts", ListAsync).RequireAuthorization();
+        endpoints.MapPost("/api/v1/organization-panel/{organizationId:guid}/workspace/profile", UpdateProfileAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/workspace/projects", ListProjectsAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/workspace/projects/{projectId:guid}", GetProjectAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/workspace/projects/{projectId:guid}/cover", GetProjectCoverAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/workspace/release-requests", ListReleaseRequestsAsync).RequireAuthorization();
         endpoints.MapGet("/api/v1/organization-panel/{organizationId:guid}/workspace/transactions", ListTransactionsAsync).RequireAuthorization();
+    }
+
+    public static async Task<IResult> UpdateProfileAsync(Guid organizationId, UpdateOrganizationName input, ClaimsPrincipal caller,
+        HttpContext context, MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        var name = input.Name?.Trim();
+        if (name is not { Length: > 0 and <= 200 } || name.Any(char.IsControl))
+            return Results.BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        var authority = await new ScopedCapabilityService(db).AuthorizeAsync(caller,
+            PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId,
+            PrincipalCapabilityBoundary.ManageSubordinateAccess, ct);
+        if (!authority.Allowed) return Results.Forbid();
+
+        await db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM moon.organizations WHERE \"Id\"={organizationId} FOR UPDATE",ct);
+        var organization = await db.Organizations.SingleOrDefaultAsync(x => x.Id == organizationId && x.Status == "active",ct);
+        if (organization is null) return Results.NotFound();
+        if (organization.Name == name) return Results.Ok(new OrganizationPanelContext(organizationId,name));
+        if (organization.Name != input.ExpectedName) return Results.Conflict();
+        var prior = organization.Name;
+        organization.Name = name;
+        await db.SaveChangesAsync(ct);
+        var scope = organizationId.ToString("D");
+        await new AuditWriter(db).AppendAsync(new AuditWriteRequest(caller.FindFirstValue("sub")!,
+            "organization.profile_updated", "organization", scope, Guid.NewGuid().ToString("D"), OrganizationId: scope,
+            BeforeJson: JsonSerializer.Serialize(new { Name = prior }),
+            AfterJson: JsonSerializer.Serialize(new { Name = name })), ct);
+        await tx.CommitAsync(ct);
+        return Results.Ok(new OrganizationPanelContext(organizationId,name));
     }
 
     public static async Task<IResult> ListAsync(ClaimsPrincipal principal, HttpContext context,

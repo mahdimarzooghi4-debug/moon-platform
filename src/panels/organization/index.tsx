@@ -6,6 +6,7 @@ import { OrganizationBankForm } from "../../components/OrganizationBankForm";
 import { OrganizationTaxCertificates } from "../../features/article-172/TaxCertificates";
 import { OrganizationReceipts } from "../../components/OrganizationReceipts";
 import { OrganizationProjectActivity } from "../../components/OrganizationProjectActivity";
+import { OrganizationProfile, TaxCertificateIssuerSetting } from "../../components/OrganizationSettings";
 import { OfficialAccountStatus } from "../../components/OfficialAccountStatus";
 import { PrincipalAcceptance } from "../../components/PrincipalAcceptance";
 import { InternalUserRequests } from "../../components/InternalUserRequests";
@@ -98,7 +99,6 @@ const sectionNotes: Record<string, string> = {
   transactions: "دریافت‌های مشارکت و پرداخت‌های ثبت‌شده به استارتاپ را از دفتر مالی ماه ببینید.",
   certificates: "شرکت از پنل خود درخواست می‌دهد؛ کاربر امداد شمارهٔ نامهٔ بیرونی را وارد می‌کند و گواهی را در سامانهٔ ماه صادر می‌کند.",
   reports: "گزارش‌ها تا اتصال داده‌های معتبر مالی و پروژه‌ای در دسترس نیستند.",
-  settings: "تغییر اطلاعات رسمی و دسترسی کاربران هنوز در این صفحه فعال نیست.",
 };
 
 export default function OrganizationPanel() {
@@ -665,10 +665,9 @@ export default function OrganizationPanel() {
                         )}
                       </>
                     ) : mode === "settings" ? (
-                      <div className="moon-organization-setting-row">
-                        <span>نام سازمان</span>
-                        <strong>{current.name}</strong>
-                      </div>
+                      <OrganizationProfile key={current.organizationId} organizationId={current.organizationId} name={current.name}
+                        onSaved={name => setContexts(rows => rows?.map(row =>
+                          row.organizationId === current.organizationId ? { ...row, name } : row) ?? null)} />
                     ) : <p className="moon-organization-unavailable" role="status">{sectionNotes[mode] ?? "اطلاعات این بخش در دسترس نیست."}</p>}
                     {mode === "transactions" && (
                       <section className="moon-organization-card moon-organization-table-wrap">
@@ -685,6 +684,7 @@ export default function OrganizationPanel() {
                       <section className="moon-organization-card">
                         <PrincipalAcceptance key={`accept:${current.organizationId}`} panel="organization" organizationId={current.organizationId} />
                         <OfficialAccountStatus key={`account:${current.organizationId}`} organizationId={current.organizationId} />
+                        <TaxCertificateIssuerSetting key={`issuer:${current.organizationId}`} organizationId={current.organizationId} />
                         <InternalUserRequests key={`users:${current.organizationId}`} panel="organization" organizationId={current.organizationId} />
                         <PanelDelegation key={`delegation:${current.organizationId}`} panel="organization" organizationId={current.organizationId} />
                       </section>

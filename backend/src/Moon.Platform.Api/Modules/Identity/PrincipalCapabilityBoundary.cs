@@ -12,7 +12,7 @@ public static class PrincipalCapabilityBoundary
 
     public static bool IsDelegable(string panel, string operation) => (panel, operation) switch
     {
-        ("moon", "organization.register" or "organization.account.verify" or "company.activate"
+        ("moon", "organization.register" or "organization.account.verify" or "company.activate" or "certificate.issuer.record"
             or "finance.correction.approve" or "finance.settlement.verify"
             or "finance.own.read" or "finance.own.record" or "project.fee.record") => true,
         ("aineh", "startup.approve" or "project.approve_assign" or "project.reject"
