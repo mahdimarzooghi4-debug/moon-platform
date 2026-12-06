@@ -6,7 +6,6 @@ import { sections, organizationSection, sectionTitle } from "./route-model";
 import { OrganizationBankForm } from "../../components/OrganizationBankForm";
 import { OrganizationTaxCertificates } from "../../features/article-172/TaxCertificates";
 import { OrganizationReceipts } from "../../components/OrganizationReceipts";
-import { OrganizationProjectActivity } from "../../components/OrganizationProjectActivity";
 import { OrganizationProfile, TaxCertificateIssuerSetting } from "../../components/OrganizationSettings";
 import { OfficialAccountStatus } from "../../components/OfficialAccountStatus";
 import { PrincipalAcceptance } from "../../components/PrincipalAcceptance";
@@ -611,11 +610,16 @@ export default function OrganizationPanel() {
                                 {projectDetail.canRecordReceipt && <OrganizationBankForm key={selectedProjectId}
                                   organizationId={current.organizationId} projectId={selectedProjectId}
                                   onSaved={() => refreshFinance("دریافت مشارکت در سوابق پروژه ثبت شد.")} />}
-                                {projectDetail.financeAvailable === false ? <p role="status">سوابق مالی در دسترس نیست.</p> : projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
-                                  <div className="moon-organization-table-wrap">
-                                    <table className="moon-organization-table moon-organization-finance-table">
+                                <div className="moon-organization-table-wrap">
+                                    <table aria-label="پرداخت‌های پروژه" className="moon-organization-table moon-organization-finance-table">
                                       <thead><tr><th scope="col">نوع</th><th scope="col">مشارکت‌کننده / طرف پرداخت</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
-                                      <tbody>{projectDetail.financeEntries.map((entry, index) => {
+                                      <tbody>
+                                      {(projectDetail.financeAvailable === false || projectDetail.financeEntries.length === 0) && (
+                                        <tr><td colSpan={5}><div className="moon-organization-table-state">
+                                          <span role={projectDetail.financeAvailable === false ? "alert" : "status"}>{projectDetail.financeAvailable === false ? "سوابق مالی در دسترس نیست." : "سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد."}</span>
+                                        </div></td></tr>
+                                      )}
+                                      {(projectDetail.financeAvailable === false ? [] : projectDetail.financeEntries).map((entry, index) => {
                                         const label = entry.kind === "receipt" ? "دریافت مشارکت" : entry.stageNumber ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(entry.stageNumber)}` : "پرداخت به استارتاپ — آزادسازی داخلی";
                                         const counterparty = entry.kind === "stage_release" ? "استارتاپ" : entry.contributorType === "company"
                                           ? "شرکت" : entry.contributorType === "individual" ? "حقیقی" : "نامشخص — سابقهٔ قدیمی";
@@ -630,7 +634,6 @@ export default function OrganizationPanel() {
                                       })}</tbody>
                                     </table>
                                   </div>
-                                )}
                               </section>
                             </>}
                           </section>
@@ -687,12 +690,6 @@ export default function OrganizationPanel() {
                       <section className="moon-organization-finance-sections">
                         <OrganizationReceipts key={current.organizationId} organizationId={current.organizationId} />
                       </section>
-                    )}
-                    {mode === "projects" && selectedProjectId && projectDetail && (
-                      <details className="moon-organization-project-payments">
-                        <summary>ثبت پرداخت انجام‌شده</summary>
-                        <OrganizationProjectActivity key={selectedProjectId} organizationId={current.organizationId} section="projects" projectId={selectedProjectId} />
-                      </details>
                     )}
                     <Link className="moon-organization-back" to={root}>بازگشت به داشبورد</Link>
                   </section>
