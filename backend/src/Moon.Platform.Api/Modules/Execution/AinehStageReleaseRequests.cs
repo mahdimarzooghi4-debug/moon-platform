@@ -67,6 +67,22 @@ public static class AinehStageReleaseRequests
         return Results.Ok(new { requestedAtUtc });
     }
 
+    internal static async Task<RequestBinding?> ReadAsync(MoonDbContext db, ExecutionPaymentIdentity identity,
+        Guid reportId, CancellationToken ct)
+    {
+        var project = identity.ProjectId.ToString("D");
+        var receiver = identity.OrganizationId.ToString("D");
+        var reportKey = reportId.ToString("D");
+        var rows = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId == project
+            && x.OrganizationId == receiver && x.Action == Action && x.SubjectId == reportKey).Take(2).ToListAsync(ct);
+        if (rows.Count != 1) return null;
+        var binding = JsonSerializer.Deserialize<RequestBinding>(rows[0].AfterJson ?? "null");
+        if (binding is null || binding.ReportId != reportId || binding.VersionId != identity.VersionId
+            || binding.AssociationId != identity.AssociationId || binding.OrganizationId != identity.OrganizationId
+            || binding.StageNumber <= 0 || binding.ApprovalEventId == Guid.Empty) return null;
+        return RecordedAt(rows, identity.ProjectId, binding) is not null ? binding : null;
+    }
+
     internal static DateTimeOffset? RecordedAt(IEnumerable<AuditEvent> events, Guid projectId, RequestBinding binding)
     {
         var key = binding.ReportId.ToString("D");

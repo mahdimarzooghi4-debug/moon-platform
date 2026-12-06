@@ -404,7 +404,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             Assert.Equal(recorded.OccurredAtUtc, visible.RequestedAtUtc);
             Assert.Equal(approval.ReportId, visible.ReportId);
             Assert.Equal(paymentCount, await db.AuditEvents.CountAsync(x => x.Action == DirectExecutionPayments.PaymentAction));
-            await paymentAdmission.VerifyStagePaymentAsync(db);
+            await paymentAdmission.VerifyStagePaymentAsync(db, approval.ReportId);
             await paymentAdmission.AssertSettlementBlockedBeforeCompletionAsync(db);
         }
         var finalIdentity=identity with {StageSequence=null};
@@ -1305,7 +1305,7 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             return fixture;
         }
 
-        public async Task VerifyStagePaymentAsync(MoonDbContext db)
+        public async Task VerifyStagePaymentAsync(MoonDbContext db, Guid reportId)
         {
             var payments = new DirectExecutionPayments(db, this);
             var payment = new RecordExecutionPaymentCommand(identity, null, 1, Guid.NewGuid(), Guid.NewGuid());
@@ -1315,8 +1315,18 @@ public sealed class RecordedReportCommandTests : IAsyncLifetime
             amount = StageRial + 1;
             Assert.Equal("stage_payment_capacity_exceeded", (await payments.RecordAsync(organizationCaller, payment)).Code);
             amount = StageRial;
-            var recorded = await RecordThroughPanelAsync(db, payment, 200);
+            var statement = new OrganizationBankEvidence(StageRial, DateTimeOffset.UtcNow,
+                "FIXTURE-STAGE-123", "statement", "fixture-account-statement", true);
+            var result = await OrganizationBankRecording.RecordPayoutAsync(identity.OrganizationId, identity.ProjectId,
+                reportId, new(payment.CommandId, AdvanceRial, statement), organizationCaller,
+                new Microsoft.AspNetCore.Http.DefaultHttpContext(), db, default);
+            var recorded = Assert.IsType<ExecutionPaymentResult>(
+                Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IValueHttpResult>(result).Value);
             Assert.Equal("recorded", recorded.Code);
+            var duplicate = await OrganizationBankRecording.RecordPayoutAsync(identity.OrganizationId, identity.ProjectId,
+                reportId, new(Guid.NewGuid(), AdvanceRial, statement), organizationCaller,
+                new Microsoft.AspNetCore.Http.DefaultHttpContext(), db, default);
+            Assert.Equal(409, Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.IStatusCodeHttpResult>(duplicate).StatusCode);
 
             var rows = await db.AuditEvents.AsNoTracking().Where(row => row.Action == DirectExecutionPayments.PaymentAction)
                 .ToListAsync();

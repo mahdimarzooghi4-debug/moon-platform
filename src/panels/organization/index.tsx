@@ -2,6 +2,8 @@ import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession, logout } from "../../auth/oidc";
 import { sections, organizationSection, sectionTitle } from "./route-model";
+import { OrganizationBankForm } from "../../components/OrganizationBankForm";
+import { OrganizationTaxCertificates } from "../../features/article-172/TaxCertificates";
 import { OrganizationReceipts } from "../../components/OrganizationReceipts";
 import { OrganizationProjectActivity } from "../../components/OrganizationProjectActivity";
 import { OfficialAccountStatus } from "../../components/OfficialAccountStatus";
@@ -43,11 +45,13 @@ type OrganizationProjectDetails = {
   paidMinor: number | null;
   hasCoverImage: boolean;
   financeAvailable: boolean;
+  canRecordReceipt?: boolean;
 };
 type ReleaseRequest = {
   reportId: string;
   projectId: string;
   requestedAtUtc: string | null;
+  canRecordPayment?: boolean;
   projectTitle: string;
   stageNumber: number;
   stageTitle: string;
@@ -104,6 +108,12 @@ export default function OrganizationPanel() {
   const [selected, setSelected] = useState("");
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
+  const [financeRevision, setFinanceRevision] = useState(0);
+  const [financeNotice, setFinanceNotice] = useState("");
+  const refreshFinance = (notice: string) => {
+    setFinanceNotice(notice);
+    setFinanceRevision(value => value + 1);
+  };
   const [projects, setProjects] = useState<OrganizationProject[] | null>(null);
   const [projectsError, setProjectsError] = useState("");
   const [releaseRequests, setReleaseRequests] = useState<ReleaseRequest[] | null>(null);
@@ -120,6 +130,7 @@ export default function OrganizationPanel() {
 
   const current = contexts?.find((item) => item.organizationId === selected);
   const dashboard = mode === "";
+  useEffect(() => { setFinanceNotice(""); }, [mode, selectedProjectId, current?.organizationId]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -226,7 +237,7 @@ export default function OrganizationPanel() {
         if (!controller.signal.aborted) setReleaseRequestsError("دریافت درخواست‌های واجد بررسی انجام نشد.");
       });
     return () => controller.abort();
-  }, [current?.organizationId, mode, revision]);
+  }, [current?.organizationId, mode, revision, financeRevision]);
 
   useEffect(() => {
     setProjectDetail(null);
@@ -259,7 +270,7 @@ export default function OrganizationPanel() {
         if (!controller.signal.aborted) setProjectDetailLoading(false);
       });
     return () => controller.abort();
-  }, [current?.organizationId, mode, selectedProjectId, revision]);
+  }, [current?.organizationId, mode, selectedProjectId, revision, financeRevision]);
 
   useEffect(() => {
     setProjectCoverUrl("");
@@ -444,16 +455,17 @@ export default function OrganizationPanel() {
                     </div>
                     {mode === "release-requests" ? (
                       <>
+                        {financeNotice && <p role="status">{financeNotice}</p>}
                         <div className="moon-organization-table-wrap">
                           <table className="moon-organization-table moon-organization-release-table">
                             <thead><tr>
                               <th scope="col">پروژه</th><th scope="col">مرحله</th><th scope="col">گزارش کار</th>
                               <th scope="col">تأیید آینه</th><th scope="col">درخواست آزادسازی آینه</th>
-                              <th scope="col">سقف مرحله</th>
+                              <th scope="col">سقف مرحله</th><th scope="col">پرداخت</th>
                             </tr></thead>
                             <tbody>
                               {(releaseRequestsError || !releaseRequests?.length) && (
-                                <tr><td colSpan={6}>
+                                <tr><td colSpan={7}>
                                   <span role={releaseRequestsError ? "alert" : "status"}>
                                     {releaseRequestsError || (releaseRequests === null
                                       ? "در حال دریافت گزارش‌های تأییدشده…"
@@ -476,6 +488,9 @@ export default function OrganizationPanel() {
                                     </>
                                   ) : "درخواستی ثبت نشده"}</td>
                                   <td>{request.stageLimitMinor !== null && request.currency ? formatMoney(request.stageLimitMinor, request.currency) : "—"}</td>
+                                  <td>{request.canRecordPayment ? <OrganizationBankForm
+                                    organizationId={current.organizationId} projectId={request.projectId} reportId={request.reportId}
+                                    onSaved={() => refreshFinance("پرداخت آزادسازی در سوابق پروژه ثبت شد.")} /> : "—"}</td>
                                 </tr>
                               ))}
                             </tbody>
@@ -574,6 +589,10 @@ export default function OrganizationPanel() {
                               </section>
                               <section className="moon-organization-project-payments">
                                 <h4>پرداخت‌های پروژه</h4>
+                                {financeNotice && <p role="status">{financeNotice}</p>}
+                                {projectDetail.canRecordReceipt && <OrganizationBankForm key={selectedProjectId}
+                                  organizationId={current.organizationId} projectId={selectedProjectId}
+                                  onSaved={() => refreshFinance("دریافت مشارکت در سوابق پروژه ثبت شد.")} />}
                                 {projectDetail.financeAvailable === false ? <p role="status">سوابق مالی در دسترس نیست.</p> : projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
                                   <div className="moon-organization-table-wrap">
                                     <table className="moon-organization-table moon-organization-finance-table">
@@ -600,23 +619,7 @@ export default function OrganizationPanel() {
                         )}
                       </>
                     ) : mode === "certificates" ? (
-                      <section className="moon-organization-certificate-status" aria-label="وضعیت گواهی‌های مالیاتی">
-                        <div className="moon-organization-certificate-status-heading">
-                          <span className="moon-organization-certificate-mark" aria-hidden="true">گ</span>
-                          <div>
-                            <span className="moon-organization-eyebrow">روال گواهی مالیاتی</span>
-                            <h3>درخواست شرکت و صدور توسط کمیتهٔ امداد</h3>
-                            <p>شرکت درخواست را در پنل خود ثبت می‌کند. کاربر کمیتهٔ امداد شمارهٔ نامه را از سامانهٔ بیرونی وارد می‌کند و گواهی در ماه صادر می‌شود. شرکت گواهی صادرشده را در پنل خود می‌بیند.</p>
-                          </div>
-                        </div>
-                        <div className="moon-organization-certificate-details">
-                          <div><span>درخواست‌دهنده</span><strong>شرکت از پنل شرکت</strong></div>
-                          <div><span>مرجع صدور</span><strong>کمیتهٔ امداد</strong></div>
-                          <div><span>ثبت در ماه</span><strong>شمارهٔ نامه از سامانهٔ بیرونی</strong></div>
-                          <div><span>مخاطب گواهی</span><strong>شرکت‌های مشارکت‌کننده در پروژه‌های سازمان</strong></div>
-                          <div><span>وضعیت این نسخه</span><strong>ثبت شماره هنوز به سرویس پایدار متصل نیست</strong></div>
-                        </div>
-                      </section>
+                      <OrganizationTaxCertificates key={`${current.organizationId}:${revision}`} organizationId={current.organizationId} />
                     ) : mode === "reports" ? (
                       <>
                         <p className="moon-organization-finance-note">گزارش از ردیف‌های واقعی دفتر مالی ماه تهیه می‌شود. فقط رویدادهای ثبت‌شده و برگشت‌خورده نمایش داده می‌شوند؛ این صفحه مانده یا جمع کل محاسبه نمی‌کند.</p>

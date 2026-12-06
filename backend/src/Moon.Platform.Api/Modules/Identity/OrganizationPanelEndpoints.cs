@@ -18,11 +18,11 @@ public sealed record OrganizationPanelProjectFinanceEntry(DateTimeOffset Occurre
 public sealed record OrganizationPanelProjectDetails(OrganizationPanelProject Project,
     IReadOnlyList<OrganizationPanelProjectFinanceEntry> FinanceEntries, string Description, string StartupName,
     long? FundingTargetMinor, string? FundingCurrency, decimal? ReceivedMinor, decimal? PaidMinor,
-    bool HasCoverImage, bool FinanceAvailable);
+    bool HasCoverImage, bool FinanceAvailable, bool CanRecordReceipt = false);
 
 public sealed record OrganizationPanelReleaseRequest(Guid ReportId, Guid ProjectId, string ProjectTitle, int StageNumber, string StageTitle,
     string PerformanceSummary, DateTimeOffset ApprovedAtUtc, long? StageLimitMinor, string? Currency,
-    DateTimeOffset? RequestedAtUtc = null);
+    DateTimeOffset? RequestedAtUtc = null, bool CanRecordPayment = false);
 public sealed record OrganizationPanelTransaction(DateTimeOffset OccurredAtUtc, string ProjectTitle,
     long AmountMinor, string Currency, string Kind, string Status, int? StageNumber, string? ContributorType);
 
@@ -80,25 +80,13 @@ public static class OrganizationPanelEndpoints
             if (view.Amounts is not { } amounts)
                 return Results.Ok(project.ToDetails([], null, null, false));
 
-            var receipts = await db.DirectFundingReceipts.AsNoTracking().Where(x => x.ProjectId == projectId
-                && x.OrganizationId == organizationId).ToListAsync(ct);
-            var projectKey = projectId.ToString("D");
-            var payouts = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId == projectKey
-                && x.Action == DirectExecutionPayments.PaymentAction).ToListAsync(ct);
-            var corrections = amounts.Corrections.ToDictionary(x => x.Baseline.Target, x => x.CorrectedAmountRial);
-            var entries = receipts.Select(x => new OrganizationPanelProjectFinanceEntry(x.ReceivedAtUtc,
-                corrections.GetValueOrDefault(new(projectId, organizationId, DirectFinancialCorrection.Receipt, x.Id), x.AmountRial),
-                "IRR", "receipt", "posted", null, x.ContributorKind.ToLowerInvariant()))
-                .Concat(payouts.Select(x =>
-                {
-                    // The projection above verified these same records in this snapshot.
-                    var payment = JsonSerializer.Deserialize<RecordedExecutionPayment>(x.AfterJson!)!;
-                    return new OrganizationPanelProjectFinanceEntry(payment.PaidAtUtc,
-                        corrections.GetValueOrDefault(new(projectId, organizationId, DirectFinancialCorrection.Payout, x.Id), payment.AmountRial),
-                        "IRR", "stage_release", "posted", payment.StageSequence, null);
-                })).OrderByDescending(x => x.OccurredAtUtc).ToArray();
+            var entries = await ReadDirectEntriesAsync(db, organizationId, projectId, amounts, ct);
+            var canRecord = project.Status == ProjectStatuses.Published
+                && (await new ScopedCapabilityService(db).AuthorizeAsync(principal,
+                    PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.receipt.verify", ct)).Allowed;
             await tx.CommitAsync(ct);
-            return Results.Ok(project.ToDetails(entries, amounts.CorrectedReceiptsRial, amounts.CorrectedPayoutsRial, true));
+            return Results.Ok(project.ToDetails(entries, amounts.CorrectedReceiptsRial, amounts.CorrectedPayoutsRial, true)
+                with { CanRecordReceipt = canRecord });
         }
 
         var journals = await db.LedgerJournals.AsNoTracking()
@@ -145,6 +133,28 @@ public static class OrganizationPanelEndpoints
         return Results.Ok(project.ToDetails(financeEntries,
             activeEntries.Where(x => x.Kind == "receipt").Sum(x => (decimal)x.AmountMinor),
             activeEntries.Where(x => x.Kind == "stage_release").Sum(x => (decimal)x.AmountMinor), true));
+    }
+
+    private static async Task<OrganizationPanelProjectFinanceEntry[]> ReadDirectEntriesAsync(MoonDbContext db,
+        Guid organizationId, Guid projectId, CorrectedProjectAmounts amounts, CancellationToken ct)
+    {
+        var receipts = await db.DirectFundingReceipts.AsNoTracking().Where(x => x.ProjectId == projectId
+            && x.OrganizationId == organizationId).ToListAsync(ct);
+        var projectKey = projectId.ToString("D");
+        var payouts = await db.AuditEvents.AsNoTracking().Where(x => x.ProjectId == projectKey
+            && x.Action == DirectExecutionPayments.PaymentAction).ToListAsync(ct);
+        var corrections = amounts.Corrections.ToDictionary(x => x.Baseline.Target, x => x.CorrectedAmountRial);
+        return receipts.Select(x => new OrganizationPanelProjectFinanceEntry(x.ReceivedAtUtc,
+            corrections.GetValueOrDefault(new(projectId, organizationId, DirectFinancialCorrection.Receipt, x.Id), x.AmountRial),
+            "IRR", "receipt", "posted", null, x.ContributorKind.ToLowerInvariant()))
+            .Concat(payouts.Select(x =>
+            {
+                // The projection above verified these same records in this snapshot.
+                var payment = JsonSerializer.Deserialize<RecordedExecutionPayment>(x.AfterJson!)!;
+                return new OrganizationPanelProjectFinanceEntry(payment.PaidAtUtc,
+                    corrections.GetValueOrDefault(new(projectId, organizationId, DirectFinancialCorrection.Payout, x.Id), payment.AmountRial),
+                    "IRR", "stage_release", "posted", payment.StageSequence, null);
+            })).OrderByDescending(x => x.OccurredAtUtc).ToArray();
     }
 
     public static async Task<IResult> ListReleaseRequestsAsync(Guid organizationId, ClaimsPrincipal principal,
@@ -198,10 +208,16 @@ public static class OrganizationPanelEndpoints
                     x.OrganizationId == organizationId.ToString() && x.ProjectId != null
                     && keys.Contains(x.ProjectId) && x.Action == AinehStageReleaseRequests.Action).ToListAsync(ct);
                 var byReport = releaseEvents.ToLookup(x => (x.ProjectId, x.SubjectId));
-                rows.AddRange(approved.Select(x => new OrganizationPanelReleaseRequest(x.ReportId, x.ProjectId,
-                    directProjects[x.ProjectId], x.StageNumber, "", x.Text, x.ApprovedAtUtc, null, null,
-                    AinehStageReleaseRequests.RecordedAt(byReport[(x.ProjectId.ToString("D"), x.ReportId.ToString("D"))], x.ProjectId,
-                        x.Bind(assignments[x.ProjectId])))));
+                var canPay = releaseEvents.Count > 0 && (await new ScopedCapabilityService(db).AuthorizeAsync(principal,
+                    PrincipalDesignationHistory.OrganizationScope(organizationId), organizationId, "finance.payout.record", ct)).Allowed;
+                foreach (var report in approved)
+                {
+                    var requested = AinehStageReleaseRequests.RecordedAt(
+                        byReport[(report.ProjectId.ToString("D"), report.ReportId.ToString("D"))],
+                        report.ProjectId, report.Bind(assignments[report.ProjectId]));
+                    rows.Add(new(report.ReportId, report.ProjectId, directProjects[report.ProjectId], report.StageNumber,
+                        "", report.Text, report.ApprovedAtUtc, null, null, requested, canPay && requested.HasValue));
+                }
             }
         }
 
@@ -227,15 +243,15 @@ public static class OrganizationPanelEndpoints
         HttpContext context, MoonDbContext db, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
         var contexts = await GetContextsAsync(principal, db, ct);
         if (!contexts.Any(x => x.OrganizationId == organizationId))
             return Results.Forbid();
 
         var projects = await ApprovedProjectsFor(db, organizationId)
-            .Select(x => new { x.ProjectId, x.Title })
-            .ToDictionaryAsync(x => x.ProjectId, x => x.Title, ct);
+            .ToDictionaryAsync(x => x.ProjectId, ct);
         if (projects.Count == 0) return Results.Ok(Array.Empty<OrganizationPanelTransaction>());
-        var projectIds = projects.Keys.ToArray();
+        var projectIds = projects.Values.Where(x => !x.UsesDirectFunding).Select(x => x.ProjectId).ToArray();
 
         var journals = await db.LedgerJournals.AsNoTracking()
             .Where(x => projectIds.Contains(x.ProjectId)
@@ -271,19 +287,30 @@ public static class OrganizationPanelEndpoints
 
         var transactions = journals.Select(x => new OrganizationPanelTransaction(
             x.CreatedAtUtc,
-            projects[x.ProjectId],
+            projects[x.ProjectId].Title,
             x.AmountMinor,
             x.Currency,
             x.Kind == LedgerJournalKinds.PaymentReconciliation ? "receipt" : "ledger_release",
             reversedJournalIds.Contains(x.Id) ? "reversed" : "posted",
             x.ExecutionDisbursementId is { } disbursementId && stageNumbers.TryGetValue(disbursementId, out var stageNumber)
                 ? stageNumber : null,
-            null)).ToArray();
+            null)).ToList();
 
-        return Results.Ok(transactions);
+        foreach (var project in projects.Values.Where(x => x.UsesDirectFunding))
+        {
+            var projection = await DirectFinancialCorrectionProjection.ReadLockedAsync(db, project.ProjectId, organizationId, ct);
+            if (projection.Amounts is not { } amounts)
+                return Results.Conflict(new { code = projection.Code });
+            var entries = await ReadDirectEntriesAsync(db, organizationId, project.ProjectId, amounts, ct);
+            transactions.AddRange(entries.Select(row => new OrganizationPanelTransaction(row.OccurredAtUtc, project.Title,
+                row.AmountMinor, row.Currency, row.Kind == "receipt" ? "receipt" : "ledger_release",
+                row.Status, row.StageNumber, row.ContributorType)));
+        }
+        await tx.CommitAsync(ct);
+        return Results.Ok(transactions.OrderByDescending(row => row.OccurredAtUtc));
     }
 
-    private static async Task<IReadOnlyList<OrganizationPanelContext>> GetContextsAsync(
+    internal static async Task<IReadOnlyList<OrganizationPanelContext>> GetContextsAsync(
         ClaimsPrincipal principal, MoonDbContext db, CancellationToken ct)
     {
         var subjects = principal.FindAll("sub").Select(c => c.Value).ToArray();

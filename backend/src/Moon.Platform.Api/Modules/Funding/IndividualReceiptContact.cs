@@ -39,6 +39,20 @@ public static class IndividualReceiptContact
         return rows.All(x=>x.ContributorRef==contact.ContributorRef&&x.Mobile==contact.Mobile);
     }
 
+    internal static async Task<Guid?> FindContributorAsync(MoonDbContext db, Guid projectId, string mobile, CancellationToken ct)
+    {
+        var matches = await db.Database.SqlQuery<Guid>($"""
+            SELECT r."ContributorRef" AS "Value"
+            FROM moon.direct_funding_receipts r JOIN moon.individual_receipt_contacts c ON c."ReceiptId"=r."Id"
+            WHERE r."ProjectId"={projectId} AND c."Mobile"={mobile}
+            UNION
+            SELECT r."ContributorRef" AS "Value"
+            FROM moon.direct_contribution_reservations r JOIN moon.individual_reservation_contacts c ON c."ReservationId"=r."Id"
+            WHERE r."ProjectId"={projectId} AND c."Mobile"={mobile}
+            """).ToListAsync(ct);
+        return matches.Count == 1 ? matches[0] : null;
+    }
+
     internal static async Task RecordReservationAsync(MoonDbContext db,DirectContributionReservation row,RegisteredIndividualContact contact,CancellationToken ct)
     {
         if(db.Database.CurrentTransaction is null||row.ContributorKind!="INDIVIDUAL"

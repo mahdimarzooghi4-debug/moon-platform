@@ -613,3 +613,23 @@
     gap: 12px;
   }
 }
+
+.moon-organization-bank-entry {
+  margin-top: 10px;
+}
+.moon-organization-bank-entry form {
+  display: grid;
+  gap: 10px;
+  min-width: 240px;
+  margin-top: 12px;
+}
+.moon-organization-bank-entry label {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+}
+.moon-organization-bank-entry label.moon-organization-bank-confirm {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
