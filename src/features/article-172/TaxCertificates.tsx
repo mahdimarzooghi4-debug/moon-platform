@@ -17,7 +17,7 @@ type Certificate = {
 
 type Receipt = { receiptId: string; projectTitle: string; organizationName: string; amountRial: string; receivedAtUtc: string; correctionStatus: string };
 type ReceiptPage = { items: Receipt[]; hasNextPage: boolean };
-type OrganizationQueue = { items: Certificate[]; canIssue: boolean; automaticNumbering?: boolean; automaticNumberingReady?: boolean };
+type OrganizationQueue = { items: Certificate[]; canIssue: boolean; automaticNumbering?: boolean; automaticNumberingReady?: boolean; signatureApproved?: boolean };
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const companyPath = "/api/v1/company-panel/certificates";
 const panelRoot = "/panel/company/certificates";
@@ -35,6 +35,7 @@ const messages: Record<string, string> = {
   invalid_official_letter_number: "شمارهٔ نامهٔ رسمی را بررسی کنید.",
   automatic_letter_number_required: "شمارهٔ نامه در سامانه تولید می‌شود.",
   certificate_numbering_unavailable: "شماره‌گذاری مجاز نامه هنوز پیکربندی نشده است.",
+  certificate_signature_not_approved: "امضای مجاز مسئول تأیید نشده است.",
 };
 
 async function call(path: string, signal?: AbortSignal, data?: object) {
@@ -234,7 +235,7 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
 
   async function issue(event: FormEvent<HTMLFormElement>, receiptId: string) {
     event.preventDefault();
-    if (busy || !queue?.canIssue || (queue.automaticNumbering && !queue.automaticNumberingReady)) return;
+    if (busy || !queue?.canIssue || queue.signatureApproved === false || (queue.automaticNumbering && !queue.automaticNumberingReady)) return;
     const letterNumber = String(new FormData(event.currentTarget).get("letterNumber") ?? "");
     setBusy(receiptId);
     setNotice("");
@@ -251,6 +252,7 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
     {error && <p role="alert">{error}</p>}
     <button type="button" disabled={!!busy} onClick={() => { setQueue(null); setError(""); setRevision(value => value + 1); }}>به‌روزرسانی درخواست‌ها</button>
     {queue && !queue.canIssue && <p>صدور گواهی با حساب صادرکنندهٔ مجاز امداد انجام می‌شود.</p>}
+    {queue?.canIssue && queue.signatureApproved === false && <p role="alert">امضای مجاز مسئول هنوز تأیید نشده است.</p>}
     {queue?.canIssue && queue.automaticNumbering && !queue.automaticNumberingReady && <p role="alert">شماره‌گذاری مجاز نامه هنوز پیکربندی نشده است.</p>}
     <div className="mah-tax-table"><table className="moon-organization-table">
       <thead><tr><th>شرکت</th><th>پروژه</th><th>مبلغ مشارکت</th><th>تاریخ درخواست</th><th>وضعیت</th><th>شمارهٔ نامه و صدور</th></tr></thead>
@@ -263,7 +265,7 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
             : queue.canIssue && !row.receiptUnderCorrection ? (
               <form className="mah-tax-issue" onSubmit={event => void issue(event, row.receiptId)}>
                 {queue.automaticNumbering ? <p>شمارهٔ نامه هنگام صدور در ماه تولید می‌شود.</p> : <label>شمارهٔ نامهٔ بیرونی<input name="letterNumber" maxLength={100} required /></label>}
-                <button type="submit" disabled={!!busy || (queue.automaticNumbering === true && !queue.automaticNumberingReady)}>صدور گواهی</button>
+                <button type="submit" disabled={!!busy || queue.signatureApproved === false || (queue.automaticNumbering === true && !queue.automaticNumberingReady)}>صدور گواهی</button>
               </form>
             ) : "—"}</td>
         </tr>)}

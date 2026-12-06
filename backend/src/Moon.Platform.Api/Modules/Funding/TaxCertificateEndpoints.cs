@@ -23,7 +23,8 @@ public static class TaxCertificateEndpoints
     private const string Issued = "tax_certificate.issued";
     private sealed record RequestSnapshot(Guid CompanyId, Guid ReceiptId, string CompanyName,
         string NationalIdentifier, string OrganizationName, string ProjectTitle, long AmountRial);
-    private sealed record IssuedLetter(Guid RequestId, string LetterNumber, string? NumberingAuthorizationReference = null);
+    private sealed record IssuedLetter(Guid RequestId, string LetterNumber, string? NumberingAuthorizationReference = null,
+        Guid? SignatureRevision = null, string? SignerName = null, string? SignerTitle = null, string? SignatureDigest = null);
 
     public static void MapTaxCertificateEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -61,6 +62,7 @@ public static class TaxCertificateEndpoints
             x.SubjectType == SubjectType && x.OrganizationId == key).ToListAsync(ct);
         return Results.Ok(new { items = await ViewsAsync(db, events, null, ct),
             canIssue = await TaxCertificateIssuerSettings.AllowedAsync(db,configuration,organizationId,caller,ct),
+            signatureApproved = await TaxCertificateIssuerSettings.ActiveSignatureAsync(db, organizationId, configuration, ct) is not null,
             automaticNumbering = configuration.GetValue<bool>("TaxCertificates:AutomaticLetterNumberingEnabled"),
             automaticNumberingReady = TaxCertificateNumbering.FromConfiguration(configuration, organizationId) is not null });
     }
@@ -149,6 +151,8 @@ public static class TaxCertificateEndpoints
             return automatic || ReadIssued(prior).LetterNumber == letter ? Results.Ok() : Results.Conflict(new { code = "certificate_already_issued" });
         if (await HasCorrectionAsync(db, receiptKey, ct))
             return Results.Conflict(new { code = "certificate_receipt_under_correction" });
+        var signature = await TaxCertificateIssuerSettings.ActiveSignatureAsync(db, organizationId, configuration, ct);
+        if (signature is null) return Results.Conflict(new { code = "certificate_signature_not_approved" });
         var existingNumbers = rows.Where(x => x.Action == Issued).Select(x => NormalizeNumber(ReadIssued(x).LetterNumber)).ToArray();
         string? numberingAuthorization = null;
         if (automatic)
@@ -167,7 +171,8 @@ public static class TaxCertificateEndpoints
 
         await new AuditWriter(db).AppendAsync(new AuditWriteRequest(caller.FindFirstValue("sub")!, Issued, SubjectType,
             receiptKey, Guid.NewGuid().ToString("D"), OrganizationId: key, ProjectId: request.ProjectId,
-            AfterJson: JsonSerializer.Serialize(new IssuedLetter(request.Id, letter, numberingAuthorization))), ct);
+            AfterJson: JsonSerializer.Serialize(new IssuedLetter(request.Id, letter, numberingAuthorization, signature.RevisionId,
+                signature.Name, signature.Title, signature.Digest))), ct);
         await tx.CommitAsync(ct);
         return Results.Ok();
     }

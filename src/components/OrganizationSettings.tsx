@@ -6,6 +6,7 @@ const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 type Issuer = {
   supported?: boolean; hasIssuer: boolean; issuerName?: string; revision?: string;
   selectedUserId?: string; candidates?: { userId: string; name: string | null }[];
+  signatureRevision?: string; signatureApproved?: boolean; signatureTitle?: string; signatureDigest?: string;
 };
 
 async function send(path: string, signal?: AbortSignal, input?: object) {
@@ -120,6 +121,59 @@ export function TaxCertificateIssuerSetting({ organizationId, moon = false }: { 
         <input name="evidence" maxLength={120} required />
       </label>
       <button type="submit" disabled={busy}>ثبت اختیار صادرکننده</button>
+    </form>}
+    {moon && value && <SignatureApproval key={(value.revision ?? "") + (value.signatureRevision ?? "")} path={path} value={value} onChanged={() => setReload(x => x + 1)}/>}
+    {!moon && value?.signatureApproved === false && <p>امضای مجاز هنوز تأیید نشده است.</p>}
+    {notice && <p role="status">{notice}</p>}
+  </section>;
+}
+
+function SignatureApproval({path, value, onChanged}: {path: string; value: Issuer; onChanged: () => void}) {
+  const [preview, setPreview] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  async function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (busy || !value.revision) return;
+    const fields = new FormData(event.currentTarget);
+    const approve = fields.get("action") === "approve";
+    if (approve && (!preview || fields.get("confirmed") !== "on")) {
+      setNotice("تصویر و تأیید صریح امضا الزامی است."); return;
+    }
+    setBusy(true);
+    try {
+      const response = await send(path + "/signature", undefined, {
+        expectedIssuerRevision: value.revision, expectedSignatureRevision: value.signatureRevision ?? null,
+        approve, title: approve ? fields.get("title") : null, evidenceReference: fields.get("evidence"),
+        pngBase64: approve ? preview.split(",")[1] : null,
+      });
+      if (response.ok || response.status === 409) {
+        setPreview(""); onChanged();
+        setNotice(response.ok ? "عملیات امضا ثبت شد." : "نسخه تنظیمات تغییر کرده است؛ دوباره بررسی کنید.");
+      } else setNotice("ثبت امضا انجام نشد.");
+    } catch { setNotice("نتیجه ثبت دریافت نشد؛ وضعیت را دوباره بررسی کنید."); }
+    finally { setBusy(false); }
+  }
+  return <section>
+    <h4>تأیید امضای مجاز مسئول</h4>
+    <p>{value.signatureApproved ? "امضای فعال تأیید شده است." : "امضای فعال تأیید نشده است."}</p>
+    {value.signatureTitle && <p>{value.signatureTitle}</p>}
+    {!value.revision || !value.selectedUserId ? <p>ابتدا اختیار صادرکننده را ثبت کنید.</p> : <form onSubmit={save}>
+      <label>نوع عملیات<select name="action"><option value="approve">تأیید / جایگزینی امضا</option><option value="revoke">ابطال امضا</option></select></label>
+      <label>عنوان سمت رسمی<input name="title" maxLength={120}/></label>
+      <label>تصویر امضا (PNG)<input type="file" accept="image/png" disabled={busy} onChange={event => {
+        setPreview("");
+        const file = event.target.files?.[0];
+        if (!file || file.type !== "image/png" || file.size > 524288) { setNotice("فایل PNG حداکثر ۵۱۲ کیلوبایت انتخاب کنید."); return; }
+        const reader = new FileReader();
+        reader.onload = () => { if (typeof reader.result === "string") setPreview(reader.result); };
+        reader.onerror = () => setNotice("خواندن تصویر انجام نشد.");
+        reader.readAsDataURL(file);
+      }}/></label>
+      {preview && <img src={preview} alt="پیش‌نمایش امضا برای تأیید" style={{maxWidth:"100%",maxHeight:100}}/>}
+      <label>مرجع مستند اختیار امضا یا ابطال<input name="evidence" required maxLength={120}/></label>
+      <label><input type="checkbox" name="confirmed"/> تصویر و اختیار امضای مسئول را بررسی و تأیید می‌کنم.</label>
+      <button type="submit" disabled={busy}>ثبت عملیات امضا</button>
     </form>}
     {notice && <p role="status">{notice}</p>}
   </section>;

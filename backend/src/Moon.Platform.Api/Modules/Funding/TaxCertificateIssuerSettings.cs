@@ -23,6 +23,7 @@ public static class TaxCertificateIssuerSettings
         const string organization = "/api/v1/organization-panel/{organizationId:guid}/workspace/certificate-issuer";
         endpoints.MapGet(admin, AdminAsync).RequireAuthorization();
         endpoints.MapPost(admin, SetAsync).RequireAuthorization();
+        endpoints.MapPost(admin + "/signature", SetSignatureAsync).RequireAuthorization();
         endpoints.MapGet(organization, OrganizationAsync).RequireAuthorization();
     }
 
@@ -37,7 +38,11 @@ public static class TaxCertificateIssuerSettings
         var record = await LatestAsync(db,organizationId,ct);
         var candidates = await CandidatesAsync(db,organizationId,ct);
         var selected = Resolve(record,candidates,configuration,organizationId);
+        var signature = await LatestSignatureAsync(db, organizationId, ct);
+        var active = await ActiveSignatureAsync(db, organizationId, configuration, ct);
         return Results.Ok(new { revision = record?.Id, selectedUserId = selected?.UserId,
+            signatureRevision = signature?.Id, signatureApproved = active is not null,
+            signatureTitle = active?.Title, signatureDigest = active?.Digest,
             issuerName = selected?.Name, hasIssuer = selected is not null,
             candidates = candidates.Select(x => new TaxCertificateIssuerOption(x.UserId,x.Name)) });
     }
@@ -51,7 +56,8 @@ public static class TaxCertificateIssuerSettings
         var supported = await IsEmdadAsync(db,configuration,organizationId,ct);
         var issuer = supported ? Resolve(await LatestAsync(db,organizationId,ct),
             await CandidatesAsync(db,organizationId,ct),configuration,organizationId) : null;
-        return Results.Ok(new { supported, issuerName = issuer?.Name, hasIssuer = issuer is not null });
+        return Results.Ok(new { supported, issuerName = issuer?.Name, hasIssuer = issuer is not null,
+            signatureApproved = supported && await ActiveSignatureAsync(db, organizationId, configuration, ct) is not null });
     }
 
     public static async Task<IResult> SetAsync(Guid organizationId, SetTaxCertificateIssuer input, ClaimsPrincipal caller,
@@ -75,6 +81,88 @@ public static class TaxCertificateIssuerSettings
             BeforeJson: prior?.AfterJson, AfterJson: JsonSerializer.Serialize(new Designation(input.UserId,evidence))),ct);
         await tx.CommitAsync(ct);
         return Results.Ok();
+    }
+
+    private const string SignatureSubject = "tax_certificate_signature";
+    private const string SignatureApproved = "tax_certificate.signature_approved";
+    private const string SignatureRevoked = "tax_certificate.signature_revoked";
+    public sealed record SignatureChange(Guid ExpectedIssuerRevision, Guid? ExpectedSignatureRevision,
+        bool Approve, string? Title, string EvidenceReference, string? PngBase64);
+    private sealed record SignatureSnapshot(Guid IssuerRevision, Guid UserId, string Name, string Title,
+        string Digest, string EvidenceReference);
+
+    private static Task<AuditEvent?> LatestSignatureAsync(MoonDbContext db, Guid organizationId, CancellationToken ct)
+    {
+        var key = organizationId.ToString("D");
+        return db.AuditEvents.AsNoTracking().Where(x => x.SubjectType == SignatureSubject
+            && x.SubjectId == key && x.OrganizationId == key)
+            .OrderByDescending(x => x.OccurredAtUtc).ThenByDescending(x => x.Id).FirstOrDefaultAsync(ct);
+    }
+
+    private static async Task<IResult> SetSignatureAsync(Guid organizationId, SignatureChange input,
+        ClaimsPrincipal caller, HttpContext context, MoonDbContext db, IConfiguration configuration, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        if (!await CanAdminAsync(db, caller, ct)) return Results.Forbid();
+        var evidence = input.EvidenceReference?.Trim();
+        var title = input.Title?.Trim();
+        if (evidence is not { Length: > 0 and <= 120 } || evidence.Any(char.IsControl)
+            || (input.Approve && (title is not { Length: > 0 and <= 120 } || title.Any(char.IsControl)))
+            || (!input.Approve && (input.PngBase64 is not null || input.Title is not null)))
+            return Results.BadRequest();
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
+        if (!await IsEmdadAsync(db, configuration, organizationId, ct)) return Results.NotFound();
+        await LockAsync(db, organizationId, ct);
+        if (!await CanAdminAsync(db, caller, ct)) return Results.Forbid();
+        var designation = await LatestAsync(db, organizationId, ct);
+        var latest = await LatestSignatureAsync(db, organizationId, ct);
+        if (designation?.Id != input.ExpectedIssuerRevision || latest?.Id != input.ExpectedSignatureRevision)
+            return Results.Conflict();
+        var issuer = Resolve(designation, await CandidatesAsync(db, organizationId, ct), configuration, organizationId);
+        if (issuer is null) return Results.Conflict();
+        var key = organizationId.ToString("D");
+        var actor = caller.FindFirstValue("sub")!;
+        if (!input.Approve)
+        {
+            if (latest?.Action != SignatureApproved) return Results.Conflict();
+            await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor, SignatureRevoked, SignatureSubject,
+                key, Guid.NewGuid().ToString("D"), OrganizationId: key,
+                AfterJson: JsonSerializer.Serialize(new { previousRevision = latest.Id, evidenceReference = evidence })), ct);
+        }
+        else
+        {
+            if (string.IsNullOrWhiteSpace(issuer.Name)) return Results.Conflict();
+            var bytes = TaxCertificateSignatureArtifact.Prepare(input.PngBase64);
+            if (bytes is null) return Results.BadRequest();
+            var digest = TaxCertificateSignatureArtifact.Digest(bytes);
+            var id = await new AuditWriter(db).AppendAsync(new AuditWriteRequest(actor, SignatureApproved, SignatureSubject,
+                key, Guid.NewGuid().ToString("D"), OrganizationId: key,
+                AfterJson: JsonSerializer.Serialize(new SignatureSnapshot(designation!.Id, issuer.UserId, issuer.Name,
+                    title!, digest, evidence))), ct);
+            db.Set<TaxCertificateSignatureArtifact>().Add(new TaxCertificateSignatureArtifact { RevisionId = id, Data = bytes });
+            await db.SaveChangesAsync(ct);
+        }
+        await tx.CommitAsync(ct);
+        return Results.Ok();
+    }
+
+    internal sealed record ActiveSignature(Guid RevisionId, string Name, string Title, string Digest);
+
+    internal static async Task<ActiveSignature?> ActiveSignatureAsync(MoonDbContext db, Guid organizationId,
+        IConfiguration configuration, CancellationToken ct)
+    {
+        var designation = await LatestAsync(db, organizationId, ct);
+        if (designation is null) return null;
+        var issuer = Resolve(designation, await CandidatesAsync(db, organizationId, ct), configuration, organizationId);
+        var latest = await LatestSignatureAsync(db, organizationId, ct);
+        if (issuer is null || latest?.Action != SignatureApproved) return null;
+        var snapshot = JsonSerializer.Deserialize<SignatureSnapshot>(latest.AfterJson ?? "null");
+        if (snapshot is null || snapshot.IssuerRevision != designation.Id || snapshot.UserId != issuer.UserId
+            || snapshot.Name != issuer.Name) return null;
+        var bytes = await db.Set<TaxCertificateSignatureArtifact>().AsNoTracking()
+            .Where(x => x.RevisionId == latest.Id).Select(x => x.Data).SingleOrDefaultAsync(ct);
+        if (bytes is null || TaxCertificateSignatureArtifact.Digest(bytes) != snapshot.Digest) return null;
+        return new(latest.Id, snapshot.Name, snapshot.Title, snapshot.Digest);
     }
 
     internal static async Task<bool> IsEmdadAsync(MoonDbContext db, IConfiguration config, Guid organizationId, CancellationToken ct)
