@@ -4,13 +4,9 @@ import { checkoutAssets } from "./checkout-utils";
 export function CheckoutHeader({ projectTitle, onBack }: { projectTitle: string; onBack: () => void }) {
   return (
     <>
-      <header className="flex h-20 w-full items-center justify-between border-b border-[#e4ebf1] bg-white px-[clamp(16px,8.33vw,120px)] py-4" dir="ltr">
+      <header className="mah-checkout-header flex h-20 w-full items-center justify-between border-b border-[#e4ebf1] bg-white px-[clamp(16px,8.33vw,120px)] py-4" dir="ltr">
         <div className="flex items-center gap-6" dir="rtl">
           <button type="button" onClick={onBack} className="cursor-pointer border-0 bg-transparent p-0 text-right text-[14px] font-medium text-[#60758a] underline">انصراف و بازگشت به پروژه</button>
-          <div className="flex items-center gap-2 rounded-xl bg-[#eaf5fd] px-3 py-1.5" dir="rtl">
-            <img src={checkoutAssets.lock} alt="" className="h-3.5 w-3.5" />
-            <span className="text-right text-[12px] font-medium text-[#2094e3]">درگاه پرداخت هنوز متصل نیست</span>
-          </div>
         </div>
         <div className="flex items-center gap-6" dir="rtl">
           <img src={checkoutAssets.logo} alt="سامانه ماه" className="h-[46px] w-[137px] object-contain" />
@@ -18,10 +14,10 @@ export function CheckoutHeader({ projectTitle, onBack }: { projectTitle: string;
           <strong className="text-right text-[18px] leading-7">تکمیل مشارکت</strong>
         </div>
       </header>
-      <section className="w-full px-[clamp(16px,8.33vw,120px)] pb-2 pt-6 text-right" dir="rtl">
+      <section className="mah-checkout-breadcrumb w-full px-[clamp(16px,8.33vw,120px)] pb-2 pt-6 text-right" dir="rtl">
         <p className="m-0 w-full text-right text-[13px] leading-5 text-[#60758a]">پروژه‌ها / {projectTitle || "پروژه"} / تکمیل مشارکت</p>
       </section>
-      <section className="flex w-full flex-col items-center gap-4 px-[clamp(16px,8.33vw,120px)] pb-8 pt-4" dir="rtl">
+      <section className="mah-checkout-intro flex w-full flex-col items-center gap-4 px-[clamp(16px,8.33vw,120px)] pb-8 pt-4" dir="rtl">
         <div className="flex w-full max-w-[600px] flex-wrap items-center justify-center gap-3 md:gap-6" dir="ltr">
           <div className="flex items-center gap-2" dir="rtl"><div className="flex h-6 w-6 items-center justify-center rounded-full border-[1.5px] border-[#e4ebf1] text-[11px] text-[#60758a]">۳</div><span className="text-[13px] text-[#60758a]">پرداخت نهایی</span></div>
           <div className="h-px w-10 bg-[#e4ebf1]" />
@@ -41,8 +37,8 @@ function FooterButton({ children, onClick }: { children: React.ReactNode; onClic
 
 export function CheckoutFooter({ navigateTo }: { navigateTo: (path: string) => void }) {
   return (
-    <footer className="flex w-full flex-col gap-16 bg-[#111e30] px-[clamp(16px,8.33vw,120px)] pb-10 pt-20 text-right" dir="rtl">
-      <div className="flex w-full items-start gap-12" dir="rtl">
+    <footer className="mah-checkout-footer flex w-full flex-col gap-12 bg-[#111e30] px-[clamp(16px,8.33vw,120px)] pb-10 pt-16 text-right" dir="rtl">
+      <div className="mah-checkout-footer-columns flex w-full items-start gap-12" dir="rtl">
         <div className="flex h-[182px] w-[298px] flex-col items-start gap-3.5 text-right">
           <img src={checkoutAssets.footerLogo} alt="سامانه ماه" className="h-[70px] w-[210px] object-contain" />
           <p className="m-0 w-full text-right text-[13px] leading-[22px] text-[#e4ebf1]">سامانه مشارکت در پروژه‌های اثر اجتماعی با مسیر مالی شفاف و اثر قابل‌اندازه‌گیری.</p>

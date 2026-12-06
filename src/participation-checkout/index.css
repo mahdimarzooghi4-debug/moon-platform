@@ -47,3 +47,273 @@ input[aria-label^="رقم "] {
   text-align: center !important;
   text-indent: 0 !important;
 }
+
+/* Cohesive public checkout styling, following the Moon project page tokens. */
+.mah-individual-checkout,
+.mah-individual-checkout * {
+  font-family: "Vazirmatn Variable", "Vazirmatn", sans-serif;
+}
+
+.mah-individual-checkout {
+  width: 100%;
+  min-height: 100vh;
+  background: #fcfbf8;
+  color: var(--mah-text-primary);
+}
+
+.mah-checkout-header {
+  min-height: 76px;
+  height: auto;
+  background: rgba(255, 255, 255, 0.96);
+}
+
+.mah-checkout-header img {
+  display: block;
+}
+
+.mah-checkout-breadcrumb {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-top: 20px;
+  color: var(--mah-text-secondary);
+}
+
+.mah-checkout-intro {
+  max-width: 1440px;
+  margin-inline: auto;
+  padding-top: 14px;
+  padding-bottom: 24px;
+}
+
+.mah-checkout-layout {
+  max-width: 1440px;
+  margin-inline: auto;
+  align-items: flex-start;
+  gap: 24px;
+}
+
+.mah-checkout-layout > aside {
+  width: min(34%, 360px);
+  gap: 16px;
+}
+
+.mah-checkout-layout > div {
+  gap: 20px;
+}
+
+.mah-checkout-card {
+  border-color: #e4ebf1;
+  border-radius: 22px;
+  box-shadow: 0 4px 16px rgba(23, 46, 71, 0.07);
+}
+
+.mah-checkout-project-card {
+  gap: 16px;
+  padding: 20px;
+}
+
+.mah-checkout-project-card > div:first-child {
+  height: 156px;
+  border: 1px solid rgba(228, 235, 241, 0.8);
+}
+
+.mah-checkout-summary {
+  padding: 20px;
+}
+
+.mah-checkout-summary > div > div:nth-child(4) strong {
+  font-size: 18px;
+}
+
+.mah-checkout-trust {
+  padding: 18px 20px;
+}
+
+.mah-checkout-personal-note {
+  gap: 8px;
+  padding: 18px 20px;
+  border: 1px solid #d5eaf7;
+}
+
+.mah-checkout-card h1,
+.mah-checkout-card h2 {
+  letter-spacing: -0.02em;
+}
+
+.mah-checkout-participant-card,
+.mah-checkout-amount-card,
+.mah-checkout-confirm-card {
+  gap: 20px;
+  padding: clamp(20px, 2.4vw, 32px);
+  border-radius: 24px;
+}
+
+.mah-checkout-participant-card h1,
+.mah-checkout-amount-card h2,
+.mah-checkout-confirm-card h2 {
+  font-size: 19px;
+  line-height: 1.7;
+}
+
+.mah-checkout-participant-card input:not([disabled]),
+.mah-checkout-amount-card button,
+.mah-checkout-confirm-card button {
+  transition: border-color 140ms ease, box-shadow 140ms ease, background-color 140ms ease;
+}
+
+.mah-checkout-participant-card input:focus,
+.mah-checkout-participant-card input:not([disabled]):focus-visible {
+  border-color: #2094e3;
+  box-shadow: 0 0 0 3px rgba(32, 148, 227, 0.12);
+}
+
+.mah-checkout-amount-card fieldset button:hover:not([aria-pressed="true"]) {
+  border-color: #9dcdec;
+  background: #f3faff;
+}
+
+.mah-checkout-confirm-card button[aria-pressed] {
+  flex: 0 0 auto;
+}
+
+.mah-checkout-footer-columns > div {
+  width: auto;
+  height: auto;
+  min-width: 0;
+  align-items: flex-start;
+}
+
+.mah-checkout-footer-columns {
+  display: grid;
+  grid-template-columns: minmax(240px, 1.8fr) repeat(3, minmax(120px, 1fr)) minmax(180px, 1.2fr);
+}
+
+@media (max-width: 1024px) {
+  .mah-checkout-layout {
+    flex-direction: column;
+  }
+
+  .mah-checkout-layout > aside,
+  .mah-checkout-layout > div {
+    width: 100%;
+  }
+
+  .mah-checkout-layout > aside {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    align-items: start;
+  }
+
+  .mah-checkout-project-card {
+    grid-row: span 2;
+  }
+}
+
+@media (max-width: 700px) {
+  .mah-checkout-header {
+    min-height: 68px;
+    padding-block: 10px;
+  }
+
+  .mah-checkout-header > div:first-child {
+    gap: 12px;
+  }
+
+  .mah-checkout-header > div:last-child {
+    gap: 10px;
+  }
+
+  .mah-checkout-header img {
+    width: 96px;
+    height: 36px;
+  }
+
+  .mah-checkout-header strong {
+    font-size: 15px;
+  }
+
+  .mah-checkout-intro {
+    gap: 12px;
+    padding-top: 10px;
+    padding-bottom: 18px;
+  }
+
+  .mah-checkout-layout {
+    gap: 16px;
+    padding-bottom: 40px;
+  }
+
+  .mah-checkout-layout > aside {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 12px;
+  }
+
+  .mah-checkout-project-card {
+    grid-row: auto;
+  }
+
+  .mah-checkout-participant-card,
+  .mah-checkout-amount-card,
+  .mah-checkout-confirm-card {
+    gap: 16px;
+    padding: 18px;
+    border-radius: 20px;
+  }
+
+  .mah-checkout-participant-card > .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .mah-checkout-participant-card [aria-label="کد تأیید غیرفعال است"] {
+    gap: 6px;
+  }
+
+  .mah-checkout-participant-card input[aria-label^="رقم "] {
+    width: min(12vw, 44px);
+  }
+
+  .mah-checkout-amount-card > div:nth-of-type(2) {
+    align-items: flex-start;
+    flex-direction: column;
+    gap: 4px;
+  }
+
+  .mah-checkout-amount-card > div:nth-of-type(2) strong {
+    font-size: 21px;
+  }
+
+  .mah-checkout-footer-columns {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 28px 20px;
+  }
+
+  .mah-checkout-footer-columns > div:first-child {
+    grid-column: 1 / -1;
+  }
+
+  .mah-checkout-footer {
+    gap: 32px;
+    padding-top: 40px;
+  }
+}
+
+@media (max-width: 420px) {
+  .mah-checkout-header > div:first-child button {
+    max-width: 86px;
+    font-size: 12px;
+    line-height: 1.7;
+  }
+
+  .mah-checkout-header > div:last-child > div {
+    display: none;
+  }
+
+  .mah-checkout-intro > div {
+    gap: 6px;
+  }
+
+  .mah-checkout-intro > div > div:nth-child(2),
+  .mah-checkout-intro > div > div:nth-child(4) {
+    width: 16px;
+  }
+}

@@ -10,7 +10,7 @@ export default function ParticipantInfoCard() {
   };
 
   return (
-    <section className="flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
+    <section className="mah-checkout-card mah-checkout-participant-card flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
       <div className="flex w-full flex-col items-start gap-2 text-right">
         <h1 className="m-0 w-full text-right text-[20px] font-extrabold leading-[31px]">۱. تأیید اطلاعات و شماره موبایل</h1>
         <p className="m-0 w-full text-right text-[14px] leading-[22px] text-[#60758a]">برای مشارکت حقیقی حساب کاربری لازم نیست. تأیید شماره پس از اتصال سرویس پیامک فعال می‌شود.</p>
@@ -65,7 +65,6 @@ export default function ParticipantInfoCard() {
         <span className="w-full text-right text-[12px] text-[#60758a]">در صورت تمایل، نام برای رسید مشارکت درج می‌شود.</span>
         <input id="participant-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="مثلاً مریم احمدی" className="w-full rounded-xl border border-[#e4ebf1] bg-[#fcfbf8] p-3.5 text-right text-[14px] text-[#17324d] placeholder:text-[#60758a]" dir="rtl" />
       </div>
-      <p className="m-0 rounded-xl bg-[#fff8e8] p-3 text-right text-[12px] leading-5 text-[#76500b]">درگاه پرداخت و ثبت مشارکت هنوز فعال نیست؛ اطلاعات این فرم ارسال یا ذخیره نمی‌شود.</p>
     </section>
   );
 }

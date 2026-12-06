@@ -44,7 +44,7 @@ export default function IndividualCheckout() {
   return (
     <div className="main-container mah-individual-checkout mx-auto flex w-[1440px] max-w-full flex-col items-center bg-[#fcfbf8] text-right text-[#17324d]" dir="rtl">
       <CheckoutHeader projectTitle={project?.title ?? ""} onBack={() => navigate(projectPath)} />
-      <main className="flex w-full items-start flex-col gap-8 px-[clamp(16px,8.33vw,120px)] pb-24 lg:flex-row" dir="ltr">
+      <main className="mah-checkout-layout flex w-full items-start flex-col gap-6 px-[clamp(16px,8.33vw,120px)] pb-16 lg:flex-row" dir="ltr">
         <CheckoutSidebar amount={amount} project={project} onProject={() => navigate(projectPath)} onCompany={() => navigate(companyPath)} />
         <div className="flex w-full min-w-0 flex-1 flex-col gap-6 text-right" dir="rtl">
           {projectLoading ? <p role="status" className="w-full rounded-2xl bg-[#eaf5fd] p-4 text-right text-[#60758a]">در حال دریافت اطلاعات پروژه…</p> : projectFailed || !project ? <p role="alert" className="w-full rounded-2xl bg-[#fff1ef] p-4 text-right text-[#a9342b]">اطلاعات پروژه دریافت نشد یا پروژهٔ منتشرشده در دسترس نیست. از صفحهٔ پروژه دوباره وارد شوید.</p> : (project.isClosed || !project.receivingOrganization) ? <p role="alert" className="w-full rounded-2xl bg-[#fff8e8] p-4 text-right text-[#8b5a00]">{project.isClosed ? "این پروژه خاتمه یافته است." : "سازمان دریافت‌کنندهٔ این پروژه هنوز تعیین نشده است."}</p> : <>

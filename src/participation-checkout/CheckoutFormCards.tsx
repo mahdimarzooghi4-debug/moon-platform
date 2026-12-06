@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { amountInWords, checkoutAssets, formatAmount } from "./checkout-utils";
-import type { PublicProject } from "../features/projects/public-api";
+import { toPersianDigits, type PublicProject } from "../features/projects/public-api";
 
 export default function CheckoutFormCards({
   amount,
@@ -28,7 +28,7 @@ export default function CheckoutFormCards({
 
   return (
     <>
-      <section className="flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
+      <section className="mah-checkout-card mah-checkout-amount-card flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
         <div className="flex w-full items-center justify-between" dir="ltr">
           <button type="button" onClick={onEditAmount} className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-[#2094e3] underline">ویرایش مبلغ</button>
           <h2 className="m-0 text-right text-[20px] font-extrabold leading-[31px]" dir="rtl">۲. مبلغ و مسیر مصرف منابع</h2>
@@ -39,12 +39,12 @@ export default function CheckoutFormCards({
         </div>
         <div className="flex w-full flex-col items-start gap-3 text-right" dir="rtl">
           <strong className="w-full text-right text-[14px]">مشارکت شما به کجا اختصاص می‌یابد؟</strong>
-          <p className="m-0 w-full text-right text-[13px] leading-[22px] text-[#60758a]">پس از فعال‌شدن درگاه و پرداخت موفق، این مبلغ برای پروژهٔ «{project.title}» به سازمان دریافت‌کنندهٔ «{project.receivingOrganization ?? "تعیین‌نشده"}» اختصاص می‌یابد. اجرای پروژه بر عهدهٔ استارتاپ «{project.startup}» است؛ گزارش پیشرفت و نحوهٔ تخصیص منابع از مسیر سامانه ماه پیگیری می‌شود.</p>
+          <p className="m-0 w-full text-right text-[13px] leading-[22px] text-[#60758a]">در صورت پرداخت موفق، این مبلغ برای پروژهٔ «{toPersianDigits(project.title)}» و سازمان دریافت‌کنندهٔ «{project.receivingOrganization ? toPersianDigits(project.receivingOrganization) : "تعیین‌نشده"}» اختصاص می‌یابد. گزارش پیشرفت و تخصیص منابع از مسیر سامانه ماه پیگیری می‌شود.</p>
           <button type="button" onClick={onHowItWorks} className="cursor-pointer border-0 bg-transparent p-0 text-right text-[13px] text-[#2094e3] underline">آشنایی با مسیر پایش منابع در ماه ←</button>
         </div>
       </section>
 
-      <section className="flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
+      <section className="mah-checkout-card mah-checkout-confirm-card flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
         <h2 className="m-0 w-full text-right text-[20px] font-extrabold leading-[31px]">۳. قوانین و تأیید نهایی</h2>
         <div className="flex w-full flex-col gap-4 text-right" dir="rtl">
           <div className="flex w-full items-start justify-start gap-3">
