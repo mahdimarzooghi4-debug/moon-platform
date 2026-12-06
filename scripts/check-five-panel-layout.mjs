@@ -316,6 +316,48 @@ try {
     } finally { await company.close(); await emdad.close(); }
   }
 
+
+  // Real browser UI with mocked published catalog and company-scoped receipt API.
+  for(const width of [1440,390]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const id="00000000-0000-0000-0000-000000000201",receiptId="00000000-0000-0000-0000-000000000202";
+    const project={projectId:id,title:"پروژه کارت آزمایشی",description:"شرح پروژه",startup:"استارتاپ آزمایشی",receivingOrganization:"کمیته امداد",impactArea:"آموزش",region:"تهران",targetGroup:"خانواده",publishedAtUtc:"2026-12-01T04:30:00Z",isClosed:false,fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:"2500000",fundingPercent:25,hasCoverImage:false};
+    let empty=true,posts=0;
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","company");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-company-token",expiresAt:Date.now()+600000,roles:["company"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname==="/api/v1/me")return route.fulfill({json:{userId:"fixture-user",externalSubject:"fixture",isActive:true,identityRoles:[],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-company",organizationName:"شرکت آزمایشی",organizationType:"company",roleCode:"company",roleName:"Company"}]}});
+        if(url.pathname==="/api/v1/public/projects")return route.fulfill({json:[project]});
+        if(url.pathname.endsWith("/contribution-options"))return route.fulfill({json:{projectId:id,status:"payment_source_unavailable",minimumRial:"1000000",incrementRial:"1000000",targetRial:"10000000",recordedRemainingRial:"7500000",canInitiate:false}});
+        if(url.pathname.endsWith("/contribution-checkout")){posts++;return route.fulfill({status:503,body:""});}
+        if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      await page.goto(base+"/panel/company",{waitUntil:"domcontentloaded"});
+      await page.locator(".company-quick-card").first().waitFor();
+      assert.equal(await page.locator(".company-quick-card").count(),3);
+      assert.equal(await page.getByText("مسیر پیگیری",{exact:true}).count(),0);
+      await page.locator(".company-quick-card").first().click();
+      const card=page.locator(".company-project-grid .mah-project-list-card");await card.waitFor();
+      assert.equal(await card.count(),1);
+      await card.getByRole("link",{name:"مشاهده پروژه و انتخاب مبلغ"}).click();
+      await page.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
+      assert.equal(await page.getByRole("button",{name:"ادامه و پرداخت",exact:true}).count(),0);
+      assert.equal(posts,0);
+      await page.locator(".company-nav a[href='/panel/company/participations']").click();
+      const table=page.getByRole("table",{name:"پرداخت‌های شرکت"});await table.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").waitFor();
+      assert.equal(await table.getByRole("columnheader").count(),7);
+      empty=false;
+      await page.locator(".company-nav a[href='/panel/company/reports']").click();
+      await table.getByText(project.title,{exact:true}).waitFor();
+      await table.getByText("تطبیق‌شده",{exact:true}).waitFor();
+      assert.equal(await table.getByRole("link",{name:"مشاهده رسید"}).getAttribute("href"),"/panel/company/participations/"+receiptId);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      console.log("Company cards and payment history:",width);
+    }finally{await page.close();}
+  }
+
   // Legacy central-admin pages must share the same shell and remain within the viewport.
   const adminPages = [
     ["/panel/admin/individual-participations", "پایش تأمین مالی", "funding"],

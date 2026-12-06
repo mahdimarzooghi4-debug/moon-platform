@@ -32,7 +32,8 @@ export function FundingView({project:p,showRemaining=false}:{project:PublicProje
   <small>{progress===null?"پیشرفت مالی ثبت نشده است":numberFa.format(progress)+"٪ تأمین‌شده"}</small>
  </div>;
 }
-export function PublicProjectCard({project:p}:{project:PublicProject}){
+export function PublicProjectCard({project:p,detailHref}:{project:PublicProject;detailHref?:string}){
+ const href=detailHref??"/projects/"+encodeURIComponent(p.projectId);
  const [unavailableCoverId,setUnavailableCoverId]=useState<string|null>(null);
  const facts: Array<[string,string]>=p.metrics?.length
   ? p.metrics.slice(0,4).map((metric):[string,string]=>[metric.label,metric.value])
@@ -42,7 +43,7 @@ export function PublicProjectCard({project:p}:{project:PublicProject}){
    ...(p.region?[["منطقه اجرا",p.region]]:[]),
   ];
  return <article className="mah-public-project-card mah-project-list-card" dir="rtl">
-  <a className="mah-project-card-image-link" href={"/projects/"+encodeURIComponent(p.projectId)} aria-label={"مشاهده پروژه "+p.title}>
+  <a className="mah-project-card-image-link" href={href} aria-label={"مشاهده پروژه "+p.title}>
    {p.hasCoverImage&&unavailableCoverId!==p.projectId?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+p.title} onError={()=>setUnavailableCoverId(p.projectId)}/>:<div className={"mah-public-project-cover mah-project-card-placeholder"+(p.hasCoverImage?" is-unavailable":"")} aria-hidden="true"><span>{p.hasCoverImage?"تصویر قابل نمایش نیست":"ماه"}</span><small>پروژه اثر اجتماعی</small></div>}
   </a>
   <div className="mah-project-card-heading">
@@ -52,7 +53,7 @@ export function PublicProjectCard({project:p}:{project:PublicProject}){
   </div>
   <dl className="mah-project-card-facts">{facts.slice(0,4).map(([label,value])=><div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
   <FundingView project={p}/>
-  <a href={"/projects/"+encodeURIComponent(p.projectId)} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده جزئیات پروژه":"مشاهده پروژه و انتخاب مبلغ"}</a>
+  <a href={href} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده جزئیات پروژه":"مشاهده پروژه و انتخاب مبلغ"}</a>
  </article>
 }
 function CatalogStatus({failed,items}:{failed:boolean;items:PublicProject[]|null}){return <p className="mah-public-project-status" role={failed?"alert":"status"}>{failed?"دریافت پروژه‌ها از سرور انجام نشد.":items?"هنوز پروژه‌ای برای نمایش منتشر نشده است.":"در حال دریافت پروژه‌ها…"}</p>}

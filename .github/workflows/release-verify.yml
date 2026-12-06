@@ -11,6 +11,7 @@ on:
       - fix/emdad-project-and-release-tables
       - release/emdad-manager-on-current-production
       - fix/company-panel-shared-style
+      - fix/company-project-cards-and-actions
   workflow_dispatch:
 
 jobs:

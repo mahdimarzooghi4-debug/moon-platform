@@ -10,7 +10,7 @@ const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const number = new Intl.NumberFormat("fa-IR");
 const date = new Intl.DateTimeFormat("fa-IR", { dateStyle: "medium", timeStyle: "short", timeZone: "Asia/Tehran" });
 
-export function CompanyParticipations({receiptId}:{receiptId?:string}={}) {
+export function CompanyParticipations({receiptId,financialReport=false}:{receiptId?:string;financialReport?:boolean}={}) {
   const [page, setPage] = useState(1);
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<{ page: number; data?: Page; error?: string }>();
@@ -42,25 +42,24 @@ export function CompanyParticipations({receiptId}:{receiptId?:string}={}) {
   const current = state?.page === page ? state : undefined;
   const data = current?.data;
   return <section className="company-live-card">
-    <h2>{receiptId?"جزئیات رسید ثبت‌شده":"رسیدهای تطبیق‌شدهٔ شرکت"}</h2>
+    <h2>{receiptId?"جزئیات رسید ثبت‌شده":financialReport?"گزارش پرداخت‌های شرکت":"سوابق پرداخت‌های شرکت"}</h2>
+    <p>فقط پرداخت‌های دارای رسید تطبیق‌شده نمایش داده می‌شوند. مبلغ ثبت اولیه، مبلغ خالص پس از اصلاح نیست.</p>
     {receiptId&&<Link to="/panel/company/participations">بازگشت به سوابق مشارکت</Link>}
     {!current ? <p role="status">در حال دریافت رسیدها…</p>
       : current.error ? <div role="alert"><p>{current.error}</p>
         <button type="button" onClick={() => setAttempt(value => value + 1)}>تلاش مجدد</button></div>
-      : data?.items.length ? <div className="overflow-x-auto">
-        <table aria-label="رسیدهای شرکت">
-          <thead><tr><th scope="col">پروژه</th><th scope="col">سازمان دریافت‌کننده</th><th scope="col">مبلغ ثبت اولیه</th>
-            <th scope="col">زمان دریافت</th><th scope="col">وضعیت اصلاح</th></tr></thead>
-          <tbody>{data.items.map(receipt => <tr key={receipt.receiptId}>
-            <td>{receipt.projectTitle || <bdi>{receipt.projectId}</bdi>}{!receiptId&&<><br/><Link to={"/panel/company/participations/"+receipt.receiptId}>جزئیات رسید</Link></>}</td>
-            <td>{receipt.organizationName}</td>
-            <td>{number.format(BigInt(receipt.amountRial))} ریال</td>
+      : <div className="company-payment-table-wrap">
+        <table aria-label="پرداخت‌های شرکت">
+          <thead><tr><th scope="col">ردیف</th><th scope="col">پروژه</th><th scope="col">سازمان دریافت‌کننده</th><th scope="col">مبلغ ثبت اولیه (ریال)</th><th scope="col">تاریخ و زمان پرداخت</th><th scope="col">وضعیت</th><th scope="col">جزئیات</th></tr></thead>
+          <tbody>{data?.items.length?data.items.map((receipt,index) => <tr key={receipt.receiptId}>
+            <td>{number.format(index+1)}</td><td>{receipt.projectTitle || <bdi>{receipt.projectId}</bdi>}</td>
+            <td>{receipt.organizationName}</td><td>{number.format(BigInt(receipt.amountRial))}</td>
             <td>{date.format(new Date(receipt.receivedAtUtc))}</td>
-            <td>{receipt.correctionStatus === "approved" ? "اصلاح تأیید شده"
-              : receipt.correctionStatus === "pending" ? "اصلاح در انتظار تأیید" : receipt.correctionStatus==="none"?"بدون اصلاح":"نیازمند بررسی"}</td>
-          </tr>)}</tbody>
+            <td><span className={"company-payment-status "+(receipt.correctionStatus==="none"?"is-recorded":"is-review")}>{receipt.correctionStatus === "approved" ? "اصلاح تأییدشده" : receipt.correctionStatus === "pending" ? "اصلاح در انتظار تأیید" : receipt.correctionStatus==="none"?"تطبیق‌شده":"نیازمند بررسی"}</span></td>
+            <td>{receiptId?<bdi>{receipt.receiptId}</bdi>:<Link className="company-payment-detail" to={"/panel/company/participations/"+receipt.receiptId}>مشاهده رسید</Link>}</td>
+          </tr>):<tr><td className="company-payment-empty" colSpan={7}>هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.</td></tr>}</tbody>
         </table>
-      </div> : <p>رسید تطبیق‌شده‌ای برای شرکت ثبت نشده است.</p>}
+      </div>}
     {!current?.error && (page > 1 || data?.hasNextPage) && <nav aria-label="صفحه‌بندی رسیدهای شرکت">
       <button type="button" disabled={page === 1} onClick={() => setPage(value => value - 1)}>صفحهٔ قبل</button>
       <button type="button" disabled={!data?.hasNextPage} onClick={() => setPage(value => value + 1)}>صفحهٔ بعد</button>

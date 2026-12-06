@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
+import {getCurrentIdentity} from "../auth/api";
+import {requireCompanyContext} from "../features/company-panel/read-model";
 import {fetchContributionOptions,formatMoney,type PublicContributionOptions} from "../features/projects/public-api";
 const apiBase = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 
@@ -12,7 +14,7 @@ const states:Record<string,string>={
  recorded_capacity_insufficient:"مانده ثبت‌شده کمتر از حداقل مشارکت است.",
  payment_source_unavailable:"منبع معتبر پرداخت هنوز فعال نیست."
 };
-export function ContributionStatus({projectId}:{projectId:string}){
+export function ContributionStatus({projectId,companyId}:{projectId:string;companyId?:string}){
  const [data,setData]=useState<PublicContributionOptions|null|undefined>(),[error,setError]=useState(false),[retry,setRetry]=useState(0);
  useEffect(()=>{const c=new AbortController();setData(undefined);setError(false);
   fetchContributionOptions(projectId,c.signal).then(v=>{if(!c.signal.aborted)setData(v)}).catch(()=>{if(!c.signal.aborted)setError(true)});
@@ -24,12 +26,12 @@ export function ContributionStatus({projectId}:{projectId:string}){
  <p>مانده بر اساس سوابق ثبت‌شده: {formatMoney(data.recordedRemainingRial,"IRR")}</p>
  <p>حداقل مبلغ: {formatMoney(data.minimumRial,"IRR")}؛ گام مبلغ: {formatMoney(data.incrementRial,"IRR")}</p>
  <p>مانده ثبت‌شده صرفاً اطلاعات داخلی ثبت‌شده است و ظرفیت قطعی بانکی یا مجوز پرداخت محسوب نمی‌شود.</p>
- {data.canInitiate && <ContributionOrderForm projectId={projectId} options={data} />}
+ {data.canInitiate && <ContributionOrderForm projectId={projectId} options={data} companyId={companyId} />}
  </>}<button type="button" onClick={()=>setRetry(x=>x+1)}>بررسی مجدد</button></section>
 }
 
-function ContributionOrderForm({ projectId, options }: { projectId: string; options: PublicContributionOptions }) {
-  const storageKey = `moon-contribution-order:${projectId}`;
+function ContributionOrderForm({ projectId, options, companyId }: { projectId: string; options: PublicContributionOptions; companyId?:string }) {
+  const storageKey = companyId ? `moon-contribution-order:company:${companyId}:${projectId}` : `moon-contribution-order:${projectId}`;
   const [saved] = useState(() => {
     try {
       const value = JSON.parse(sessionStorage.getItem(storageKey) ?? "null");
@@ -72,6 +74,7 @@ function ContributionOrderForm({ projectId, options }: { projectId: string; opti
         setMessage("برای ادامه پرداخت، ابتدا با شماره موبایل وارد ماه شوید.");
         return;
       }
+      if(companyId && requireCompanyContext(await getCurrentIdentity(session)).organizationId!==companyId){setMessage("هویت شرکت تغییر کرده است؛ صفحه را دوباره باز کنید.");return;}
       const request = retry && order.current ? order.current : { commandId: crypto.randomUUID(), amountRial: rial.toString() };
       order.current = request;
       try { sessionStorage.setItem(storageKey, JSON.stringify(request)); } catch { /* Keep the in-memory order. */ }
