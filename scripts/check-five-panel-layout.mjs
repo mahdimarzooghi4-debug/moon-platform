@@ -92,6 +92,8 @@ try {
       const workspace = api + "/fixture-org/workspace";
       let releaseRequests = [];
       let financeDenied = true;
+      let projectFinanceAvailable = true;
+      let projectFinanceEntries = [];
       let receivedMinor = 30000;
       let organizationName = "کمیته امداد";
       let accountRegistered = false;
@@ -112,7 +114,7 @@ try {
           return route.fulfill({ json: {
             project, description: "شرح آزمایشی", startupName: "استارتاپ آزمایشی", hasCoverImage: false,
             fundingTargetMinor: 100000, fundingCurrency: "IRR", receivedMinor, paidMinor: 5000,
-            financeEntries: [], financeAvailable: true, canRecordReceipt: true,
+            financeEntries: projectFinanceEntries, financeAvailable: projectFinanceAvailable, canRecordReceipt: true,
           } });
         if (url.pathname === workspace + "/projects/fixture-project/record-receipt") {
           const wire = route.request().postDataJSON();
@@ -175,6 +177,11 @@ try {
       const overview = page.locator(".moon-organization-project-overview");
       await overview.getByText("شرح آزمایشی").waitFor();
       assert.equal(await page.locator("progress").evaluate(progress => progress.value), 30);
+      const projectPayments = page.getByRole("table", { name: "پرداخت‌های پروژه", exact: true });
+      await projectPayments.getByText("سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.").waitFor();
+      assert.equal(await projectPayments.getByRole("columnheader").count(), 5);
+      assert.equal(await page.getByText("ثبت پرداخت انجام‌شده", { exact: true }).count(), 0);
+      assert.equal(await page.getByText("ثبت پرداخت آزادسازی", { exact: true }).count(), 0);
       if (width === 1440) {
         await page.getByText("ثبت دریافت مشارکت", { exact: true }).click();
         const form = page.locator(".moon-organization-bank-entry");
@@ -188,6 +195,23 @@ try {
         await page.getByText("دریافت مشارکت در سوابق پروژه ثبت شد.").waitFor();
         assert.equal(await page.locator("progress").evaluate(progress => progress.value), 31);
       }
+
+      projectFinanceEntries = [{
+        occurredAtUtc: project.createdAtUtc, amountMinor: 5000, currency: "IRR",
+        kind: "stage_release", status: "posted", stageNumber: 1, contributorType: null,
+      }];
+      await page.getByRole("button", { name: "بستن جزئیات", exact: true }).click();
+      await page.getByRole("button", { name: "مشاهدهٔ پروژه" }).click();
+      await projectPayments.getByText("پرداخت ثبت‌شده", { exact: true }).waitFor();
+      assert.equal(await projectPayments.getByText("استارتاپ", { exact: true }).count(), 1);
+      projectFinanceAvailable = false;
+      await page.getByRole("button", { name: "بستن جزئیات", exact: true }).click();
+      await page.getByRole("button", { name: "مشاهدهٔ پروژه" }).click();
+      await projectPayments.getByRole("alert").getByText("سوابق مالی در دسترس نیست.").waitFor();
+      assert.equal(await projectPayments.getByRole("columnheader").count(), 5);
+      assert.equal(await projectPayments.getByText("پرداخت ثبت‌شده", { exact: true }).count(), 0);
+      assert.equal(await page.getByText("ثبت پرداخت انجام‌شده", { exact: true }).count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
 
       await sidebar.getByRole("link", { name: "درخواست آزادسازی", exact: true }).click();
       const queue = page.locator(".moon-organization-release-table");
