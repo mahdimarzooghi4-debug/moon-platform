@@ -17,7 +17,7 @@ try {
   for (const width of [1440, 390]) {
     const gap = width < 768 ? 16 : 24;
     for (const [account, home, nested, sidebar, brand] of panels) {
-      for (const path of [home,nested]) {
+      for (const path of account === "company" ? [home, nested, home + "/participations", home + "/reports", home + "/certificates", home + "/account"] : [home,nested]) {
         const page = await browser.newPage({viewport:{width,height:900}});
         try {
           // Existing dev-only preview. No production credentials or API operations.
@@ -47,6 +47,14 @@ try {
           if(path.startsWith("/panel/emdad")) {
             assert.ok(new URL(page.url()).pathname.startsWith("/panel/organization"),path+" legacy route redirected");
             assert.ok(Math.abs(geometry.top-gap)<=1,path+" organization has one gap, not doubled");
+          }
+          if (account === "company") {
+            assert.deepEqual(await side.locator("nav a").allTextContents(), ["داشبورد", "پروژه‌ها", "مشارکت‌های شرکت", "گزارش مالی", "گواهی مالیاتی", "تنظیمات"]);
+            assert.equal(await side.locator("nav a img").count(), 6);
+            assert.equal(await side.locator("nav a[aria-current=page]").getAttribute("href"), path);
+            const icons = await side.locator("nav a img").evaluateAll(images => Promise.all(images.map(async img => { try { await img.decode(); return img.naturalWidth > 0; } catch { return false; } })));
+            assert.ok(icons.every(Boolean), path + " all navigation icons load");
+            assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), path + " no horizontal overflow");
           }
           console.log("Panel layout:",path,width);
         } finally {await page.close();}

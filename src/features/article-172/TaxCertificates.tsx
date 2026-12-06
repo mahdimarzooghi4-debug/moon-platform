@@ -1,6 +1,8 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession } from "../../auth/oidc";
+import { getCurrentIdentity } from "../../auth/api";
+import { requireCompanyContext } from "../company-panel/read-model";
 import { CompanySidebar } from "../company-panel/components/CompanySidebar";
 import "../company-panel/index.css";
 import "../company-panel/workspace-live.css";
@@ -49,7 +51,7 @@ async function call(path: string, signal?: AbortSignal, data?: object) {
 }
 
 function status(row: Certificate) {
-  return row.receiptUnderCorrection ? "نیازمند بررسی مالی" : row.issuedAtUtc ? "صادرشده" : "در انتظار صدور";
+  return row.receiptUnderCorrection ? "نیازمند بررسی مالی" : row.issuedAtUtc ? "صادرشده" : "در انتظار بررسی و صدور امداد";
 }
 
 function CertificateLetter({ certificate }: { certificate: Certificate }) {
@@ -71,6 +73,7 @@ function CertificateLetter({ certificate }: { certificate: Certificate }) {
 
 export default function CompanyTaxCertificates() {
   const { certificateId } = useParams();
+  const [companyName, setCompanyName] = useState<string>();
   const [rows, setRows] = useState<Certificate[] | null>(null);
   const [receipts, setReceipts] = useState<ReceiptPage | null>(null);
   const [notice, setNotice] = useState("");
@@ -82,6 +85,11 @@ export default function CompanyTaxCertificates() {
     const controller = new AbortController();
     setError("");
     void (async () => {
+      const session = await getValidSession();
+      if (!session) throw new Error("نشست کاربری در دسترس نیست.");
+      const identity = requireCompanyContext(await getCurrentIdentity(session));
+      if (controller.signal.aborted) return;
+      setCompanyName(identity.organizationName);
       const result = await call(companyPath, controller.signal);
       const certificates = await result.json() as Certificate[];
       if (!controller.signal.aborted) setRows(certificates);
@@ -98,7 +106,7 @@ export default function CompanyTaxCertificates() {
     setNotice("");
     try {
       await call(companyPath, undefined, { receiptId });
-      setNotice("درخواست گواهی ثبت شد.");
+      setNotice("درخواست گواهی ثبت شد؛ وضعیت آن را در همین بخش پیگیری کنید.");
       setRevision(value => value + 1);
     } catch (cause) {
       setNotice((cause as Error).message);
@@ -109,7 +117,7 @@ export default function CompanyTaxCertificates() {
   const existing = new Set(rows?.map(row => row.receiptId));
   return <div className="company-panel-shell company-live-shell mah-tax-workspace">
     <main className="company-dashboard company-live-main" dir="rtl">
-      <header className="company-live-header mah-tax-hide-print"><h1>گواهی مالیاتی</h1>
+      <header className="company-live-header mah-tax-hide-print"><div><span className="company-live-eyebrow">پنل شرکت‌ها</span><h1>گواهی مالیاتی</h1><p>{companyName ?? "پیگیری درخواست و دریافت گواهی"}</p></div>
         {certificateId && <Link to={panelRoot}>بازگشت به فهرست</Link>}
       </header>
       {error && <p role="alert">{error}</p>}
@@ -118,24 +126,26 @@ export default function CompanyTaxCertificates() {
         certificate ? <section className="company-live-card">
           {certificate.issuedAtUtc && !certificate.receiptUnderCorrection && certificate.letterNumber
             ? <><CertificateLetter certificate={certificate} />
-              <button type="button" className="mah-tax-hide-print" onClick={() => window.print()}>چاپ گواهی</button></>
+              <button type="button" className="mah-tax-hide-print" onClick={() => window.print()}>چاپ / ذخیره گواهی به صورت PDF</button></>
             : <p>{certificate.projectTitle} · {status(certificate)}</p>}
         </section> : !error && <p>گواهی برای این مشارکت یافت نشد.</p>
       ) : <>
         <section className="company-live-card">
           <h2>درخواست‌ها و گواهی‌ها</h2>
+          <p>پس از بررسی و صدور توسط کاربر مجاز امداد، گواهی رسمی از همین فهرست قابل دریافت است.</p>
           <div className="mah-tax-table"><table><thead><tr>
             <th>پروژه</th><th>سازمان</th><th>تاریخ درخواست</th><th>وضعیت</th><th>جزئیات</th>
           </tr></thead><tbody>
             {!rows?.length && <tr><td colSpan={5}>درخواستی ثبت نشده است.</td></tr>}
             {rows?.map(row => <tr key={row.receiptId}>
               <td>{row.projectTitle}</td><td>{row.organizationName}</td><td>{date(row.requestedAtUtc)}</td>
-              <td>{status(row)}</td><td><Link to={panelRoot + "/" + row.receiptId}>مشاهده</Link></td>
+              <td>{status(row)}</td><td><Link to={panelRoot + "/" + row.receiptId}>{row.issuedAtUtc && row.letterNumber && !row.receiptUnderCorrection ? "دریافت گواهی" : "مشاهده درخواست"}</Link></td>
             </tr>)}
           </tbody></table></div>
         </section>
         <section className="company-live-card">
-          <h2>ثبت درخواست از رسید مشارکت</h2>
+          <h2>ثبت درخواست گواهی</h2>
+          <p>برای پرداخت ثبت و تطبیق‌شده در هر پروژه، رسید مشارکت را انتخاب و درخواست گواهی را ثبت کنید.</p>
           <div className="mah-tax-table"><table><thead><tr>
             <th>پروژه</th><th>سازمان</th><th>مبلغ</th><th>تاریخ دریافت</th><th>درخواست</th>
           </tr></thead><tbody>
@@ -154,7 +164,7 @@ export default function CompanyTaxCertificates() {
         </section>
       </>}
     </main>
-    <CompanySidebar active="certificates" companyName={certificate?.companyName ?? rows?.[0]?.companyName} />
+    <CompanySidebar active="certificates" companyName={companyName} />
   </div>;
 }
 
