@@ -25,8 +25,8 @@ jobs:
           fetch-depth: 0
       - name: Validate the pinned project release and remote script
         env:
-          RELEASE_SHA: e86e7838daf17eac2358cbc83d3f85d85eb4b92b
-          EXPECTED_TREE: 30ce6432461c617524253e03212290f22ee0735c
+          RELEASE_SHA: 1cfd2985b21b1417fbba85f2aa004c3a4b9300a8
+          EXPECTED_TREE: 3a9cc1acf8c70e4cb3c3e5791bc241f35f620b60
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RELEASE_SHA: e86e7838daf17eac2358cbc83d3f85d85eb4b92b
+      RELEASE_SHA: 1cfd2985b21b1417fbba85f2aa004c3a4b9300a8
     steps:
       - uses: actions/checkout@v4
         with:
@@ -54,13 +54,13 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
           git merge-base --is-ancestor 55bc9afac97eef4444fccb3b0af717ea918a5cb8 "$RELEASE_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 30ce6432461c617524253e03212290f22ee0735c
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = 3a9cc1acf8c70e4cb3c3e5791bc241f35f620b60
           git diff --exit-code 55bc9afac97eef4444fccb3b0af717ea918a5cb8 "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production backend/keycloak
           # Exact candidate push CI must be successful at dispatch, not merely a previous branch run.
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-verify.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.RELEASE_SHA and .event == "push")] | sort_by(.created_at) | last | .conclusion // "missing"' | grep -Fxq success
       - uses: actions/checkout@v4
         with:
-          ref: e86e7838daf17eac2358cbc83d3f85d85eb4b92b
+          ref: 1cfd2985b21b1417fbba85f2aa004c3a4b9300a8
           path: release-source
       - name: Build the reviewed API and Web images
         run: |
