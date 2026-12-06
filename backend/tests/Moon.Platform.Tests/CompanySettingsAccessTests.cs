@@ -50,9 +50,13 @@ public sealed class CompanySettingsAccessTests : IAsyncLifetime
         Assert.Equal(application.Name, json.GetProperty("profile").GetProperty("Name").GetString());
         Assert.False(json.GetProperty("profile").TryGetProperty("Id", out _));
         db.Memberships.Add(new Membership { OrganizationId = company.Id, UserId = other.Id, RoleId = SystemRoles.CompanyId });
-        await db.SaveChangesAsync();
-        Assert.Equal("company_single_account_conflict", await Diagnostic(user, SystemRoles.Company));
-        Assert.Equal(403, Status(await CompanyReceiptEndpoints.ListAsync(1, Caller(user, SystemRoles.Company), new DefaultHttpContext(), db, default)));
-        Assert.Equal(403, Status(await CompanySettingsEndpoints.ReadAsync(Caller(user, SystemRoles.Company), new DefaultHttpContext(), db, default)));
+        var duplicate = await Assert.ThrowsAsync<DbUpdateException>(() => db.SaveChangesAsync());
+        var pg = Assert.IsType<Npgsql.PostgresException>(duplicate.InnerException);
+        Assert.Equal(Npgsql.PostgresErrorCodes.UniqueViolation, pg.SqlState);
+        Assert.Equal("ux_memberships_single_panel_role", pg.ConstraintName);
+        db.ChangeTracker.Clear();
+        Assert.Equal("allowed", await Diagnostic(user, SystemRoles.Company));
+        Assert.Equal(403, Status(await CompanyReceiptEndpoints.ListAsync(1, Caller(other, SystemRoles.Company), new DefaultHttpContext(), db, default)));
+        Assert.Equal(403, Status(await CompanySettingsEndpoints.ReadAsync(Caller(other, SystemRoles.Company), new DefaultHttpContext(), db, default)));
     }
 }
