@@ -91,6 +91,7 @@ try {
       const api = "/api/v1/organization-panel";
       const workspace = api + "/fixture-org/workspace";
       let releaseRequests = [];
+      let financeDenied = true;
       let receivedMinor = 30000;
       let organizationName = "کمیته امداد";
       let accountRegistered = false;
@@ -152,6 +153,9 @@ try {
           assert.equal(issuedLetter, "۱۴۰۵/۱۲۳۴");
           return route.fulfill({ status: 200, body: "" });
         }
+        if (url.pathname === workspace + "/transactions") return route.fulfill({ json: [] });
+        if ([api+"/fixture-org/receipts",api+"/fixture-org/pending-reservations"].includes(url.pathname)) return financeDenied?route.fulfill({status:403,body:""}):route.fulfill({json:{items:[],hasNextPage:false}});
+        if (url.pathname === "/api/v1/panel-access/principal-acceptance/organization") return route.fulfill({status:404,body:""});
         if (url.pathname === workspace + "/release-requests")
           return route.fulfill({ json: releaseRequests });
         if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
@@ -209,9 +213,29 @@ try {
         await page.getByText("گواهی صادر شد و در پنل شرکت قرار گرفت.").waitFor();
         await page.getByText("۱۴۰۵/۱۲۳۴", { exact: true }).waitFor();
       }
+      await sidebar.getByRole("link", { name: "سوابق دریافت و پرداخت", exact: true }).click();
+      const transactions=page.getByRole("table",{name:"سوابق دریافت و پرداخت",exact:true});
+      const receipts=page.getByRole("table",{name:"رسیدهای ثبت‌شده",exact:true});
+      const pending=page.getByRole("table",{name:"رزروهای در انتظار تطبیق",exact:true});
+      await transactions.getByText("برای پروژه‌های این سازمان سابقه‌ای در دفتر مالی ماه ثبت نشده است.").waitFor();
+      await receipts.getByRole("alert").waitFor();
+      await pending.getByRole("alert").waitFor();
+      assert.equal(await transactions.getByRole("columnheader").count(),6);
+      assert.equal(await receipts.getByRole("columnheader").count(),5);
+      assert.equal(await pending.getByRole("columnheader").count(),3);
+      assert.equal(await receipts.getByText("رسیدی برای نمایش وجود ندارد.").count(),0);
+      assert.equal(await pending.getByText("رزروی در انتظار تطبیق نیست.").count(),0);
+      financeDenied=false;
+      await receipts.getByRole("button",{name:"تلاش مجدد"}).click();
+      await pending.getByRole("button",{name:"تلاش مجدد"}).click();
+      await receipts.getByText("رسیدی برای نمایش وجود ندارد.").waitFor();
+      await pending.getByText("رزروی در انتظار تطبیق نیست.").waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
       await sidebar.getByRole("link", { name: "تنظیمات", exact: true }).click();
       const settings = page.locator(".moon-organization-settings-layout");
       await settings.getByText("صادرکننده آزمایشی", { exact: true }).waitFor();
+      await settings.getByText("حکمی برای حساب شما ثبت نشده است.",{exact:true}).waitFor();
+      assert.equal(await settings.getByRole("button",{name:"پذیرش صریح حکم"}).count(),0);
       assert.equal(await settings.locator(".moon-organization-settings-grid > section").count(), 6);
       const geometry = await settings.evaluate(layout => {
         const bounds = layout.getBoundingClientRect();
