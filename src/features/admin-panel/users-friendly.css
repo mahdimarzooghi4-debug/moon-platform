@@ -1,0 +1,53 @@
+/* Same workspace cards and native table as the Moon organization directory. */
+.moon-users-friendly .admin-users-actions{height:auto;min-height:44px;margin:0;flex-wrap:wrap;direction:rtl}
+.moon-users-friendly .admin-users-button,.moon-users-friendly .aineh-action{min-height:44px;height:auto;font-size:13px;font-weight:650;line-height:1.6;padding:10px 15px}
+.moon-users-friendly .moon-users-add{display:inline-flex;align-items:center;gap:8px;white-space:nowrap}
+.moon-users-friendly .admin-users-kpis{direction:rtl;grid-template-columns:repeat(auto-fit,minmax(min(100%,13rem),1fr));gap:14px}
+.moon-users-friendly .admin-users-kpi{height:auto;min-height:108px;padding:14px 16px;align-items:flex-start;gap:4px;box-shadow:0 4px 16px #17324d08;overflow-wrap:anywhere}
+.moon-users-friendly .admin-users-kpi img{left:16px;top:14px}
+.moon-users-friendly .admin-users-kpi span,.moon-users-friendly .admin-users-kpi strong{width:100%;padding-inline-end:44px;box-sizing:border-box}
+.moon-users-friendly .admin-users-kpi span{font-size:13px}.moon-users-friendly .admin-users-kpi strong{font-size:26px}.moon-users-friendly .admin-users-kpi small{width:100%;font-size:12px}
+.moon-users-friendly .moon-users-list-card{min-width:0;gap:16px}
+.moon-users-table-heading{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.moon-users-table-heading p{color:#60758a;font-size:13px;line-height:1.8}
+.moon-users-filters{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr) auto;gap:12px;align-items:end;background:#f5f8fc;border:1px solid #e3ebf5;border-radius:12px;padding:14px}
+.moon-users-filters label{display:grid;gap:6px;min-width:0;color:#435b73;font-size:13px;font-weight:650}
+.moon-users-friendly .moon-users-filters input,.moon-users-friendly .moon-users-filters select{width:100%;height:auto;min-height:44px;font-size:13px;background:#fff;color:#17324d;box-sizing:border-box}
+.moon-users-table{min-width:0;max-width:100%;overflow-x:auto;border:1px solid #dce7f3;border-radius:12px}
+.moon-users-friendly .moon-users-table table{min-width:690px}
+.moon-users-friendly .moon-users-table tbody th{background:transparent;color:#17324d;font-weight:650}
+.moon-users-friendly .moon-users-table th,.moon-users-friendly .moon-users-table td{padding:14px 12px;vertical-align:middle}
+.moon-users-friendly .moon-users-table .admin-status-pill,.moon-users-friendly .moon-users-table .admin-access-pill{height:auto;min-width:0;white-space:nowrap;padding:5px 10px;font-size:12px;border-radius:8px}
+.moon-users-friendly .moon-users-table .admin-user-action{width:auto;height:auto;min-height:40px;padding:8px 12px;font-size:12px;white-space:nowrap}
+.moon-user-identity{display:flex;align-items:center;gap:10px;min-width:0}
+.moon-user-avatar{width:34px;height:34px;display:grid;place-items:center;flex-shrink:0;border-radius:50%;background:#e8f3fc;color:#2094e3;font-size:15px}
+.moon-users-friendly .admin-user-cell strong,.moon-users-friendly .admin-user-cell small{font-size:13px;white-space:normal;overflow-wrap:anywhere;line-height:1.7}
+.moon-users-friendly .admin-user-cell small{font-size:12px;font-weight:400}
+.moon-users-help{display:flex;align-items:center;gap:12px;flex-wrap:wrap;padding:16px;background:#f0f7ff;border:1px solid #dce7f3;border-radius:14px;color:#17324d}
+.moon-users-help>span{display:grid;place-items:center;width:34px;height:34px;flex-shrink:0;background:#dcecff;color:#1267a5;border-radius:10px;font-size:19px}
+.moon-users-help>div{flex:1 1 240px;min-width:0}.moon-users-help p{font-size:13px;line-height:1.8;color:#526b84;margin:4px 0 0}
+.moon-users-friendly #manager-appointments>summary{cursor:pointer;font-weight:700;color:#17324d}
+.moon-users-friendly .admin-users-create-form{width:100%;max-width:980px;min-width:0;align-self:stretch}
+.moon-users-friendly .moon-user-form-step{padding:clamp(16px,2.4vw,24px);gap:20px;min-width:0}
+.moon-user-step-heading{display:flex;align-items:flex-start;gap:12px;min-width:0}
+.moon-user-step-heading>span{display:grid;place-items:center;width:40px;height:40px;flex-shrink:0;border-radius:12px;background:#e8f3fd;color:#1476b9;font-size:20px;font-weight:800}
+.moon-user-step-heading>div{min-width:0}.moon-user-step-heading h2{margin:0;color:#17324d;font-size:18px;font-weight:800;line-height:1.6}.moon-user-step-heading p{margin:5px 0 0;font-size:13px;color:#60758a;line-height:1.8}
+.moon-users-friendly .moon-user-form-step .admin-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;height:auto;gap:16px}
+.moon-users-friendly .moon-user-form-step .admin-form-field{width:100%;height:auto;min-width:0;display:grid;align-content:start;gap:8px}
+.moon-users-friendly .moon-user-form-step .admin-form-field label{width:100%;font-size:14px;font-weight:650;line-height:1.7}
+.moon-users-friendly .moon-user-form-step .admin-form-input{width:100%;height:auto;min-height:46px;font-size:14px;background:#fbfdff;color:#17324d;box-sizing:border-box}
+.moon-users-friendly .admin-field-error,.moon-user-form-step small{font-size:12px;line-height:1.8}
+.moon-user-add-org{margin-top:5px;border:1px solid #dce7f3;background:#f6faff;border-radius:10px;padding:12px;min-width:0}
+.moon-user-add-org summary{color:#1476b9;cursor:pointer;font-size:13px;font-weight:650}
+.moon-user-add-org[open]>*:not(summary){margin-top:10px}
+.moon-user-form-error{padding:12px;border:1px solid #f0caca;border-radius:10px;background:#fff7f7;color:#a42e2e;font-size:13px;line-height:1.8}
+.moon-user-review-summary{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:0}
+.moon-user-review-summary>div{display:grid;gap:5px;padding:12px;border:1px solid #e3ebf5;border-radius:12px;background:#f6f9fc;min-width:0;overflow-wrap:anywhere}
+.moon-user-review-summary dt{font-size:12px;color:#60758a}.moon-user-review-summary dd{margin:0;font-size:14px;font-weight:700;color:#17324d}
+.moon-user-login-note{padding:12px 14px;border:1px solid #dce7f3;border-radius:10px;background:#f0f7ff;color:#435b73;font-size:13px;line-height:1.8}
+.moon-user-final-actions{display:flex;align-items:center;flex-wrap:wrap;gap:12px;min-width:0}
+.moon-users-friendly .moon-user-final-actions .admin-access-confirm{width:100%;font-size:14px;line-height:1.8;align-items:flex-start}
+.moon-user-final-actions .admin-form-actions-note{flex-basis:100%}
+.moon-user-manager-note{font-size:13px;line-height:1.8;color:#60758a}
+@media(max-width:1050px){.moon-users-filters{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:650px){.moon-users-filters,.moon-users-friendly .moon-user-form-step .admin-form-grid,.moon-user-review-summary{grid-template-columns:minmax(0,1fr)}.moon-user-final-actions .aineh-action,.moon-user-final-actions .admin-users-button{flex:1}.moon-users-friendly .admin-users-kpi{min-height:92px}}

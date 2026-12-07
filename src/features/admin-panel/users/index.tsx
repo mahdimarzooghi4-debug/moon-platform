@@ -16,6 +16,8 @@ import "../users-flow.css";
 import "../../../panels/creative-house/AinehShell";
 import "../../startup-panel/startup-workspace.css";
 import "../dashboard-live.css";
+import "../users-friendly.css";
+import "../organizations/directory-workspace.css";
 
 const ASSET_ROOT = "/assets/admin-panel";
 const numberFa = new Intl.NumberFormat("fa-IR");
@@ -73,9 +75,10 @@ export default function AdminUsersRoles() {
   const blockedCount = users.filter((user) => !user.isActive).length;
   const totalFiltered = filteredUsers.length + filteredProvisioned.length;
   const kpis = [
+    { label: "همه کاربران", value: numberFa.format(users.length), detail: "حساب‌های ثبت‌شده", icon: "users-active.svg" },
     { label: "کاربران فعال", value: numberFa.format(activeCount), detail: "حساب همگام‌شده و فعال", icon: "users-active.svg" },
     { label: "دعوت‌شده", value: isDevelopment ? numberFa.format(provisioned.length) : "—", detail: isDevelopment ? "داده محلی محیط توسعه" : "در Production از داده محلی استفاده نمی‌شود", icon: "users-review.svg" },
-    { label: "کاربران مسدود", value: numberFa.format(blockedCount), detail: "دسترسی غیرفعال", icon: "users-blocked.svg" },
+    { label: "کاربران غیرفعال", value: numberFa.format(blockedCount), detail: "دسترسی غیرفعال", icon: "users-blocked.svg" },
   ] as const;
 
   const exportUsers = () => {
@@ -93,32 +96,32 @@ export default function AdminUsersRoles() {
 
   return (
     <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
-      <main data-name="Main Content" className="aineh-review-main admin-user-workspace">
+      <main data-name="Main Content" className="aineh-review-main admin-user-workspace moon-users-friendly">
         <header className="aineh-page-header">
-          <div ><h1>کاربران و نقش‌ها</h1><p>تعریف اشخاص، تخصیص نقش و مدیریت حساب‌های همگام‌شده سامانه ماه</p></div>
-          <div className="admin-users-actions"><button className="admin-users-button" type="button" onClick={exportUsers}>خروجی کاربران</button><Link className="admin-users-button admin-users-button-primary" to="/panel/admin/users/new">تعریف کاربر</Link></div>
+          <div><p className="aineh-eyebrow">پنل مدیر ماه</p><h1>کاربران و نقش‌ها</h1><p>کاربران، نقش‌ها و دسترسی‌های سامانه را در یک جا مدیریت کنید.</p></div>
+          <div className="admin-users-actions"><button className="admin-users-button" type="button" disabled={loading||failed} onClick={exportUsers}>خروجی کاربران</button><Link className="aineh-action primary moon-users-add" to="/panel/admin/users/new"><span aria-hidden="true">＋</span> تعریف کاربر</Link></div>
         </header>
 
-        <section className="admin-users-kpis" aria-label="شاخص‌های کاربران">{kpis.map((kpi) => <article className="admin-users-kpi" key={kpi.label}><img src={`${ASSET_ROOT}/${kpi.icon}`} alt="" /><span>{kpi.label}</span><strong>{loading ? "…" : kpi.value}</strong><small>{kpi.detail}</small></article>)}</section>
+        <section className="admin-users-kpis" aria-label="شاخص‌های کاربران">{kpis.filter(kpi=>isDevelopment||kpi.label!=="دعوت‌شده").map((kpi) => <article className="admin-users-kpi" key={kpi.label}><img src={`${ASSET_ROOT}/${kpi.icon}`} alt="" /><span>{kpi.label}</span><strong>{loading ? "…" : failed ? "—" : kpi.value}</strong><small>{kpi.detail}</small></article>)}</section>
 
-        <section className="admin-users-toolbar" aria-label="فیلتر کاربران">
-          <input className="admin-users-control" aria-label="جستجو" placeholder="جستجو در نام، موبایل، سازمان یا شناسه" value={query} onChange={(event) => setQuery(event.target.value)} />
-          <select className="admin-users-control" aria-label="نقش" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">همه نقش‌ها</option>{roles.map((role) => <option value={role.code} key={role.roleId}>{adminRoleLabel(role.code, role.name)}</option>)}</select>
-          <select className="admin-users-control" aria-label="وضعیت" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">همه وضعیت‌ها</option><option value="active">فعال</option><option value="invited">دعوت‌شده</option><option value="inactive">غیرفعال</option></select>
-          <span className="admin-users-count">{numberFa.format(totalFiltered)} کاربر</span>
-        </section>
-
-        <section className="admin-users-table-card">
-          <h2>فهرست کاربران سامانه</h2><span className="admin-users-table-count">{loading ? "…" : `${numberFa.format(totalFiltered)} کاربر`}</span>
-          {failed ? <p className="admin-form-actions-note">دریافت کاربران همگام‌شده از سرور ناموفق بود؛ فهرست تا زمان اتصال به سرور قابل اتکا نیست.</p> : null}
-          <div className="admin-users-table" role="table" aria-label="فهرست کاربران سامانه">
-            <div className="admin-users-row admin-users-table-head" role="row"><span>کاربر / سازمان</span><span>نقش</span><span>وضعیت</span><span>شماره موبایل</span><span>دسترسی</span><span>اقدام</span></div>
-            {!loading && filteredProvisioned.map((record) => <div className="admin-users-row" role="row" key={record.id}><span className="admin-user-cell"><strong>{record.displayName}</strong><small>{record.organizationName || "بدون سازمان"}</small></span><span title={adminRoleLabel(record.roleCode, record.roleName)}>{adminRoleLabel(record.roleCode, record.roleName)}</span><span className="admin-status-pill admin-status-review">دعوت‌شده</span><span dir="ltr">{faDigits(record.mobile)}</span><span className="admin-access-pill admin-access-limited">در انتظار ورود</span><span className="admin-user-action">{record.notificationStatus === "queued" ? "اعلان در صف" : "پیامک متصل نیست"}</span></div>)}
-            {!loading && filteredUsers.map((user) => { const membership = primaryMembership(user); const hasAccess = Boolean(user.isSystemAdmin || membership?.isActive); return <div className="admin-users-row" role="row" key={user.userId}><span className="admin-user-cell"><strong>{user.displayName || "کاربر بدون نام"}</strong><small>{membership?.organizationName ?? "بدون سازمان"}</small></span><span title={user.isSystemAdmin ? "مدیر سامانه" : (membership ? adminRoleLabel(membership.roleCode, membership.roleName) : "بدون نقش سازمانی")}>{user.isSystemAdmin ? "مدیر سامانه" : (membership ? adminRoleLabel(membership.roleCode, membership.roleName) : "بدون نقش سازمانی")}</span><span className={`admin-status-pill ${user.isActive ? "admin-status-active" : "admin-status-review"}`}>{user.isActive ? "فعال" : "غیرفعال"}</span><span dir="ltr">{user.mobile ? faDigits(user.mobile) : "—"}</span><span className={`admin-access-pill ${hasAccess ? "admin-access-full" : "admin-access-limited"}`}>{hasAccess ? "فعال" : "بدون عضویت"}</span><Link className="admin-user-action" to={`/panel/admin/users/${user.userId}`}>مدیریت دسترسی</Link></div>; })}
+        <section className="aineh-review-card moon-users-list-card">
+          <div className="aineh-review-heading moon-users-table-heading"><div><h2>فهرست کاربران سامانه</h2><p>برای مشاهده یا تغییر دسترسی هر شخص، پرونده او را باز کنید.</p></div><span className="moon-directory-count">{loading||failed?"—":numberFa.format(totalFiltered)} کاربر</span></div>
+          <div className="moon-users-filters" aria-label="فیلتر کاربران">
+            <label>جست‌وجو<input className="admin-users-control" aria-label="جستجو" placeholder="نام، موبایل یا سازمان" value={query} onChange={(event) => setQuery(event.target.value)} /></label>
+            <label>نقش<select className="admin-users-control" aria-label="نقش" value={roleFilter} onChange={(event) => setRoleFilter(event.target.value)}><option value="">همه نقش‌ها</option>{roles.map((role) => <option value={role.code} key={role.roleId}>{adminRoleLabel(role.code, role.name)}</option>)}</select></label>
+            <label>وضعیت<select className="admin-users-control" aria-label="وضعیت" value={statusFilter} onChange={(event) => setStatusFilter(event.target.value)}><option value="">همه وضعیت‌ها</option><option value="active">فعال</option>{isDevelopment&&<option value="invited">دعوت‌شده</option>}<option value="inactive">غیرفعال</option></select></label>
+            <button type="button" className="admin-users-button" onClick={()=>{setQuery("");setRoleFilter("");setStatusFilter("");}} disabled={!query&&!roleFilter&&!statusFilter}>پاک کردن فیلترها</button>
           </div>
-          <div className="admin-pagination"><span>{loading ? "در حال دریافت…" : `نمایش ${numberFa.format(totalFiltered)} کاربر`}</span><div className="admin-pagination-controls"><button className="admin-page-control" type="button" disabled>‹</button><span className="admin-page-number">۱</span><button className="admin-page-control" type="button" disabled>›</button></div></div>
+          <div className="aineh-table-wrap moon-directory-table moon-users-table">
+            <table aria-label="فهرست کاربران سامانه"><thead><tr>{["کاربر / سازمان","نقش","وضعیت","شماره موبایل","دسترسی","اقدام"].map(label=><th key={label} scope="col">{label}</th>)}</tr></thead><tbody>
+            {(loading||failed||totalFiltered===0)&&<tr><td colSpan={6} className="moon-directory-empty" role={failed?"alert":"status"}>{failed?"دریافت کاربران از سرور ناموفق بود.":loading?"در حال دریافت کاربران…":users.length+provisioned.length===0?"هنوز کاربری ثبت نشده است.":"کاربری مطابق فیلترها یافت نشد."}</td></tr>}
+            {!loading && !failed && filteredProvisioned.map((record) => <tr key={record.id}><th scope="row"><div className="moon-user-identity"><span className="moon-user-avatar" aria-hidden="true">●</span><span className="admin-user-cell"><strong>{record.displayName}</strong><small>{record.organizationName || "بدون سازمان"}</small></span></div></th><td title={adminRoleLabel(record.roleCode, record.roleName)}>{adminRoleLabel(record.roleCode, record.roleName)}</td><td><span className="admin-status-pill admin-status-review">دعوت‌شده</span></td><td><span dir="ltr">{faDigits(record.mobile)}</span></td><td><span className="admin-access-pill admin-access-limited">در انتظار ورود</span></td><td><span className="admin-user-action">{record.notificationStatus === "queued" ? "اعلان در صف" : "پیامک متصل نیست"}</span></td></tr>)}
+            {!loading && !failed && filteredUsers.map((user) => { const membership = primaryMembership(user); const hasAccess = Boolean(user.isSystemAdmin || membership?.isActive); return <tr key={user.userId}><th scope="row"><div className="moon-user-identity"><span className="moon-user-avatar" aria-hidden="true">●</span><span className="admin-user-cell"><strong>{user.displayName || "کاربر بدون نام"}</strong><small>{membership?.organizationName ?? "بدون سازمان"}</small></span></div></th><td title={user.isSystemAdmin ? "مدیر سامانه" : (membership ? adminRoleLabel(membership.roleCode, membership.roleName) : "بدون نقش سازمانی")}>{user.isSystemAdmin ? "مدیر سامانه" : (membership ? adminRoleLabel(membership.roleCode, membership.roleName) : "بدون نقش سازمانی")}</td><td><span className={`admin-status-pill ${user.isActive ? "admin-status-active" : "admin-status-review"}`}>{user.isActive ? "فعال" : "غیرفعال"}</span></td><td><span dir="ltr">{user.mobile ? faDigits(user.mobile) : "—"}</span></td><td><span className={`admin-access-pill ${hasAccess ? "admin-access-full" : "admin-access-limited"}`}>{hasAccess ? "فعال" : "بدون عضویت"}</span></td><td><Link className="admin-user-action" to={`/panel/admin/users/${user.userId}`}>مدیریت دسترسی</Link></td></tr>; })}
+
+            </tbody></table>
+          </div>
         </section>
-        <aside className="admin-info-note">شرکت‌ها مرحله تأیید مدیر سامانه ندارند. مدیر شخص و نقش را تعریف می‌کند و می‌تواند از همین فهرست خروجی فیلترشده بگیرد.</aside>
+        <aside className="moon-users-help"><span aria-hidden="true">ⓘ</span><div><strong>مدیریت دسترسی‌ها</strong><p>شرکت‌ها مرحله تأیید مدیر سامانه ندارند. برای تعیین مدیر آینه یا سازمان از بخش انتصاب مدیران استفاده کنید.</p></div><a className="aineh-action" href="#manager-appointments">انتصاب مدیران</a></aside>
         <details id="manager-appointments" className="aineh-review-card"><summary>انتصاب و عزل مدیران آینه و سازمان‌ها</summary><PrincipalAppointments embedded/></details>
       </main>
       <AdminSidebar active="users" shared />

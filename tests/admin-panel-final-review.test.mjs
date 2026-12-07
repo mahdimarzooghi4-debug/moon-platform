@@ -95,3 +95,13 @@ test("generic admin user creation preserves a request id for safe Keycloak recov
   assert.doesNotMatch(form, /readApprovedStartupAccessQueue|setRoleCode\("startup"\)/);
   assert.match(form, /ورود پیامکی فعال می‌شود/);
 });
+
+test("admin users use the shared semantic directory table and a three-section identity form",()=>{
+ const page=read("src/features/admin-panel/users/index.tsx"),form=read("src/features/admin-panel/users-new/index.tsx");
+ assert.match(page,/aineh-table-wrap moon-directory-table moon-users-table/);
+ assert.match(page,/<table aria-label="فهرست کاربران سامانه">/);
+ assert.match(page,/scope="col"/);assert.match(page,/scope="row"/);
+ assert.match(form,/moon-user-review-summary/);assert.match(form,/confirmAccess: confirmed/);
+ assert.match(form,/disabled=\{loading \|\| saving \|\| !formIsValid\}/);
+ assert.match(form,/selectedOrganization\.organizationId/);
+});

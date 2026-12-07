@@ -537,6 +537,8 @@ try {
     ["/panel/admin/content", "تنظیمات سامانه", "settings"],
     ["/panel/admin/settings/access-policy", "سیاست سطح دسترسی", "settings"],
     ["/panel/admin/settings", "تنظیمات سامانه", "settings"],
+    ["/panel/admin/users", "کاربران و نقش‌ها", "users"],
+    ["/panel/admin/users/new", "تعریف کاربر", "users"],
   ];
   for (const width of [1440, 1024, 390]) {
     for (const [path, heading, active] of adminPages) {
@@ -574,6 +576,18 @@ try {
         assert.ok(geometry.main.left >= -1 && geometry.main.right <= width + 1, path + " main stays inside viewport " + JSON.stringify(geometry));
         assert.ok(geometry.sidebar.left >= -1 && geometry.sidebar.right <= width + 1, path + " sidebar stays inside viewport " + JSON.stringify(geometry));
         assert.ok(geometry.scrollWidth <= width + 2, path + " no document horizontal overflow " + JSON.stringify(geometry));
+        if(path==="/panel/admin/users") {
+          await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).waitFor();
+          assert.deepEqual(await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).locator("thead th").allTextContents(),["کاربر / سازمان","نقش","وضعیت","شماره موبایل","دسترسی","اقدام"]);
+        }
+        if(path==="/panel/admin/users/new") {
+          assert.equal(await page.locator(".moon-user-form-step").count(),3);
+          await page.getByLabel("نام و نام خانوادگی",{exact:true}).fill("کاربر آزمایشی");
+          await page.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
+          assert.equal(await page.locator(".moon-user-review-summary dd").first().textContent(),"کاربر آزمایشی");
+          assert.equal(await page.getByRole("button",{name:"ثبت و تأیید دسترسی",exact:true}).isDisabled(),true);
+          assert.equal(await page.getByLabel("سازمان / مجموعه",{exact:true}).isDisabled(),true);
+        }
         console.log("Admin shared workspace:", path, width);
       } finally { await page.close(); }
     }
