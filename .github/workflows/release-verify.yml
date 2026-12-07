@@ -18,6 +18,7 @@ on:
       - fix/shared-panel-logout-persian-digits
       - fix/organization-settings-finance-tables
       - fix/pr417-public-project-visual-acceptance
+      - feat/news-headline-article-body
   workflow_dispatch:
 
 jobs:
