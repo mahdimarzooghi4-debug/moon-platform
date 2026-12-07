@@ -95,6 +95,7 @@ try {
       let projectFinanceAvailable = true;
       let projectFinanceEntries = [];
       let receivedMinor = 30000;
+      let expectedBankUtc;
       let organizationName = "کمیته امداد";
       let accountRegistered = false;
       let issuedLetter;
@@ -121,6 +122,7 @@ try {
           assert.equal(wire.contributorKind, "INDIVIDUAL");
           assert.equal(wire.mobile, "09120000000");
           assert.equal(wire.evidence.amountRial, 1000);
+          assert.equal(wire.evidence.occurredAtUtc, expectedBankUtc,"Persian selection must retain exact local-day-to-UTC contract");
           assert.equal(wire.evidence.statementMatched, true);
           receivedMinor += 1000;
           return route.fulfill({ json: { code: "recorded" } });
@@ -192,6 +194,7 @@ try {
         await form.getByRole("button",{name:"تاریخ بانکی، انتخاب تاریخ",exact:true}).click();
         await form.locator(".startup-date-calendar-grid").getByRole("button",{name:persianDay,exact:true}).click();
         await form.getByLabel("ساعت بانکی (به وقت دستگاه)").fill("10:00");
+        expectedBankUtc=await page.evaluate(day=>new Date(day+"T10:00").toISOString(),currentCalendarDay);
         assert.equal(await form.locator('input[type="datetime-local"]').count(),0);
         await form.getByRole("button",{name:"تاریخ بانکی، "+persianDay,exact:true}).waitFor();
         await form.getByLabel("شمارهٔ پیگیری تراکنش").fill("RECEIPT-1");
@@ -1196,7 +1199,15 @@ try {
         await page.getByRole("status").filter({hasText:"اطلاعات تماس فوتر ذخیره شد"}).waitFor({state:"visible"});
         assert.equal(footerSettings.email,"admin@example.org");
         assert.equal(footerSettings.revision,2);
-        assert.equal(await page.getByLabel("تلگرام",{exact:true}).inputValue(),"https://t.me/fixture");
+        for (const [label,url] of [["اینستاگرام","https://www.instagram.com/fixture"],["لینکدین","https://www.linkedin.com/company/fixture"],["تلگرام","https://t.me/fixture"],["بله","https://ble.ir/fixture"]]) {
+          assert.equal(await page.getByLabel(label,{exact:true}).inputValue(),url);
+        }
+        await page.reload({waitUntil:"domcontentloaded"});
+        await page.getByRole("button",{name:"اطلاعات تماس فوتر",exact:true}).click();
+        await page.getByLabel("تلگرام",{exact:true}).waitFor();
+        for (const [label,url] of [["اینستاگرام","https://www.instagram.com/fixture"],["لینکدین","https://www.linkedin.com/company/fixture"],["تلگرام","https://t.me/fixture"],["بله","https://ble.ir/fixture"]]) {
+          assert.equal(await page.getByLabel(label,{exact:true}).inputValue(),url);
+        }
         await page.getByRole("button",{name:"کاربران داخلی",exact:true}).click();
         await users.getByLabel("نام",{exact:true}).fill("نام");
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
