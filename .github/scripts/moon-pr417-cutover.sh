@@ -1,0 +1,226 @@
+#!/usr/bin/env bash
+# Exact PR417 coordinated release. No rebuild, no downgrade, no deletion of live volumes.
+set -Eeuo pipefail
+umask 077
+dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
+prod=/opt/moon/app/deploy/production
+release=89d8ecc3a0f4c6362047a3e5f94724265453b5c9
+old=dd55074fe49b9d8b84e066ad3dd08639b34fdae3
+baseline_compose=df741d1b2a14da6fc514d4a68e00c693c0c843054be8b39711e8d373c916cec8
+backup_root=/opt/moon/backups
+initial=$backup_root/pr417-20261207T104538Z
+env_file=$prod/.env.production
+compose_file=$prod/compose.yaml
+test ! -L "$backup_root" && test -d "$backup_root"
+exec 9>/opt/moon/.pr417-release.lock
+flock -n 9
+unset MOON_IMAGE_TAG MOON_API_IMAGE_TAG COMPOSE_FILE COMPOSE_PROJECT_NAME
+base=(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$env_file" -f "$compose_file")
+test "$(sha256sum "$compose_file" | cut -d' ' -f1)" = "$baseline_compose"
+bash "$dir/moon-pr417-readonly-preflight.sh" "$prod"
+python3 "$dir/moon-pr417-attest-loaded-images.py"
+test "$(df -PB1 "$(docker info --format '{{.DockerRootDir}}')" | awk 'NR==2 {print $4}')" -ge 3221225472
+(cd "$initial" && sha256sum -c SHA256SUMS)
+grep -v '^#' "$dir/pr417-migration-manifest.txt" > "$dir/full-history"
+head -n 43 "$dir/full-history" > "$dir/old-history"
+test "$(wc -l < "$dir/full-history")" -eq 47
+
+B=$(mktemp -d "$backup_root/pr417-cutover-XXXXXXXX")
+echo "CUTOVER_EVIDENCE_DIRECTORY $B"
+phase=preflight
+test_db=""
+test_api=""
+next_yaml=""
+next_env=""
+public_health() {
+  local path
+  for path in /health/live /health/ready /projects/; do
+    curl -fsS --retry 8 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$path" -o /dev/null || return 1
+  done
+}
+cleanup() {
+  local rc=$?
+  trap - EXIT INT TERM HUP
+  set +e
+  if [[ -n "$test_api" ]]; then docker rm -fv "$test_api" >/dev/null 2>&1 || true; fi
+  if [[ -n "$test_db" ]]; then docker rm -fv "$test_db" >/dev/null 2>&1 || true; fi
+  if [[ -n "$next_yaml" ]]; then rm -f -- "$next_yaml"; fi
+  if [[ -n "$next_env" ]]; then rm -f -- "$next_env"; fi
+  if [[ "$rc" -ne 0 ]]; then
+    printf '%s\n' "$phase" > "$B/failed-phase"
+    if [[ "$phase" == quiescing || "$phase" == backup ]]; then
+      # No migration was attempted. Restart only the original containers.
+      if "${base[@]}" start api web keycloak && "${base[@]}" start gateway && public_health; then
+        echo ORIGINAL_BASELINE_RESTARTED
+      else
+        echo ORIGINAL_BASELINE_REQUIRES_OPERATOR
+      fi
+    elif [[ "$phase" == migrating || "$phase" == activating ]]; then
+      # DB may have changed. Never restore or downgrade over possible later writes.
+      "${base[@]}" stop -t 45 gateway api web keycloak > "$B/failure-quiesce.log" 2>&1
+      echo CUTOVER_FAILED_REQUIRES_OPERATOR_RECOVERY
+    fi
+    echo "CUTOVER_FAILED_PHASE $phase"
+  fi
+  exit "$rc"
+}
+trap cleanup EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM HUP
+one() {
+  local service=$1 id
+  id=$("${base[@]}" ps -q "$service")
+  [[ "$id" =~ ^[a-f0-9]{64}$ ]]
+  test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+  printf '%s\n' "$id"
+}
+history() {
+  docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=15000' "$1" psql -X -qAt -v ON_ERROR_STOP=1 -U moon -d moon -c 'SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY "MigrationId"'
+}
+declare -A ids
+for s in api web keycloak gateway moon-db keycloak-db moon-login-otp-db; do
+  ids[$s]=$(one "$s")
+  docker inspect -f '{{.Config.Image}} {{.Image}}' "${ids[$s]}" >> "$B/previous-images"
+done
+test "$(docker inspect -f '{{.Config.Image}}' "${ids[api]}")" = "moon-platform/api:$old"
+test "$(docker inspect -f '{{.Config.Image}}' "${ids[web]}")" = "moon-platform/web:$old"
+for s in api web; do
+  test "$(docker image inspect -f '{{.Id}}' "moon-platform/$s:$old")" = "$(docker inspect -f '{{.Image}}' "${ids[$s]}")"
+done
+history "${ids[moon-db]}" | cmp - "$dir/old-history"
+# Prepare a minimal, persistent edit from the actual live configuration.
+next_yaml="$prod/.pr417-next-$$.yaml"
+next_env="$prod/.pr417-next-$$.env"
+python3 "$dir/moon-pr417-cutover-config.py" prepare "$compose_file" "$env_file" "$next_yaml" "$next_env"
+next=(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$next_env" -f "$next_yaml")
+"${base[@]}" --profile migrations config --format json > "$B/before-config.json"
+"${next[@]}" --profile migrations config --format json > "$B/next-config.json"
+python3 "$dir/moon-pr417-cutover-config.py" validate "$B/before-config.json" "$B/next-config.json"
+# Confirm configured environment still matches the currently running services.
+for s in api web keycloak gateway moon-db keycloak-db moon-login-otp-db; do
+  docker inspect "${ids[$s]}" | python3 -c '
+import json,sys
+cfg=json.load(open(sys.argv[1]))["services"][sys.argv[2]]
+actual=json.load(sys.stdin)[0]["Config"]
+assert cfg["image"]==actual["Image"]
+env=dict(v.split("=",1) for v in actual["Env"])
+assert all(env.get(k)==v for k,v in cfg.get("environment",{}).items()), "runtime/config environment drift"
+' "$B/before-config.json" "$s"
+done
+echo CURRENT_RUNTIME_CONFIG_VERIFIED
+# Run the four migrations on the already proven restored backup, in an isolated
+# network namespace. The candidate cannot reach production or an external service.
+phase=rehearsal
+test_db="pr417-rehearsal-db-$$"
+test_api="pr417-rehearsal-api-$$"
+pw=$(openssl rand -hex 32)
+pg_image=$(docker inspect -f '{{.Image}}' "${ids[moon-db]}")
+docker run -d --name "$test_db" --pull never --network none --restart=no \
+  -e POSTGRES_USER=moon -e POSTGRES_DB=moon -e POSTGRES_PASSWORD="$pw" "$pg_image" >/dev/null
+ready=false
+for i in $(seq 1 60); do
+  if docker exec "$test_db" pg_isready -h 127.0.0.1 -U moon -d moon >/dev/null 2>&1; then ready=true; break; fi
+  sleep 2
+done
+test "$ready" = true
+docker exec -i "$test_db" pg_restore --exit-on-error --single-transaction -U moon -d moon < "$initial/moon-db.dump" > "$B/rehearsal-restore.log" 2>&1
+history "$test_db" | cmp - "$dir/old-history"
+docker run --rm --name "$test_api" --pull never --network "container:$test_db" \
+  -e ASPNETCORE_ENVIRONMENT=Production -e Database__MigrateOnly=true \
+  -e "ConnectionStrings__Postgres=Host=127.0.0.1;Port=5432;Database=moon;Username=moon;Password=$pw;Search Path=public,moon" \
+  "moon-platform/api:$release" > "$B/rehearsal-migrate.log" 2>&1
+test_api=""
+history "$test_db" | cmp - "$dir/full-history"
+docker rm -fv "$test_db" >/dev/null
+test_db=""
+unset pw
+echo REAL_BACKUP_MIGRATION_REHEARSAL_47_VERIFIED
+
+# Only now begin a short maintenance interval. All known application/identity
+# writers are stopped; database containers remain intact.
+phase=quiescing
+printf '%s\n' "$phase" > "$B/state"
+"${base[@]}" stop -t 45 gateway
+"${base[@]}" stop -t 60 api web keycloak
+for s in gateway api web keycloak; do
+  test "$(docker inspect -f '{{.State.Running}}' "${ids[$s]}")" = false
+done
+phase=backup
+printf '%s\n' "$phase" > "$B/state"
+for s in moon-db keycloak-db moon-login-otp-db; do
+  c="${ids[$s]}"
+  # Wait for the stopped writers' connections to disappear. Unknown clients block.
+  quiet=false
+  for i in $(seq 1 15); do
+    count=$(docker exec "$c" sh -ec '
+      psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -c "SELECT count(*) FROM pg_stat_activity WHERE backend_type = '\''client backend'\'' AND pid <> pg_backend_pid()"
+    ')
+    if [[ "$count" == 0 ]]; then quiet=true; break; fi
+    sleep 2
+  done
+  test "$quiet" = true
+  docker exec "$c" sh -ec 'pg_dump -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -Fc' > "$B/$s.dump"
+  test -s "$B/$s.dump"
+  docker exec -i "$c" pg_restore -l < "$B/$s.dump" > /dev/null
+  # Full globals include password verifiers: restricted server-only recovery material.
+  docker exec "$c" sh -ec 'pg_dumpall -U "$POSTGRES_USER" --globals-only' > "$B/$s.globals.sql"
+  test -s "$B/$s.globals.sql"
+  echo "FINAL_BACKUP_OK $s"
+done
+tar -C "$prod" -czf "$B/production-config.tar.gz" .env.production compose.yaml Caddyfile
+(cd "$B" && sha256sum *.dump *.globals.sql production-config.tar.gz previous-images > SHA256SUMS && sha256sum -c SHA256SUMS)
+history "${ids[moon-db]}" | cmp - "$dir/old-history"
+sync -f "$B"
+echo FINAL_QUIESCED_BACKUPS_VERIFIED
+
+phase=migrating
+printf '%s\n' "$phase" > "$B/state"
+"${next[@]}" --profile migrations run --rm --no-deps --no-TTY --pull never migrate < /dev/null > "$B/production-migrate.log" 2>&1
+history "${ids[moon-db]}" | cmp - "$dir/full-history"
+echo PRODUCTION_MIGRATIONS_47_VERIFIED
+
+phase=activating
+printf '%s\n' "$phase" > "$B/state"
+# Persist only validated changes. No checkout/reset of the live repository.
+chmod --reference="$compose_file" "$next_yaml"
+chmod 600 "$next_env"
+mv -f -- "$next_yaml" "$compose_file"
+next_yaml=""
+mv -f -- "$next_env" "$env_file"
+next_env=""
+"${base[@]}" --profile migrations config --format json | cmp - "$B/next-config.json"
+"${base[@]}" start keycloak
+"${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web
+for s in api web; do
+  id=$(one "$s")
+  test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$s:$release"
+  test "$(docker inspect -f '{{.Image}}' "$id")" = "$(docker image inspect -f '{{.Id}}' "moon-platform/$s:$release")"
+done
+web_id=$(one web)
+ready=false
+for i in $(seq 1 60); do
+  if docker exec "$web_id" wget -q -O /dev/null http://api:8080/health/ready &&
+     docker exec "$web_id" wget -q -O /dev/null http://keycloak:8080/identity/realms/moon/.well-known/openid-configuration; then
+    ready=true
+    break
+  fi
+  sleep 2
+done
+test "$ready" = true
+for s in moon-db keycloak-db moon-login-otp-db keycloak; do
+  test "$(one "$s")" = "${ids[$s]}"
+done
+"${base[@]}" start gateway
+test "$(one gateway)" = "${ids[gateway]}"
+public_health
+for path in / /panel/admin /panel/admin/support-requests /identity/realms/moon/.well-known/openid-configuration; do
+  curl -fsS --retry 5 --retry-connrefused --max-time 10 "https://mahcsr.ir$path" -o /dev/null
+done
+code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mahcsr.ir/api/v1/me)
+test "$code" = 401
+code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mahcsr.ir/identity/admin/)
+test "$code" = 403
+history "${ids[moon-db]}" | cmp - "$dir/full-history"
+phase=complete
+printf '%s\n' "$phase" > "$B/state"
+echo PRODUCTION_PR417_CUTOVER_VERIFIED

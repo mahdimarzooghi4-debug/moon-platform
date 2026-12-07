@@ -1,0 +1,99 @@
+name: Moon PR417 coordinated production release
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr417-cutover.yml'
+      - '.github/scripts/moon-pr417-cutover*'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr417-cutover.yml'
+      - '.github/scripts/moon-pr417-cutover*'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: |
+          set -Eeuo pipefail
+          bash -n .github/scripts/moon-pr417-cutover.sh
+          python3 .github/scripts/moon-pr417-cutover-config.py self-test
+          python3 .github/scripts/moon-pr417-attest-loaded-images.py --self-test
+      - uses: actions/checkout@v4
+        with:
+          ref: dd55074fe49b9d8b84e066ad3dd08639b34fdae3
+          path: fixture
+          persist-credentials: false
+      - name: Validate minimal edit against synthetic OTP topology with Compose
+        run: |
+          set -Eeuo pipefail
+          p="$RUNNER_TEMP/fixture"
+          mkdir "$p"
+          cp fixture/deploy/production/compose.yaml "$p/compose.yaml"
+          cp fixture/deploy/production/env.example "$p/.env.production"
+          python3 - "$p" <<'PY'
+          import pathlib,re,sys
+          p=pathlib.Path(sys.argv[1])
+          f=p/"compose.yaml"
+          s=f.read_text()
+          s=s.replace("\nnetworks:", "\n  moon-login-otp-db:\n    image: postgres:18-alpine\n    networks: [private]\n\nnetworks:",1)
+          f.write_text(s)
+          f=p/".env.production"
+          s=f.read_text()
+          for k in ("MOON_IMAGE_TAG","MOON_API_IMAGE_TAG"):
+              s=re.sub(r"(?m)^"+k+r"=.*$","",s)
+              s=s.rstrip()+"\n"+k+"=dd55074fe49b9d8b84e066ad3dd08639b34fdae3\n"
+          f.write_text(s)
+          PY
+          python3 .github/scripts/moon-pr417-cutover-config.py prepare "$p/compose.yaml" "$p/.env.production" "$p/next.yaml" "$p/next.env"
+          docker compose --project-name moon-platform --project-directory "$p" --env-file "$p/.env.production" -f "$p/compose.yaml" --profile migrations config --format json > "$p/before.json"
+          docker compose --project-name moon-platform --project-directory "$p" --env-file "$p/next.env" -f "$p/next.yaml" --profile migrations config --format json > "$p/after.json"
+          python3 .github/scripts/moon-pr417-cutover-config.py validate "$p/before.json" "$p/after.json"
+  cutover:
+    needs: verify
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    concurrency:
+      group: moon-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify original candidate and attestation workflow evidence
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47796487548" --jq '[.head_sha,.event,.conclusion] | @tsv' |
+            grep -Fxq "$(printf '%s\tpush\tsuccess' 89d8ecc3a0f4c6362047a3e5f94724265453b5c9)"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47813016544" --jq '[.head_sha,.event,.conclusion] | @tsv' |
+            grep -Fxq "$(printf '%s\tpush\tsuccess' 351a0e14b1efcb2ac5d90bc19f906707173dcf7c)"
+      - name: Execute reviewed single coordinated cutover
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          tar -C .github/scripts -cf - \
+            moon-pr417-cutover.sh moon-pr417-cutover-config.py \
+            moon-pr417-readonly-preflight.sh moon-pr417-attest-loaded-images.py \
+            pr417-migration-manifest.txt |
+            ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'set -eu; umask 077; work=$(mktemp -d); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/moon-pr417-cutover.sh"'
