@@ -296,7 +296,7 @@ export type AdminFooterContactSettings = {
 };
 
 export function getAdminFooterContactSettings() {
-  return authorizedRequest<AdminFooterContactSettings>("/api/v1/admin/settings/footer-contact");
+  return authorizedRequest<AdminFooterContactSettings>("/api/v1/admin/settings/footer-contact", { cache: "no-store" });
 }
 
 export function saveAdminFooterContactSettings(
