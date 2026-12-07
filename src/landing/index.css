@@ -843,6 +843,10 @@ html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) a[href^="tel
 }
 @media (max-width:600px){
  .mah-home-news-grid {grid-template-columns:minmax(0,1fr);}
- .mah-home-news-grid > .mah-home-news-card:nth-child(n) {grid-column:1 / -1;min-height:0;max-width:384px;justify-self:center;}
+ .mah-home-news-grid > .mah-home-news-card:nth-child(n),
+ .mah-home-news-grid > .mah-home-news-card:only-child,
+ .mah-home-news-grid > .mah-home-news-card:first-child:nth-last-child(2),
+ .mah-home-news-grid > .mah-home-news-card:first-child:nth-last-child(2) + .mah-home-news-card,
+ .mah-home-news-grid > .mah-home-news-card:nth-child(3):last-child {grid-column:1 / -1;min-height:0;max-width:384px;justify-self:center;}
  .mah-home-news-card .mah-home-news-content {padding:20px;}
 }
