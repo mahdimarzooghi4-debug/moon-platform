@@ -67,6 +67,15 @@ public sealed class MoonExecutionModelCustomizer(ModelCustomizerDependencies dep
         news.Property(x => x.ImageContentType).HasMaxLength(120);
         news.HasIndex(x => new { x.Status, x.UpdatedAtUtc });
 
+        var gallery = modelBuilder.Entity<AdminNewsGalleryImage>();
+        gallery.ToTable("admin_news_gallery_images", "moon", t => t.HasCheckConstraint("CK_news_gallery_slot", "\"Slot\" BETWEEN 2 AND 6"));
+        gallery.HasKey(x => new { x.NewsId, x.Slot });
+        gallery.Property(x => x.NewsId).HasMaxLength(120);
+        gallery.Property(x => x.FileName).HasMaxLength(240).IsRequired();
+        gallery.Property(x => x.ContentType).HasMaxLength(120).IsRequired();
+        gallery.Property(x => x.Data).IsRequired();
+        gallery.HasOne<AdminNewsArticle>().WithMany().HasForeignKey(x => x.NewsId).OnDelete(DeleteBehavior.Cascade);
+
         var hero = modelBuilder.Entity<AdminHeroVideo>();
         hero.ToTable("admin_hero_video", "moon");
         hero.HasKey(x => x.Id);
