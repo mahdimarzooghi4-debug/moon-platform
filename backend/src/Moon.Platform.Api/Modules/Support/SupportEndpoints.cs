@@ -68,40 +68,7 @@ public static class SupportEndpoints
         {
             var actor=await identity.GetCurrentAsync(principal,ct);
             if(!MayManage(actor))return Results.Forbid();
-            if(!FooterContactSettingsValidation.TryNormalize(request,out var normalized))
-                return Results.BadRequest(new{code="invalid_footer_contact_settings"});
-            // ActiveMoonAdminFilter owns the authorization transaction and lock.
-            // Reuse it for the settings update and its audit event.
-            var value=await db.PublicFooterContactSettings.SingleOrDefaultAsync(x=>x.Id==1,ct);
-            if(value is null)return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
-            if(value.Revision!=normalized.Revision||value.Revision==int.MaxValue)
-                return Results.Conflict(new{code="footer_contact_revision_conflict"});
-            var before=JsonSerializer.Serialize(new
-            {
-                value.Phone,value.Email,value.Address,value.InstagramUrl,value.LinkedInUrl,
-                value.TelegramUrl,value.BaleUrl,value.Revision
-            });
-            value.Phone=normalized.Phone;value.Email=normalized.Email;value.Address=normalized.Address;
-            value.InstagramUrl=normalized.InstagramUrl;value.LinkedInUrl=normalized.LinkedInUrl;
-            value.TelegramUrl=normalized.TelegramUrl;value.BaleUrl=normalized.BaleUrl;
-            value.Revision++;
-            value.UpdatedAtUtc=DateTimeOffset.UtcNow;
-            try
-            {
-                await audit.AppendAsync(new AuditWriteRequest(actor!.ExternalSubject,"public_footer_contact.updated",
-                    "public_footer_contact_settings","1",context.TraceIdentifier,BeforeJson:before,
-                    AfterJson:JsonSerializer.Serialize(new
-                    {
-                        value.Phone,value.Email,value.Address,value.InstagramUrl,value.LinkedInUrl,
-                        value.TelegramUrl,value.BaleUrl,value.Revision
-                    })),ct);
-            }
-            catch(DbUpdateConcurrencyException)
-            {
-                return Results.Conflict(new{code="footer_contact_revision_conflict"});
-            }
-            context.Response.Headers.CacheControl="no-store";
-            return Results.Ok(PublicFooterContactSettingsView.From(value));
+            return await SaveFooterContactAsync(request,actor!.ExternalSubject,db,audit,context,ct);
         });
         var admin = endpoints.MapGroup("/api/v1/admin/support-requests").RequireAuthorization(AdminAccessPolicies.SystemAdmin);
         admin.MapGet("", async Task<IResult> (int? page, ClaimsPrincipal principal, IIdentitySyncService identity, MoonDbContext db, IAuditWriter audit, HttpContext context, CancellationToken ct) =>
@@ -152,4 +119,47 @@ public static class SupportEndpoints
             return Results.Ok(ticket);
         });
     }
+    // Invoked only after the endpoint's identity and active-admin filter checks.
+    // The caller must own the existing authorization transaction.
+    public static async Task<IResult> SaveFooterContactAsync(UpdatePublicFooterContactSettings request,
+        string actorSubject,MoonDbContext db,IAuditWriter audit,HttpContext context,CancellationToken ct)
+    {
+        if(db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("Footer save requires the active authorization transaction.");
+        if(!FooterContactSettingsValidation.TryNormalize(request,out var normalized))
+            return Results.BadRequest(new{code="invalid_footer_contact_settings"});
+        // ActiveMoonAdminFilter owns the authorization transaction and lock.
+        // Reuse it for the settings update and its audit event.
+        var value=await db.PublicFooterContactSettings.SingleOrDefaultAsync(x=>x.Id==1,ct);
+        if(value is null)return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        if(value.Revision!=normalized.Revision||value.Revision==int.MaxValue)
+            return Results.Conflict(new{code="footer_contact_revision_conflict"});
+        var before=JsonSerializer.Serialize(new
+        {
+            value.Phone,value.Email,value.Address,value.InstagramUrl,value.LinkedInUrl,
+            value.TelegramUrl,value.BaleUrl,value.Revision
+        });
+        value.Phone=normalized.Phone;value.Email=normalized.Email;value.Address=normalized.Address;
+        value.InstagramUrl=normalized.InstagramUrl;value.LinkedInUrl=normalized.LinkedInUrl;
+        value.TelegramUrl=normalized.TelegramUrl;value.BaleUrl=normalized.BaleUrl;
+        value.Revision++;
+        value.UpdatedAtUtc=DateTimeOffset.UtcNow;
+        try
+        {
+            await audit.AppendAsync(new AuditWriteRequest(actorSubject,"public_footer_contact.updated",
+                "public_footer_contact_settings","1",context.TraceIdentifier,BeforeJson:before,
+                AfterJson:JsonSerializer.Serialize(new
+                {
+                    value.Phone,value.Email,value.Address,value.InstagramUrl,value.LinkedInUrl,
+                    value.TelegramUrl,value.BaleUrl,value.Revision
+                })),ct);
+        }
+        catch(DbUpdateConcurrencyException)
+        {
+            return Results.Conflict(new{code="footer_contact_revision_conflict"});
+        }
+        context.Response.Headers.CacheControl="no-store";
+        return Results.Ok(PublicFooterContactSettingsView.From(value));
+    }
+
 }
