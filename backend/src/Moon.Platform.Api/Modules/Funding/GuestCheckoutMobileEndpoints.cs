@@ -99,12 +99,13 @@ public static class GuestCheckoutMobileEndpoints
         var challenge = Guid.NewGuid();
         var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
         var digest = CodeDigest(settings, projectId, challenge, input.Mobile, code);
-        var now = DateTimeOffset.UtcNow;
-        var expires = now.AddMinutes(2);
+        DateTimeOffset expires;
         // Same conservative send/attempt bounds as the registration verifier, but durable across replicas.
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
         {
             await LockAsync(db, ct);
+            var now = DateTimeOffset.UtcNow;
+            expires = now.AddMinutes(2);
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 DELETE FROM moon.guest_checkout_mobile_challenges WHERE "CreatedAtUtc" < {now.AddHours(-1)}
                 """, ct);
@@ -122,7 +123,12 @@ public static class GuestCheckoutMobileEndpoints
                 SELECT count(*) AS "Value" FROM moon.guest_checkout_mobile_challenges
                 WHERE "MobileDigest"={phone} AND "CreatedAtUtc" > {now.AddMinutes(-1)}
                 """).SingleAsync(ct);
-            if (total >= 50 || fromIp >= 5 || fromPhone >= 5 || recent != 0) return Results.StatusCode(429);
+            if (total >= 50 || fromIp >= 5 || fromPhone >= 5 || recent != 0)
+            {
+                // Commit only expired-row cleanup; do not extend the retention window on rejection.
+                await tx.CommitAsync(ct);
+                return Results.StatusCode(429);
+            }
             await db.Database.ExecuteSqlInterpolatedAsync($"""
                 UPDATE moon.guest_checkout_mobile_challenges SET "Superseded"=true
                 WHERE "ProjectId"={projectId} AND "MobileDigest"={phone}
@@ -154,9 +160,9 @@ public static class GuestCheckoutMobileEndpoints
         if (Configuration(config) is not { } settings) return Results.StatusCode(503);
         if (!await IsOpenAsync(db, projectId, ct)) return Results.Conflict();
         var phone = Digest(settings, "guest-mobile:" + input.Mobile);
-        var now = DateTimeOffset.UtcNow;
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(db, ct);
+        var now = DateTimeOffset.UtcNow;
         var row = await db.Database.SqlQuery<ChallengeRow>($"""
             SELECT "CodeDigest","CodeExpiresUtc","Sent","Superseded","VerifiedUtc","Attempts"
             FROM moon.guest_checkout_mobile_challenges

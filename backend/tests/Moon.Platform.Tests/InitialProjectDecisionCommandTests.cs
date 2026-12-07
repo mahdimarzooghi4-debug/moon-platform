@@ -1473,6 +1473,17 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                         new(null, "fixture-revocation", designation.Id), moonCaller, http, writer, issuerConfig, default)).StatusCode);
                 var historical = Assert.IsType<TaxCertificateView>(Assert.IsAssignableFrom<IValueHttpResult>(await TaxCertificateEndpoints.DetailCompanyAsync(receiptId, CompanyCaller(companyUser), http, writer, default)).Value);
                 Assert.Equal(signed.Document, historical.Document);
+                foreach(var sql in new[]{"DELETE FROM moon.tax_certificate_signature_artifacts",
+                    "UPDATE moon.tax_certificate_signature_artifacts SET \"Data\"=decode('01','hex')",
+                    "TRUNCATE moon.tax_certificate_signature_artifacts"})
+                {
+                    await using var mutation=Db();
+                    var rejected=await Assert.ThrowsAsync<Npgsql.PostgresException>(()=>mutation.Database.ExecuteSqlRawAsync(sql));
+                    Assert.Equal("23514",rejected.SqlState);
+                }
+                var retained=Assert.IsType<TaxCertificateView>(Assert.IsAssignableFrom<IValueHttpResult>(
+                    await TaxCertificateEndpoints.DetailCompanyAsync(receiptId,CompanyCaller(companyUser),http,writer,default)).Value);
+                Assert.Equal(signed.Document,retained.Document);
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
                     await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId, new("123/الف"),
                         officerCaller, http, writer, issuerConfig, default));
