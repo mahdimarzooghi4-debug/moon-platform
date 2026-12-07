@@ -222,13 +222,19 @@ try {
         const info = await cards.evaluateAll(nodes => nodes.map(n => {
           const r=n.getBoundingClientRect(), image=n.querySelector(".mah-project-card-image-link").getBoundingClientRect();
           return {x:r.x,right:r.right,y:r.y,w:r.width,h:r.height,iw:image.width,ih:image.height,
-            badge:n.querySelector(".mah-project-image-recipient")?.textContent,
+            recipient:n.querySelector(".mah-project-card-recipient strong")?.textContent,
+            imageBadge:!!n.querySelector(".mah-project-card-image-link .mah-project-image-recipient"),
+            description:n.querySelector(".mah-project-card-description")?.textContent,
+            contentOrder:[".mah-project-card-image-link",".mah-project-card-heading",".mah-project-card-recipient",".mah-project-card-facts",".mah-public-project-funding",".mah-public-project-primary"].map(sel=>Array.from(n.children).indexOf(n.querySelector(sel))),
             facts:n.querySelectorAll(".mah-project-card-facts > div").length};
         }));
         for (const item of info) {
           assert.ok(item.x >= -1 && item.right <= width+1, "home card outside viewport "+width);
           assert.ok(Math.abs(item.iw/item.ih-16/9)<0.035, "home cover aspect ratio "+width);
-          assert.equal(item.badge,"کمیته امداد");
+          assert.equal(item.recipient,"کمیته امداد");
+          assert.equal(item.imageBadge,false,"project card image has no overlaid recipient badge");
+          assert.equal(item.description,project.description);
+          assert.deepEqual(item.contentOrder,[0,1,2,3,4,5],"approved card hierarchy");
           assert.equal(item.facts,4);
         }
         if (size===3) {
