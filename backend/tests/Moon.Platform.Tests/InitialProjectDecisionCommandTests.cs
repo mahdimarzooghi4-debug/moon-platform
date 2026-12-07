@@ -1347,7 +1347,7 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Address = "Fixture", PostalCode = "0123456789", RepresentativeFirstName = "Fixture",
                 RepresentativeLastName = "Representative", RepresentativeNationalId = "0123456789",
                 RepresentativePosition = "Fixture", Mobile = "09120000000", Email = "fixture@example.test",
-                EconomicCode = "123", TaxIdentifier = "123", TaxFileStatus = "Fixture",
+                EconomicCode = "123", TaxIdentifier = "123", TaxFileStatus = "Fixture", TaxOffice = "Fixture tax office", TaxOfficeCode = "4005",
                 TrackingCode = "1234567890", Status = "approved", ActivatedOrganizationId = company.Id,
                 RepresentativeLetter = [], EstablishmentNotice = [], ArticlesOfAssociation = [], LatestChangesNotice = [],
             });
@@ -1410,6 +1410,14 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                     Assert.IsAssignableFrom<IValueHttpResult>(own).Value));
                 Assert.Equal("123/الف", visible.LetterNumber);
                 Assert.NotNull(visible.IssuedAtUtc);
+                Assert.Null(visible.Document);
+                var detailResult = await TaxCertificateEndpoints.DetailCompanyAsync(receiptId, CompanyCaller(companyUser), http, writer, default);
+                var signed = Assert.IsType<TaxCertificateView>(Assert.IsAssignableFrom<IValueHttpResult>(detailResult).Value);
+                Assert.NotNull(signed.Document);
+                Assert.Equal("4005", signed.Document.TaxOfficeCode);
+                Assert.Equal("Fixture title", signed.Document.SignerTitle);
+                Assert.Equal(signed.Document.SignatureDigest, TaxCertificateSignatureArtifact.Digest(Convert.FromBase64String(signed.Document.SignaturePngBase64)));
+                Assert.Equal(404, Assert.IsAssignableFrom<IStatusCodeHttpResult>(await TaxCertificateEndpoints.DetailCompanyAsync(receiptId, CompanyCaller(unrelatedUser), http, writer, default)).StatusCode);
                 var unrelated = await TaxCertificateEndpoints.ListCompanyAsync(CompanyCaller(unrelatedUser), http, writer, default);
                 Assert.Empty(Assert.IsAssignableFrom<IReadOnlyList<TaxCertificateView>>(
                     Assert.IsAssignableFrom<IValueHttpResult>(unrelated).Value));
@@ -1417,6 +1425,8 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
                     await TaxCertificateIssuerSettings.SetAsync(association.RegisteredOrganizationId,
                         new(null, "fixture-revocation", designation.Id), moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                var historical = Assert.IsType<TaxCertificateView>(Assert.IsAssignableFrom<IValueHttpResult>(await TaxCertificateEndpoints.DetailCompanyAsync(receiptId, CompanyCaller(companyUser), http, writer, default)).Value);
+                Assert.Equal(signed.Document, historical.Document);
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
                     await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId, new("123/الف"),
                         officerCaller, http, writer, issuerConfig, default));

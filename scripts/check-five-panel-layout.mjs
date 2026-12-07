@@ -338,6 +338,12 @@ try {
           }
           return denyRead ? route.fulfill({ status: 403, body: "" }) : route.fulfill({ json: rows() });
         }
+        if (url.pathname === companyApi + "/" + receiptId) {
+          assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");
+          if(denyRead)return route.fulfill({status:403,body:""});
+          const row=rows()[0];
+          return route.fulfill({json:{...row,document:issued&&!corrected?{taxOffice:"شمال تهران",taxOfficeCode:"4005",receivedAtUtc:when,signerName:"مسئول آزمایشی",signerTitle:"سمت آزمایشی",signatureRevision:"fixture",signatureDigest:"fixture",signaturePngBase64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==",templateVersion:"emdad-a4-v1"}:null}});
+        }
         if (url.pathname === "/api/v1/company-panel/receipts") return route.fulfill({ json: { items: [receipt, { ...receipt, receiptId: blockedId, projectTitle: "رسید در اصلاح", correctionStatus: "pending" }], hasNextPage: false } });
         if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
         return route.continue();
@@ -390,6 +396,9 @@ try {
       await certificateTable.getByRole("row").filter({hasText:snapshot.projectTitle}).getByText(letter,{exact:true}).waitFor();
       await certificateTable.getByRole("link", { name: "دریافت گواهی" }).click();
       await company.locator(".mah-tax-letter").getByText(letter, { exact: true }).waitFor();
+      await company.locator(".mah-tax-letter").getByText(/شمال تهران.*۴۰۰۵/).waitFor();
+      await company.locator(".mah-tax-letter").getByText("مسئول آزمایشی",{exact:true}).waitFor();
+      assert.equal(await company.locator(".mah-tax-signature-image").count(),1);
       await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
       await company.waitForFunction(() => window.__certificatePrintCount === 1);
       assert.equal(companyPosts, 1);

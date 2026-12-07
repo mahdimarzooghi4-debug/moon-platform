@@ -165,6 +165,22 @@ public static class TaxCertificateIssuerSettings
         return new(latest.Id, snapshot.Name, snapshot.Title, snapshot.Digest);
     }
 
+    // Historical document rendering must use the exact approved revision, not the current issuer.
+    internal static async Task<byte[]?> ReadApprovedSignatureAsync(MoonDbContext db, Guid organizationId,
+        Guid revision, string name, string title, string digest, CancellationToken ct)
+    {
+        var key = organizationId.ToString("D");
+        var approval = await db.AuditEvents.AsNoTracking().SingleOrDefaultAsync(x => x.Id == revision
+            && x.Action == SignatureApproved && x.SubjectType == SignatureSubject
+            && x.SubjectId == key && x.OrganizationId == key, ct);
+        if (approval is null) return null;
+        var snapshot = JsonSerializer.Deserialize<SignatureSnapshot>(approval.AfterJson ?? "null");
+        if (snapshot is null || snapshot.Name != name || snapshot.Title != title || snapshot.Digest != digest) return null;
+        var bytes = await db.Set<TaxCertificateSignatureArtifact>().AsNoTracking()
+            .Where(x => x.RevisionId == revision).Select(x => x.Data).SingleOrDefaultAsync(ct);
+        return bytes is not null && TaxCertificateSignatureArtifact.Digest(bytes) == digest ? bytes : null;
+    }
+
     internal static async Task<bool> IsEmdadAsync(MoonDbContext db, IConfiguration config, Guid organizationId, CancellationToken ct)
     {
         var legacyEmdad = Guid.TryParse(config["TaxCertificates:EmdadOrganizationId"],out var id) && id == organizationId;
