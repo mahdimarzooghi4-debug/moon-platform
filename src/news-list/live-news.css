@@ -35,3 +35,5 @@ body.mah-public-rtl #app .main-container.mah-live-news .mah-live-news-cta > :is(
 .mah-live-news-state{padding:24px;background:white;border:1px solid #e4ebf1;border-radius:16px}
 @media(max-width:900px){.mah-live-news-feature{grid-template-columns:1fr;padding:20px}.mah-live-news-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.mah-live-news-grid{grid-template-columns:1fr}.mah-live-news h1{font-size:25px}}
+
+.mah-live-news .mah-live-news-article .mah-live-news-body {width:100%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; text-align:right; direction:rtl; font-size:16px; line-height:2; color:#17324d; padding-block:16px;}
