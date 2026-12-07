@@ -339,6 +339,16 @@ try {
         else assert.ok(Math.abs(newsFullWidth-newsRect.width)<2,"news sparse card width "+width);
         await newsCards.first().getByText("هدلاین کوتاه آزمایشی",{exact:true}).waitFor();
         assert.equal(await newsCards.getByText("شرح کامل فقط در جزئیات",{exact:true}).count(),0);
+        await page.goto(base+"/projects",{waitUntil:"domcontentloaded"});
+        const directory=page.locator(".mah-public-project-directory");
+        const directoryCards=directory.locator(".mah-project-list-card");
+        await directoryCards.first().waitFor();
+        assert.equal(await directoryCards.count(),size);
+        const directoryGeometry=await directory.evaluate(el=>({width:el.getBoundingClientRect().width,gap:parseFloat(getComputedStyle(el).columnGap),cards:Array.from(el.querySelectorAll(".mah-project-list-card")).map(n=>{const r=n.getBoundingClientRect(),im=n.querySelector(".mah-project-card-image-link").getBoundingClientRect();return {width:r.width,ratio:im.width/im.height,left:r.left,right:r.right};})}));
+        const columns=width>900?3:width>560?2:1;
+        const expected=(directoryGeometry.width-(columns-1)*directoryGeometry.gap)/columns;
+        for(const card of directoryGeometry.cards){assert.ok(Math.abs(card.width-expected)<2,"directory card standard width "+width);assert.ok(Math.abs(card.ratio-16/9)<0.035,"directory image aspect "+width);assert.ok(card.left>=-1&&card.right<=width+1);}
+        if(size===1){const center=await directory.evaluate(el=>{const r=el.getBoundingClientRect();return (r.left+r.right)/2});assert.ok(Math.abs((directoryGeometry.cards[0].left+directoryGeometry.cards[0].right)/2-center)<2,"single catalog card centered");}
       }
     } finally { await page.close(); }
   }
