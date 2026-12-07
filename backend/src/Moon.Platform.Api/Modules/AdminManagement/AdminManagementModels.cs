@@ -28,6 +28,7 @@ public sealed class AdminNewsArticle
     public string Id { get; set; } = string.Empty;
     public string Title { get; set; } = string.Empty;
     public string Summary { get; set; } = string.Empty;
+    public string? Body { get; set; }
     public string Status { get; set; } = "draft";
     public string? ImageFileName { get; set; }
     public string? ImageContentType { get; set; }
@@ -83,7 +84,8 @@ public sealed record AdminNewsArticleView(
     string Title,
     string Summary,
     string Status,
-    DateTimeOffset UpdatedAtUtc);
+    DateTimeOffset UpdatedAtUtc,
+    string? Body = null);
 
 public sealed record AdminNewsImage(
     string FileName,
@@ -146,7 +148,8 @@ public sealed record SaveAdminNewsRequest(
     string Id,
     string Title,
     string Summary,
-    string Status);
+    string Status,
+    string? Body = null);
 
 public sealed class AdminUserProvisioningRequest
 {
