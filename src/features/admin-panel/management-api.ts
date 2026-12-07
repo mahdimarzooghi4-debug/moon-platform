@@ -241,6 +241,20 @@ export function publicTrustedCompanyLogoUrl(id: number) {
   return `${apiBaseUrl}/api/v1/public/content/trusted-companies/${id}/logo`;
 }
 
+export async function getPublicHeroVideoMeta(signal?: AbortSignal): Promise<AdminHeroVideoMeta | null> {
+  const response = await fetch(`${apiBaseUrl}/api/v1/public/content/hero/meta`, {
+    signal, cache: "no-store", headers: { Accept: "application/json" },
+  });
+  if (response.status === 204 || response.status === 404) return null;
+  if (!response.ok) throw new Error(`public_hero_meta_${response.status}`);
+  const item = await response.json() as AdminHeroVideoMeta | null;
+  return item && item.size > 0 && item.contentType.startsWith("video/") ? item : null;
+}
+
+export function publicHeroVideoUrl(updatedAtUtc: string) {
+  return `${apiBaseUrl}/api/v1/public/content/hero?v=${encodeURIComponent(updatedAtUtc)}`;
+}
+
 export async function loadPublicHeroVideo(): Promise<Blob | null> {
   const response = await fetch(`${apiBaseUrl}/api/v1/public/content/hero`, { headers: { Accept: "video/*" } });
   if (response.status === 404 || response.status === 204) return null;
