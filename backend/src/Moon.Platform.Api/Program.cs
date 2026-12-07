@@ -387,6 +387,7 @@ app.MapApprovedReportPublicEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();
 app.MapPublicContributionEndpoints();
+app.MapGuestCheckoutMobileEndpoints();
 app.MapOrganizationReceiptEndpoints();
 app.MapOrganizationBankRecording();
 app.MapFinancialCorrectionPanelEndpoints();

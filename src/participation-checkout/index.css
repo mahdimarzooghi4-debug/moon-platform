@@ -360,3 +360,5 @@ input[aria-label^="رقم "] {
 .mah-checkout-service-note { margin: 0; color: #76500b; font-size: 12px; line-height: 1.8; background: #fff8e8; border-radius: 10px; padding: 10px 12px; }
 @media (max-width: 1024px) { .mah-individual-checkout .mah-checkout-layout > aside.mah-checkout-compact-sidebar { width: 100%; } .mah-checkout-merged-card { max-width: 520px; margin-inline: auto; } }
 @media (max-width: 420px) { .mah-checkout-contact-fields { grid-template-columns: minmax(0,1fr); } .mah-checkout-otp-disabled { width: 100%; } }
+
+.mah-checkout-otp-action{min-height:44px;padding:10px 16px;border:1px solid #2094e3;background:#e8f4fc;color:#1476b9;border-radius:10px;font:inherit;font-weight:650;cursor:pointer}.mah-checkout-otp-action:disabled{background:#f5f8fb;color:#60758a;border-color:#e4ebf1;cursor:not-allowed}.mah-checkout-code-entry{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;padding:12px;background:#f5f9fc;border-radius:12px;min-width:0}@media(max-width:420px){.mah-checkout-code-entry{grid-template-columns:minmax(0,1fr)}.mah-checkout-otp-action{width:100%}}

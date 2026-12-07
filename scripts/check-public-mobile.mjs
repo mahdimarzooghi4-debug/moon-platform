@@ -308,7 +308,7 @@ try {
           assert.equal(await page.locator(".mah-checkout-compact-sidebar > section").count(),1);
           await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).waitFor();
           assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).isEnabled(),false);
-          assert.equal(await page.locator('input[aria-label^="رقم "]').count(),0);
+          assert.equal(await page.getByLabel("کد تأیید شش‌رقمی",{exact:true}).count(),0);
           await page.getByRole("button",{name:"پذیرش شرایط و قوانین مشارکت"}).click();
           await page.getByRole("button",{name:"تأیید انتقال منابع از مسیر رسمی"}).click();
           assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
@@ -319,6 +319,43 @@ try {
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"checkout viewport "+width);
       }
     } finally { await page.close(); }
+  }
+  // Guest mobile OTP: provider acceptance controls OTP visibility; never enable payment.
+  {
+    const page=await browser.newPage({viewport:{width:390,height:900}});
+    try{
+      const id="00000000-0000-4000-8000-000000000777";
+      const challengeId="00000000-0000-4000-8000-000000000778";
+      const root="/api/v1/public/projects/"+id;
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("**"+root,route=>route.fulfill({json:{projectId:id,title:"Fixture guest OTP",description:"Fixture",startup:"Fixture",receivingOrganization:"سازمان آزمایشی",impactArea:null,region:null,targetGroup:null,isClosed:false,publishedAtUtc:"2026-12-07T08:00:00Z",fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:null,fundingPercent:null,hasCoverImage:false}}));
+      await page.route("**"+root+"/guest-mobile",route=>route.fulfill({json:{available:true}}));
+      let accept=false,sendCount=0,verifyCount=0;
+      await page.route("**"+root+"/guest-mobile/send",route=>{
+        assert.deepEqual(route.request().postDataJSON(),{mobile:"09123456789"});sendCount++;
+        return accept?route.fulfill({json:{challengeId,expiresAtUtc:"2026-12-07T09:30:00Z"}}):route.fulfill({status:503,body:""});
+      });
+      await page.route("**"+root+"/guest-mobile/verify",route=>{
+        const body=route.request().postDataJSON();assert.equal(body.challengeId,challengeId);assert.equal(body.mobile,"09123456789");verifyCount++;
+        return route.fulfill({status:body.code==="123456"?204:400,body:""});
+      });
+      await page.goto(base+"/projects/"+id+"/participate?type=individual&amount=500000",{waitUntil:"domcontentloaded"});
+      await page.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
+      const send=page.getByRole("button",{name:"دریافت کد تأیید",exact:true});
+      await send.click();
+      await page.getByText("ارسال کد تأیید انجام نشد.",{exact:true}).waitFor();
+      assert.equal(await page.getByLabel("کد تأیید شش‌رقمی").count(),0);
+      accept=true;await send.click();
+      const code=page.getByLabel("کد تأیید شش‌رقمی");await code.fill("۰۰۰۰۰۰");
+      const verify=page.getByRole("button",{name:"تأیید شماره موبایل",exact:true});
+      await verify.click();await page.getByText("کد تأیید معتبر نیست یا منقضی شده است.",{exact:true}).waitFor();
+      await code.fill("۱۲۳۴۵۶");await verify.click();
+      await page.getByText("شماره موبایل تأیید شد.",{exact:true}).waitFor();
+      assert.equal(await code.count(),0);assert.equal(sendCount,2);assert.equal(verifyCount,2);
+      assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
+      await page.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۰");
+      assert.equal(await page.getByText("شماره موبایل تأیید شد.",{exact:true}).count(),0);
+    }finally{await page.close();}
   }
   // Receipt UX: keep the actual tracking code and copy action, but do not
   // offer a tracking-navigation button on either registration success page.

@@ -1,26 +1,69 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toFaDigits, toLatinDigits } from "./checkout-utils";
 
-export default function ParticipantInfoCard() {
-  const [phone, setPhone] = useState("");
-  const [name, setName] = useState("");
-  // Login/notification SMS availability does not establish a guest checkout OTP contract.
-  // Never simulate verification or submit contact details without that contract.
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+type Challenge={challengeId:string;expiresAtUtc:string};
+export default function ParticipantInfoCard({projectId}:{projectId:string}) {
+  const [phone,setPhone]=useState("");
+  const [name,setName]=useState("");
+  const [code,setCode]=useState("");
+  const [available,setAvailable]=useState(false);
+  const [challenge,setChallenge]=useState<Challenge|null>(null);
+  const [confirmed,setConfirmed]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const path=base+"/api/v1/public/projects/"+encodeURIComponent(projectId)+"/guest-mobile";
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch(path,{signal:controller.signal,credentials:"omit",cache:"no-store"})
+      .then(async r=>{if(r.ok){const v=await r.json();if(!controller.signal.aborted)setAvailable(v.available===true);}})
+      .catch(()=>{});
+    return ()=>controller.abort();
+  },[path]);
+  async function send(){
+    if(!available||busy||!/^09\d{9}$/.test(phone))return;
+    setBusy(true);setMessage("");setChallenge(null);setConfirmed(false);setCode("");
+    try{
+      const response=await fetch(path+"/send",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({mobile:phone})});
+      if(!response.ok){setMessage(response.status===429?"ارسال مجدد محدود شده است. کمی بعد دوباره اقدام کنید.":"ارسال کد تأیید انجام نشد.");return;}
+      const next=await response.json() as Challenge;
+      if(typeof next.challengeId!=="string"||!Number.isFinite(Date.parse(next.expiresAtUtc)))throw Error("invalid_challenge");
+      setChallenge(next);setMessage("کد تأیید ارسال شد.");
+    }catch{setMessage("نتیجه ارسال تأیید نشد؛ دوباره بررسی کنید.");}
+    finally{setBusy(false);}
+  }
+  async function verify(){
+    if(!challenge||busy||confirmed||!/^\d{6}$/.test(code))return;
+    setBusy(true);setMessage("");
+    try{
+      const response=await fetch(path+"/verify",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({mobile:phone,challengeId:challenge.challengeId,code})});
+      if(response.status===204){setConfirmed(true);setCode("");setMessage("شماره موبایل تأیید شد.");}
+      else setMessage("کد تأیید معتبر نیست یا منقضی شده است.");
+    }catch{setMessage("نتیجه تأیید دریافت نشد. در صورت نیاز کد جدید بگیرید.");}
+    finally{setBusy(false);}
+  }
   return <section className="mah-checkout-card mah-checkout-participant-card" dir="rtl">
     <h1>۱. اطلاعات مشارکت‌کننده</h1>
     <p className="mah-checkout-small-note">برای مشارکت فردی حساب کاربری سازمانی لازم نیست.</p>
     <div className="mah-checkout-contact-fields">
       <label htmlFor="individual-phone">شماره موبایل
-        <input id="individual-phone" value={toFaDigits(phone)}
-          onChange={event => setPhone(toLatinDigits(event.target.value).replace(/\D/g,"").slice(0,11))}
+        <input id="individual-phone" value={toFaDigits(phone)} disabled={busy}
+          onChange={event=>{setPhone(toLatinDigits(event.target.value).replace(/\D/g,"").slice(0,11));setChallenge(null);setConfirmed(false);setCode("");setMessage("");}}
           inputMode="numeric" autoComplete="tel" placeholder="۰۹۱۲۱۲۳۴۵۶۷" dir="ltr"/>
       </label>
-      <button type="button" disabled className="mah-checkout-otp-disabled">دریافت کد تأیید</button>
+      <button type="button" disabled={!available||busy||confirmed||!/^09\d{9}$/.test(phone)} className="mah-checkout-otp-action" onClick={send}>{challenge&&!confirmed?"ارسال مجدد کد":"دریافت کد تأیید"}</button>
+      {challenge&&!confirmed&&<div className="mah-checkout-code-entry">
+        <label htmlFor="individual-otp">کد تأیید شش‌رقمی<input id="individual-otp" value={toFaDigits(code)} disabled={busy}
+          onChange={event=>setCode(toLatinDigits(event.target.value).replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr"/></label>
+        <button type="button" className="mah-checkout-otp-action" disabled={busy||code.length!==6} onClick={verify}>تأیید شماره موبایل</button>
+      </div>}
       <label htmlFor="participant-name" className="mah-checkout-name-field">نام مشارکت‌کننده (اختیاری)
         <input id="participant-name" value={name} onChange={event=>setName(event.target.value)}
           autoComplete="name" placeholder="نام و نام خانوادگی" dir="rtl"/>
       </label>
     </div>
-    <p className="mah-checkout-service-note" role="status">تأیید شماره در مسیر مشارکت فردی هنوز فعال نشده است؛ شماره موبایل و نام از این فرم ارسال یا ذخیره نمی‌شوند.</p>
+    {!available&&<p className="mah-checkout-service-note" role="status">تأیید شماره در مسیر مشارکت فردی در دسترس نیست؛ شماره موبایل و نام از این فرم ارسال یا ذخیره نمی‌شوند.</p>}
+    {message&&<p role="status" className="mah-checkout-service-note">{message}</p>}
+    {confirmed&&<p className="mah-checkout-small-note">تأیید شماره به معنی ثبت مشارکت یا پرداخت نیست.</p>}
   </section>;
 }
