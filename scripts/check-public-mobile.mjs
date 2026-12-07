@@ -204,6 +204,7 @@ try {
       await play.waitFor();
       assert.equal(await play.locator("svg path").count(),1);
       assert.equal(await video.evaluate(v=>v.paused && v.currentTime===0 && !v.autoplay),true);
+      assert.equal(await page.locator("video[data-mah-managed-hero]").count(),0);
       assert.equal(mediaRequests,0,"hero video must not load before click");
       await play.click();
       await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
@@ -222,6 +223,36 @@ try {
       assert.equal(await page.locator(".mah-hero-video").count(),0);
       assert.equal(await page.getByRole("dialog").count(),0);
     } finally {await page.close();}
+  }
+
+  // Public social destinations are server-managed, not decorative icons.
+  for(const width of [390,1440]){
+    const context=await browser.newContext({viewport:{width,height:900}});
+    const page=await context.newPage();
+    try{
+      const fixture={phone:null,email:null,address:null,instagramUrl:"https://www.instagram.com/fixture",linkedInUrl:"https://www.linkedin.com/company/fixture",telegramUrl:"https://t.me/fixture",baleUrl:"https://ble.ir/fixture"};
+      await context.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await context.route("https://mahcsr.ir/**",route=>route.abort());
+      await context.route("**/api/v1/public/footer-contact",route=>route.fulfill({json:fixture}));
+      for(const path of ["/","/projects","/news"]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const footer=page.locator("footer.moon-shared-footer");
+        await footer.waitFor();
+        for(const [label,url] of [["اینستاگرام",fixture.instagramUrl],["لینکدین",fixture.linkedInUrl],["تلگرام",fixture.telegramUrl],["بله",fixture.baleUrl]]){
+          const link=footer.getByRole("link",{name:label,exact:true});
+          await link.waitFor();
+          assert.equal(await link.getAttribute("href"),url);
+          assert.equal(await link.getAttribute("target"),"_blank");
+          await context.route(url,route=>route.fulfill({status:200,contentType:"text/html",body:"<title>social fixture</title>"}));
+          const [popup]=await Promise.all([page.waitForEvent("popup"),link.click()]);
+          await popup.waitForURL(url);await popup.close();
+        }
+      }
+      fixture.instagramUrl=null;fixture.linkedInUrl=null;fixture.telegramUrl=null;fixture.baleUrl=null;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.locator("footer.moon-shared-footer").waitFor();
+      assert.equal(await page.locator(".moon-footer-socials").count(),0);
+    }finally{await context.close();}
   }
 
   // Home-only card regression: real rendering with synthetic read-only project data.
