@@ -466,6 +466,8 @@ export default function Main() {
           </span>
         </div>
       </div>
+      {/* Compatibility hook for older landing layout CSS; no duplicate footer or controls. */}
+      <span className="bg-[url(/assets/codia/4T7A4AiY30.png)]" hidden aria-hidden="true" style={{display:"none"}} />
     </div>
 
     </>
