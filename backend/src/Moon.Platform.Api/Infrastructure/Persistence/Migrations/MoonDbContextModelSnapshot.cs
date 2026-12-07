@@ -416,6 +416,18 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("admin_news_articles", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.AdminManagement.AdminNewsGalleryImage", b =>
+                {
+                    b.Property<string>("NewsId").HasMaxLength(120).HasColumnType("character varying(120)");
+                    b.Property<int>("Slot").HasColumnType("integer");
+                    b.Property<string>("ContentType").IsRequired().HasMaxLength(120).HasColumnType("character varying(120)");
+                    b.Property<byte[]>("Data").IsRequired().HasColumnType("bytea");
+                    b.Property<string>("FileName").IsRequired().HasMaxLength(240).HasColumnType("character varying(240)");
+                    b.HasKey("NewsId", "Slot");
+                    b.ToTable("admin_news_gallery_images", "moon", t =>
+                        t.HasCheckConstraint("CK_news_gallery_slot", "\"Slot\" BETWEEN 2 AND 6"));
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.AdminManagement.AdminOrganizationProfile", b =>
                 {
                     b.Property<Guid>("OrganizationId")
@@ -2335,6 +2347,14 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.Navigation("Entries");
                 });
 #pragma warning restore 612, 618
+            modelBuilder.Entity("Moon.Platform.Api.Modules.AdminManagement.AdminNewsGalleryImage", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.AdminManagement.AdminNewsArticle", null)
+                        .WithMany()
+                        .HasForeignKey("NewsId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+                });
         }
     }
 }
