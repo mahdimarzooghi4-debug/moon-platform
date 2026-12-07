@@ -373,6 +373,10 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
 
+                    b.Property<string>("Body")
+                        .HasMaxLength(40000)
+                        .HasColumnType("character varying(40000)");
+
                     b.Property<string>("ImageContentType")
                         .HasMaxLength(120)
                         .HasColumnType("character varying(120)");
