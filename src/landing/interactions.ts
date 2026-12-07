@@ -4,7 +4,7 @@ type LandingAction = {
   label: string;
 };
 
-const landingRootSelector = '.main-container:has([class*="4T7A4AiY30.png"])';
+const landingRootSelector = '.main-container.mah-home-page';
 
 const actions: LandingAction[] = [
   { selector: '[class~="z-[2]"]', href: '/auth', label: 'ورود کاربران' },
