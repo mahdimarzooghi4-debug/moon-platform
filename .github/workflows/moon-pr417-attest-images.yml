@@ -1,0 +1,50 @@
+name: Moon PR417 loaded image attestation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr417-attest-images.yml'
+      - '.github/scripts/moon-pr417-attest-loaded-images.py'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr417-attest-images.yml'
+      - '.github/scripts/moon-pr417-attest-loaded-images.py'
+permissions:
+  contents: read
+jobs:
+  attest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    concurrency:
+      group: moon-production
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify image archive attestation fixtures
+        run: python3 .github/scripts/moon-pr417-attest-loaded-images.py --self-test
+      - name: Read-only attestation of images already loaded on production
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" 'bash -s -- /opt/moon/app/deploy/production' < .github/scripts/moon-pr417-readonly-preflight.sh > "$dir/before"
+          grep -Fxq PR417_READONLY_BASELINE_MATCHED "$dir/before"
+          ssh "${ssh_args[@]}" "$target" 'python3 -' < .github/scripts/moon-pr417-attest-loaded-images.py
+          ssh "${ssh_args[@]}" "$target" 'bash -s -- /opt/moon/app/deploy/production' < .github/scripts/moon-pr417-readonly-preflight.sh > "$dir/after"
+          cmp "$dir/before" "$dir/after"
+          echo RUNNING_BASELINE_UNCHANGED
