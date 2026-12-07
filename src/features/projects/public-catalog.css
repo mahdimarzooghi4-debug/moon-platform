@@ -1080,6 +1080,9 @@
     max-width: 420px;
   }
   .mah-public-project-highlights > .mah-project-list-card:nth-child(n),
+  .mah-public-project-highlights > .mah-project-list-card:only-child,
+  .mah-public-project-highlights > .mah-project-list-card:last-child:nth-child(3),
+  .mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2),
   .mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card { grid-column: 1 / -1; }
   .mah-public-project-highlights .mah-project-card-facts dd { font-size: 15px; }
 }
