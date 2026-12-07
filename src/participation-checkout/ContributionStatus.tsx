@@ -21,14 +21,15 @@ export function ContributionStatus({projectId,companyId}:{projectId:string;compa
   return()=>c.abort();
  },[projectId,retry]);
  if(companyId)return <section aria-label="وضعیت مشارکت" className="mah-contribution-status company-contribution-status"><h3>وضعیت مشارکت مالی</h3><div className={"company-contribution-message "+(data?.canInitiate?"is-ready":"is-pending")}><span className="company-contribution-dot" aria-hidden="true"/><p role={error?"alert":"status"}>{error?"دریافت وضعیت مشارکت انجام نشد.":data===undefined?"در حال بررسی وضعیت…":data===null?"پروژه منتشرشده یافت نشد.":states[data.status]??"امکان پرداخت تأیید نشده است."}</p></div><dl className="company-contribution-facts">{[["هدف مصوب",data?.targetRial],["مانده ثبت‌شده",data?.recordedRemainingRial],["حداقل مبلغ",data?.minimumRial],["گام مبلغ",data?.incrementRial]].map(([label,amount])=><div key={label}><dt>{label}</dt><dd>{formatMoney(amount??null,"IRR")}</dd></div>)}</dl><p className="company-contribution-note">مانده ثبت‌شده، ظرفیت قطعی بانکی یا مجوز پرداخت نیست.</p>{!error&&data?.canInitiate?<ContributionOrderForm projectId={projectId} options={data} companyId={companyId}/>:<button className="company-contribution-primary" type="button" disabled>مشارکت در پروژه</button>}<button className="company-contribution-refresh" type="button" onClick={()=>{setData(undefined);setError(false);setRetry(x=>x+1)}}>بررسی مجدد</button></section>;
- return <section aria-label="وضعیت مشارکت" className="mah-contribution-status"><h2>وضعیت مشارکت مالی</h2>{error?<p role="alert">دریافت وضعیت مشارکت انجام نشد.</p>:data===undefined?<p role="status">در حال بررسی وضعیت…</p>:data===null?<p>پروژه منتشرشده یافت نشد.</p>:<>
- <p role="status">{states[data.status]??"امکان پرداخت تأیید نشده است."}</p>
- <p>هدف مصوب: {formatMoney(data.targetRial,"IRR")}</p>
- <p>مانده بر اساس سوابق ثبت‌شده: {formatMoney(data.recordedRemainingRial,"IRR")}</p>
- <p>حداقل مبلغ: {formatMoney(data.minimumRial,"IRR")}؛ گام مبلغ: {formatMoney(data.incrementRial,"IRR")}</p>
- <p>مانده ثبت‌شده صرفاً اطلاعات داخلی ثبت‌شده است و ظرفیت قطعی بانکی یا مجوز پرداخت محسوب نمی‌شود.</p>
+ return <section aria-label="وضعیت مشارکت" className="mah-contribution-status mah-public-contribution-status">
+ <div className="mah-project-section-heading"><span>شفافیت مالی</span><h2>وضعیت مشارکت مالی</h2></div>
+ {error?<p className="mah-financial-state is-unavailable" role="alert">دریافت وضعیت مشارکت انجام نشد.</p>:data===undefined?<p className="mah-financial-state" role="status">در حال بررسی وضعیت…</p>:data===null?<p className="mah-financial-state is-unavailable">پروژه منتشرشده یافت نشد.</p>:<>
+ <p className={"mah-financial-state "+(data.canInitiate?"is-ready":"is-unavailable")} role="status"><span aria-hidden="true"/>{states[data.status]??"امکان پرداخت تأیید نشده است."}</p>
+ <dl className="mah-financial-facts">{[["هدف مصوب",data.targetRial],["مانده بر اساس سوابق ثبت‌شده",data.recordedRemainingRial],["حداقل مبلغ",data.minimumRial],["گام مبلغ",data.incrementRial]].map(([label,amount])=><div key={label}><dt>{label}</dt><dd>{formatMoney(amount,"IRR")}</dd></div>)}</dl>
+ <p className="mah-financial-note">مانده ثبت‌شده صرفاً اطلاعات داخلی ثبت‌شده است و ظرفیت قطعی بانکی یا مجوز پرداخت محسوب نمی‌شود.</p>
  {data.canInitiate && <ContributionOrderForm projectId={projectId} options={data} companyId={companyId} />}
- </>}<button type="button" onClick={()=>setRetry(x=>x+1)}>بررسی مجدد</button></section>
+ </>}<button className="mah-financial-refresh" type="button" onClick={()=>setRetry(x=>x+1)}>بررسی مجدد</button></section>
+
 }
 
 function ContributionOrderForm({ projectId, options, companyId }: { projectId: string; options: PublicContributionOptions; companyId?:string }) {

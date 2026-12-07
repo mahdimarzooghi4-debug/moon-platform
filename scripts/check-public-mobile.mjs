@@ -31,7 +31,7 @@ try {
           receivingOrganization: "سازمان آزمایشی", impactArea: "اشتغال", region: "منطقه آزمایشی",
           targetGroup: "گروه آزمایشی", publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false,
           fundingCurrency: "IRR", targetMinor: "1234567890000", raisedMinor: "123456789000",
-          fundingPercent: 10, hasCoverImage: false };
+          fundingPercent: 10, hasCoverImage: false, metrics: [{label:"افراد بهره‌مند",value:"450 نفر"},{label:"فرصت شغلی",value:"120 فرصت"},{label:"توسعه درآمدی",value:"30 درصد"},{label:"پوشش جغرافیایی",value:"25 روستا"}] };
         const news = { id: "layout-fixture", title: "خبر آزمایشی با عنوان طولانی برای چیدمان موبایل",
           summary: "متن آزمایشی چیدمان خبر در نمایشگر کوچک", status: "published", updatedAtUtc: "2026-01-01T00:00:00Z" };
         if (path.startsWith("/projects")) {
@@ -44,7 +44,7 @@ try {
           await page.route(url => url.pathname === `${detailApi}/approved-reports`, route =>
             route.fulfill({ json: [] }));
           await page.route(url => url.pathname === `${detailApi}/contribution-options`, route =>
-            route.fulfill({ status: 404, body: "" }));
+            route.fulfill({ json: {projectId:project.projectId,status:"official_account_unverified",minimumRial:"100000",incrementRial:"50000",targetRial:project.targetMinor,recordedRemainingRial:null,canInitiate:false} }));
         }
         if (path.startsWith("/news")) {
           await page.route("**/api/v1/public/content/news", route => route.fulfill({ json: [news] }));
@@ -69,8 +69,32 @@ try {
         const root = marketing ? hero : page.locator(extraPages[path]);
         await root.waitFor({ state: "visible" });
         await page.locator("body.mah-public-rtl").waitFor({ state: "attached" });
-        if (path === "/projects/layout-fixture")
+        if (path === "/projects/layout-fixture") {
           await root.getByRole("heading", { name: project.title, exact: true }).waitFor();
+          await root.getByText("هنوز گزارشی برای انتشار تأیید نشده است.").waitFor();
+          await root.getByText("تأیید معتبر حساب رسمی سازمان در دسترس نیست.").waitFor();
+          assert.equal(await root.locator(".mah-project-impact-metrics dl > div").count(),4);
+          assert.equal(await root.locator(".mah-financial-facts > div").count(),4);
+          assert.equal(await root.locator(".mah-project-image-recipient").textContent(),"سازمان آزمایشی");
+          assert.equal(await root.getByRole("button",{name:"ادامه و پرداخت",exact:true}).count(),0);
+          const layout = await root.evaluate(el=>{
+            const bounds=selector=>{const r=el.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};
+            return {cover:bounds(".mah-project-detail-cover"),hero:bounds(".mah-project-detail-summary"),
+              metrics:bounds(".mah-project-impact-metrics"),contribution:bounds(".mah-project-contribution-panel"),
+              story:bounds(".mah-project-story"),reports:bounds(".mah-project-report-section"),
+              finance:bounds(".mah-public-contribution-status")};
+          });
+          assert.ok(Math.abs(layout.cover.w/layout.cover.h-16/9)<0.035,"detail cover ratio "+width);
+          for(const rect of Object.values(layout)) assert.ok(rect.x>=-1&&rect.right<=width+1,"detail viewport "+width);
+          if(width>900) assert.ok(layout.contribution.right<=layout.metrics.x+1,"desktop participation column "+width);
+          else assert.ok(layout.metrics.bottom<=layout.contribution.y+1&&layout.contribution.bottom<=layout.story.y+1,"mobile section order "+width);
+          assert.ok(layout.story.bottom<=layout.reports.y+1&&layout.reports.bottom<=layout.finance.y+1,"detail section order "+width);
+          await root.getByRole("button",{name:"مشارکت سازمانی",exact:true}).click();
+          await root.getByText("برای مشارکت سازمانی به پنل شرکت منتقل می‌شوید.").waitFor();
+          await root.getByRole("button",{name:"مشارکت فردی",exact:true}).click();
+          await root.getByRole("button",{name:"۵۰۰ هزار تومان",exact:true}).click();
+          assert.equal(await root.getByLabel("مبلغ دلخواه").inputValue(),"۵۰۰٬۰۰۰");
+        }
         const header = page.locator(".mah-mobile-public-header");
         assert.equal(await header.isVisible(), width <= 1024, path + " header " + width);
         if (width <= 1024) {
@@ -146,6 +170,53 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Home-only card regression: real rendering with synthetic read-only project data.
+  for (const width of [390, 768, 1024, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.route("**/api/**", route => route.fulfill({ status: 503, body: "" }));
+      await page.route("https://mahcsr.ir/**", route => route.abort());
+      let count = 3;
+      const project = { title: "پروژه آزمایشی اشتغال", description: "فقط داده تست", startup: "استارتاپ آزمایشی",
+        receivingOrganization: "کمیته امداد", impactArea: "کسب‌وکار و اشتغال", region: "گلستان",
+        targetGroup: "آزمایشی", publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false,
+        fundingCurrency: "IRR", targetMinor: "4000000000", raisedMinor: "2320000000",
+        fundingPercent: 58, hasCoverImage: false, metrics: [
+          {label:"افراد بهره‌مند",value:"450 نفر"},{label:"فرصت شغلی",value:"120 فرصت"},
+          {label:"توسعه درآمدی",value:"30 درصد"},{label:"پوشش جغرافیایی",value:"25 روستا"}] };
+      await page.route("**/api/v1/public/projects", route => route.fulfill({json:
+        Array.from({length:count},(_,i)=>({...project,projectId:"home-layout-"+i,title:project.title+" "+i}))}));
+      let fullWidth;
+      for (const size of [3,2,1]) {
+        count = size;
+        await page.goto(base + "/", {waitUntil:"domcontentloaded"});
+        const grid = page.locator(".mah-public-project-highlights");
+        const cards = grid.locator(".mah-project-list-card");
+        await cards.first().waitFor();
+        assert.equal(await cards.count(),size);
+        const info = await cards.evaluateAll(nodes => nodes.map(n => {
+          const r=n.getBoundingClientRect(), image=n.querySelector(".mah-project-card-image-link").getBoundingClientRect();
+          return {x:r.x,right:r.right,y:r.y,w:r.width,h:r.height,iw:image.width,ih:image.height,
+            badge:n.querySelector(".mah-project-image-recipient")?.textContent,
+            facts:n.querySelectorAll(".mah-project-card-facts > div").length};
+        }));
+        for (const item of info) {
+          assert.ok(item.x >= -1 && item.right <= width+1, "home card outside viewport "+width);
+          assert.ok(Math.abs(item.iw/item.ih-16/9)<0.035, "home cover aspect ratio "+width);
+          assert.equal(item.badge,"کمیته امداد");
+          assert.equal(item.facts,4);
+        }
+        if (size===3) {
+          fullWidth=info[0].w;
+          assert.equal(new Set(info.map(r=>Math.round(r.y))).size,width>900?1:width>560?2:3);
+        } else {
+          assert.ok(Math.abs(info[0].w-fullWidth)<2,"sparse card expanded "+width);
+        }
+        await cards.first().getByRole("link",{name:"مشاهده و مشارکت",exact:true}).waitFor();
+      }
+    } finally { await page.close(); }
+  }
+
   // Layout-only registration checks. No actual application or SMS requests.
   for (const width of [320, 390, 768, 1024, 1440]) {
     for (const [path, selector] of [
@@ -213,6 +284,41 @@ try {
         console.log("Public financial layout:",path,width);
       } finally { await page.close(); }
     }
+  }
+  // Populated individual checkout: verify dynamic organization badge and fail-closed controls.
+  for (const width of [390,1440]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try {
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("https://mahcsr.ir/**",route=>route.abort());
+      let org="سازمان آزمایشی الف";
+      await page.route("**/api/v1/public/projects/checkout-fixture",route=>route.fulfill({json:{
+        projectId:"checkout-fixture",title:"پروژه آزمایشی مشارکت",description:"داده تست",startup:"استارتاپ آزمایشی",
+        receivingOrganization:org,impactArea:"آموزش",region:"تهران",targetGroup:null,isClosed:false,publishedAtUtc:"2026-01-01T00:00:00Z",
+        fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:null,fundingPercent:null,hasCoverImage:false
+      }}));
+      for(const name of ["سازمان آزمایشی الف","سازمان آزمایشی ب",null]) {
+        org=name;
+        await page.goto(base+"/projects/checkout-fixture/participate?type=individual&amount=500000",{waitUntil:"domcontentloaded"});
+        await page.getByText("پروژه آزمایشی مشارکت",{exact:true}).first().waitFor();
+        const badge=page.locator(".mah-checkout-cover .mah-project-image-recipient");
+        assert.equal(await badge.count(),name?1:0);
+        if(name) {
+          assert.equal(await badge.textContent(),name);
+          assert.equal(await page.locator(".mah-checkout-compact-sidebar > section").count(),1);
+          await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).waitFor();
+          assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).isEnabled(),false);
+          assert.equal(await page.locator('input[aria-label^="رقم "]').count(),0);
+          await page.getByRole("button",{name:"پذیرش شرایط و قوانین مشارکت"}).click();
+          await page.getByRole("button",{name:"تأیید انتقال منابع از مسیر رسمی"}).click();
+          assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
+        } else {
+          await page.getByText("سازمان دریافت‌کنندهٔ این پروژه هنوز تعیین نشده است.").waitFor();
+          assert.equal(await page.locator(".mah-checkout-participant-card").count(),0);
+        }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"checkout viewport "+width);
+      }
+    } finally { await page.close(); }
   }
   // Receipt UX: keep the actual tracking code and copy action, but do not
   // offer a tracking-navigation button on either registration success page.

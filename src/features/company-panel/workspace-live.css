@@ -124,7 +124,9 @@
 @media (max-width: 767px) {
   #app .company-panel-shell.company-live-shell { width: calc(100% - 24px); flex-direction: column-reverse; gap: 10px; }
   #app .company-live-shell .company-sidebar { position: static; width: 100%; height: auto; min-height: 0; flex: 0 0 auto; align-self: stretch; padding: 16px; }
-  #app .company-live-shell .company-live-main { width: 100%; padding: 16px; gap: 18px; }
+  #app .company-live-shell .company-live-main { width: 100%; flex: 0 0 auto; padding: 16px; gap: 18px; }
+  #app .company-live-shell .company-live-main > .company-live-header { flex: 0 0 auto; }
+  #app .company-live-shell .company-live-main > .company-live-grid { flex: 0 0 auto; }
   #app .company-live-shell .company-nav { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
   #app .company-live-shell .company-nav-item { padding: 9px; gap: 8px; font-size: 12px; }
   .company-live-header { min-height: 0; padding: 0; gap: 12px; }

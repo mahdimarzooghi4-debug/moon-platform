@@ -6,7 +6,6 @@ import { sections, organizationSection, sectionTitle } from "./route-model";
 import { OrganizationBankForm } from "../../components/OrganizationBankForm";
 import { OrganizationTaxCertificates } from "../../features/article-172/TaxCertificates";
 import { OrganizationReceipts } from "../../components/OrganizationReceipts";
-import { OrganizationProjectActivity } from "../../components/OrganizationProjectActivity";
 import { OrganizationProfile, TaxCertificateIssuerSetting } from "../../components/OrganizationSettings";
 import { OfficialAccountStatus } from "../../components/OfficialAccountStatus";
 import { PrincipalAcceptance } from "../../components/PrincipalAcceptance";
@@ -205,12 +204,12 @@ export default function OrganizationPanel() {
         cache: "no-store",
         signal: controller.signal,
       });
-      if (!response.ok) throw new Error("transactions_unavailable");
+      if (!response.ok) throw new Error(response.status === 403 ? "transactions_forbidden" : "transactions_unavailable");
       const rows = (await response.json()) as OrganizationTransaction[];
       if (!controller.signal.aborted) setTransactions(rows);
     })()
-      .catch(() => {
-        if (!controller.signal.aborted) setTransactionsError("دریافت سوابق دفتر مالی انجام نشد.");
+      .catch((cause: unknown) => {
+        if (!controller.signal.aborted) setTransactionsError(cause instanceof Error && cause.message === "transactions_forbidden" ? "دسترسی به سوابق دفتر مالی تأیید نشد." : "دریافت سوابق دفتر مالی انجام نشد.");
       });
     return () => controller.abort();
   }, [current?.organizationId, mode, revision]);
@@ -450,6 +449,7 @@ export default function OrganizationPanel() {
                   </>
                 ) : mode === "settings" ? (
                   <div className="moon-organization-settings-layout" key={current.organizationId}>
+                    <section className="moon-organization-card moon-organization-settings-overview"><div><span className="moon-organization-eyebrow">حساب سازمانی</span><h2>{current.name}</h2><p>عضویت سازمانی تأیید شده است؛ اختیار مدیریتی و مالی جداگانه بررسی می‌شود.</p></div><p>حکم مدیر اصلی از پنل مدیر ماه صادر می‌شود و پذیرش آن با ورود پیامکی حساب منصوب‌شده انجام می‌گیرد.</p></section>
                     <section className="moon-organization-settings-group" aria-labelledby="organization-settings-heading">
                       <h2 id="organization-settings-heading">مشخصات و حساب سازمان</h2>
                       <div className="moon-organization-settings-grid moon-organization-settings-grid-profile">
@@ -522,15 +522,11 @@ export default function OrganizationPanel() {
                     ) : mode === "transactions" ? (
                       <>
                         <p className="moon-organization-finance-note">این فهرست دریافت مشارکت‌های ثبت‌شده و پرداخت به استارتاپ از مسیر آزادسازی داخلی را نشان می‌دهد. آزادسازی در گردش مالی ماه رویداد پرداخت است؛ مدرک انتقال بانکی فقط در صورت ثبت جداگانه نمایش داده می‌شود.</p>
-                        {transactionsError ? <p className="moon-organization-unavailable" role="alert">{transactionsError}</p> : transactions === null ? (
-                          <p className="moon-organization-status" role="status">در حال دریافت سوابق مالی…</p>
-                        ) : transactions.length === 0 ? (
-                          <p className="moon-organization-empty" role="status">برای پروژه‌های این سازمان سابقه‌ای در دفتر مالی ماه ثبت نشده است.</p>
-                        ) : (
-                          <div className="moon-organization-table-wrap">
-                            <table className="moon-organization-table moon-organization-transaction-table">
+                        <div className="moon-organization-table-wrap">
+                            <table aria-label="سوابق دریافت و پرداخت" className="moon-organization-table moon-organization-transaction-table">
                               <thead><tr><th scope="col">تاریخ</th><th scope="col">پروژه</th><th scope="col">مشارکت‌کننده / طرف پرداخت</th><th scope="col">نوع ثبت</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
-                              <tbody>{transactions.map((transaction, index) => {
+                              <tbody>{(transactionsError || !transactions?.length) && <tr><td colSpan={6}><div className="moon-organization-table-state"><span role={transactionsError?"alert":"status"}>{transactionsError || (transactions===null?"در حال دریافت سوابق مالی…":"برای پروژه‌های این سازمان سابقه‌ای در دفتر مالی ماه ثبت نشده است.")}</span>{transactionsError&&<button type="button" onClick={()=>setRevision(value=>value+1)}>تلاش مجدد</button>}</div></td></tr>}
+                              {(!transactionsError ? transactions ?? [] : []).map((transaction, index) => {
                                 const kind = transaction.kind === "receipt" ? "دریافت مشارکت" : transaction.stageNumber
                                   ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(transaction.stageNumber)}`
                                   : "پرداخت به استارتاپ — آزادسازی داخلی";
@@ -548,7 +544,6 @@ export default function OrganizationPanel() {
                               })}</tbody>
                             </table>
                           </div>
-                        )}
                       </>
                     ) : mode === "projects" ? (
                       <>
@@ -615,11 +610,16 @@ export default function OrganizationPanel() {
                                 {projectDetail.canRecordReceipt && <OrganizationBankForm key={selectedProjectId}
                                   organizationId={current.organizationId} projectId={selectedProjectId}
                                   onSaved={() => refreshFinance("دریافت مشارکت در سوابق پروژه ثبت شد.")} />}
-                                {projectDetail.financeAvailable === false ? <p role="status">سوابق مالی در دسترس نیست.</p> : projectDetail.financeEntries.length === 0 ? <p className="moon-organization-finance-empty">سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.</p> : (
-                                  <div className="moon-organization-table-wrap">
-                                    <table className="moon-organization-table moon-organization-finance-table">
+                                <div className="moon-organization-table-wrap">
+                                    <table aria-label="پرداخت‌های پروژه" className="moon-organization-table moon-organization-finance-table">
                                       <thead><tr><th scope="col">نوع</th><th scope="col">مشارکت‌کننده / طرف پرداخت</th><th scope="col">تاریخ</th><th scope="col">مبلغ</th><th scope="col">وضعیت</th></tr></thead>
-                                      <tbody>{projectDetail.financeEntries.map((entry, index) => {
+                                      <tbody>
+                                      {(projectDetail.financeAvailable === false || projectDetail.financeEntries.length === 0) && (
+                                        <tr><td colSpan={5}><div className="moon-organization-table-state">
+                                          <span role={projectDetail.financeAvailable === false ? "alert" : "status"}>{projectDetail.financeAvailable === false ? "سوابق مالی در دسترس نیست." : "سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد."}</span>
+                                        </div></td></tr>
+                                      )}
+                                      {(projectDetail.financeAvailable === false ? [] : projectDetail.financeEntries).map((entry, index) => {
                                         const label = entry.kind === "receipt" ? "دریافت مشارکت" : entry.stageNumber ? `پرداخت به استارتاپ — مرحلهٔ ${new Intl.NumberFormat("fa-IR").format(entry.stageNumber)}` : "پرداخت به استارتاپ — آزادسازی داخلی";
                                         const counterparty = entry.kind === "stage_release" ? "استارتاپ" : entry.contributorType === "company"
                                           ? "شرکت" : entry.contributorType === "individual" ? "حقیقی" : "نامشخص — سابقهٔ قدیمی";
@@ -634,7 +634,6 @@ export default function OrganizationPanel() {
                                       })}</tbody>
                                     </table>
                                   </div>
-                                )}
                               </section>
                             </>}
                           </section>
@@ -688,15 +687,9 @@ export default function OrganizationPanel() {
                       </>
                     ) : <p className="moon-organization-unavailable" role="status">{sectionNotes[mode] ?? "اطلاعات این بخش در دسترس نیست."}</p>}
                     {mode === "transactions" && (
-                      <section className="moon-organization-card moon-organization-table-wrap">
+                      <section className="moon-organization-finance-sections">
                         <OrganizationReceipts key={current.organizationId} organizationId={current.organizationId} />
                       </section>
-                    )}
-                    {mode === "projects" && selectedProjectId && projectDetail && (
-                      <details className="moon-organization-project-payments">
-                        <summary>ثبت پرداخت انجام‌شده</summary>
-                        <OrganizationProjectActivity key={selectedProjectId} organizationId={current.organizationId} section="projects" projectId={selectedProjectId} />
-                      </details>
                     )}
                     <Link className="moon-organization-back" to={root}>بازگشت به داشبورد</Link>
                   </section>

@@ -45,7 +45,7 @@ function useFinancePage<T>(organizationId: string, resource: "receipts" | "pendi
     return () => controller.abort();
   }, [organizationId, resource, label, page, attempt]);
 
-  return { page, setPage, result, refresh: () => setAttempt(value => value + 1) };
+  return { page, setPage, result, refresh: () => { setResult(undefined); setAttempt(value => value + 1); } };
 }
 
 function FinancePagination({ page, hasNextPage, label, setPage }: {
@@ -59,18 +59,23 @@ function FinancePagination({ page, hasNextPage, label, setPage }: {
   </nav>;
 }
 
+function TableState({columns,loading,error,empty,refresh}:{columns:number;loading:boolean;error?:string;empty:string;refresh:()=>void}){
+  return <tr><td colSpan={columns}><div className="moon-organization-table-state">
+    <span role={error?"alert":"status"}>{error || (loading?"در حال دریافت اطلاعات…":empty)}</span>
+    {error&&<button type="button" onClick={refresh}>تلاش مجدد</button>}
+  </div></td></tr>;
+}
+
 function RecordedReceipts({ organizationId }: { organizationId: string }) {
   const { page, setPage, result, refresh } = useFinancePage<Receipt>(organizationId, "receipts", "رسیدها");
-  if (!result || result.page !== page) return <p role="status">در حال دریافت رسیدها…</p>;
-  if (result.error) return <div role="alert"><p>{result.error}</p>
-    <button type="button" onClick={refresh}>تلاش مجدد</button></div>;
-
-  const data = result.data;
+  const current=result?.page===page?result:undefined;
+  const data=current?.error?undefined:current?.data;
   return <>
-    {data?.items.length ? <div className="overflow-x-auto">
-      <table aria-label="رسیدهای ثبت‌شده">
+    <div className="moon-organization-table-wrap">
+      <table className="moon-organization-table" aria-label="رسیدهای ثبت‌شده">
         <thead><tr><th scope="col">پروژه</th><th scope="col">مبلغ ثبت اولیه</th><th scope="col">نوع مشارکت‌کننده</th><th scope="col">زمان دریافت</th><th scope="col">وضعیت اصلاح</th></tr></thead>
-        <tbody>{data.items.map(receipt => <tr key={receipt.receiptId}>
+        <tbody>{!data?.items.length&&<TableState columns={5} loading={!current} error={current?.error} empty="رسیدی برای نمایش وجود ندارد." refresh={refresh}/>}
+        {data?.items.map(receipt => <tr key={receipt.receiptId}>
           <td>{receipt.projectTitle || "عنوان پروژه ثبت نشده"}</td>
           <td>{currency.format(BigInt(receipt.amountRial))} ریال</td>
           <td>{receipt.contributorKind === "COMPANY" ? "شرکت" : receipt.contributorKind === "INDIVIDUAL" ? "حقیقی" : "نامشخص"}</td>
@@ -81,8 +86,8 @@ function RecordedReceipts({ organizationId }: { organizationId: string }) {
           </td>
         </tr>)}</tbody>
       </table>
-    </div> : <p>رسیدی برای نمایش وجود ندارد.</p>}
-    <FinancePagination page={page} hasNextPage={data?.hasNextPage} label="رسیدها" setPage={setPage} />
+    </div>
+    {data&&<FinancePagination page={page} hasNextPage={data.hasNextPage} label="رسیدها" setPage={setPage} />}
   </>;
 }
 
@@ -90,32 +95,31 @@ function PendingReservations({ organizationId }: { organizationId: string }) {
   const { page, setPage, result, refresh } = useFinancePage<PendingReservation>(
     organizationId, "pending-reservations", "رزروهای در انتظار تطبیق",
   );
-  if (!result || result.page !== page) return <p role="status">در حال دریافت رزروهای در انتظار تطبیق…</p>;
-  if (result.error) return <div role="alert"><p>{result.error}</p>
-    <button type="button" onClick={refresh}>تلاش مجدد</button></div>;
-
-  const data = result.data;
+  const current=result?.page===page?result:undefined;
+  const data=current?.error?undefined:current?.data;
   return <>
-    {data?.items.length ? <div className="overflow-x-auto">
-      <table aria-label="رزروهای در انتظار تطبیق">
+    <div className="moon-organization-table-wrap">
+      <table className="moon-organization-table" aria-label="رزروهای در انتظار تطبیق">
         <thead><tr><th scope="col">پروژه</th><th scope="col">مبلغ رزرو</th><th scope="col">زمان رزرو</th></tr></thead>
-        <tbody>{data.items.map(reservation => <tr key={reservation.reservationId}>
+        <tbody>{!data?.items.length&&<TableState columns={3} loading={!current} error={current?.error} empty="رزروی در انتظار تطبیق نیست." refresh={refresh}/>}
+        {data?.items.map(reservation => <tr key={reservation.reservationId}>
           <td>{reservation.projectTitle || "عنوان پروژه ثبت نشده"}</td>
           <td>{currency.format(BigInt(reservation.amountRial))} ریال</td>
           <td>{date.format(new Date(reservation.reservedAtUtc))}</td>
         </tr>)}</tbody>
       </table>
-    </div> : <p>رزروی در انتظار تطبیق نیست.</p>}
-    <FinancePagination page={page} hasNextPage={data?.hasNextPage} label="رزروها" setPage={setPage} />
+    </div>
+    {data&&<FinancePagination page={page} hasNextPage={data.hasNextPage} label="رزروها" setPage={setPage} />}
   </>;
 }
 
 export function OrganizationReceipts({ organizationId }: { organizationId: string }) {
   return <>
-    <section aria-label="رسیدهای ثبت‌شده">
+    <section className="moon-organization-finance-subcard" aria-label="رسیدهای ثبت‌شده">
+      <h3>رسیدهای ثبت‌شده</h3>
       <RecordedReceipts key={organizationId} organizationId={organizationId} />
     </section>
-    <section aria-label="رزروهای در انتظار تطبیق">
+    <section className="moon-organization-finance-subcard" aria-label="رزروهای در انتظار تطبیق">
       <h3>رزروهای در انتظار تطبیق</h3>
       <PendingReservations key={organizationId} organizationId={organizationId} />
     </section>
