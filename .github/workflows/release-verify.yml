@@ -19,6 +19,7 @@ on:
       - fix/organization-settings-finance-tables
       - fix/pr417-public-project-visual-acceptance
       - feat/news-headline-article-body
+      - fix/hero-manual-video-playback
   workflow_dispatch:
 
 jobs:

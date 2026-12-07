@@ -174,6 +174,81 @@ public static class AdminNewsImageEndpoints
             return Results.File(item.ImageData, item.ImageContentType, fileDownloadName: null, enableRangeProcessing: false);
         });
 
+
+        // Additional images use stable numbered slots; the original image stays the cover.
+        var galleryAdmin = endpoints.MapGroup("/api/v1/admin/management/content/news/{id}/gallery")
+            .RequireAuthorization(AdminAccessPolicies.SystemAdmin)
+            .AddEndpointFilter<ActiveMoonAdminFilter>();
+        galleryAdmin.MapGet("", async (string id, MoonDbContext db, CancellationToken ct) =>
+            Results.Ok(await db.Set<AdminNewsGalleryImage>().AsNoTracking()
+                .Where(x => x.NewsId == id).OrderBy(x => x.Slot)
+                .Select(x => new { x.Slot, x.FileName }).ToListAsync(ct)));
+        galleryAdmin.MapGet("/{slot:int}", async Task<IResult> (string id, int slot, MoonDbContext db, CancellationToken ct) =>
+        {
+            var image = await db.Set<AdminNewsGalleryImage>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.NewsId == id && x.Slot == slot, ct);
+            return image is null ? Results.NotFound() : Results.File(image.Data, image.ContentType);
+        });
+        galleryAdmin.MapPut("/{slot:int}", async Task<IResult> (string id, int slot, HttpRequest request,
+            ClaimsPrincipal principal, HttpContext context, MoonDbContext db, IAuditWriter audit, CancellationToken ct) =>
+        {
+            if (slot is < 2 or > 6 || !request.HasFormContentType)
+                return Results.BadRequest(new { code = "invalid_news_gallery_slot" });
+            var form = await request.ReadFormAsync(ct);
+            var file = form.Files.GetFile("file");
+            if (form.Files.Count != 1 || file is null || file.Length <= 0 ||
+                file.Length > MaxNewsImageBytes || !AllowedImageTypes.Contains(file.ContentType))
+                return Results.BadRequest(new { code = "invalid_news_gallery_image" });
+            if (!await db.Set<AdminNewsArticle>().AnyAsync(x => x.Id == id, ct)) return Results.NotFound();
+            await using var stream = new MemoryStream((int)file.Length);
+            await file.CopyToAsync(stream, ct);
+            var optimized = await DisplayImageOptimizer.OptimizeAsync(stream.ToArray(), file.ContentType, file.FileName, DisplayImageKind.News, ct);
+            if (optimized is null) return Results.BadRequest(new { code = "invalid_news_gallery_image" });
+            var images = db.Set<AdminNewsGalleryImage>();
+            var image = await images.SingleOrDefaultAsync(x => x.NewsId == id && x.Slot == slot, ct);
+            var before = image is null ? null : JsonSerializer.Serialize(new { image.Slot, image.FileName, image.ContentType });
+            if (image is null) { image = new AdminNewsGalleryImage { NewsId = id, Slot = slot }; images.Add(image); }
+            image.FileName = optimized.FileName;
+            image.ContentType = optimized.ContentType;
+            image.Data = optimized.Data;
+            await db.SaveChangesAsync(ct);
+            await audit.AppendAsync(new AuditWriteRequest(RequireActor(principal), "admin.content.news.gallery.save", "news", id,
+                context.TraceIdentifier, BeforeJson: before,
+                AfterJson: JsonSerializer.Serialize(new { image.Slot, image.FileName, image.ContentType }),
+                IpAddress: context.Connection.RemoteIpAddress?.ToString()), ct);
+            return Results.Ok(new { image.Slot, image.FileName });
+        });
+        galleryAdmin.MapDelete("/{slot:int}", async Task<IResult> (string id, int slot, ClaimsPrincipal principal,
+            HttpContext context, MoonDbContext db, IAuditWriter audit, CancellationToken ct) =>
+        {
+            if (slot is < 2 or > 6) return Results.BadRequest();
+            var images = db.Set<AdminNewsGalleryImage>();
+            var image = await images.SingleOrDefaultAsync(x => x.NewsId == id && x.Slot == slot, ct);
+            if (image is null) return Results.NoContent();
+            var before = JsonSerializer.Serialize(new { image.Slot, image.FileName, image.ContentType });
+            images.Remove(image);
+            await db.SaveChangesAsync(ct);
+            await audit.AppendAsync(new AuditWriteRequest(RequireActor(principal), "admin.content.news.gallery.delete", "news", id,
+                context.TraceIdentifier, BeforeJson: before, IpAddress: context.Connection.RemoteIpAddress?.ToString()), ct);
+            return Results.NoContent();
+        });
+        publicContent.MapGet("/{id}/gallery", async Task<IResult> (string id, MoonDbContext db, HttpContext context, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            if (!await db.Set<AdminNewsArticle>().AnyAsync(x => x.Id == id && x.Status == "published", ct)) return Results.NotFound();
+            return Results.Ok(await db.Set<AdminNewsGalleryImage>().AsNoTracking()
+                .Where(x => x.NewsId == id && db.Set<AdminNewsArticle>().Any(n => n.Id == x.NewsId && n.Status == "published"))
+                .OrderBy(x => x.Slot).Select(x => new { x.Slot }).ToListAsync(ct));
+        });
+        publicContent.MapGet("/{id}/gallery/{slot:int}", async Task<IResult> (string id, int slot, MoonDbContext db, HttpContext context, CancellationToken ct) =>
+        {
+            context.Response.Headers.CacheControl = "no-store";
+            var image = await db.Set<AdminNewsGalleryImage>().AsNoTracking()
+                .SingleOrDefaultAsync(x => x.NewsId == id && x.Slot == slot &&
+                    db.Set<AdminNewsArticle>().Any(n => n.Id == x.NewsId && n.Status == "published"), ct);
+            return image is null ? Results.NotFound() : Results.File(image.Data, image.ContentType);
+        });
+
         return endpoints;
     }
 

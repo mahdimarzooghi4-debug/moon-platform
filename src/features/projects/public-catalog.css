@@ -972,8 +972,8 @@
 /* Home page: Figma-inspired three-column cards. The recipient badge is unchanged.
    Six tracks allow one or two projects to be centered without enlarging cards.
    Upload guidance: landscape 16:9, recommended 1600 x 900 pixels, center safe area. */
-.mah-landing-project-section .mah-public-project-highlights,
-.mah-landing-project-section .mah-public-project-highlights.is-sparse {
+:is(.mah-landing-project-section,.mah-public-project-results) .mah-public-project-grid,
+:is(.mah-landing-project-section,.mah-public-project-results) .mah-public-project-grid.is-sparse {
   width: 100%;
   max-width: 1200px;
   min-width: 0;
@@ -983,7 +983,7 @@
   align-items: stretch;
   box-sizing: border-box;
 }
-.mah-public-project-highlights > .mah-project-list-card {
+:is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card {
   grid-column: span 2;
   box-sizing: border-box;
   min-width: 0;
@@ -996,22 +996,22 @@
   background: #fcfbf8;
   box-shadow: 0 5px 20px #162d4714;
 }
-.mah-public-project-highlights > .mah-project-list-card:only-child {
+:is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:only-child {
   grid-column: 3 / span 2;
 }
-.mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2) {
+:is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:first-child:nth-last-child(2) {
   grid-column: 2 / span 2;
 }
-.mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card {
+:is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card {
   grid-column: 4 / span 2;
 }
-.mah-public-project-highlights .mah-project-card-image-link {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-image-link {
   flex: 0 0 auto;
   aspect-ratio: 16 / 9;
   width: 100%;
   border-radius: 15px;
 }
-.mah-public-project-highlights .mah-project-list-card .mah-public-project-cover {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card .mah-public-project-cover {
   width: 100%;
   height: 100%;
   aspect-ratio: 16 / 9;
@@ -1019,42 +1019,42 @@
   object-position: center;
   border-radius: inherit;
 }
-.mah-public-project-highlights .mah-project-card-heading { gap: 8px; }
-.mah-public-project-highlights .mah-project-list-card .mah-public-project-meta {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-heading { gap: 8px; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card .mah-public-project-meta {
   font-size: 12px;
   line-height: 1.65;
   gap: 5px 8px;
 }
-.mah-public-project-highlights .mah-project-list-card .mah-public-project-meta .mah-project-region { color: #60758a; }
-.mah-public-project-highlights .mah-project-list-card .mah-public-project-meta .mah-project-impact-area { color: #2094e3; }
-.mah-public-project-highlights .mah-project-list-card h2 {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card .mah-public-project-meta .mah-project-region { color: #60758a; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card .mah-public-project-meta .mah-project-impact-area { color: #2094e3; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card h2 {
   font-size: clamp(18px,1.5vw,22px);
   font-weight: 800;
   line-height: 1.55;
 }
-.mah-public-project-highlights .mah-project-card-facts {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-facts {
   grid-template-columns: repeat(2,minmax(0,1fr));
   gap: 14px 12px;
   align-content: start;
 }
-.mah-public-project-highlights .mah-project-card-facts dt { font-size: 13px; }
-.mah-public-project-highlights .mah-project-card-facts dd { font-size: 16px; font-weight: 800; }
-.mah-public-project-highlights .mah-project-list-card .mah-public-project-funding {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-facts dt { font-size: 13px; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-facts dd { font-size: 16px; font-weight: 800; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card .mah-public-project-funding {
   margin-top: auto;
   gap: 9px;
   padding-top: 6px;
 }
-.mah-public-project-highlights .mah-project-list-card .mah-funding-amounts {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card .mah-funding-amounts {
   align-items: baseline;
   flex-wrap: wrap;
   gap: 4px 10px;
   color: #60758a;
   font-size: 12px;
 }
-.mah-public-project-highlights .mah-funding-amounts strong { order: -1; color: #17324d; }
-.mah-public-project-highlights .mah-funding-amounts > * { min-width: 0; overflow-wrap: anywhere; }
-.mah-public-project-highlights .mah-funding-progress-track { height: 8px; }
-.mah-public-project-highlights .mah-project-list-card > .mah-public-project-primary {
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-funding-amounts strong { order: -1; color: #17324d; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-funding-amounts > * { min-width: 0; overflow-wrap: anywhere; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-funding-progress-track { height: 8px; }
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card > .mah-public-project-primary {
   margin-top: 4px;
   min-height: 48px;
   font-size: 15px;
@@ -1062,29 +1062,29 @@
   text-align: center;
 }
 @media (max-width: 900px) {
-  .mah-landing-project-section .mah-public-project-highlights,
-  .mah-landing-project-section .mah-public-project-highlights.is-sparse {
+  :is(.mah-landing-project-section,.mah-public-project-results) .mah-public-project-grid,
+  :is(.mah-landing-project-section,.mah-public-project-results) .mah-public-project-grid.is-sparse {
     grid-template-columns: repeat(4,minmax(0,1fr)) !important;
     gap: 18px;
   }
-  .mah-public-project-highlights > .mah-project-list-card:only-child,
-  .mah-public-project-highlights > .mah-project-list-card:last-child:nth-child(3) { grid-column: 2 / span 2; }
-  .mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2),
-  .mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card { grid-column: span 2; }
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:only-child,
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:last-child:nth-child(3) { grid-column: 2 / span 2; }
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:first-child:nth-last-child(2),
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card { grid-column: span 2; }
 }
 @media (max-width: 560px) {
-  .mah-landing-project-section .mah-public-project-highlights,
-  .mah-landing-project-section .mah-public-project-highlights.is-sparse {
+  :is(.mah-landing-project-section,.mah-public-project-results) .mah-public-project-grid,
+  :is(.mah-landing-project-section,.mah-public-project-results) .mah-public-project-grid.is-sparse {
     grid-template-columns: minmax(0,1fr) !important;
     gap: 18px;
     max-width: 420px;
   }
-  .mah-public-project-highlights > .mah-project-list-card:nth-child(n),
-  .mah-public-project-highlights > .mah-project-list-card:only-child,
-  .mah-public-project-highlights > .mah-project-list-card:last-child:nth-child(3),
-  .mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2),
-  .mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card { grid-column: 1 / -1; }
-  .mah-public-project-highlights .mah-project-card-facts dd { font-size: 15px; }
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:nth-child(n),
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:only-child,
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:last-child:nth-child(3),
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:first-child:nth-last-child(2),
+  :is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card { grid-column: 1 / -1; }
+  :is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-facts dd { font-size: 15px; }
 }
 
 /* Card content only: preserve the approved grid, outer width, cover and action.
@@ -1102,9 +1102,31 @@
 .mah-project-list-card .mah-project-card-recipient > strong {min-width:0;overflow-wrap:anywhere;font-size:13px;}
 .mah-project-list-card .mah-project-card-facts {gap:8px 12px;}
 .mah-project-list-card .mah-project-card-facts > div {min-width:0;}
-.mah-public-project-highlights > .mah-project-list-card {gap:10px;}
-.mah-public-project-highlights .mah-project-card-heading {gap:6px;}
-.mah-public-project-highlights .mah-project-card-facts {gap:8px 12px;}
-.mah-public-project-highlights .mah-project-card-facts dt {font-size:12px;}
-.mah-public-project-highlights .mah-project-card-facts dd {font-size:14px;}
-.mah-public-project-highlights .mah-project-list-card .mah-public-project-funding {padding-top:2px;gap:6px;}
+:is(.mah-public-project-highlights,.mah-public-project-directory) > .mah-project-list-card {gap:10px;}
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-heading {gap:6px;}
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-facts {gap:8px 12px;}
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-facts dt {font-size:12px;}
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-card-facts dd {font-size:14px;}
+:is(.mah-public-project-highlights,.mah-public-project-directory) .mah-project-list-card .mah-public-project-funding {padding-top:2px;gap:6px;}
+
+/* Preserve the image geometry and make each labeled public description independently readable. */
+.mah-project-list-card .mah-project-card-image-link > .mah-project-image-recipient {
+  box-sizing:border-box;inset:auto;inset-inline-start:12px;inset-block-end:12px;
+  max-width:calc(100% - 24px);
+}
+.mah-project-list-card .mah-project-card-description {display:grid;gap:4px;overflow:visible;}
+.mah-project-list-card .mah-project-card-description > p {
+  margin:0;font:inherit;color:inherit;line-height:1.75;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
+.mah-project-list-card .mah-project-card-description strong {color:#17324d;font-weight:700;}
+
+/* Center the final incomplete row in a six-project catalog page. */
+@media (min-width:901px){
+ .mah-public-project-directory > .mah-project-list-card:nth-child(4):last-child {grid-column:3 / span 2;}
+ .mah-public-project-directory > .mah-project-list-card:nth-child(4):nth-last-child(2) {grid-column:2 / span 2;}
+ .mah-public-project-directory > .mah-project-list-card:nth-child(4):nth-last-child(2) + .mah-project-list-card {grid-column:4 / span 2;}
+}
+@media (min-width:561px) and (max-width:900px){
+ .mah-public-project-directory > .mah-project-list-card:nth-child(5):last-child {grid-column:2 / span 2;}
+}

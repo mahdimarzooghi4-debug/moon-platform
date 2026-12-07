@@ -241,6 +241,20 @@ export function publicTrustedCompanyLogoUrl(id: number) {
   return `${apiBaseUrl}/api/v1/public/content/trusted-companies/${id}/logo`;
 }
 
+export async function getPublicHeroVideoMeta(signal?: AbortSignal): Promise<AdminHeroVideoMeta | null> {
+  const response = await fetch(`${apiBaseUrl}/api/v1/public/content/hero/meta`, {
+    signal, cache: "no-store", headers: { Accept: "application/json" },
+  });
+  if (response.status === 204 || response.status === 404) return null;
+  if (!response.ok) throw new Error(`public_hero_meta_${response.status}`);
+  const item = await response.json() as AdminHeroVideoMeta | null;
+  return item && item.size > 0 && item.contentType.startsWith("video/") ? item : null;
+}
+
+export function publicHeroVideoUrl(updatedAtUtc: string) {
+  return `${apiBaseUrl}/api/v1/public/content/hero?v=${encodeURIComponent(updatedAtUtc)}`;
+}
+
 export async function loadPublicHeroVideo(): Promise<Blob | null> {
   const response = await fetch(`${apiBaseUrl}/api/v1/public/content/hero`, { headers: { Accept: "video/*" } });
   if (response.status === 404 || response.status === 204) return null;
@@ -307,3 +321,28 @@ export function saveAdminFooterContactSettings(
     body: JSON.stringify(input),
   });
 }
+
+export async function getPublicFooterContactSettings(signal?: AbortSignal): Promise<AdminFooterContactSettings> {
+  const response = await fetch(`${apiBaseUrl}/api/v1/public/footer-contact`, {
+    signal, cache: "no-store", headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`public_footer_contact_${response.status}`);
+  return response.json() as Promise<AdminFooterContactSettings>;
+}
+
+export type NewsGalleryEntry = {slot:number;fileName:string};
+const adminGalleryPath = (id:string) => `/api/v1/admin/management/content/news/${encodeURIComponent(id)}/gallery`;
+const publicGalleryPath = (id:string) => `${apiBaseUrl}/api/v1/public/content/news/${encodeURIComponent(id)}/gallery`;
+export const listAdminNewsGallery = (id:string) => authorizedRequest<NewsGalleryEntry[]>(adminGalleryPath(id),{cache:"no-store"});
+export const loadAdminNewsGalleryImage = (id:string,slot:number) => authorizedBlobRequest(adminGalleryPath(id)+"/"+slot);
+export function saveAdminNewsGalleryImage(id:string,slot:number,file:File){
+  const body=new FormData();body.append("file",file,file.name);
+  return authorizedRequest<NewsGalleryEntry>(adminGalleryPath(id)+"/"+slot,{method:"PUT",body});
+}
+export const deleteAdminNewsGalleryImage = (id:string,slot:number) => authorizedRequest<void>(adminGalleryPath(id)+"/"+slot,{method:"DELETE"});
+export async function listPublicNewsGallery(id:string,signal?:AbortSignal):Promise<{slot:number}[]>{
+  const response=await fetch(publicGalleryPath(id),{signal,cache:"no-store",headers:{Accept:"application/json"}});
+  if(!response.ok)throw new Error("public_news_gallery_"+response.status);
+  return response.json();
+}
+export const publicNewsGalleryImageUrl=(id:string,slot:number)=>publicGalleryPath(id)+"/"+slot;

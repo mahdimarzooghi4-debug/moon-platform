@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { PUBLIC_FOOTER_CONTACT_UPDATED } from "../../../shared/public-footer-contact-events";
 import {
   getAdminFooterContactSettings,
+  getPublicFooterContactSettings,
   saveAdminFooterContactSettings,
   type AdminFooterContactSettings,
 } from "../management-api";
@@ -90,7 +91,17 @@ export function FooterContactSettingsEditor() {
       setSettings(confirmed);
       setRevisionConflict(false);
       window.dispatchEvent(new Event(PUBLIC_FOOTER_CONTACT_UPDATED));
-      setNotice("اطلاعات تماس فوتر ذخیره شد و برای به‌روزرسانی در صفحه عمومی اعلام شد.");
+      // Admin persistence alone does not establish that the public route exposes the same settings.
+      try {
+        const published = await getPublicFooterContactSettings();
+        if (published.revision !== confirmed.revision || fields.some(field => published[field] !== confirmed[field])) {
+          setError("اطلاعات ذخیره شد، اما نسخه عمومی فوتر با آن یکسان نیست؛ انتشار عمومی تأیید نشد.");
+          return;
+        }
+        setNotice("اطلاعات تماس فوتر ذخیره شد و نمایش عمومی آن تأیید شد.");
+      } catch {
+        setError("اطلاعات ذخیره شد، اما دریافت نسخه عمومی فوتر ممکن نبود؛ انتشار عمومی تأیید نشد.");
+      }
     } catch (reason) {
       setError(errorText(reason));
       setRevisionConflict(isRevisionConflict(reason));

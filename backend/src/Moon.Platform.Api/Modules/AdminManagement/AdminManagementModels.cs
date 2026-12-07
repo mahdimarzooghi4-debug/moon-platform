@@ -171,3 +171,12 @@ public sealed record ProvisionAdminUser(
     string DisplayName,
     string Email,
     bool ConfirmAccess);
+
+public sealed class AdminNewsGalleryImage
+{
+    public string NewsId { get; set; } = string.Empty;
+    public int Slot { get; set; }
+    public string FileName { get; set; } = string.Empty;
+    public string ContentType { get; set; } = string.Empty;
+    public byte[] Data { get; set; } = [];
+}

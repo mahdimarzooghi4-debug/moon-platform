@@ -48,6 +48,8 @@ try {
         }
         if (path.startsWith("/news")) {
           await page.route("**/api/v1/public/content/news", route => route.fulfill({ json: [news] }));
+          await page.route("**/api/v1/public/content/news/layout-fixture/gallery",route=>route.fulfill({json:[{slot:2},{slot:3}]}));
+          for(const suffix of ["image","gallery/2","gallery/3"]) await page.route("**/api/v1/public/content/news/layout-fixture/"+suffix,route=>route.fulfill({contentType:"image/svg+xml",body:`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="navy"/></svg>`}));
         }
         const metric = { metricId: "layout-metric", key: "layout_test_metric_long_identifier",
           label: "شاخص آزمایشی چیدمان", unit: "نفر", aggregation: "sum", targetValue: 123456789,
@@ -103,6 +105,11 @@ try {
           await root.getByRole("heading",{name:news.title,exact:true}).waitFor();
           await root.getByText(news.summary,{exact:true}).waitFor();
           assert.equal(await root.getByRole("region",{name:"شرح خبر"}).textContent(),news.body);
+          const gallery=root.getByRole("region",{name:"تصاویر خبر"});
+          await gallery.getByRole("img",{name:"تصویر ۳ خبر"}).waitFor();
+          assert.equal(await gallery.locator("img").count(),3);
+          const frames=await gallery.locator(".mah-live-news-image").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height};}));
+          for(const frame of frames){assert.ok(frame.w<=385&&frame.w>0);assert.ok(Math.abs(frame.w/frame.h-16/9)<0.04); }
         }
         if (path === "/news") {
           await root.locator(".mah-live-news-card").first().waitFor();
@@ -183,6 +190,78 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Actual four-second synthetic VP8 WebM, no real production media or autoplay.
+  const heroFixture=Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAPLEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggO17AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAr0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIDxzyGU5buEucgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIDxzyGU5buEtnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1QgzngQCjwYEAAIBQAwCdASpAACQAAEcIhYWIhYSIAgICdaoD+AIHCNVnmY830gD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5aBAMgA0QEAARAQABgAGFgv9AAIjAAAo5aBAZAA0QEAARAQABgAGFgv9AAIjAAAo5aBAlgA0QEAARAQABgAGFgv9AAIjAAAo5aBAyAA0QEAARAQABgAGFgv9AAIjAAAo5aBA+gA0QEAARAQABgAGFgv9AAIjAAAo5aBBLAA0QEAARAQABgAGFgv9AAIjAAAo5WBBXgAsQEAARAQFGAAYWC/0AAiMACjloEGQADRAQABEBAAGAAYWC/0AAiMAACjloEHCADRAQABEBAAGAAYWC/0AAiMAACjloEH0ADRAQABEBAAGAAYWC/0AAiMAACjloEImADRAQABEBAAGAAYWC/0AAiMAACjloEJYADRAQABEBAAGAAYWC/0AAiMAACjloEKKADRAQABEBAAGAAYWC/0AAiMAACjloEK8ADRAQABEBAAGAAYWC/0AAiMAACjloELuADRAQABEBAAGAAYWC/0AAiMAACjloEMgADRAQABEBAAGAAYWC/0AAiMAACjloENSADRAQABEBAAGAAYWC/0AAiMAACjlYEOEACxAQABEBAUYABhYL/QACIwAKOWgQ7YANEBAAEQEAAYABhYL/QACIwAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=","base64");
+  for (const width of [390,1440]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try {
+      let available=true, mediaRequests=0;
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("https://mahcsr.ir/**",route=>route.abort());
+      await page.route("**/api/v1/public/content/hero/meta",route=>available
+        ? route.fulfill({json:{fileName:"fixture.webm",contentType:"video/webm",size:heroFixture.length,updatedAtUtc:"2026-01-01T00:00:00Z"}})
+        : route.fulfill({status:204}));
+      await page.route("**/api/v1/public/content/hero?v=*",route=>{
+        mediaRequests++;
+        return route.fulfill({status:200,contentType:"video/webm",body:heroFixture});
+      });
+      await page.goto(base+"/",{waitUntil:"domcontentloaded"});
+      const play=page.getByRole("button",{name:"پخش ویدئوی معرفی ماه",exact:true});
+      const video=page.locator(".mah-hero-video");
+      await play.waitFor();
+      assert.equal(await play.locator("svg path").count(),1);
+      assert.equal(await video.evaluate(v=>v.paused && v.currentTime===0 && !v.autoplay),true);
+      assert.equal(await page.locator("video[data-mah-managed-hero]").count(),0);
+      assert.equal(mediaRequests,0,"hero video must not load before click");
+      await play.click();
+      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
+      assert.equal(await page.getByRole("dialog").count(),0);
+      assert.equal(await video.evaluate(v=>v.controls),true);
+      await page.getByRole("button",{name:"بستن ویدئو",exact:true}).click();
+      await play.waitFor();
+      assert.equal(await video.evaluate(v=>v.paused),true);
+      await page.getByRole("button",{name:"معرفی ماه در ۹۰ ثانیه",exact:true}).click();
+      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
+      await page.getByRole("button",{name:"بستن ویدئو",exact:true}).click();
+      available=false;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.locator(".mah-mobile-hero-media").waitFor();
+      assert.equal(await play.count(),0);
+      assert.equal(await page.locator(".mah-hero-video").count(),0);
+      assert.equal(await page.getByRole("dialog").count(),0);
+    } finally {await page.close();}
+  }
+
+  // Public social destinations are server-managed, not decorative icons.
+  for(const width of [390,1440]){
+    const context=await browser.newContext({viewport:{width,height:900}});
+    const page=await context.newPage();
+    try{
+      const fixture={phone:null,email:null,address:null,instagramUrl:"https://www.instagram.com/fixture",linkedInUrl:"https://www.linkedin.com/company/fixture",telegramUrl:"https://t.me/fixture",baleUrl:"https://ble.ir/fixture"};
+      await context.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await context.route("https://mahcsr.ir/**",route=>route.abort());
+      await context.route("**/api/v1/public/footer-contact",route=>route.fulfill({json:fixture}));
+      for(const path of ["/","/projects","/news"]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const footer=page.locator("footer.moon-shared-footer");
+        await footer.waitFor();
+        for(const [label,url] of [["اینستاگرام",fixture.instagramUrl],["لینکدین",fixture.linkedInUrl],["تلگرام",fixture.telegramUrl],["بله",fixture.baleUrl]]){
+          const link=footer.getByRole("link",{name:label,exact:true});
+          await link.waitFor();
+          assert.equal(await link.getAttribute("href"),url);
+          assert.equal(await link.getAttribute("target"),"_blank");
+          await context.route(url,route=>route.fulfill({status:200,contentType:"text/html",body:"<title>social fixture</title>"}));
+          const [popup]=await Promise.all([page.waitForEvent("popup"),link.click()]);
+          await popup.waitForURL(url);await popup.close();
+        }
+      }
+      fixture.instagramUrl=null;fixture.linkedInUrl=null;fixture.telegramUrl=null;fixture.baleUrl=null;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.locator("footer.moon-shared-footer").waitFor();
+      assert.equal(await page.locator(".moon-footer-socials").count(),0);
+    }finally{await context.close();}
+  }
+
   // Home-only card regression: real rendering with synthetic read-only project data.
   for (const width of [390, 768, 1024, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
@@ -190,7 +269,7 @@ try {
       await page.route("**/api/**", route => route.fulfill({ status: 503, body: "" }));
       await page.route("https://mahcsr.ir/**", route => route.abort());
       let count = 3;
-      const project = { title: "پروژه آزمایشی اشتغال", description: "فقط داده تست", startup: "استارتاپ آزمایشی",
+      const project = { title: "پروژه آزمایشی اشتغال", description: "مسئله: نمونه مسئله راهکار: نمونه راهکار", startup: "استارتاپ آزمایشی",
         receivingOrganization: "کمیته امداد", impactArea: "کسب‌وکار و اشتغال", region: "گلستان",
         targetGroup: "آزمایشی", publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false,
         fundingCurrency: "IRR", targetMinor: "4000000000", raisedMinor: "2320000000",
@@ -201,12 +280,19 @@ try {
         Array.from({length:count},(_,i)=>({...project,projectId:"home-layout-"+i,title:project.title+" "+i}))}));
       await page.route("**/api/v1/public/content/trusted-companies", route => route.fulfill({json:[
         {id:101,name:"شرکت آزمایشی لوگودار",sortOrder:1,hasLogo:true},
-        {id:102,name:"شرکت آزمایشی بدون لوگو",sortOrder:2,hasLogo:false}
+        {id:102,name:"شرکت آزمایشی بدون لوگو",sortOrder:2,hasLogo:false},
+        {id:103,name:"لوگوی عمودی",sortOrder:3,hasLogo:true},
+        {id:104,name:"لوگوی افقی",sortOrder:4,hasLogo:true}
       ]}));
       await page.route("**/api/v1/public/content/trusted-companies/101/logo", route => route.fulfill({
         contentType:"image/png",
         body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=","base64")
       }));
+      for (const [id,w,h] of [[103,80,240],[104,340,80]]) {
+        await page.route("**/api/v1/public/content/trusted-companies/"+id+"/logo",route=>route.fulfill({
+          contentType:"image/svg+xml",body:`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="navy"/></svg>`
+        }));
+      }
       await page.route("**/api/v1/public/content/news",route=>route.fulfill({json:Array.from({length:count},(_,i)=>({
         id:"news-home-"+i,title:"خبر آزمایشی "+i,summary:"هدلاین کوتاه آزمایشی",body:"شرح کامل فقط در جزئیات",status:"published",updatedAtUtc:"2026-01-01T00:00:00Z"
       }))}));
@@ -222,19 +308,23 @@ try {
         const info = await cards.evaluateAll(nodes => nodes.map(n => {
           const r=n.getBoundingClientRect(), image=n.querySelector(".mah-project-card-image-link").getBoundingClientRect();
           return {x:r.x,right:r.right,y:r.y,w:r.width,h:r.height,iw:image.width,ih:image.height,
-            recipient:n.querySelector(".mah-project-card-recipient strong")?.textContent,
-            imageBadge:!!n.querySelector(".mah-project-card-image-link .mah-project-image-recipient"),
-            description:n.querySelector(".mah-project-card-description")?.textContent,
-            contentOrder:[".mah-project-card-image-link",".mah-project-card-heading",".mah-project-card-recipient",".mah-project-card-facts",".mah-public-project-funding",".mah-public-project-primary"].map(sel=>Array.from(n.children).indexOf(n.querySelector(sel))),
+            recipient:n.querySelector(".mah-project-card-image-link .mah-project-image-recipient")?.textContent,
+            badgeInside:(()=>{const b=n.querySelector(".mah-project-card-image-link .mah-project-image-recipient")?.getBoundingClientRect();return !!b&&b.left>=image.left&&b.right<=image.right&&b.top>=image.top&&b.bottom<=image.bottom;})(),
+            problem:n.querySelector(".mah-project-card-problem")?.textContent,
+            solution:n.querySelector(".mah-project-card-solution")?.textContent,
+            separateRows:(()=>{const a=n.querySelector(".mah-project-card-problem")?.getBoundingClientRect(),b=n.querySelector(".mah-project-card-solution")?.getBoundingClientRect();return !!a&&!!b&&b.top>=a.bottom;})(),
+            contentOrder:[".mah-project-card-image-link",".mah-project-card-heading",".mah-project-card-facts",".mah-public-project-funding",".mah-public-project-primary"].map(sel=>Array.from(n.children).indexOf(n.querySelector(sel))),
             facts:n.querySelectorAll(".mah-project-card-facts > div").length};
         }));
         for (const item of info) {
           assert.ok(item.x >= -1 && item.right <= width+1, "home card outside viewport "+width);
           assert.ok(Math.abs(item.iw/item.ih-16/9)<0.035, "home cover aspect ratio "+width);
           assert.equal(item.recipient,"کمیته امداد");
-          assert.equal(item.imageBadge,false,"project card image has no overlaid recipient badge");
-          assert.equal(item.description,project.description);
-          assert.deepEqual(item.contentOrder,[0,1,2,3,4,5],"approved card hierarchy");
+          assert.equal(item.badgeInside,true,"recipient badge stays inside cover");
+          assert.equal(item.problem,"مسئله: نمونه مسئله");
+          assert.equal(item.solution,"راهکار: نمونه راهکار");
+          assert.equal(item.separateRows,true);
+          assert.deepEqual(item.contentOrder,[0,1,2,3,4],"approved card hierarchy");
           assert.equal(item.facts,4);
         }
         if (size===3) {
@@ -247,11 +337,19 @@ try {
             const t=el.getBoundingClientRect(), i=el.querySelector("img"), r=i.getBoundingClientRect();
             return {tw:t.width,th:t.height,iw:r.width,ih:r.height,fit:getComputedStyle(i).objectFit,padding:getComputedStyle(el).padding};
           });
-          assert.equal(logoLayout.fit,"cover");
+          assert.equal(logoLayout.fit,"contain");
           assert.equal(logoLayout.padding,"0px");
           assert.ok(Math.abs(logoLayout.tw-170)<=1 && Math.abs(logoLayout.th-96)<=1,"partner tile size "+width);
           assert.ok(Math.abs(logoLayout.tw-logoLayout.iw-2)<=1 && Math.abs(logoLayout.th-logoLayout.ih-2)<=1,"partner logo fills tile interior "+width);
           await page.locator(".mah-trusted-carousel-tile").nth(1).getByText("شرکت آزمایشی بدون لوگو",{exact:true}).waitFor();
+          for (const [label,w,h] of [["لوگوی عمودی",80,240],["لوگوی افقی",340,80]]) {
+            const img=page.getByRole("img",{name:label,exact:true});
+            await img.scrollIntoViewIfNeeded();
+            await page.waitForFunction(name=>Array.from(document.querySelectorAll(".mah-trusted-carousel-tile img")).some(i=>i.alt===name&&i.naturalWidth>0),label);
+            const dimensions=await img.evaluate(i=>{const t=i.parentElement.getBoundingClientRect(),r=i.getBoundingClientRect();return {w:t.width,h:t.height,fit:getComputedStyle(i).objectFit,nw:i.naturalWidth,nh:i.naturalHeight,inside:r.left>=t.left&&r.right<=t.right&&r.top>=t.top&&r.bottom<=t.bottom};});
+            assert.equal(dimensions.fit,"contain");assert.equal(dimensions.nw,w);assert.equal(dimensions.nh,h);assert.equal(dimensions.inside,true);
+            assert.ok(Math.abs(dimensions.w-170)<=1&&Math.abs(dimensions.h-96)<=1);
+          }
           fullWidth=info[0].w;
           assert.equal(new Set(info.map(r=>Math.round(r.y))).size,width>900?1:width>560?2:3);
         } else {
@@ -265,14 +363,30 @@ try {
           const box=el.getBoundingClientRect(), cover=el.querySelector(".mah-home-news-image").getBoundingClientRect();
           const badge=el.querySelector(".mah-home-news-category").getBoundingClientRect();
           const date=el.querySelector(".mah-home-news-meta > span:last-child").getBoundingClientRect();
-          return {width:box.width,coverRatio:cover.width/cover.height,badgeX:badge.x,dateX:date.x};
+          const divider=getComputedStyle(el.querySelector(".mah-home-news-image"),"::after");
+          const textStyles=Array.from(el.querySelectorAll(".mah-home-news-content h3,.mah-home-news-content p,.mah-home-news-content a,.mah-home-news-meta span")).map(n=>getComputedStyle(n).fontFamily);
+          return {width:box.width,coverRatio:cover.width/cover.height,badgeX:badge.x,dateX:date.x,dividerHeight:divider.height,dividerColor:divider.backgroundColor,fonts:textStyles};
         });
         assert.ok(Math.abs(newsRect.coverRatio-32/15)<0.04,"news cover reference ratio "+width);
         assert.ok(newsRect.badgeX>newsRect.dateX,"news category on right "+width);
+        assert.equal(newsRect.dividerHeight,"1px","news image separator "+width);
+        assert.notEqual(newsRect.dividerColor,"rgba(0, 0, 0, 0)");
+        assert.equal(newsRect.fonts.length,5);
+        assert.ok(newsRect.fonts.every(font=>font.includes("Vazirmatn")),"news typography "+width);
         if(size===3)newsFullWidth=newsRect.width;
         else assert.ok(Math.abs(newsFullWidth-newsRect.width)<2,"news sparse card width "+width);
         await newsCards.first().getByText("هدلاین کوتاه آزمایشی",{exact:true}).waitFor();
         assert.equal(await newsCards.getByText("شرح کامل فقط در جزئیات",{exact:true}).count(),0);
+        await page.goto(base+"/projects",{waitUntil:"domcontentloaded"});
+        const directory=page.locator(".mah-public-project-directory");
+        const directoryCards=directory.locator(".mah-project-list-card");
+        await directoryCards.first().waitFor();
+        assert.equal(await directoryCards.count(),size);
+        const directoryGeometry=await directory.evaluate(el=>({width:el.getBoundingClientRect().width,gap:parseFloat(getComputedStyle(el).columnGap),cards:Array.from(el.querySelectorAll(".mah-project-list-card")).map(n=>{const r=n.getBoundingClientRect(),im=n.querySelector(".mah-project-card-image-link").getBoundingClientRect();return {width:r.width,ratio:im.width/im.height,left:r.left,right:r.right};})}));
+        const columns=width>900?3:width>560?2:1;
+        const expected=(directoryGeometry.width-(columns-1)*directoryGeometry.gap)/columns;
+        for(const card of directoryGeometry.cards){assert.ok(Math.abs(card.width-expected)<2,"directory card standard width "+width);assert.ok(Math.abs(card.ratio-16/9)<0.035,"directory image aspect "+width);assert.ok(card.left>=-1&&card.right<=width+1);}
+        if(size===1){const center=await directory.evaluate(el=>{const r=el.getBoundingClientRect();return (r.left+r.right)/2});assert.ok(Math.abs((directoryGeometry.cards[0].left+directoryGeometry.cards[0].right)/2-center)<2,"single catalog card centered");}
       }
     } finally { await page.close(); }
   }
