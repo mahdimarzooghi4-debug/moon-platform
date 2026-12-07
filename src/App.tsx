@@ -5,7 +5,6 @@ import { AppRouter } from "./app/router";
 import { AuthGate } from "./auth/AuthGate";
 import "./shared/public-mobile.css";
 import "./app/panel-actions.css";
-import ManagedPublicContent from "./shared/ManagedPublicContent";
 import PublicFooter from "./shared/PublicFooter";
 import PublicPageInteractions from "./shared/PublicPageInteractions";
 import StartupTeamMemberAddPage from "./features/startup-registration/states/step2/team-member";
@@ -42,7 +41,6 @@ function AppShell() {
   return (
     <AppProviders>
       <AuthGate>
-        <ManagedPublicContent />
         <PublicPageInteractions />
         <HowItWorksInteractions />
         <FaqInteractions />
