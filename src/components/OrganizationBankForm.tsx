@@ -1,3 +1,4 @@
+import { PersianDatePicker } from "./PersianDatePicker";
 import { useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
 
@@ -23,6 +24,7 @@ export function OrganizationBankForm({ organizationId, projectId, reportId, onSa
   organizationId: string; projectId: string; reportId?: string; onSaved: () => void;
 }) {
   const [kind, setKind] = useState("INDIVIDUAL");
+  const [occurredDay,setOccurredDay]=useState("");
   const [companyQuery, setCompanyQuery] = useState("");
   const [companies, setCompanies] = useState<{ id: string; name: string }[]>([]);
   const [companyId, setCompanyId] = useState("");
@@ -59,7 +61,8 @@ export function OrganizationBankForm({ organizationId, projectId, reportId, onSa
     if (busy) return;
     const form = event.currentTarget;
     const data = new FormData(form);
-    const occurred = new Date(String(data.get("occurredAt")));
+    const time = String(data.get("occurredAtTime") ?? "");
+    const occurred = new Date(occurredDay && /^\d{2}:\d{2}$/.test(time) ? occurredDay + "T" + time : NaN);
     const amount = asciiDigits(String(data.get("amount"))).trim();
     const offset = asciiDigits(String(data.get("offset") ?? "0")).trim();
     if (!/^\d+$/.test(amount) || !Number.isSafeInteger(Number(amount)) || Number(amount) <= 0
@@ -95,6 +98,7 @@ export function OrganizationBankForm({ organizationId, projectId, reportId, onSa
         return;
       }
       form.reset();
+      setOccurredDay("");
       setCompanyId("");
       setCommandId(crypto.randomUUID());
       onSaved();
@@ -130,7 +134,8 @@ export function OrganizationBankForm({ organizationId, projectId, reportId, onSa
         </> : <label>موبایل مشارکت‌کننده<input name="mobile" type="tel" dir="ltr" maxLength={15} required /></label>}
       </>}
       <label>مبلغ به ریال<input name="amount" inputMode="numeric" dir="ltr" maxLength={16} required /></label>
-      <label>تاریخ و ساعت بانکی (به وقت دستگاه)<input name="occurredAt" type="datetime-local" required /></label>
+      <div className="moon-persian-field"><span>تاریخ بانکی (شمسی، به وقت دستگاه)</span><PersianDatePicker label="تاریخ بانکی" value={occurredDay} onChange={setOccurredDay} disabled={busy}/></div>
+      <label>ساعت بانکی (به وقت دستگاه)<input name="occurredAtTime" type="time" required /></label>
       <label>شمارهٔ پیگیری تراکنش<input name="transactionReference" dir="ltr" maxLength={100} required /></label>
       <label>نوع مدرک بانکی<select name="source">
         <option value="statement">صورتحساب رسمی بانک</option><option value="confirmation">تأییدیهٔ رسمی بانک</option>
