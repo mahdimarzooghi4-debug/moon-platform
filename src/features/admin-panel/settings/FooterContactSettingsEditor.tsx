@@ -67,7 +67,7 @@ export function FooterContactSettingsEditor() {
     setError("");
     setNotice("");
     try {
-      const result = await saveAdminFooterContactSettings({
+      const submitted = {
         revision: settings.revision,
         phone: settings.phone?.trim() || null,
         email: settings.email?.trim() || null,
@@ -76,10 +76,12 @@ export function FooterContactSettingsEditor() {
         linkedInUrl: settings.linkedInUrl?.trim() || null,
         telegramUrl: settings.telegramUrl?.trim() || null,
         baleUrl: settings.baleUrl?.trim() || null,
-      });
+      };
+      const result = await saveAdminFooterContactSettings(submitted);
       const confirmed = await getAdminFooterContactSettings();
       const fields: EditableField[] = ["phone","email","address","instagramUrl","linkedInUrl","telegramUrl","baleUrl"];
-      if (confirmed.revision !== result.revision || fields.some(field => confirmed[field] !== result[field])) {
+      if (result.revision !== submitted.revision + 1 || confirmed.revision !== result.revision ||
+          fields.some(field => confirmed[field] !== submitted[field] || result[field] !== submitted[field])) {
         setSettings(confirmed);
         setRevisionConflict(true);
         setError("نتیجه ذخیره با نسخه خوانده‌شده از سرور یکسان نیست؛ آخرین نسخه را بررسی کنید.");
