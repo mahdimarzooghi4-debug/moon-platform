@@ -1,3 +1,4 @@
+import { PersianDatePicker } from "../../components/PersianDatePicker";
 import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { getValidSession } from "../../auth/oidc";
@@ -653,8 +654,8 @@ export default function OrganizationPanel() {
                                 <option value="">همهٔ پروژه‌ها</option>
                                 {[...new Set(transactions.map((row) => row.projectTitle))].sort((a, b) => a.localeCompare(b, "fa")).map((title) => <option key={title} value={title}>{title}</option>)}
                               </select></label>
-                              <label>از تاریخ<input type="date" value={reportFilters.from} onChange={(event) => setReportFilters((value) => ({ ...value, from: event.target.value }))} /></label>
-                              <label>تا تاریخ<input type="date" value={reportFilters.to} onChange={(event) => setReportFilters((value) => ({ ...value, to: event.target.value }))} /></label>
+                              <div className="moon-persian-field"><span>از تاریخ</span><PersianDatePicker label="از تاریخ" value={reportFilters.from} onChange={from => setReportFilters(value => ({ ...value, from }))}/></div>
+                              <div className="moon-persian-field"><span>تا تاریخ</span><PersianDatePicker label="تا تاریخ" value={reportFilters.to} onChange={to => setReportFilters(value => ({ ...value, to }))}/></div>
                               <label>نوع رویداد<select value={reportFilters.kind} onChange={(event) => setReportFilters((value) => ({ ...value, kind: event.target.value }))}>
                                 <option value="">همهٔ رویدادها</option><option value="receipt">دریافت مشارکت</option><option value="ledger_release">پرداخت به استارتاپ</option>
                               </select></label>
