@@ -342,7 +342,7 @@ try {
           assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");
           if(denyRead)return route.fulfill({status:403,body:""});
           const row=rows()[0];
-          return route.fulfill({json:{...row,document:issued&&!corrected?{taxOffice:"شمال تهران",taxOfficeCode:"4005",receivedAtUtc:when,signerName:"مسئول آزمایشی",signerTitle:"سمت آزمایشی",signatureRevision:"fixture",signatureDigest:"fixture",signaturePngBase64:"iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVQIHWP4z8DwHwAFgAI/ScLttAAAAABJRU5ErkJggg==",templateVersion:"emdad-a4-v1"}:null}});
+          return route.fulfill({json:{...row,document:issued&&!corrected?{taxOffice:"شمال تهران",taxOfficeCode:"4005",receivedAtUtc:when,signerName:"مسئول آزمایشی",signerTitle:"سمت آزمایشی",signatureRevision:"fixture",signatureDigest:"fixture",signaturePngBase64:"iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAV0lEQVR4nGNgGAUI8H8gLGXE4wBGBjoAXJb8J0INTR2AzSHEqKe6A5ABTUKFHIOoGiqU+oRix1AzTsmKIlqkcJJChdZ5nWCo0KWwYRigQg4XGJAif/ACAMcUDAkroAQMAAAAAElFTkSuQmCC",templateVersion:"emdad-a4-v1"}:null}});
         }
         if (url.pathname === "/api/v1/company-panel/receipts") return route.fulfill({ json: { items: [receipt, { ...receipt, receiptId: blockedId, projectTitle: "رسید در اصلاح", correctionStatus: "pending" }], hasNextPage: false } });
         if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
