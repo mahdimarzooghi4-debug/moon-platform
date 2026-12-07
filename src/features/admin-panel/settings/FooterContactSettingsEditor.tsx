@@ -25,6 +25,7 @@ function errorText(error: unknown) {
   if (message.includes("409") || message.includes("revision_conflict")) {
     return "اطلاعات توسط مدیر دیگری تغییر کرده است؛ ابتدا آخرین نسخه را بارگذاری کنید.";
   }
+  if (message.includes("invalid_footer_contact_settings")) return "اطلاعات تماس یا آدرس شبکه اجتماعی معتبر نیست. لینک کامل با https:// وارد کنید.";
   if (message.includes("401")) return "نشست ورود منقضی شده است.";
   if (message.includes("403")) return "دسترسی مدیریت اطلاعات فوتر تأیید نشد.";
   return "اطلاعات تماس فوتر دریافت یا ذخیره نشد.";
@@ -76,7 +77,15 @@ export function FooterContactSettingsEditor() {
         telegramUrl: settings.telegramUrl?.trim() || null,
         baleUrl: settings.baleUrl?.trim() || null,
       });
-      setSettings(result);
+      const confirmed = await getAdminFooterContactSettings();
+      const fields: EditableField[] = ["phone","email","address","instagramUrl","linkedInUrl","telegramUrl","baleUrl"];
+      if (confirmed.revision !== result.revision || fields.some(field => confirmed[field] !== result[field])) {
+        setSettings(confirmed);
+        setRevisionConflict(true);
+        setError("نتیجه ذخیره با نسخه خوانده‌شده از سرور یکسان نیست؛ آخرین نسخه را بررسی کنید.");
+        return;
+      }
+      setSettings(confirmed);
       setRevisionConflict(false);
       window.dispatchEvent(new Event(PUBLIC_FOOTER_CONTACT_UPDATED));
       setNotice("اطلاعات تماس فوتر ذخیره شد و برای به‌روزرسانی در صفحه عمومی اعلام شد.");
@@ -111,7 +120,7 @@ export function FooterContactSettingsEditor() {
         <textarea rows={3} maxLength={500} value={settings.address ?? ""}
           onChange={event => update("address", event.target.value)} disabled={saving} />
       </label>
-      <div className="footer-contact-editor__divider">شبکه‌های اجتماعی</div>
+      <div className="footer-contact-editor__divider">شبکه‌های اجتماعی <small>آدرس کامل لینک با https://</small></div>
       <label>اینستاگرام
         <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
           value={settings.instagramUrl ?? ""} onChange={event => update("instagramUrl", event.target.value)} disabled={saving} />
