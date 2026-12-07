@@ -1108,3 +1108,15 @@
 .mah-public-project-highlights .mah-project-card-facts dt {font-size:12px;}
 .mah-public-project-highlights .mah-project-card-facts dd {font-size:14px;}
 .mah-public-project-highlights .mah-project-list-card .mah-public-project-funding {padding-top:2px;gap:6px;}
+
+/* Preserve the image geometry and make each labeled public description independently readable. */
+.mah-project-list-card .mah-project-card-image-link > .mah-project-image-recipient {
+  box-sizing:border-box;inset:auto;inset-inline-start:12px;inset-block-end:12px;
+  max-width:calc(100% - 24px);
+}
+.mah-project-list-card .mah-project-card-description {display:grid;gap:4px;overflow:visible;}
+.mah-project-list-card .mah-project-card-description > p {
+  margin:0;font:inherit;color:inherit;line-height:1.75;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
+.mah-project-list-card .mah-project-card-description strong {color:#17324d;font-weight:700;}
