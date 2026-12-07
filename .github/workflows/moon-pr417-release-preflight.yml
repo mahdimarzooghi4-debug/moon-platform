@@ -1,0 +1,74 @@
+name: Moon PR417 migration release preflight
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr417-release-preflight.yml'
+      - '.github/scripts/moon-pr417-readonly-preflight.sh'
+      - '.github/scripts/test-moon-pr417-readonly-preflight.sh'
+      - '.github/scripts/pr417-migration-manifest.txt'
+  workflow_dispatch:
+    inputs:
+      candidate_sha:
+        description: 'Exact reviewed application SHA (read-only inventory only)'
+        required: true
+        type: string
+      confirm_read_only:
+        description: 'Confirm read-only production inventory; NO deployment'
+        required: true
+        type: boolean
+        default: false
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+env:
+  RELEASE_SHA: 89d8ecc3a0f4c6362047a3e5f94724265453b5c9
+  EXPECTED_TREE: 87720b491c68ad82ed21c2427fae7b7e2c47149c
+  BASELINE_SHA: dd55074fe49b9d8b84e066ad3dd08639b34fdae3
+jobs:
+  validate:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Validate reviewed application and preflight fixtures
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          git fetch --no-tags origin "$RELEASE_SHA"
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = "$EXPECTED_TREE"
+          git merge-base --is-ancestor "$BASELINE_SHA" "$RELEASE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-verify.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.RELEASE_SHA and .event == "push")] | sort_by(.created_at) | last | .conclusion // "missing"' | grep -Fxq success
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47796487548/jobs" --jq '[.jobs[].steps[] | select(.name == "Populated baseline upgrade and isolated backup restore rehearsal (CI only)" and .conclusion == "success")] | length' | grep -Fxq 1
+          git ls-tree -r --name-only "$RELEASE_SHA" backend/src/Moon.Platform.Api/Infrastructure/Persistence/Migrations | sed -nE 's|.*/([0-9]+_[A-Za-z0-9_]+)\.cs$|\1|p' | sort > "$RUNNER_TEMP/candidate-migrations.txt"
+          grep -v '^# ' .github/scripts/pr417-migration-manifest.txt | diff -u "$RUNNER_TEMP/candidate-migrations.txt" -
+          bash -n .github/scripts/moon-pr417-readonly-preflight.sh
+          bash .github/scripts/test-moon-pr417-readonly-preflight.sh
+  inventory:
+    if: github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main' && inputs.confirm_read_only == true && inputs.candidate_sha == '89d8ecc3a0f4c6362047a3e5f94724265453b5c9'
+    needs: validate
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+      - name: Read-only production inventory with existing pinned SSH identity
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_USER@$DEPLOY_HOST" \
+            'bash -s -- /opt/moon/app/deploy/production' < .github/scripts/moon-pr417-readonly-preflight.sh
