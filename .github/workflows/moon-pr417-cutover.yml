@@ -56,6 +56,15 @@ jobs:
           docker compose --project-name moon-platform --project-directory "$p" --env-file "$p/.env.production" -f "$p/compose.yaml" --profile migrations config --format json > "$p/before.json"
           docker compose --project-name moon-platform --project-directory "$p" --env-file "$p/next.env" -f "$p/next.yaml" --profile migrations config --format json > "$p/after.json"
           python3 .github/scripts/moon-pr417-cutover-config.py validate "$p/before.json" "$p/after.json"
+          # Also exercise a separately managed OTP database (not declared here).
+          mkdir "$p/external"
+          cp fixture/deploy/production/compose.yaml "$p/external/compose.yaml"
+          cp "$p/.env.production" "$p/external/.env.production"
+          p="$p/external"
+          python3 .github/scripts/moon-pr417-cutover-config.py prepare "$p/compose.yaml" "$p/.env.production" "$p/next.yaml" "$p/next.env"
+          docker compose --project-name moon-platform --project-directory "$p" --env-file "$p/.env.production" -f "$p/compose.yaml" --profile migrations config --format json > "$p/before.json"
+          docker compose --project-name moon-platform --project-directory "$p" --env-file "$p/next.env" -f "$p/next.yaml" --profile migrations config --format json > "$p/after.json"
+          python3 .github/scripts/moon-pr417-cutover-config.py validate "$p/before.json" "$p/after.json"
   cutover:
     needs: verify
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
