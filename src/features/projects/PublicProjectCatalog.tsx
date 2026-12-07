@@ -32,6 +32,15 @@ export function FundingView({project:p,showRemaining=false}:{project:PublicProje
   <small>{progress===null?"پیشرفت مالی ثبت نشده است":numberFa.format(progress)+"٪ تأمین‌شده"}</small>
  </div>;
 }
+function ProjectCardDescription({description}:{description:string}) {
+ // The existing public description may be a labeled problem/solution pair.
+ // Preserve unstructured legacy descriptions without inventing either field.
+ const text=description.trim();
+ const pair=text.match(/^مسئله\s*[:：]\s*([\s\S]*?)\s+راهکار\s*[:：]\s*([\s\S]*)$/u);
+ return <div className="mah-project-card-description">{pair
+  ? <><p className="mah-project-card-problem"><strong>مسئله: </strong>{toPersianDigits(pair[1].trim())}</p><p className="mah-project-card-solution"><strong>راهکار: </strong>{toPersianDigits(pair[2].trim())}</p></>
+  : <p>{toPersianDigits(text)}</p>}</div>;
+}
 export function PublicProjectCard({project:p,detailHref,highlight=false}:{project:PublicProject;detailHref?:string;highlight?:boolean}){
  const href=detailHref??"/projects/"+encodeURIComponent(p.projectId);
  const [unavailableCoverId,setUnavailableCoverId]=useState<string|null>(null);
@@ -44,6 +53,7 @@ export function PublicProjectCard({project:p,detailHref,highlight=false}:{projec
  return <article className="mah-public-project-card mah-project-list-card" dir="rtl">
   <a className="mah-project-card-image-link" href={href} aria-label={"مشاهده پروژه "+toPersianDigits(p.title)}>
    {p.hasCoverImage&&unavailableCoverId!==p.projectId?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+toPersianDigits(p.title)} onError={()=>setUnavailableCoverId(p.projectId)}/>:<div className={"mah-public-project-cover mah-project-card-placeholder"+(p.hasCoverImage?" is-unavailable":"")} aria-hidden="true"><span>{p.hasCoverImage?"تصویر قابل نمایش نیست":"ماه"}</span><small>پروژه اثر اجتماعی</small></div>}
+   {p.receivingOrganization&&<span className="mah-project-image-recipient" title={toPersianDigits(p.receivingOrganization)}>{toPersianDigits(p.receivingOrganization)}</span>}
   </a>
   <div className="mah-project-card-heading">
    <div className="mah-public-project-meta">
@@ -52,9 +62,8 @@ export function PublicProjectCard({project:p,detailHref,highlight=false}:{projec
     <span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{statusLabel(p)}</span>
    </div>
    <h2>{toPersianDigits(p.title)}</h2>
-   {p.description?.trim()&&<p className="mah-project-card-description">{toPersianDigits(p.description)}</p>}
+   {p.description?.trim()&&<ProjectCardDescription description={p.description}/>} 
   </div>
-  <div className="mah-project-card-recipient"><span>سازمان دریافت‌کننده</span><strong>{p.receivingOrganization?toPersianDigits(p.receivingOrganization):"هنوز تعیین نشده"}</strong></div>
   {facts.length>0&&<dl className="mah-project-card-facts">{facts.map(([label,value],index)=><div key={index}><dt>{toPersianDigits(label)}</dt><dd>{toPersianDigits(value)}</dd></div>)}</dl>}
   <FundingView project={p}/>
   <a href={href} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده جزئیات پروژه":highlight?"مشاهده و مشارکت":"مشاهده پروژه و انتخاب مبلغ"}</a>
