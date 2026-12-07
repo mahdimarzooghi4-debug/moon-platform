@@ -1,0 +1,12 @@
+.startup-persian-date {min-width:0;width:100%;direction:rtl;}
+.startup-persian-date .startup-date-trigger,
+.startup-persian-date .startup-date-calendar {box-sizing:border-box;width:100%;border:1px solid #d5e4ef;border-radius:10px;background:#fff;color:#17324d;font:inherit;}
+.startup-persian-date .startup-date-trigger {min-height:44px;padding:8px 12px;text-align:start;}
+.startup-persian-date .startup-date-calendar {max-width:340px;padding:8px;margin-top:6px;}
+.startup-date-calendar-header {display:flex;align-items:center;justify-content:space-between;gap:4px;margin-bottom:8px;}
+.startup-date-calendar-grid {display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:3px;text-align:center;}
+.startup-persian-date .startup-date-calendar button {box-sizing:border-box;min-height:32px;min-width:0;padding:2px 3px;border:1px solid #d5e4ef;border-radius:6px;background:#fff;color:#17324d;font:inherit;}
+.startup-persian-date .startup-date-calendar button[aria-pressed="true"] {background:#1267a5;color:#fff;}
+.startup-persian-date .startup-date-calendar button:disabled {opacity:.45;cursor:not-allowed;}
+.moon-persian-field {display:grid;gap:6px;min-width:0;align-content:start;}
+.moon-persian-field > span {color:#52677d;font-size:inherit;}
