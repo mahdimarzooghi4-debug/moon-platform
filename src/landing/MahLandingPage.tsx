@@ -406,8 +406,8 @@ export default function Main() {
               </div>
               <div className="mah-home-news-content">
                 <div className="mah-home-news-meta">
-                  <span>{newsDateFormatter.format(new Date(item.updatedAtUtc))}</span>
                   <span className="mah-home-news-category">خبر</span>
+                  <span>{newsDateFormatter.format(new Date(item.updatedAtUtc))}</span>
                 </div>
                 <h3>{item.title}</h3>
                 <p>{item.summary}</p>

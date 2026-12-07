@@ -1,3 +1,4 @@
+import { PersianDatePicker } from "../../../components/PersianDatePicker";
 import { downloadCsv } from "../export-csv";
 import {useEffect,useRef,useState,type FormEvent} from "react";
 import {Link,useLocation,useParams} from "react-router-dom";
@@ -90,27 +91,29 @@ function Register({domain}:{domain:Domain}){
 }
 function EntryForm({domain,path,onSaved}:{domain:Domain;path:string;onSaved:()=>void}){
  const [category,setCategory]=useState<string>(categories[domain][0][0]),[busy,setBusy]=useState(false),[error,setError]=useState("");
+ const [occurredOn,setOccurredOn]=useState("");
  const pending=useRef<Submission|null>(null),inFlight=useRef(false);
  const ascii=(s:string)=>s.replace(/[۰-۹]/g,c=>String(c.charCodeAt(0)-1776)).replace(/[٠-٩]/g,c=>String(c.charCodeAt(0)-1632));
  async function submit(e:FormEvent<HTMLFormElement>){
   e.preventDefault();if(inFlight.current)return;
   const form=e.currentTarget,f=new FormData(form),val=(key:string)=>String(f.get(key)??"").trim();
-  const values={category,amount:ascii(val("amount")),currency:val("currency").toUpperCase(),occurredOn:val("occurredOn"),
+  const values={category,amount:ascii(val("amount")),currency:val("currency").toUpperCase(),occurredOn,
    sourceRef:val("sourceRef"),transactionRef:val("transactionRef"),evidenceRef:val("evidenceRef"),
    description:val("description")||null,projectId:val("projectId")||null};
+  if(!occurredOn){setError("تاریخ واقعی رویداد را از تقویم شمسی انتخاب کنید.");return;}
   const previous=pending.current;
   const same=previous&&Object.entries(values).every(([k,v])=>previous[k as keyof Submission]===v);
   const body:Submission={...values,commandId:same&&previous?previous.commandId:crypto.randomUUID()};
   pending.current=body;inFlight.current=true;setBusy(true);setError("");
   try{const result=await request(path,body) as Entry;if(result.status!=="submitted_unverified")throw Error("failed");
-   pending.current=null;form.reset();setCategory(categories[domain][0][0]);onSaved();
+   pending.current=null;form.reset();setOccurredOn("");setCategory(categories[domain][0][0]);onSaved();
   }catch(e){setError(errorText(e));}finally{inFlight.current=false;setBusy(false);}
  }
  return <form className="aineh-review-card" onSubmit={submit}><fieldset disabled={busy}><legend>ثبت سابقهٔ مالی</legend>
  <label>نوع ثبت <select value={category} onChange={e=>setCategory(e.target.value)}>{categories[domain].map(([v,l])=><option key={v} value={v}>{l}</option>)}</select></label>
  <label>مبلغ دقیق <input required name="amount" inputMode="decimal" dir="ltr" maxLength={64}/></label>
  <label>کد ارز <input required name="currency" dir="ltr" defaultValue="IRR" pattern="[A-Za-z]{3}" maxLength={3}/></label>
- <label>تاریخ واقعی رویداد (میلادی) <input required type="date" name="occurredOn"/></label>
+ <div className="moon-persian-field"><span>تاریخ واقعی رویداد (شمسی)</span><PersianDatePicker label="تاریخ واقعی رویداد" value={occurredOn} onChange={setOccurredOn} disabled={busy}/></div>
  <label>مرجع طرف / منبع <input required name="sourceRef" maxLength={200}/></label>
  <label>شناسه تراکنش یا سند <input required name="transactionRef" maxLength={200}/></label>
  <label>شناسه مستند مالی <input required name="evidenceRef" maxLength={200}/></label>

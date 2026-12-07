@@ -142,3 +142,20 @@ snapshot "$after_db" "$tmp/after.tables" > "$tmp/guarded.data"
 diff -u "$tmp/after.data" "$tmp/guarded.data"
 echo "PR417_BASELINE_UPGRADE_AND_RESTORE_VERIFIED"
 printf '### PR #417 database rehearsal\n\n- Baseline migration: %s\n- Candidate migration: %s\n- Original tables compared: %s\n- Upgraded tables compared: %s\n- Pre/post backup restore and immutable guards: PASS\n- Disposable synthetic PostgreSQL only; no production admission.\n' "$baseline" "$latest" "$(wc -l < "$tmp/baseline.tables")" "$(wc -l < "$tmp/after.tables")" >> "$GITHUB_STEP_SUMMARY"
+
+# Follow-up news schema upgrade from the exact published PR417 baseline.
+query "$after_db" <<'SQL'
+INSERT INTO moon.admin_news_articles ("Id","Title","Summary","Status","UpdatedAtUtc")
+VALUES ('news-legacy-fixture','عنوان قبلی','هدلاین قبلی','published','2026-12-07T08:00:00Z');
+SQL
+news_before=$(query "$after_db" -c "SELECT to_jsonb(t)::text FROM moon.admin_news_articles t WHERE \"Id\"='news-legacy-fixture'")
+migrate "$after_db" 20261207160000_AdminNewsArticleBody
+history "$after_db" > "$tmp/news-upgrade.history"
+cp "$tmp/expected.history" "$tmp/news-expected.history"
+printf '%s\n' 20261207160000_AdminNewsArticleBody >> "$tmp/news-expected.history"
+diff -u "$tmp/news-expected.history" "$tmp/news-upgrade.history"
+news_after=$(query "$after_db" -c "SELECT (to_jsonb(t)-'Body')::text FROM moon.admin_news_articles t WHERE \"Id\"='news-legacy-fixture' AND \"Body\" IS NULL")
+test "$news_before" = "$news_after"
+query "$after_db" -c "UPDATE moon.admin_news_articles SET \"Body\"='شرح کامل مستقل' WHERE \"Id\"='news-legacy-fixture'" >/dev/null
+test "$(query "$after_db" -c "SELECT \"Summary\" || '|' || \"Body\" FROM moon.admin_news_articles WHERE \"Id\"='news-legacy-fixture'")" = 'هدلاین قبلی|شرح کامل مستقل'
+echo NEWS_BODY_UPGRADE_AND_LEGACY_HEADLINE_VERIFIED

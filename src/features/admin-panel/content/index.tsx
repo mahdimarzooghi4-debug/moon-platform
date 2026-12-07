@@ -44,6 +44,7 @@ function toNewsItem(item: Awaited<ReturnType<typeof listAdminManagedNews>>[numbe
     id: item.id,
     title: item.title,
     summary: item.summary,
+    body: item.body,
     status: item.status,
     updatedAt: item.updatedAtUtc,
   };
@@ -67,6 +68,7 @@ export function ContentWorkspace() {
   const [selectedId, setSelectedId] = useState(() => localInitial[0]?.id ?? "");
   const [title, setTitle] = useState(() => localInitial[0]?.title ?? "");
   const [summary, setSummary] = useState(() => localInitial[0]?.summary ?? "");
+  const [body, setBody] = useState(() => localInitial[0]?.body ?? "");
   const [status, setStatus] = useState<AdminNewsItem["status"]>(() => localInitial[0]?.status ?? "draft");
   const [creatingNews, setCreatingNews] = useState(false);
   const [newsImageFile, setNewsImageFile] = useState<File | null>(null);
@@ -87,12 +89,14 @@ export function ContentWorkspace() {
       setSelectedId("");
       setTitle("");
       setSummary("");
+    setBody("");
       setStatus("draft");
       return;
     }
     setSelectedId(selected.id);
     setTitle(selected.title);
     setSummary(selected.summary);
+    setBody(selected.body ?? "");
     setStatus(selected.status);
   };
 
@@ -250,6 +254,7 @@ export function ContentWorkspace() {
     setSelectedId(item.id);
     setTitle(item.title);
     setSummary(item.summary);
+    setBody(item.body ?? "");
     setStatus(item.status);
     setMessage("");
   };
@@ -260,17 +265,18 @@ export function ContentWorkspace() {
     setSelectedId(`news-${Date.now()}`);
     setTitle("");
     setSummary("");
+    setBody("");
     setStatus("draft");
     setNewsImageFile(null);
     setNewsImageUrl("");
     setNewsImageExists(false);
-    setMessage("خبر جدید؛ عنوان، خلاصه و در صورت نیاز عکس خبر را وارد کنید.");
+    setMessage("خبر جدید؛ عنوان، هد‌لاین، شرح و در صورت نیاز عکس خبر را وارد کنید.");
     window.requestAnimationFrame(() => titleInputRef.current?.focus());
   };
 
   const persistNews = async () => {
     if (!title.trim() || !summary.trim() || busy) {
-      if (!title.trim() || !summary.trim()) setMessage("عنوان و خلاصه خبر الزامی است.");
+      if (!title.trim() || !summary.trim()) setMessage("عنوان و هد‌لاین خبر الزامی است.");
       return;
     }
     if (newsImageFile && !allowedNewsImageTypes.has(newsImageFile.type)) {
@@ -282,14 +288,14 @@ export function ContentWorkspace() {
       return;
     }
 
-    const input = { id: selectedId || `news-${Date.now()}`, title: title.trim(), summary: summary.trim(), status };
+    const input = { id: selectedId || `news-${Date.now()}`, title: title.trim(), summary: summary.trim(), body: body.trim(), status };
     setBusy(true);
     setMessage("");
     try {
       const saved = await saveAdminManagedNews(input);
       if (newsImageFile) await saveAdminNewsImage(saved.id, newsImageFile);
       setBackendReady(true);
-      if (isDevelopment) saveAdminNews({ id: saved.id, title: saved.title, summary: saved.summary, status: saved.status });
+      if (isDevelopment) saveAdminNews({ id: saved.id, title: saved.title, summary: saved.summary, body: saved.body, status: saved.status });
       setSelectedId(saved.id);
       setCreatingNews(false);
       setNewsImageFile(null);
@@ -468,12 +474,13 @@ export function ContentWorkspace() {
         </section>
 
         {tab === "companies" ? <TrustedCompaniesEditor /> : tab === "news" ? (
-          <section className="admin-content-row">
+          <section className="admin-content-row admin-news-article-row">
             <article className="admin-content-editor admin-final-card">
-              <h2>{creatingNews ? "خبر جدید" : "ویرایش خبر"}</h2><p>{creatingNews ? "عنوان، خلاصه، عکس و وضعیت انتشار خبر جدید را وارد کنید." : "عنوان، خلاصه، عکس و وضعیت انتشار را تغییر دهید."}</p>
+              <h2>{creatingNews ? "خبر جدید" : "ویرایش خبر"}</h2><p>{creatingNews ? "عنوان، هد‌لاین، شرح، عکس و وضعیت انتشار خبر جدید را وارد کنید." : "عنوان، هد‌لاین، شرح، عکس و وضعیت انتشار را تغییر دهید."}</p>
               <div className="admin-mini-field"><label>عنوان خبر</label><input ref={titleInputRef} className="admin-content-input" value={title} onChange={(event) => setTitle(event.target.value)} placeholder="عنوان خبر" /></div>
               <div className="admin-mini-field"><label>وضعیت</label><select className="admin-content-input" value={status} onChange={(event) => setStatus(event.target.value as AdminNewsItem["status"])}><option value="published">منتشرشده</option><option value="draft">پیش‌نویس</option></select></div>
-              <div className="admin-mini-field"><label>خلاصه</label><textarea className="admin-content-input admin-content-textarea" value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="خلاصه خبر برای نمایش عمومی" /></div>
+              <div className="admin-mini-field"><label htmlFor="admin-news-headline">هد‌لاین خبر</label><textarea id="admin-news-headline" className="admin-content-input admin-content-textarea" maxLength={4000} value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="متن کوتاه زیر عنوان در کارت صفحه اصلی" /></div>
+              <div className="admin-mini-field"><label htmlFor="admin-news-body">شرح کامل خبر</label><textarea id="admin-news-body" className="admin-content-input admin-content-textarea admin-news-body-input" maxLength={40000} value={body} onChange={(event) => setBody(event.target.value)} placeholder="متن کامل خبر؛ در صفحه مطالعه خبر نمایش داده می‌شود" /></div>
               <div className="admin-mini-field"><label>عکس خبر</label><div className="admin-news-image-editor"><div className="admin-news-image-preview">{newsImageUrl ? <img src={newsImageUrl} alt="پیش‌نمایش عکس خبر" /> : <span>بدون عکس</span>}</div><div className="admin-news-image-controls"><input className="admin-content-file admin-news-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setNewsImageFile(event.target.files?.[0] ?? null)} /><button type="button" onClick={clearNewsImage} disabled={busy || (!newsImageFile && !newsImageExists)}>حذف عکس</button></div></div></div>
               <div className="admin-content-editor-actions"><button className="primary" type="button" onClick={persistNews} disabled={busy}>{busy ? "در حال ذخیره…" : creatingNews ? "ثبت خبر" : "ذخیره تغییرات"}</button><button type="button" onClick={removeNewsItem} disabled={creatingNews || !selectedId || busy}>حذف خبر</button></div>
               {message ? <div className="admin-content-message">{message}</div> : null}

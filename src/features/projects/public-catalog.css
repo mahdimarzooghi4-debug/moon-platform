@@ -1086,3 +1086,25 @@
   .mah-public-project-highlights > .mah-project-list-card:first-child:nth-last-child(2) + .mah-project-list-card { grid-column: 1 / -1; }
   .mah-public-project-highlights .mah-project-card-facts dd { font-size: 15px; }
 }
+
+/* Card content only: preserve the approved grid, outer width, cover and action.
+   Keep the organization outside the photograph; do not affect detail/checkout badges. */
+.mah-project-list-card .mah-project-card-heading {gap:6px;min-width:0;}
+.mah-project-list-card .mah-project-card-description {
+  margin:0;color:#60758a;font-size:13px;line-height:1.75;
+  overflow-wrap:anywhere;display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;
+}
+.mah-project-list-card .mah-public-project-meta .mah-project-region {color:#60758a;}
+.mah-project-list-card .mah-project-card-recipient {
+  display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;
+  gap:4px 10px;padding:8px 10px;box-sizing:border-box;min-width:0;
+}
+.mah-project-list-card .mah-project-card-recipient > strong {min-width:0;overflow-wrap:anywhere;font-size:13px;}
+.mah-project-list-card .mah-project-card-facts {gap:8px 12px;}
+.mah-project-list-card .mah-project-card-facts > div {min-width:0;}
+.mah-public-project-highlights > .mah-project-list-card {gap:10px;}
+.mah-public-project-highlights .mah-project-card-heading {gap:6px;}
+.mah-public-project-highlights .mah-project-card-facts {gap:8px 12px;}
+.mah-public-project-highlights .mah-project-card-facts dt {font-size:12px;}
+.mah-public-project-highlights .mah-project-card-facts dd {font-size:14px;}
+.mah-public-project-highlights .mah-project-list-card .mah-public-project-funding {padding-top:2px;gap:6px;}

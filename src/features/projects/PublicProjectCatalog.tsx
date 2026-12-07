@@ -40,18 +40,22 @@ export function PublicProjectCard({project:p,detailHref,highlight=false}:{projec
   : [
    ["استارتاپ مجری",p.startup],
    ...(p.targetGroup?[["جامعه هدف",p.targetGroup]]:[]),
-   ...(p.region?[["منطقه اجرا",p.region]]:[]),
   ];
  return <article className="mah-public-project-card mah-project-list-card" dir="rtl">
   <a className="mah-project-card-image-link" href={href} aria-label={"مشاهده پروژه "+toPersianDigits(p.title)}>
    {p.hasCoverImage&&unavailableCoverId!==p.projectId?<img className="mah-public-project-cover" src={publicCoverUrl(p.projectId)} loading="lazy" decoding="async" alt={"تصویر پروژه "+toPersianDigits(p.title)} onError={()=>setUnavailableCoverId(p.projectId)}/>:<div className={"mah-public-project-cover mah-project-card-placeholder"+(p.hasCoverImage?" is-unavailable":"")} aria-hidden="true"><span>{p.hasCoverImage?"تصویر قابل نمایش نیست":"ماه"}</span><small>پروژه اثر اجتماعی</small></div>}
-   {p.receivingOrganization&&<span className="mah-project-image-recipient" aria-label="سازمان دریافت‌کننده">{toPersianDigits(p.receivingOrganization)}</span>}
   </a>
   <div className="mah-project-card-heading">
-   <div className="mah-public-project-meta">{highlight?<>{p.region&&<><span className="mah-project-region">{toPersianDigits("استان: "+p.region)}</span><span aria-hidden="true">|</span></>}<span className="mah-project-impact-area">{p.impactArea?toPersianDigits("حوزه: "+p.impactArea):"پروژه اثر اجتماعی"}</span><span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{p.isClosed?"خاتمه‌یافته":"فعال"}</span></>:<><span>{p.impactArea?toPersianDigits("حوزه: "+p.impactArea):"پروژه اثر اجتماعی"}</span><span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{p.isClosed?"خاتمه‌یافته":"فعال"}</span>{p.region&&<><span aria-hidden="true">|</span><span>{toPersianDigits("استان: "+p.region)}</span></>}</>}</div>
+   <div className="mah-public-project-meta">
+    <span className="mah-project-impact-area">{p.impactArea?toPersianDigits(p.impactArea):"پروژه اثر اجتماعی"}</span>
+    {p.region&&<span className="mah-project-region">{toPersianDigits(p.region)}</span>}
+    <span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{statusLabel(p)}</span>
+   </div>
    <h2>{toPersianDigits(p.title)}</h2>
+   {p.description?.trim()&&<p className="mah-project-card-description">{toPersianDigits(p.description)}</p>}
   </div>
-  <dl className="mah-project-card-facts">{facts.slice(0,4).map(([label,value])=><div key={label}><dt>{toPersianDigits(label)}</dt><dd>{toPersianDigits(value)}</dd></div>)}</dl>
+  <div className="mah-project-card-recipient"><span>سازمان دریافت‌کننده</span><strong>{p.receivingOrganization?toPersianDigits(p.receivingOrganization):"هنوز تعیین نشده"}</strong></div>
+  {facts.length>0&&<dl className="mah-project-card-facts">{facts.map(([label,value],index)=><div key={index}><dt>{toPersianDigits(label)}</dt><dd>{toPersianDigits(value)}</dd></div>)}</dl>}
   <FundingView project={p}/>
   <a href={href} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده جزئیات پروژه":highlight?"مشاهده و مشارکت":"مشاهده پروژه و انتخاب مبلغ"}</a>
  </article>

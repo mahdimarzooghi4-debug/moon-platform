@@ -2,6 +2,7 @@ export type AdminNewsItem = {
   id: string;
   title: string;
   summary: string;
+  body?: string | null;
   status: "published" | "draft";
   updatedAt: string;
 };
@@ -27,6 +28,7 @@ function validNews(value: unknown): value is AdminNewsItem {
     typeof item.id === "string" &&
       typeof item.title === "string" &&
       typeof item.summary === "string" &&
+      (item.body == null || typeof item.body === "string") &&
       (item.status === "published" || item.status === "draft") &&
       typeof item.updatedAt === "string",
   );
