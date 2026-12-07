@@ -241,3 +241,11 @@ html.moon-public-footer-active [class~="bg-[#111e30]"]:last-child {
   mix-blend-mode: normal !important;
   object-fit: contain;
 }
+
+/* Social links are genuine anchors, with keyboard focus and a usable hit area. */
+.moon-footer-socials > a {
+ display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;
+ width:32px;height:32px;border-radius:6px;cursor:pointer;text-decoration:none;
+}
+.moon-footer-socials > a:hover {background:#ffffff18;}
+.moon-footer-socials > a:focus-visible {outline:2px solid #fff;outline-offset:2px;}
