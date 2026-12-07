@@ -1054,6 +1054,7 @@ try {
           const body=route.request().postDataJSON();assert.equal(body.targetUserId,workerId);assert.equal(body.operation,"project.stop");assert.equal(body.expectedRevision,revision);assert.equal(body.grant,false);
           recordedGrant=false;revision++;return route.fulfill({json:{code:"applied",revision}});
         }
+        if(url.pathname==="/api/v1/public/footer-contact") return route.fulfill({json:footerSettings});
         if(url.pathname==="/api/v1/admin/settings/footer-contact"){
           if(route.request().method()==="GET")return route.fulfill({json:footerSettings});
           assert.equal(route.request().method(),"PUT");
