@@ -19,10 +19,16 @@ function parseToman(value: string) {
   return /^\d+$/.test(digits) ? Number(digits) : NaN;
 }
 
+function amountFromQuery() {
+  const raw = new URLSearchParams(window.location.search).get("amount") ?? "";
+  const amount = parseToman(raw);
+  return Number.isSafeInteger(amount) && amount > 0 ? persianNumber.format(amount) : "";
+}
+
 export default function ProjectContributionForm() {
   const { projectId } = useParams<{ projectId: string }>();
   const [participantType, setParticipantType] = useState<"individual" | "organization">("individual");
-  const [customAmount, setCustomAmount] = useState("");
+  const [customAmount, setCustomAmount] = useState(amountFromQuery);
   const [error, setError] = useState("");
 
   const setType = (type: "individual" | "organization") => {

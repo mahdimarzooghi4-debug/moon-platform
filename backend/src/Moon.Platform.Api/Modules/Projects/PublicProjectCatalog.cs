@@ -13,7 +13,7 @@ public sealed record PublicProjectCard(
     Guid ProjectId, string Title, string Description, string Startup, string? ReceivingOrganization,
     string? ImpactArea, string? Region, string? TargetGroup,
     DateTimeOffset PublishedAtUtc, bool IsClosed, string? FundingCurrency,
-    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent);
+    string? TargetMinor, string? RaisedMinor, decimal? FundingPercent, string? CoverImageUrl);
 
 public static class PublicProjectCatalog
 {
@@ -38,7 +38,8 @@ public static class PublicProjectCatalog
                 version.ProposalDataJson, version.FundingTargetMinor, version.FundingTargetCurrency,
                 Startup = organization.Name,
                 ReceivingOrganization = assignedOrganization == null ? null : assignedOrganization.Name,
-                IsClosed = db.Set<ExecutionCloseout>().Any(x => x.ProjectId == project.Id) }
+                IsClosed = db.Set<ExecutionCloseout>().Any(x => x.ProjectId == project.Id),
+                HasCoverImage = db.ProjectCoverImages.Any(image => image.ProjectVersionId == version.Id) }
         ).ToListAsync(ct);
 
         var ids = rows.Select(x => x.Id).ToArray();
@@ -61,7 +62,8 @@ public static class PublicProjectCatalog
                 ReadPublishedField(x.ProposalDataJson, "جامعه هدف"),
                 x.PublishedAtUtc!.Value, x.IsClosed, validTarget ? currency : null,
                 validTarget ? target!.Value.ToString(CultureInfo.InvariantCulture) : null,
-                raised?.ToString(CultureInfo.InvariantCulture), percent);
+                raised?.ToString(CultureInfo.InvariantCulture), percent,
+                x.HasCoverImage ? $"/api/v1/public/projects/{x.Id}/cover" : null);
         }).ToArray();
     }
 
