@@ -159,3 +159,26 @@ test "$news_before" = "$news_after"
 query "$after_db" -c "UPDATE moon.admin_news_articles SET \"Body\"='شرح کامل مستقل' WHERE \"Id\"='news-legacy-fixture'" >/dev/null
 test "$(query "$after_db" -c "SELECT \"Summary\" || '|' || \"Body\" FROM moon.admin_news_articles WHERE \"Id\"='news-legacy-fixture'")" = 'هدلاین قبلی|شرح کامل مستقل'
 echo NEWS_BODY_UPGRADE_AND_LEGACY_HEADLINE_VERIFIED
+
+# Verify schema 49 retains the original article and supports independently numbered images.
+query "$after_db" -c "UPDATE moon.admin_news_articles SET \"ImageData\"=decode('010203','hex'),\"ImageContentType\"='image/png' WHERE \"Id\"='news-legacy-fixture'" >/dev/null
+migrate "$after_db" 20261207190000_AdminNewsGalleryImages
+printf '%s\n' 20261207190000_AdminNewsGalleryImages >> "$tmp/news-expected.history"
+history "$after_db" > "$tmp/news-gallery.history"
+diff -u "$tmp/news-expected.history" "$tmp/news-gallery.history"
+query "$after_db" <<'SQL'
+INSERT INTO moon.admin_news_gallery_images ("NewsId","Slot","FileName","ContentType","Data") VALUES
+('news-legacy-fixture',2,'a.webp','image/webp',decode('0102','hex')),
+('news-legacy-fixture',3,'b.webp','image/webp',decode('0304','hex'));
+DO $$ BEGIN
+ IF (SELECT count(*) FROM moon.admin_news_gallery_images WHERE "NewsId"='news-legacy-fixture') <> 2 THEN RAISE EXCEPTION 'gallery rows missing'; END IF;
+ IF (SELECT encode("ImageData",'hex') FROM moon.admin_news_articles WHERE "Id"='news-legacy-fixture') <> '010203' THEN RAISE EXCEPTION 'original cover changed'; END IF;
+ BEGIN
+  INSERT INTO moon.admin_news_gallery_images ("NewsId","Slot","FileName","ContentType","Data") VALUES ('news-legacy-fixture',7,'invalid.webp','image/webp',decode('01','hex'));
+  RAISE EXCEPTION 'slot bound not enforced';
+ EXCEPTION WHEN check_violation THEN NULL; END;
+END $$;
+DELETE FROM moon.admin_news_articles WHERE "Id"='news-legacy-fixture';
+DO $$ BEGIN IF EXISTS(SELECT 1 FROM moon.admin_news_gallery_images WHERE "NewsId"='news-legacy-fixture') THEN RAISE EXCEPTION 'gallery orphan'; END IF; END $$;
+SQL
+echo NEWS_GALLERY_49_MIGRATION_VERIFIED
