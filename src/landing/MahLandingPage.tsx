@@ -357,7 +357,7 @@ export default function Main() {
           </div>
         </div>
       </div>
-      <div className="flex pt-[96px] pr-[120px] pb-[96px] pl-[120px] flex-col gap-[40px] items-center self-stretch shrink-0 flex-nowrap bg-[#fff] relative z-[124]">
+      <div className="mah-landing-project-section flex pt-[96px] pr-[120px] pb-[96px] pl-[120px] flex-col gap-[40px] items-center self-stretch shrink-0 flex-nowrap bg-[#fff] relative z-[124]">
         <div className="flex flex-col gap-[12px] items-end self-stretch shrink-0 flex-nowrap relative z-[125]">
           <span className="h-[44px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[28px] font-extrabold leading-[43.75px] text-[#17324d] relative text-center whitespace-nowrap z-[126]">
             یک پروژه را انتخاب کن

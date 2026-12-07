@@ -32,7 +32,7 @@ export function FundingView({project:p,showRemaining=false}:{project:PublicProje
   <small>{progress===null?"پیشرفت مالی ثبت نشده است":numberFa.format(progress)+"٪ تأمین‌شده"}</small>
  </div>;
 }
-export function PublicProjectCard({project:p,detailHref}:{project:PublicProject;detailHref?:string}){
+export function PublicProjectCard({project:p,detailHref,highlight=false}:{project:PublicProject;detailHref?:string;highlight?:boolean}){
  const href=detailHref??"/projects/"+encodeURIComponent(p.projectId);
  const [unavailableCoverId,setUnavailableCoverId]=useState<string|null>(null);
  const facts: Array<[string,string]>=p.metrics?.length
@@ -48,16 +48,16 @@ export function PublicProjectCard({project:p,detailHref}:{project:PublicProject;
    {p.receivingOrganization&&<span className="mah-project-image-recipient" aria-label="سازمان دریافت‌کننده">{toPersianDigits(p.receivingOrganization)}</span>}
   </a>
   <div className="mah-project-card-heading">
-   <div className="mah-public-project-meta"><span>{p.impactArea?toPersianDigits("حوزه: "+p.impactArea):"پروژه اثر اجتماعی"}</span><span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{p.isClosed?"خاتمه‌یافته":"فعال"}</span>{p.region&&<><span aria-hidden="true">|</span><span>{toPersianDigits("استان: "+p.region)}</span></>}</div>
+   <div className="mah-public-project-meta">{highlight?<>{p.region&&<><span className="mah-project-region">{toPersianDigits("استان: "+p.region)}</span><span aria-hidden="true">|</span></>}<span className="mah-project-impact-area">{p.impactArea?toPersianDigits("حوزه: "+p.impactArea):"پروژه اثر اجتماعی"}</span><span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{p.isClosed?"خاتمه‌یافته":"فعال"}</span></>:<><span>{p.impactArea?toPersianDigits("حوزه: "+p.impactArea):"پروژه اثر اجتماعی"}</span><span className={"mah-project-card-status"+(p.isClosed?" is-closed":"")}>{p.isClosed?"خاتمه‌یافته":"فعال"}</span>{p.region&&<><span aria-hidden="true">|</span><span>{toPersianDigits("استان: "+p.region)}</span></>}</>}</div>
    <h2>{toPersianDigits(p.title)}</h2>
   </div>
   <dl className="mah-project-card-facts">{facts.slice(0,4).map(([label,value])=><div key={label}><dt>{toPersianDigits(label)}</dt><dd>{toPersianDigits(value)}</dd></div>)}</dl>
   <FundingView project={p}/>
-  <a href={href} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده جزئیات پروژه":"مشاهده پروژه و انتخاب مبلغ"}</a>
+  <a href={href} className="mah-public-project-primary">{p.isClosed||!p.receivingOrganization?"مشاهده جزئیات پروژه":highlight?"مشاهده و مشارکت":"مشاهده پروژه و انتخاب مبلغ"}</a>
  </article>
 }
 function CatalogStatus({failed,items}:{failed:boolean;items:PublicProject[]|null}){return <p className="mah-public-project-status" role={failed?"alert":"status"}>{failed?"دریافت پروژه‌ها از سرور انجام نشد.":items?"هنوز پروژه‌ای برای نمایش منتشر نشده است.":"در حال دریافت پروژه‌ها…"}</p>}
-export function PublicProjectHighlights(){const {items,failed}=useCatalog();const visible=items?.filter(x=>!x.isClosed).slice(0,3);return <div className={"mah-public-project-grid mah-public-project-highlights"+(visible&&visible.length<3?" is-sparse":"")}>{visible?.length?visible.map(p=><PublicProjectCard key={p.projectId} project={p}/>):<CatalogStatus failed={failed} items={items}/>}</div>}
+export function PublicProjectHighlights(){const {items,failed}=useCatalog();const visible=items?.filter(x=>!x.isClosed).slice(0,3);return <div className={"mah-public-project-grid mah-public-project-highlights"+(visible&&visible.length<3?" is-sparse":"")}>{visible?.length?visible.map(p=><PublicProjectCard key={p.projectId} project={p} highlight/>):<CatalogStatus failed={failed} items={items}/>}</div>}
 export function PublicProjectResults(){
  const {items,failed}=useCatalog();const [draft,setDraft]=useState<Filters>(empty),[applied,setApplied]=useState<Filters>(empty),[page,setPage]=useState(1);
  const update=(key:keyof Filters,value:string)=>setDraft(x=>({...x,[key]:value}));

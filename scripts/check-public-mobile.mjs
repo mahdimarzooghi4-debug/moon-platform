@@ -146,6 +146,53 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Home-only card regression: real rendering with synthetic read-only project data.
+  for (const width of [390, 768, 1024, 1440]) {
+    const page = await browser.newPage({ viewport: { width, height: 900 } });
+    try {
+      await page.route("**/api/**", route => route.fulfill({ status: 503, body: "" }));
+      await page.route("https://mahcsr.ir/**", route => route.abort());
+      let count = 3;
+      const project = { title: "پروژه آزمایشی اشتغال", description: "فقط داده تست", startup: "استارتاپ آزمایشی",
+        receivingOrganization: "کمیته امداد", impactArea: "کسب‌وکار و اشتغال", region: "گلستان",
+        targetGroup: "آزمایشی", publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false,
+        fundingCurrency: "IRR", targetMinor: "4000000000", raisedMinor: "2320000000",
+        fundingPercent: 58, hasCoverImage: false, metrics: [
+          {label:"افراد بهره‌مند",value:"450 نفر"},{label:"فرصت شغلی",value:"120 فرصت"},
+          {label:"توسعه درآمدی",value:"30 درصد"},{label:"پوشش جغرافیایی",value:"25 روستا"}] };
+      await page.route("**/api/v1/public/projects", route => route.fulfill({json:
+        Array.from({length:count},(_,i)=>({...project,projectId:"home-layout-"+i,title:project.title+" "+i}))}));
+      let fullWidth;
+      for (const size of [3,2,1]) {
+        count = size;
+        await page.goto(base + "/", {waitUntil:"domcontentloaded"});
+        const grid = page.locator(".mah-public-project-highlights");
+        const cards = grid.locator(".mah-project-list-card");
+        await cards.first().waitFor();
+        assert.equal(await cards.count(),size);
+        const info = await cards.evaluateAll(nodes => nodes.map(n => {
+          const r=n.getBoundingClientRect(), image=n.querySelector(".mah-project-card-image-link").getBoundingClientRect();
+          return {x:r.x,right:r.right,y:r.y,w:r.width,h:r.height,iw:image.width,ih:image.height,
+            badge:n.querySelector(".mah-project-image-recipient")?.textContent,
+            facts:n.querySelectorAll(".mah-project-card-facts > div").length};
+        }));
+        for (const item of info) {
+          assert.ok(item.x >= -1 && item.right <= width+1, "home card outside viewport "+width);
+          assert.ok(Math.abs(item.iw/item.ih-16/9)<0.035, "home cover aspect ratio "+width);
+          assert.equal(item.badge,"کمیته امداد");
+          assert.equal(item.facts,4);
+        }
+        if (size===3) {
+          fullWidth=info[0].w;
+          assert.equal(new Set(info.map(r=>Math.round(r.y))).size,width>900?1:width>560?2:3);
+        } else {
+          assert.ok(Math.abs(info[0].w-fullWidth)<2,"sparse card expanded "+width);
+        }
+        await cards.first().getByRole("link",{name:"مشاهده و مشارکت",exact:true}).waitFor();
+      }
+    } finally { await page.close(); }
+  }
+
   // Layout-only registration checks. No actual application or SMS requests.
   for (const width of [320, 390, 768, 1024, 1440]) {
     for (const [path, selector] of [
