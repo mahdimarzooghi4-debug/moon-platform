@@ -321,3 +321,11 @@ export function saveAdminFooterContactSettings(
     body: JSON.stringify(input),
   });
 }
+
+export async function getPublicFooterContactSettings(signal?: AbortSignal): Promise<AdminFooterContactSettings> {
+  const response = await fetch(`${apiBaseUrl}/api/v1/public/footer-contact`, {
+    signal, cache: "no-store", headers: { Accept: "application/json" },
+  });
+  if (!response.ok) throw new Error(`public_footer_contact_${response.status}`);
+  return response.json() as Promise<AdminFooterContactSettings>;
+}
