@@ -160,7 +160,9 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
           </details>}
         {panel === "startup" && report.canSubmit && !report.canUploadArtifact &&
           <p>مسیر دریافت فایل گزارش در دسترس نیست.</p>}
-        {panel === "aineh" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject || report.canDownloadArtifact) &&
+        {panel === "aineh" && view === "stages" && <StageEvaluationActions
+          projectId={projectId} data={data} report={report} onComplete={() => setAttempt(value => value + 1)} />}
+        {panel === "aineh" && view !== "stages" && data.reportVersionId && data.reportPlanDigest && (report.canApprove || report.canReject || report.canDownloadArtifact) &&
           <ProjectReportForm key={JSON.stringify([projectId,data.reportVersionId,report.stage,report.revision,report.reportId])} projectId={projectId} report={report} versionId={data.reportVersionId}
             planDigest={data.reportPlanDigest} onComplete={() => setAttempt(value => value + 1)} />}
         {panel === "aineh" && report.releaseRequestedAtUtc &&
@@ -171,6 +173,44 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
       </li>)}
     </ul></>}
   </>;
+}
+
+function StageEvaluationActions({ projectId, data, report, onComplete }: {
+  projectId: string; data: Lifecycle; report: LifecycleReport; onComplete: () => void;
+}) {
+  const lineageAvailable = Boolean(data.reportVersionId && data.reportPlanDigest && report.reportId);
+  const canEvaluate = lineageAvailable && (report.canApprove === true || report.canReject === true || (report.canRecordStageFindings === true && report.canDownloadArtifact === true))
+    && Boolean(report.reportDigest);
+  // Preserve the existing authorized review/download surface, including read-only access.
+  const canOpenReport = Boolean(data.reportVersionId && data.reportPlanDigest &&
+    (report.canApprove || report.canReject || report.canDownloadArtifact));
+  const finished = report.status === "APPROVED" || report.status === "PUBLISHED";
+  const reason = finished
+    ? "نتیجه ارزیابی این مرحله قبلاً ثبت شده است."
+    : data.status === "stopped" || data.status === "operationally_closed"
+      ? "پروژه در وضعیت پذیرش ارزیابی جدید نیست."
+      : !data.startedAtUtc
+        ? "ابتدا باید مجوز شروع پروژه ثبت شود؛ ارزیابی پس از دریافت گزارش مرحله امکان‌پذیر است."
+        : report.status === "EMPTY"
+          ? "در انتظار دریافت گزارش این مرحله از استارتاپ."
+          : report.status === "REJECTED"
+            ? "در انتظار ارسال نسخه اصلاح‌شده گزارش."
+            : !lineageAvailable
+              ? "شناسه گزارش یا نسخه مصوب برای بررسی در دسترس نیست."
+              : "مجوز ارزیابی یا شواهد لازم برای اقدام در وضعیت فعلی تأیید نشده است.";
+  const title = "بررسی و ارزیابی مرحله";
+  return <section className="aineh-stage-actions" aria-label="عملیات ارزیابی مرحله">
+    <h4>عملیات مرحله</h4>
+    <dl><dt>گزارش استارتاپ</dt><dd>{reports[report.status] ?? "نیازمند بررسی"}</dd>
+      <dt>وضعیت ارزیابی</dt><dd>{finished ? "نتیجه ثبت شده" : canEvaluate ? "اقدام مجاز" : "در انتظار پیش‌شرط‌ها"}</dd></dl>
+    {!canEvaluate && <><button type="button" disabled>{title}</button><p role="status">{reason}</p></>}
+    {canOpenReport && data.reportVersionId && data.reportPlanDigest && <details className="aineh-plan-section">
+      <summary>{canEvaluate ? title : "مشاهده مستندات و اطلاعات گزارش"}</summary>
+      <ProjectReportForm key={JSON.stringify([projectId,data.reportVersionId,report.stage,report.revision,report.reportId])}
+        projectId={projectId} report={report} versionId={data.reportVersionId}
+        planDigest={data.reportPlanDigest} onComplete={onComplete} />
+    </details>}
+  </section>;
 }
 
 function StageReleaseRequestButton({ projectId, reportId, onComplete }: {
