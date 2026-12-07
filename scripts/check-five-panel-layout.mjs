@@ -885,6 +885,37 @@ try {
     assert.equal(await aineh.getByRole("button",{name:"توقف قطعی پروژه",exact:true}).count(),0);
     assert.equal(stopPosts,2);
     await aineh.unroute("**"+lifecyclePath);await aineh.unroute("**"+lifecyclePath+"/stop");
+    // Stage actions are discoverable before start, after start without report,
+    // and when a real report is reviewable; no production requests.
+    let stageStarted=false, stageSubmitted=false;
+    await aineh.route("**"+lifecyclePath,route=>route.fulfill({json:{
+      projectId,title:"Fixture project",status:stageStarted?"started":"published",
+      fundingStatus:stageStarted?"FULL":"not_closed",receivingOrganization:"Fixture organization",
+      startedAtUtc:stageStarted?"2026-12-07T08:00:00Z":null,stoppedAtUtc:null,completedAtUtc:null,
+      publicationStatus:"published",reportVersionId:lineage.versionId,reportPlanDigest:lineage.planDigest,
+      reports:[{stage:1,status:stageSubmitted?"SUBMITTED":"EMPTY",revision:stageSubmitted?1:0,
+        reportId:stageSubmitted?caseId:undefined,reportDigest:stageSubmitted?"b".repeat(64):undefined,
+        canSubmit:false,canApprove:false,canReject:stageSubmitted,canDownloadArtifact:stageSubmitted,
+        stageTerms:{deliverable:"Fixture deliverable",indicator:"Fixture metric",targetAndUnit:"50",measurementMethod:"Fixture method"}}]
+    }}));
+    const milestoneUrl=base+root+"/milestone-evaluations?project="+projectId;
+    await aineh.goto(milestoneUrl,{waitUntil:"domcontentloaded"});
+    const operations=aineh.getByRole("region",{name:"عملیات ارزیابی مرحله"});
+    await operations.waitFor();
+    assert.equal(await operations.getByRole("button",{name:"بررسی و ارزیابی مرحله",exact:true}).isDisabled(),true);
+    await operations.getByText("ابتدا باید مجوز شروع پروژه ثبت شود؛ ارزیابی پس از دریافت گزارش مرحله امکان‌پذیر است.",{exact:true}).waitFor();
+    stageStarted=true;
+    await aineh.goto(milestoneUrl,{waitUntil:"domcontentloaded"});
+    await operations.getByText("در انتظار دریافت گزارش این مرحله از استارتاپ.",{exact:true}).waitFor();
+    assert.equal(await operations.getByRole("button",{name:"بررسی و ارزیابی مرحله",exact:true}).isDisabled(),true);
+    stageSubmitted=true;
+    await aineh.goto(milestoneUrl,{waitUntil:"domcontentloaded"});
+    await operations.getByText("اقدام مجاز",{exact:true}).waitFor();
+    await operations.locator("summary").filter({hasText:"بررسی و ارزیابی مرحله"}).click();
+    await operations.getByRole("button",{name:"دریافت فایل خصوصی گزارش",exact:true}).waitFor();
+    await operations.getByRole("button",{name:"ثبت نتیجهٔ بررسی",exact:true}).waitFor();
+    assert.equal(await operations.getByRole("button",{name:"بررسی و ارزیابی مرحله",exact:true}).count(),0);
+    await aineh.unroute("**"+lifecyclePath);
     // History filters use server query parameters; denied access remains distinct from empty data.
     await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
       const q=new URL(route.request().url()).searchParams;
