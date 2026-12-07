@@ -325,10 +325,16 @@ try {
           const box=el.getBoundingClientRect(), cover=el.querySelector(".mah-home-news-image").getBoundingClientRect();
           const badge=el.querySelector(".mah-home-news-category").getBoundingClientRect();
           const date=el.querySelector(".mah-home-news-meta > span:last-child").getBoundingClientRect();
-          return {width:box.width,coverRatio:cover.width/cover.height,badgeX:badge.x,dateX:date.x};
+          const divider=getComputedStyle(el.querySelector(".mah-home-news-image"),"::after");
+          const textStyles=Array.from(el.querySelectorAll(".mah-home-news-content h3,.mah-home-news-content p,.mah-home-news-content a,.mah-home-news-meta span")).map(n=>getComputedStyle(n).fontFamily);
+          return {width:box.width,coverRatio:cover.width/cover.height,badgeX:badge.x,dateX:date.x,dividerHeight:divider.height,dividerColor:divider.backgroundColor,fonts:textStyles};
         });
         assert.ok(Math.abs(newsRect.coverRatio-32/15)<0.04,"news cover reference ratio "+width);
         assert.ok(newsRect.badgeX>newsRect.dateX,"news category on right "+width);
+        assert.equal(newsRect.dividerHeight,"1px","news image separator "+width);
+        assert.notEqual(newsRect.dividerColor,"rgba(0, 0, 0, 0)");
+        assert.equal(newsRect.fonts.length,5);
+        assert.ok(newsRect.fonts.every(font=>font.includes("Vazirmatn")),"news typography "+width);
         if(size===3)newsFullWidth=newsRect.width;
         else assert.ok(Math.abs(newsFullWidth-newsRect.width)<2,"news sparse card width "+width);
         await newsCards.first().getByText("هدلاین کوتاه آزمایشی",{exact:true}).waitFor();
