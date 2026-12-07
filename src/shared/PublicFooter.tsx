@@ -2,7 +2,6 @@ import React, { useEffect, useLayoutEffect, useState } from "react";
 import "./PublicFooter.css";
 import { PUBLIC_FOOTER_CONTACT_UPDATED } from "./public-footer-contact-events";
 
-const HIDDEN_PATHS = new Set(["/"]);
 const HIDDEN_PREFIXES = ["/panel/", "/auth", "/register/"];
 const env = import.meta.env as Record<string, string | undefined>;
 const apiBaseUrl = (env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
@@ -161,7 +160,7 @@ export default function PublicFooter() {
       window.removeEventListener(PUBLIC_FOOTER_CONTACT_UPDATED, loadContact);
       controller?.abort();
     };
-  }, []);
+  }, [pathname]);
 
   useEffect(() => {
     document.documentElement.classList.toggle("moon-public-footer-active", visible);
@@ -170,12 +169,17 @@ export default function PublicFooter() {
 
   if (!visible) return null;
 
+  const safeSocialUrl = (value: string | null) => {
+    if (!value) return null;
+    try { const url = new URL(value); return url.protocol === "https:" && !url.username && !url.password ? url.href : null; }
+    catch { return null; }
+  };
   const socialItems = [
     { key: "instagram", url: contact.instagramUrl, src: "/assets/startups/icons/instagram.svg", label: "اینستاگرام" },
     { key: "linkedin", url: contact.linkedInUrl, src: "/assets/startups/icons/linkedin.svg", label: "لینکدین" },
     { key: "telegram", url: contact.telegramUrl, src: "/assets/telegram-brand.png", label: "تلگرام", className: "moon-footer-social-telegram" },
     { key: "bale", url: contact.baleUrl, src: "/assets/bale-brand.png", label: "بله", className: "moon-footer-social-bale" },
-  ];
+  ].flatMap(item => { const url = safeSocialUrl(item.url); return url ? [{...item,url}] : []; });
 
   return (
     <footer className="moon-shared-footer" dir="rtl">
@@ -225,13 +229,11 @@ export default function PublicFooter() {
               </a>
             </div>}
             {contact.address && <p className="moon-footer-address">آدرس: {contact.address}</p>}
-            <div className="moon-footer-socials" aria-label="شبکه‌های اجتماعی">
-              {socialItems.map(item => item.url
-                ? <a key={item.key} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={item.label} style={{ display: "inline-flex" }}>
-                    <img className={item.className} src={item.src} alt={item.label} />
-                  </a>
-                : <img key={item.key} className={item.className} src={item.src} alt={item.label} />)}
-            </div>
+            {socialItems.length > 0 && <div className="moon-footer-socials" aria-label="شبکه‌های اجتماعی">
+              {socialItems.map(item => <a key={item.key} href={item.url} target="_blank" rel="noopener noreferrer" aria-label={item.label}>
+                <img className={item.className} src={item.src} alt="" />
+              </a>)}
+            </div>}
           </section>
         </div>
 
