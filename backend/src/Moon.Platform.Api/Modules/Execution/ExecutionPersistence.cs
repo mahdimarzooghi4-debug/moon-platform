@@ -61,6 +61,7 @@ public sealed class MoonExecutionModelCustomizer(ModelCustomizerDependencies dep
         news.Property(x => x.Id).HasMaxLength(120).IsRequired();
         news.Property(x => x.Title).HasMaxLength(300).IsRequired();
         news.Property(x => x.Summary).HasMaxLength(4000).IsRequired();
+        news.Property(x => x.Body).HasMaxLength(40000);
         news.Property(x => x.Status).HasMaxLength(20).IsRequired();
         news.Property(x => x.ImageFileName).HasMaxLength(240);
         news.Property(x => x.ImageContentType).HasMaxLength(120);
