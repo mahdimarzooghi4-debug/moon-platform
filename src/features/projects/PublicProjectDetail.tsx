@@ -5,6 +5,7 @@ import { fetchPublicProject, fetchApprovedReports, publicCoverUrl, toPersianDigi
 import { FundingView } from "./PublicProjectCatalog";
 import { ContributionStatus } from "../../participation-checkout/ContributionStatus";
 import ProjectContributionForm from "../project-details/ProjectContributionForm";
+import "./public-detail-redesign.css";
 
 export default function PublicProjectDetail() {
   const { projectId } = useParams();
@@ -38,7 +39,7 @@ export default function PublicProjectDetail() {
   return (
     <div className="main-container mah-live-project-detail" dir="rtl">
       <PublicSiteHeader />
-      <main className="mah-project-detail-page">
+      <main className="mah-project-detail-page mah-project-detail-redesign">
         <nav className="mah-project-breadcrumb" aria-label="مسیر صفحه">
           <a href="/">صفحه اصلی</a>
           <span aria-hidden="true">/</span>
@@ -64,13 +65,12 @@ export default function PublicProjectDetail() {
                     <span>{item.hasCoverImage ? "تصویر قابل نمایش نیست" : "تصویر پروژه ثبت نشده است"}</span>
                   </div>
                 )}
-                <span className="mah-project-detail-cover-label">تصویر پروژه</span>
                 {item.receivingOrganization && <span className="mah-project-image-recipient" aria-label="سازمان دریافت‌کننده">{toPersianDigits(item.receivingOrganization)}</span>}
               </div>
 
               <article className="mah-project-detail-summary">
                 <div className="mah-project-detail-title-row">
-                  <span className="mah-project-status">{item.isClosed ? "خاتمه‌یافته" : "فعال"}</span>
+                  <span className={"mah-project-status" + (item.isClosed ? " is-closed" : "")}>{item.isClosed ? "خاتمه‌یافته" : "فعال"}</span>
                   <span className="mah-project-detail-kicker">پروژهٔ اثر اجتماعی</span>
                 </div>
                 <h1>{toPersianDigits(item.title)}</h1>
@@ -79,8 +79,8 @@ export default function PublicProjectDetail() {
                   <div><dt>حوزهٔ اثر</dt><dd>{item.impactArea ? toPersianDigits(item.impactArea) : "ثبت نشده"}</dd></div>
                   <div><dt>استارتاپ مجری</dt><dd>{toPersianDigits(item.startup)}</dd></div>
                   <div><dt>جامعهٔ هدف</dt><dd>{item.targetGroup ? toPersianDigits(item.targetGroup) : "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
-                  
                 </dl>
+                {!item.isClosed && <a className="mah-project-jump-link" href="#project-contribution">مشاهده شرایط مشارکت <span aria-hidden="true">↓</span></a>}
               </article>
             </section>
 
@@ -106,28 +106,37 @@ export default function PublicProjectDetail() {
                 </section>
               </aside>
 
-              <article className="mah-project-story">
-                <h2>دربارهٔ پروژه</h2>
-                {item.description ? (
-                  <p>{toPersianDigits(item.description)}</p>
-                ) : (
-                  <p>توضیحات این پروژه در اطلاعات منتشرشده ثبت نشده است.</p>
-                )}
-                {item.metrics?.length ? (
-                  <section className="mah-project-impact-metrics" aria-labelledby="mah-project-impact-metrics-title">
-                    <h3 id="mah-project-impact-metrics-title">شاخص‌های اثر پروژه</h3>
-                    <dl>{item.metrics.slice(0, 4).map((metric, index) => (
+              <div className="mah-project-reading-column">
+                <section className="mah-project-impact-metrics" aria-labelledby="mah-project-impact-metrics-title">
+                  <div className="mah-project-section-heading">
+                    <span>اثر اجتماعی پروژه</span>
+                    <h2 id="mah-project-impact-metrics-title">شاخص‌های اثر پروژه</h2>
+                  </div>
+                  {item.metrics?.length ? (
+                    <dl>{item.metrics.map((metric, index) => (
                       <div key={metric.label + index}><dt>{toPersianDigits(metric.label)}</dt><dd>{toPersianDigits(metric.value)}</dd></div>
                     ))}</dl>
-                  </section>
-                ) : null}
-              </article>
+                  ) : <p className="mah-project-section-note">شاخص‌های اثر در اطلاعات منتشرشده ثبت نشده‌اند.</p>}
+                </section>
+                <article className="mah-project-story">
+                  <div className="mah-project-section-heading">
+                    <span>معرفی پروژه</span>
+                    <h2>دربارهٔ پروژه</h2>
+                  </div>
+                  {item.description ? (
+                    <p>{toPersianDigits(item.description)}</p>
+                  ) : (
+                    <p>توضیحات این پروژه در اطلاعات منتشرشده ثبت نشده است.</p>
+                  )}
+                </article>
+                {item.isClosed && <PublishedStoppage key={item.projectId} projectId={item.projectId} />}
+                <div className="mah-project-report-section">
+                  <PublishedReports key={item.projectId} projectId={item.projectId} />
+                  <a className="mah-project-all-reports" href="/impact-reports">مشاهده همهٔ گزارش‌های اثر <span aria-hidden="true">←</span></a>
+                </div>
+                {!item.isClosed && <ContributionStatus key={item.projectId} projectId={item.projectId} />}
+              </div>
             </section>
-
-            {item.isClosed && <PublishedStoppage key={item.projectId} projectId={item.projectId} />}
-            <PublishedReports key={item.projectId} projectId={item.projectId} />
-            <a className="mah-project-all-reports" href="/impact-reports">مشاهده همهٔ گزارش‌های اثر</a>
-            {!item.isClosed && <ContributionStatus key={item.projectId} projectId={item.projectId} />}
           </>
         ) : (
           <p role={failed ? "alert" : "status"}>
@@ -163,13 +172,13 @@ function PublishedReports({ projectId }: { projectId: string }) {
         <p>گزارش‌های مصوب، پس از بررسی و انتشار رسمی در این بخش نمایش داده می‌شوند.</p>
       </header>
       {failed ? (
-        <p className="mah-project-reports-state" role="alert">دریافت گزارش‌های منتشرشده در حال حاضر ممکن نیست.</p>
+        <div className="mah-project-reports-state" role="alert"><ReportIcon /><div><strong>گزارش‌ها در دسترس نیستند</strong><p>دریافت گزارش‌های منتشرشده در حال حاضر ممکن نیست.</p></div></div>
       ) : reports === undefined ? (
         <p className="mah-project-reports-state" role="status">در حال دریافت گزارش‌ها…</p>
       ) : reports.length === 0 ? (
         <div className="mah-project-reports-empty" role="status">
-          <strong>هنوز گزارشی برای انتشار تأیید نشده است.</strong>
-          <span>نتایج اثر اجتماعی پس از ثبت گزارش و تأیید خانهٔ خلاق در همین صفحه نمایش داده می‌شود.</span>
+          <ReportIcon /><div><strong>هنوز گزارشی برای انتشار تأیید نشده است.</strong>
+          <p>نتایج اثر اجتماعی پس از ثبت گزارش و تأیید خانهٔ خلاق در همین صفحه نمایش داده می‌شود.</p></div>
         </div>
       ) : (
         <div className="mah-project-reports-list">
@@ -186,6 +195,9 @@ function PublishedReports({ projectId }: { projectId: string }) {
       )}
     </section>
   );
+}
+function ReportIcon() {
+  return <svg className="mah-project-report-icon" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 3h8l4 4v14H6z"/><path d="M14 3v5h4M9 12h6M9 16h6"/></svg>;
 }
 function PublishedStoppage({ projectId }: { projectId: string }) {
   const [notice, setNotice] = useState<{ text: string; publishedAtUtc: string }>();

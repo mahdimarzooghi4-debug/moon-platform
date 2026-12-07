@@ -31,7 +31,7 @@ try {
           receivingOrganization: "سازمان آزمایشی", impactArea: "اشتغال", region: "منطقه آزمایشی",
           targetGroup: "گروه آزمایشی", publishedAtUtc: "2026-01-01T00:00:00Z", isClosed: false,
           fundingCurrency: "IRR", targetMinor: "1234567890000", raisedMinor: "123456789000",
-          fundingPercent: 10, hasCoverImage: false };
+          fundingPercent: 10, hasCoverImage: false, metrics: [{label:"افراد بهره‌مند",value:"450 نفر"},{label:"فرصت شغلی",value:"120 فرصت"},{label:"توسعه درآمدی",value:"30 درصد"},{label:"پوشش جغرافیایی",value:"25 روستا"}] };
         const news = { id: "layout-fixture", title: "خبر آزمایشی با عنوان طولانی برای چیدمان موبایل",
           summary: "متن آزمایشی چیدمان خبر در نمایشگر کوچک", status: "published", updatedAtUtc: "2026-01-01T00:00:00Z" };
         if (path.startsWith("/projects")) {
@@ -44,7 +44,7 @@ try {
           await page.route(url => url.pathname === `${detailApi}/approved-reports`, route =>
             route.fulfill({ json: [] }));
           await page.route(url => url.pathname === `${detailApi}/contribution-options`, route =>
-            route.fulfill({ status: 404, body: "" }));
+            route.fulfill({ json: {projectId:project.projectId,status:"official_account_unverified",minimumRial:"100000",incrementRial:"50000",targetRial:project.targetMinor,recordedRemainingRial:null,canInitiate:false} }));
         }
         if (path.startsWith("/news")) {
           await page.route("**/api/v1/public/content/news", route => route.fulfill({ json: [news] }));
@@ -69,8 +69,32 @@ try {
         const root = marketing ? hero : page.locator(extraPages[path]);
         await root.waitFor({ state: "visible" });
         await page.locator("body.mah-public-rtl").waitFor({ state: "attached" });
-        if (path === "/projects/layout-fixture")
+        if (path === "/projects/layout-fixture") {
           await root.getByRole("heading", { name: project.title, exact: true }).waitFor();
+          await root.getByText("هنوز گزارشی برای انتشار تأیید نشده است.").waitFor();
+          await root.getByText("تأیید معتبر حساب رسمی سازمان در دسترس نیست.").waitFor();
+          assert.equal(await root.locator(".mah-project-impact-metrics dl > div").count(),4);
+          assert.equal(await root.locator(".mah-financial-facts > div").count(),4);
+          assert.equal(await root.locator(".mah-project-image-recipient").textContent(),"سازمان آزمایشی");
+          assert.equal(await root.getByRole("button",{name:"ادامه و پرداخت",exact:true}).count(),0);
+          const layout = await root.evaluate(el=>{
+            const bounds=selector=>{const r=el.querySelector(selector).getBoundingClientRect();return {x:r.x,y:r.y,right:r.right,bottom:r.bottom,w:r.width,h:r.height};};
+            return {cover:bounds(".mah-project-detail-cover"),hero:bounds(".mah-project-detail-summary"),
+              metrics:bounds(".mah-project-impact-metrics"),contribution:bounds(".mah-project-contribution-panel"),
+              story:bounds(".mah-project-story"),reports:bounds(".mah-project-report-section"),
+              finance:bounds(".mah-public-contribution-status")};
+          });
+          assert.ok(Math.abs(layout.cover.w/layout.cover.h-16/9)<0.035,"detail cover ratio "+width);
+          for(const rect of Object.values(layout)) assert.ok(rect.x>=-1&&rect.right<=width+1,"detail viewport "+width);
+          if(width>900) assert.ok(layout.contribution.right<=layout.metrics.x+1,"desktop participation column "+width);
+          else assert.ok(layout.metrics.bottom<=layout.contribution.y+1&&layout.contribution.bottom<=layout.story.y+1,"mobile section order "+width);
+          assert.ok(layout.story.bottom<=layout.reports.y+1&&layout.reports.bottom<=layout.finance.y+1,"detail section order "+width);
+          await root.getByRole("button",{name:"مشارکت سازمانی",exact:true}).click();
+          await root.getByText("برای مشارکت سازمانی به پنل شرکت منتقل می‌شوید.").waitFor();
+          await root.getByRole("button",{name:"مشارکت فردی",exact:true}).click();
+          await root.getByRole("button",{name:"۵۰۰ هزار تومان",exact:true}).click();
+          assert.equal(await root.getByLabel("مبلغ دلخواه").inputValue(),"۵۰۰٬۰۰۰");
+        }
         const header = page.locator(".mah-mobile-public-header");
         assert.equal(await header.isVisible(), width <= 1024, path + " header " + width);
         if (width <= 1024) {
