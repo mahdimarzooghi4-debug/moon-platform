@@ -103,6 +103,7 @@ public static class TaxCertificateIssuerSettings
         ClaimsPrincipal caller, HttpContext context, MoonDbContext db, IConfiguration configuration, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await CanAdminAsync(db, caller, ct)) return Results.Forbid();
         var evidence = input.EvidenceReference?.Trim();
         var title = input.Title?.Trim();
@@ -110,7 +111,6 @@ public static class TaxCertificateIssuerSettings
             || (input.Approve && (title is not { Length: > 0 and <= 120 } || title.Any(char.IsControl)))
             || (!input.Approve && (input.PngBase64 is not null || input.Title is not null)))
             return Results.BadRequest();
-        await using var tx = await db.Database.BeginTransactionAsync(ct);
         if (!await IsEmdadAsync(db, configuration, organizationId, ct)) return Results.NotFound();
         await LockAsync(db, organizationId, ct);
         if (!await CanAdminAsync(db, caller, ct)) return Results.Forbid();
