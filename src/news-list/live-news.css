@@ -37,3 +37,12 @@ body.mah-public-rtl #app .main-container.mah-live-news .mah-live-news-cta > :is(
 @media(max-width:560px){.mah-live-news-grid{grid-template-columns:1fr}.mah-live-news h1{font-size:25px}}
 
 .mah-live-news .mah-live-news-article .mah-live-news-body {width:100%; min-width:0; white-space:pre-wrap; overflow-wrap:anywhere; text-align:right; direction:rtl; font-size:16px; line-height:2; color:#17324d; padding-block:16px;}
+
+/* Article images are supporting media, not full-width hero banners. */
+.mah-live-news-article > .mah-live-news-image {
+  width:min(100%,384px);min-height:0;aspect-ratio:16/9;justify-self:start;
+  border:1px solid #e4ebf1;background:#fff;
+}
+.mah-live-news-article > .mah-live-news-image img {
+  width:100%;height:100%;max-height:none;object-fit:contain;object-position:center;
+}
