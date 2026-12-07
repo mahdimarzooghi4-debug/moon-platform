@@ -1391,17 +1391,17 @@ public sealed class InitialProjectDecisionCommandTests : IAsyncLifetime
                 signatureSurface.Canvas.DrawLine(2, 2, 28, 12, signaturePaint);
                 using var signatureImage = signatureSurface.Snapshot();
                 using var signaturePng = signatureImage.Encode(SkiaSharp.SKEncodedImageFormat.Png, 100);
-                var approval = new TaxCertificateIssuerSettings.SignatureChange(issuerDesignation.Id, null, true,
+                var signatureApproval = new TaxCertificateIssuerSettings.SignatureChange(issuerDesignation.Id, null, true,
                     "Fixture title", "fixture-signature-authorization", Convert.ToBase64String(signaturePng.ToArray()));
                 Assert.IsType<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
                     await TaxCertificateIssuerSettings.SetSignatureAsync(association.RegisteredOrganizationId,
-                        approval, officerCaller, http, writer, issuerConfig, default));
+                        signatureApproval, officerCaller, http, writer, issuerConfig, default));
                 Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
                     await TaxCertificateIssuerSettings.SetSignatureAsync(association.RegisteredOrganizationId,
-                        approval, moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                        signatureApproval, moonCaller, http, writer, issuerConfig, default)).StatusCode);
                 Assert.Equal(409, Assert.IsAssignableFrom<IStatusCodeHttpResult>(
                     await TaxCertificateIssuerSettings.SetSignatureAsync(association.RegisteredOrganizationId,
-                        approval, moonCaller, http, writer, issuerConfig, default)).StatusCode);
+                        signatureApproval, moonCaller, http, writer, issuerConfig, default)).StatusCode);
                 var issued = await TaxCertificateEndpoints.IssueAsync(association.RegisteredOrganizationId, receiptId,
                     new("123/الف"), officerCaller, http, writer, issuerConfig, default);
                 Assert.Equal(200, Assert.IsAssignableFrom<IStatusCodeHttpResult>(issued).StatusCode);
