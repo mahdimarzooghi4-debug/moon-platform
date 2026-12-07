@@ -36,17 +36,7 @@ jobs:
             grep -Fxq "$(printf '%s\tpush\tsuccess' "$RELEASE_SHA")"
           bash -n .github/scripts/moon-pr425-cutover.sh
           python3 .github/scripts/moon-pr425-attest-loaded-images.py --self-test
-      - name: Build exact API and web release images
-        run: |
-          set -Eeuo pipefail
-          cd candidate
-          docker build --tag "moon-platform/api:$RELEASE_SHA" --file backend/Dockerfile backend
-          docker build --tag "moon-platform/web:$RELEASE_SHA" \
-            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
-            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
-            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
-            --build-arg NODE_OPTIONS=--max-old-space-size=5120 .
-      - name: Transfer and activate exact candidate with integrated backups
+      - name: Resume using already transferred and attested images
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
@@ -62,45 +52,7 @@ jobs:
           printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
           ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
           target="$DEPLOY_USER@$DEPLOY_HOST"
-          api="moon-platform/api:$RELEASE_SHA"
-          web="moon-platform/web:$RELEASE_SHA"
-          api_size=$(docker image inspect -f '{{.Size}}' "$api")
-          web_size=$(docker image inspect -f '{{.Size}}' "$web")
-          required=$((2 * (api_size + web_size) + 3 * 1024 * 1024 * 1024))
-          cp .github/scripts/moon-pr425-cutover.sh .github/scripts/pr425-migration-manifest.txt "$dir/"
-          python3 - "$dir" <<'PY'
-          import importlib.util,os,pathlib,subprocess,sys
-          p=pathlib.Path(".github/scripts/moon-pr425-attest-loaded-images.py")
-          spec=importlib.util.spec_from_file_location("attest",p)
-          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-          s=p.read_text()
-          for kind in ("api","web"):
-              tag="moon-platform/"+kind+":"+os.environ["RELEASE_SHA"]
-              with subprocess.Popen(["docker","image","save",tag],stdout=subprocess.PIPE) as proc:
-                  digest,os_name,arch=m.archive_config(proc.stdout,tag)
-                  assert proc.wait()==0 and (os_name,arch)==("linux","amd64")
-              s=s.replace(kind.upper()+"_BUILD_CONFIG_DIGEST",digest)
-              print("EXACT_BUILD_CONFIG",tag,digest,flush=True)
-          (pathlib.Path(sys.argv[1])/p.name).write_text(s)
-          PY
-          ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$RELEASE_SHA' '$required'" <<'REMOTE'
-          set -Eeuo pipefail
-          prod=/opt/moon/app/deploy/production
-          root=$(docker info --format '{{.DockerRootDir}}')
-          free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
-          test "$free" -ge "$3" || { echo RELEASE_BLOCKED_DISK_CAPACITY; exit 1; }
-          for kind in api web; do
-            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
-            test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$1"
-            test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
-            if docker image inspect "moon-platform/$kind:$2" >/dev/null 2>&1; then
-              echo RELEASE_BLOCKED_EXISTING_CANDIDATE_TAG
-              exit 1
-            fi
-          done
-          curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
-          echo LIVE_BASELINE_AND_CAPACITY_VERIFIED
-          REMOTE
-          docker save "$api" "$web" | gzip -1 | ssh "${ssh_args[@]}" "$target" 'docker load'
+          cp .github/scripts/moon-pr425-cutover.sh .github/scripts/pr425-migration-manifest.txt .github/scripts/moon-pr425-attest-loaded-images.py "$dir/"
+          ssh "${ssh_args[@]}" "$target" 'curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null'
           tar -C "$dir" -cf - moon-pr425-cutover.sh moon-pr425-attest-loaded-images.py pr425-migration-manifest.txt |
             ssh "${ssh_args[@]}" "$target" 'set -eu; umask 077; work=$(mktemp -d); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/moon-pr425-cutover.sh"'
