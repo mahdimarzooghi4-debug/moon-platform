@@ -48,6 +48,8 @@ try {
         }
         if (path.startsWith("/news")) {
           await page.route("**/api/v1/public/content/news", route => route.fulfill({ json: [news] }));
+          await page.route("**/api/v1/public/content/news/layout-fixture/gallery",route=>route.fulfill({json:[{slot:2},{slot:3}]}));
+          for(const suffix of ["image","gallery/2","gallery/3"]) await page.route("**/api/v1/public/content/news/layout-fixture/"+suffix,route=>route.fulfill({contentType:"image/svg+xml",body:`<svg xmlns="http://www.w3.org/2000/svg" width="160" height="90"><rect width="160" height="90" fill="navy"/></svg>`}));
         }
         const metric = { metricId: "layout-metric", key: "layout_test_metric_long_identifier",
           label: "شاخص آزمایشی چیدمان", unit: "نفر", aggregation: "sum", targetValue: 123456789,
@@ -103,6 +105,11 @@ try {
           await root.getByRole("heading",{name:news.title,exact:true}).waitFor();
           await root.getByText(news.summary,{exact:true}).waitFor();
           assert.equal(await root.getByRole("region",{name:"شرح خبر"}).textContent(),news.body);
+          const gallery=root.getByRole("region",{name:"تصاویر خبر"});
+          await gallery.getByRole("img",{name:"تصویر ۳ خبر"}).waitFor();
+          assert.equal(await gallery.locator("img").count(),3);
+          const frames=await gallery.locator(".mah-live-news-image").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height};}));
+          for(const frame of frames){assert.ok(frame.w<=385&&frame.w>0);assert.ok(Math.abs(frame.w/frame.h-16/9)<0.04); }
         }
         if (path === "/news") {
           await root.locator(".mah-live-news-card").first().waitFor();
