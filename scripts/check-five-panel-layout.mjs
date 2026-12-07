@@ -824,6 +824,53 @@ try {
     await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
     assert.equal(await aineh.getByRole("button",{name:"رد درخواست استارتاپ",exact:true}).count(),0);
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
+    // Independent stop action in the project dossier: mock transport, no real project mutation.
+    const lifecyclePath="/api/v1/creative-house/project-followup/"+projectId;
+    const lineage={versionId:"00000000-0000-4000-8000-000000000321",planDigest:"a".repeat(64),associationId:"00000000-0000-4000-8000-000000000654"};
+    let projectState="published",stopAllowed=false,stopPosts=0,denyStop=false;
+    await aineh.route("**"+lifecyclePath,route=>route.fulfill({json:{projectId,title:"Fixture project",status:projectState,fundingStatus:"not_closed",receivingOrganization:"Fixture organization",startedAtUtc:null,stoppedAtUtc:projectState==="stopped"?"2026-12-07T08:00:00Z":null,completedAtUtc:null,reports:[],publicationStatus:"published",executionActions:projectState==="stopped"?null:{...lineage,canStart:false,canStop:stopAllowed}}}));
+    await aineh.route("**"+lifecyclePath+"/stop",route=>{
+      assert.equal(route.request().method(),"POST");
+      assert.equal(route.request().headers().authorization,"Bearer fixture-token");
+      const body=route.request().postDataJSON();
+      for(const [key,value] of Object.entries(lineage))assert.equal(body[key],value);
+      assert.equal(body.reason,"Fixture reason");assert.equal(body.publicNotice,"Fixture public notice");assert.equal(body.privacyReviewed,true);
+      assert.match(body.commandId,/^[0-9a-f-]{36}$/i);
+      stopPosts++;
+      if(denyStop)return route.fulfill({status:403,body:""});
+      projectState="stopped";return route.fulfill({json:{code:"applied"}});
+    });
+    const dossier=base+root+"/project-evaluations/"+projectId+"?view=followup";
+    await aineh.goto(dossier,{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("heading",{name:"Fixture project",exact:true}).waitFor();
+    assert.equal(await aineh.getByRole("button",{name:"توقف قطعی پروژه",exact:true}).count(),0);
+    stopAllowed=true;
+    const openStop=async()=>{await aineh.getByRole("button",{name:"توقف قطعی پروژه",exact:true}).click();};
+    const fillStop=async()=>{
+      await aineh.getByLabel("دلیل توقف",{exact:true}).fill("Fixture reason");
+      await aineh.getByLabel("متن عمومی اعلام توقف",{exact:true}).fill("Fixture public notice");
+      await aineh.getByLabel("متن عمومی را از نظر حریم خصوصی بازبینی کرده‌ام.").check();
+      const submit=aineh.getByRole("button",{name:"ثبت توقف قطعی",exact:true});
+      assert.equal(await submit.isDisabled(),true);
+      await aineh.getByLabel("تأیید می‌کنم توقف پروژه قطعی است.").check();
+      return submit;
+    };
+    await aineh.goto(dossier,{waitUntil:"domcontentloaded"});
+    await openStop();await fillStop();
+    await aineh.getByRole("button",{name:"انصراف",exact:true}).click();
+    assert.equal(stopPosts,0);
+    await openStop();denyStop=true;
+    await (await fillStop()).click();
+    await aineh.getByRole("alert").getByText("اختیار ثبت این اقدام تأیید نشد.").waitFor();
+    assert.equal(await aineh.getByRole("button",{name:"ثبت توقف قطعی",exact:true}).isDisabled(),true);
+    assert.equal(stopPosts,1);
+    denyStop=false;
+    await aineh.getByRole("button",{name:"بررسی مجدد وضعیت پروژه",exact:true}).click();
+    await openStop();await (await fillStop()).click();
+    await aineh.getByText("متوقف‌شده",{exact:true}).waitFor();
+    assert.equal(await aineh.getByRole("button",{name:"توقف قطعی پروژه",exact:true}).count(),0);
+    assert.equal(stopPosts,2);
+    await aineh.unroute("**"+lifecyclePath);await aineh.unroute("**"+lifecyclePath+"/stop");
     // History filters use server query parameters; denied access remains distinct from empty data.
     await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
       const q=new URL(route.request().url()).searchParams;

@@ -116,10 +116,15 @@ export function ProjectLifecycle({ projectId, panel, view = "all" }: { projectId
       {data.stoppedAtUtc && <><dt>تاریخ توقف</dt><dd>{date.format(new Date(data.stoppedAtUtc))}</dd></>}
       {data.completedAtUtc && <><dt>تاریخ پایان اجرا</dt><dd>{date.format(new Date(data.completedAtUtc))}</dd></>}
     </dl>
+    {panel === "aineh" && view !== "reports" && data.executionActions?.canStop === true &&
+      (data.status === "published" || data.status === "started") &&
+      <ProjectStopAction key={JSON.stringify([projectId,data.executionActions.versionId,data.executionActions.planDigest,data.executionActions.associationId])}
+        projectId={projectId} actions={data.executionActions} onComplete={() => setAttempt(value => value + 1)} />}
     {view !== "reports" && data.fundingStatus === "SHORTFALL_REDESIGN_REQUIRED" && <ShortfallPlan key={path} projectId={projectId} panel={panel}
       onComplete={() => setAttempt(value => value + 1)} />}
-    {view !== "reports" && data.executionActions && <ProjectExecutionForm projectId={projectId} actions={data.executionActions}
-      onComplete={() => setAttempt(value => value + 1)} />}
+    {panel === "aineh" && view !== "reports" && data.executionActions?.canStart === true && data.status === "published" &&
+      <ProjectExecutionForm key={JSON.stringify([projectId,data.executionActions.versionId,data.executionActions.planDigest,data.executionActions.associationId])}
+        projectId={projectId} actions={data.executionActions} operation="start" onComplete={() => setAttempt(value => value + 1)} />}
     {panel === "startup" && view !== "all" && !visibleReports.some(canRegisterReport) && (
       <p role="status">{data.status === "started"
         ? "در حال حاضر گزارشی برای ثبت باز نیست. وضعیت گزارش‌های قبلی را در همین صفحه بررسی کنید."
@@ -439,10 +444,18 @@ function ProjectReportForm({ projectId, report, versionId, planDigest, onComplet
   </form>;
 }
 
-function ProjectExecutionForm({ projectId, actions, onComplete }: {
-  projectId: string; actions: ExecutionActions; onComplete: () => void;
+function ProjectStopAction({projectId,actions,onComplete}:{projectId:string;actions:ExecutionActions;onComplete:()=>void}) {
+  const [expanded,setExpanded]=useState(false);
+  return <section className="aineh-project-stop-action" aria-label="توقف قطعی پروژه">
+    <div><h3>توقف قطعی پروژه</h3><p>برای پروژه‌ای که امکان ادامه ندارد. این تصمیم برگشت‌پذیر نیست و به معنی تسویه مالی نیست.</p></div>
+    {!expanded ? <button className="aineh-stop-open" type="button" onClick={()=>setExpanded(true)}>توقف قطعی پروژه</button>
+      : <ProjectExecutionForm projectId={projectId} actions={actions} operation="stop" onComplete={onComplete} onCancel={()=>setExpanded(false)}/>}
+  </section>;
+}
+
+function ProjectExecutionForm({ projectId, actions, operation, onComplete, onCancel }: {
+  projectId: string; actions: ExecutionActions; operation: "start" | "stop"; onComplete: () => void; onCancel?: () => void;
 }) {
-  const [operation, setOperation] = useState<"start" | "stop">(actions.canStart ? "start" : "stop");
   const [officialStartDate, setOfficialStartDate] = useState("");
   const [reason, setReason] = useState("");
   const [publicNotice, setPublicNotice] = useState("");
@@ -451,9 +464,11 @@ function ProjectExecutionForm({ projectId, actions, onComplete }: {
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
 
+  const [reviewRequired,setReviewRequired]=useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || (operation === "stop" && (!confirmed || !privacyReviewed))) return;
+    if (busy || reviewRequired || (operation === "start" && !actions.canStart) ||
+      (operation === "stop" && (!actions.canStop || !confirmed || !privacyReviewed || !reason.trim() || !publicNotice.trim()))) return;
     setBusy(true);
     setMessage("");
     try {
@@ -484,23 +499,16 @@ function ProjectExecutionForm({ projectId, actions, onComplete }: {
         project_already_closed: "پروندهٔ اجرایی پروژه بسته شده است.",
         start_or_stop_already_recorded: "مجوز شروع یا تصمیم توقف قبلاً ثبت شده است.",
       };
-      setMessage(messages[error instanceof Error ? error.message : ""] ?? "ثبت انجام نشد. وضعیت و مستندات پروژه را بررسی کنید.");
+      setMessage(messages[error instanceof Error ? error.message : ""] ?? "نتیجه قطعی ثبت دریافت نشد؛ قبل از اقدام مجدد پرونده را به‌روزرسانی کنید.");
+      if(operation==="stop")setReviewRequired(true);
     } finally {
       setBusy(false);
     }
   }
 
   return <form onSubmit={submit}>
-    <h3>اقدام اجرایی آینه</h3>
-    {actions.canStart && actions.canStop && <label>اقدام
-      <select value={operation} onChange={event => {
-        setOperation(event.target.value === "stop" ? "stop" : "start");
-        setConfirmed(false);
-      }}>
-        <option value="start">صدور مجوز شروع</option>
-        <option value="stop">ثبت توقف قطعی</option>
-      </select>
-    </label>}
+    <h3>{operation==="start"?"صدور مجوز شروع":"ثبت تصمیم توقف"}</h3>
+    {operation==="stop" && <p>پس از ثبت موفق، پروژه قابل شروع مجدد نیست. اطلاعات خصوصی را در متن عمومی وارد نکنید.</p>}
     {operation === "start" ? <label>تاریخ رسمی شروع
       <input type="date" required value={officialStartDate} onChange={event => setOfficialStartDate(event.target.value)} />
     </label> : <>
@@ -513,10 +521,12 @@ function ProjectExecutionForm({ projectId, actions, onComplete }: {
       <label><input type="checkbox" required checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} /> تأیید می‌کنم توقف پروژه قطعی است.</label>
     </>}
-    <button type="submit" disabled={busy || (operation === "stop" && (!confirmed || !privacyReviewed))}>
+    <button type="submit" className={operation==="stop"?"aineh-stop-submit":undefined} disabled={busy || reviewRequired || (operation==="stop" && (!confirmed || !privacyReviewed || !reason.trim() || !publicNotice.trim()))}>
       {busy ? "در حال بررسی…" : operation === "start" ? "ثبت مجوز شروع" : "ثبت توقف قطعی"}
     </button>
     {message && <p role="alert">{message}</p>}
+    {reviewRequired && <button type="button" onClick={onComplete}>بررسی مجدد وضعیت پروژه</button>}
+    {onCancel && !reviewRequired && <button type="button" disabled={busy} onClick={onCancel}>انصراف</button>}
   </form>;
 }
 
