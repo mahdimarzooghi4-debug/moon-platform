@@ -4,7 +4,7 @@ import {test} from "node:test";
 import ts from "typescript";
 const src=readFileSync(new URL("../src/features/company-panel/read-model.ts",import.meta.url),"utf8");
 const js=ts.transpileModule(src,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
-const {requireCompanyContext,selectPublicProject,fundingTarget,workspaceMode}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+const {requireCompanyContext,selectPublicProject,fundingTarget,workspaceMode,countAvailableCertificates}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
 test("company context fails closed and canonical project card omits unrelated payment data",()=>{
  const member={organizationType:"company",roleCode:"company",organizationId:"a"};
  assert.equal(requireCompanyContext({isActive:true,memberships:[member]}).organizationId,"a");
@@ -25,4 +25,11 @@ test("direct legacy payment and receipt URLs never show success",()=>{
  assert.equal(workspaceMode("/panel/company/participations"),"participations");
  assert.equal(workspaceMode("/panel/company/reports"),"reports");
  assert.equal(workspaceMode("/panel/company/participations/00000000-0000-0000-0000-000000000001"),"receipt-detail");
+});
+
+test("dashboard certificates: empty is zero; only available issued certificates count",()=>{
+ const issued={receiptId:"1",receiptUnderCorrection:false,letterNumber:"test-1",issuedAtUtc:"2026-12-01T00:00:00Z"};
+ assert.equal(countAvailableCertificates([]),0);
+ assert.equal(countAvailableCertificates([issued,{receiptId:"2",receiptUnderCorrection:false},{...issued,receiptId:"3",receiptUnderCorrection:true}]),1);
+ for(const rows of [null,[issued,issued],[{...issued,letterNumber:null}],[{receiptId:"4"}]])assert.throws(()=>countAvailableCertificates(rows));
 });

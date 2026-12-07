@@ -25,3 +25,16 @@ export function workspaceMode(path:string,projectId?:string){
  if(/^\/panel\/company\/participations\/[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(path))return "receipt-detail";
  return "unavailable";
 }
+
+export function countAvailableCertificates(rows:unknown):number {
+ if(!Array.isArray(rows))throw Error("invalid_certificates");
+ const ids=new Set<string>();let count=0;
+ for(const row of rows){
+  if(!row||typeof row.receiptId!=="string"||!row.receiptId||ids.has(row.receiptId)||typeof row.receiptUnderCorrection!=="boolean")throw Error("invalid_certificates");
+  ids.add(row.receiptId);
+  const hasDate=row.issuedAtUtc!=null,hasLetter=row.letterNumber!=null;
+  if(hasDate!==hasLetter||hasDate&&(typeof row.issuedAtUtc!=="string"||!Number.isFinite(Date.parse(row.issuedAtUtc))||typeof row.letterNumber!=="string"||!row.letterNumber.trim()))throw Error("invalid_certificates");
+  if(hasDate&&!row.receiptUnderCorrection)count++;
+ }
+ return count;
+}
