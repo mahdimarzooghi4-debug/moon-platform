@@ -187,7 +187,13 @@ try {
         const form = page.locator(".moon-organization-bank-entry");
         await form.getByLabel("موبایل مشارکت‌کننده").fill("۰۹۱۲۰۰۰۰۰۰۰");
         await form.getByLabel("مبلغ به ریال").fill("۱۰۰۰");
-        await form.getByLabel("تاریخ و ساعت بانکی (به وقت دستگاه)").fill("2026-12-01T10:00");
+        const currentCalendarDay=await page.evaluate(()=>new Date().toISOString().slice(0,10));
+        const persianDay=new Intl.DateTimeFormat("fa-IR-u-ca-persian-nu-arabext",{dateStyle:"long",timeZone:"UTC"}).format(Date.parse(currentCalendarDay));
+        await form.getByRole("button",{name:"تاریخ بانکی، انتخاب تاریخ",exact:true}).click();
+        await form.locator(".startup-date-calendar-grid").getByRole("button",{name:persianDay,exact:true}).click();
+        await form.getByLabel("ساعت بانکی (به وقت دستگاه)").fill("10:00");
+        assert.equal(await form.locator('input[type="datetime-local"]').count(),0);
+        await form.getByRole("button",{name:"تاریخ بانکی، "+persianDay,exact:true}).waitFor();
         await form.getByLabel("شمارهٔ پیگیری تراکنش").fill("RECEIPT-1");
         await form.getByLabel("مرجع مدرک بانکی").fill("STATEMENT-1");
         await form.getByRole("checkbox").check();
@@ -1051,6 +1057,10 @@ try {
           const body=route.request().postDataJSON();
           assert.equal(body.revision,footerSettings.revision);
           assert.equal(body.email,"admin@example.org");
+          assert.equal(body.instagramUrl,"https://www.instagram.com/fixture");
+          assert.equal(body.linkedInUrl,"https://www.linkedin.com/company/fixture");
+          assert.equal(body.telegramUrl,"https://t.me/fixture");
+          assert.equal(body.baleUrl,"https://ble.ir/fixture");
           footerSettings={...footerSettings,...body,revision:footerSettings.revision+1,updatedAtUtc:"2026-12-03T11:00:00Z"};
           return route.fulfill({json:footerSettings});
         }
@@ -1178,10 +1188,15 @@ try {
         await page.getByRole("button",{name:"اطلاعات تماس فوتر",exact:true}).click();
         const footerEmail=page.getByLabel("ایمیل",{exact:true});
         await footerEmail.fill("admin@example.org");
+        await page.getByLabel("اینستاگرام",{exact:true}).fill("https://www.instagram.com/fixture");
+        await page.getByLabel("لینکدین",{exact:true}).fill("https://www.linkedin.com/company/fixture");
+        await page.getByLabel("تلگرام",{exact:true}).fill("https://t.me/fixture");
+        await page.getByLabel("بله",{exact:true}).fill("https://ble.ir/fixture");
         await page.getByRole("button",{name:"ذخیره اطلاعات فوتر",exact:true}).click();
         await page.getByRole("status").filter({hasText:"اطلاعات تماس فوتر ذخیره شد"}).waitFor({state:"visible"});
         assert.equal(footerSettings.email,"admin@example.org");
         assert.equal(footerSettings.revision,2);
+        assert.equal(await page.getByLabel("تلگرام",{exact:true}).inputValue(),"https://t.me/fixture");
         await page.getByRole("button",{name:"کاربران داخلی",exact:true}).click();
         await users.getByLabel("نام",{exact:true}).fill("نام");
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
