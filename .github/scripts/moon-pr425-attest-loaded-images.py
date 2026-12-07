@@ -10,8 +10,8 @@ import tarfile
 SHA = "08b1bbd65a6a659002c697cf57e56d3f985e8bc9"
 # Digests originate from the exact candidate build in this workflow.
 EXPECTED = {
-    f"moon-platform/api:{SHA}": "API_BUILD_CONFIG_DIGEST",
-    f"moon-platform/web:{SHA}": "WEB_BUILD_CONFIG_DIGEST",
+    f"moon-platform/api:{SHA}": "sha256:2d06f0e08e6d377bc289b54b39e2e73c993811cbb7b7b5f8f6b44af64d1ab7e1",
+    f"moon-platform/web:{SHA}": "sha256:749f8ddc17cda365da65b028b61632367dab09662a66372dace8b9cfd254a496",
 }
 
 def archive_config(stream, tag):

@@ -7,7 +7,6 @@ prod=/opt/moon/app/deploy/production
 release=08b1bbd65a6a659002c697cf57e56d3f985e8bc9
 old=89d8ecc3a0f4c6362047a3e5f94724265453b5c9
 backup_root=/opt/moon/backups
-initial=$backup_root/pr417-cutover-kJQS6KEm
 env_file=$prod/.env.production
 compose_file=$prod/compose.yaml
 test ! -L "$backup_root" && test -d "$backup_root"
@@ -17,7 +16,6 @@ unset MOON_IMAGE_TAG MOON_API_IMAGE_TAG COMPOSE_FILE COMPOSE_PROJECT_NAME
 base=(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$env_file" -f "$compose_file")
 python3 "$dir/moon-pr425-attest-loaded-images.py"
 test "$(df -PB1 "$(docker info --format '{{.DockerRootDir}}')" | awk 'NR==2 {print $4}')" -ge 3221225472
-(cd "$initial" && sha256sum -c SHA256SUMS)
 grep -v '^#' "$dir/pr425-migration-manifest.txt" > "$dir/full-history"
 head -n 47 "$dir/full-history" > "$dir/old-history"
 test "$(wc -l < "$dir/full-history")" -eq 48
@@ -181,9 +179,14 @@ print("RUNTIME_VERIFIED",name)
 PY
 done
 echo CURRENT_RUNTIME_CONFIG_VERIFIED
-# Run the single additive migration on the previous final backup, in an isolated
-# network namespace. The candidate cannot reach production or an external service.
+# Capture a fresh consistent 47-migration snapshot while the old service remains live.
+# Test only the new additive migration on the isolated restored snapshot.
 phase=rehearsal
+docker exec "${ids[moon-db]}" sh -ec 'pg_dump -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -Fc' > "$B/rehearsal-baseline.dump"
+test -s "$B/rehearsal-baseline.dump"
+(cd "$B" && sha256sum rehearsal-baseline.dump > REHEARSAL_SHA256SUMS && sha256sum -c REHEARSAL_SHA256SUMS)
+history "${ids[moon-db]}" | cmp - "$dir/old-history"
+echo FRESH_47_MIGRATION_SNAPSHOT_CAPTURED
 test_db="pr425-rehearsal-db-$$"
 test_api="pr425-rehearsal-api-$$"
 pw=$(openssl rand -hex 32)
@@ -196,7 +199,7 @@ for i in $(seq 1 60); do
   sleep 2
 done
 test "$ready" = true
-docker exec -i "$test_db" pg_restore --exit-on-error --single-transaction -U moon -d moon < "$initial/moon-db.dump" > "$B/rehearsal-restore.log" 2>&1
+docker exec -i "$test_db" pg_restore --exit-on-error --single-transaction -U moon -d moon < "$B/rehearsal-baseline.dump" > "$B/rehearsal-restore.log" 2>&1
 history "$test_db" | cmp - "$dir/old-history"
 docker run --rm --name "$test_api" --pull never --network "container:$test_db" \
   -e ASPNETCORE_ENVIRONMENT=Production -e Database__MigrateOnly=true \
