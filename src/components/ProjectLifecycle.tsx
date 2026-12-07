@@ -1,3 +1,4 @@
+import { PersianDatePicker } from "./PersianDatePicker";
 import { useEffect, useState, type FormEvent } from "react";
 import { getValidSession } from "../auth/oidc";
 import { ShortfallPlan } from "./ShortfallPlan";
@@ -507,7 +508,7 @@ function ProjectExecutionForm({ projectId, actions, operation, onComplete, onCan
   const [reviewRequired,setReviewRequired]=useState(false);
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (busy || reviewRequired || (operation === "start" && !actions.canStart) ||
+    if (busy || reviewRequired || (operation === "start" && (!actions.canStart || !officialStartDate)) ||
       (operation === "stop" && (!actions.canStop || !confirmed || !privacyReviewed || !reason.trim() || !publicNotice.trim()))) return;
     setBusy(true);
     setMessage("");
@@ -549,9 +550,9 @@ function ProjectExecutionForm({ projectId, actions, operation, onComplete, onCan
   return <form onSubmit={submit}>
     <h3>{operation==="start"?"صدور مجوز شروع":"ثبت تصمیم توقف"}</h3>
     {operation==="stop" && <p>پس از ثبت موفق، پروژه قابل شروع مجدد نیست. اطلاعات خصوصی را در متن عمومی وارد نکنید.</p>}
-    {operation === "start" ? <label>تاریخ رسمی شروع
-      <input type="date" required value={officialStartDate} onChange={event => setOfficialStartDate(event.target.value)} />
-    </label> : <>
+    {operation === "start" ? <div className="moon-persian-field"><span>تاریخ رسمی شروع (شمسی)</span>
+      <PersianDatePicker label="تاریخ رسمی شروع" value={officialStartDate} onChange={setOfficialStartDate} disabled={busy || reviewRequired}/>
+    </div> : <>
       <label>دلیل توقف<textarea required maxLength={4000} value={reason} onChange={event => setReason(event.target.value)} /></label>
       <label>متن عمومی اعلام توقف
         <textarea required maxLength={4000} value={publicNotice} onChange={event => setPublicNotice(event.target.value)} />
@@ -561,7 +562,7 @@ function ProjectExecutionForm({ projectId, actions, operation, onComplete, onCan
       <label><input type="checkbox" required checked={confirmed}
         onChange={event => setConfirmed(event.target.checked)} /> تأیید می‌کنم توقف پروژه قطعی است.</label>
     </>}
-    <button type="submit" className={operation==="stop"?"aineh-stop-submit":undefined} disabled={busy || reviewRequired || (operation==="stop" && (!confirmed || !privacyReviewed || !reason.trim() || !publicNotice.trim()))}>
+    <button type="submit" className={operation==="stop"?"aineh-stop-submit":undefined} disabled={busy || reviewRequired || (operation==="start" && (!actions.canStart || !officialStartDate)) || (operation==="stop" && (!confirmed || !privacyReviewed || !reason.trim() || !publicNotice.trim()))}>
       {busy ? "در حال بررسی…" : operation === "start" ? "ثبت مجوز شروع" : "ثبت توقف قطعی"}
     </button>
     {message && <p role="alert">{message}</p>}
