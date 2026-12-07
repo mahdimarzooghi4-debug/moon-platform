@@ -28,6 +28,7 @@ export type AdminManagedNews = {
   id: string;
   title: string;
   summary: string;
+  body?: string | null;
   status: "published" | "draft";
   updatedAtUtc: string;
 };
