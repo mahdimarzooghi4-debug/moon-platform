@@ -56,6 +56,19 @@ public sealed class DirectGatewayReceiptAdmissionTests
     }
 
     [Fact]
+    public void SmsReferenceMustBeFinalBankReferenceNotOrderOrMerchantOrFingerprint()
+    {
+        var reservation=Reservation();var order=SavedOrder(reservation);var evidence=Evidence(reservation);
+        Assert.Null(DirectGatewayReceiptAdmission.Match(reservation,order,evidence,"fixture")!.PaymentSms);
+        foreach(var invalid in new[]{order.OrderReference,order.MerchantReference,evidence.TransactionFingerprint,"bad reference"})
+            Assert.Null(DirectGatewayReceiptAdmission.Match(reservation,order,evidence with {FinalBankReference=invalid},"fixture")!.PaymentSms);
+        var proof=DirectGatewayReceiptAdmission.Match(reservation,order,evidence with
+            {FinalBankReference="9876543210",VerifiedPayerMobile="09123456789"},"fixture");
+        Assert.Equal("9876543210",proof!.PaymentSms!.BankReference);
+        Assert.Equal("09123456789",proof.PaymentSms.PayerMobile);
+    }
+
+    [Fact]
     public void UnconfirmedUnreconciledOrMismatchedProviderEvidenceDoesNotProduceReceipt()
     {
         var reservation = Reservation();

@@ -51,6 +51,12 @@ services:
       Messaging__OutboxDispatchEnabled: "false"
       ExternalServices__Sms__Provider: ${MOON_SMS_PROVIDER:-Disabled}
       ExternalServices__Sms__ApiKey: ${MOON_SMS_IR_API_KEY:-}
+      ExternalServices__Sms__PaymentConfirmationEnabled: ${MOON_PAYMENT_CONFIRMATION_SMS_ENABLED:-false}
+      ExternalServices__Sms__PaymentConfirmationTemplateId: "341233"
+      ExternalServices__Sms__GuestCheckoutEnabled: ${MOON_GUEST_CHECKOUT_SMS_ENABLED:-false}
+      ExternalServices__Sms__GuestCheckoutHmacKey: ${MOON_GUEST_CHECKOUT_SMS_HMAC_KEY:-}
+      ExternalServices__Sms__LoginTemplateId: ${MOON_SMS_IR_LOGIN_TEMPLATE_ID:-}
+      ExternalServices__Sms__LoginCodeParameter: ${MOON_SMS_IR_LOGIN_CODE_PARAMETER:-}
       ExternalServices__Sms__StartupTemplateId: ${MOON_SMS_IR_STARTUP_TEMPLATE_ID:-}
       ExternalServices__Sms__StartupCodeParameter: ${MOON_SMS_IR_STARTUP_CODE_PARAMETER:-Code}
       ExternalServices__Sms__RegistrationNotificationsEnabled: ${MOON_SMS_REGISTRATION_NOTIFICATIONS_ENABLED:-false}

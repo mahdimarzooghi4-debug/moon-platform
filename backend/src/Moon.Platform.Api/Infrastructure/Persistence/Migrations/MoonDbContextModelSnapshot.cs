@@ -1845,6 +1845,14 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("project_cover_images", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Funding.TaxCertificateSignatureArtifact", b =>
+                {
+                    b.Property<Guid>("RevisionId").HasColumnType("uuid");
+                    b.Property<byte[]>("Data").IsRequired().HasColumnType("bytea");
+                    b.HasKey("RevisionId");
+                    b.ToTable("tax_certificate_signature_artifacts", "moon");
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Projects.ProjectPrivateDocument", b =>
                 {
                     b.Property<Guid>("VersionId")

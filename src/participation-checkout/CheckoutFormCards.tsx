@@ -31,33 +31,29 @@ export default function CheckoutFormCards({
       <section className="mah-checkout-card mah-checkout-amount-card flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
         <div className="flex w-full items-center justify-between" dir="ltr">
           <button type="button" onClick={onEditAmount} className="cursor-pointer border-0 bg-transparent p-0 text-[13px] text-[#2094e3] underline">ویرایش مبلغ</button>
-          <h2 className="m-0 text-right text-[20px] font-extrabold leading-[31px]" dir="rtl">۲. مبلغ و مسیر مصرف منابع</h2>
+          <h2 className="m-0 text-right text-[20px] font-extrabold leading-[31px]" dir="rtl">۲. مبلغ مشارکت</h2>
         </div>
         <div className="flex w-full items-center justify-between rounded-2xl bg-[#eaf5fd] p-5" dir="ltr">
           <span className="text-[14px] text-[#60758a]" dir="rtl">{amountInWords(amount)}</span>
           <strong className="text-[24px] leading-[38px] text-[#2094e3]" dir="rtl">{formatAmount(amount)}</strong>
         </div>
-        <div className="flex w-full flex-col items-start gap-3 text-right" dir="rtl">
-          <strong className="w-full text-right text-[14px]">مشارکت شما به کجا اختصاص می‌یابد؟</strong>
-          <p className="m-0 w-full text-right text-[13px] leading-[22px] text-[#60758a]">در صورت پرداخت موفق، این مبلغ برای پروژهٔ «{toPersianDigits(project.title)}» و سازمان دریافت‌کنندهٔ «{project.receivingOrganization ? toPersianDigits(project.receivingOrganization) : "تعیین‌نشده"}» اختصاص می‌یابد. گزارش پیشرفت و تخصیص منابع از مسیر سامانه ماه پیگیری می‌شود.</p>
-          <button type="button" onClick={onHowItWorks} className="cursor-pointer border-0 bg-transparent p-0 text-right text-[13px] text-[#2094e3] underline">آشنایی با مسیر پایش منابع در ماه ←</button>
-        </div>
+        <p className="mah-checkout-small-note">در صورت پرداخت موفق، مبلغ به پروژهٔ «{toPersianDigits(project.title)}» و سازمان «{project.receivingOrganization ? toPersianDigits(project.receivingOrganization) : "تعیین‌نشده"}» اختصاص می‌یابد. <button type="button" onClick={onHowItWorks} className="mah-checkout-text-link">مسیر پایش منابع</button></p>
       </section>
 
       <section className="mah-checkout-card mah-checkout-confirm-card flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
-        <h2 className="m-0 w-full text-right text-[20px] font-extrabold leading-[31px]">۳. قوانین و تأیید نهایی</h2>
+        <h2 className="m-0 w-full text-right text-[20px] font-extrabold leading-[31px]">۳. تأیید نهایی</h2>
         <div className="flex w-full flex-col gap-4 text-right" dir="rtl">
           <div className="flex w-full items-start justify-start gap-3">
-            <button type="button" onClick={() => setAcceptedTerms((value) => !value)} aria-pressed={acceptedTerms} className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded border ${acceptedTerms ? "border-[#2094e3] bg-[#2094e3]" : "border-[#e4ebf1] bg-white"}`}>
+            <button type="button" onClick={() => setAcceptedTerms((value) => !value)} aria-pressed={acceptedTerms} aria-label="پذیرش شرایط و قوانین مشارکت" className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded border ${acceptedTerms ? "border-[#2094e3] bg-[#2094e3]" : "border-[#e4ebf1] bg-white"}`}>
               {acceptedTerms && <img src={checkoutAssets.checkbox} alt="" className="h-3 w-3" />}
             </button>
             <div className="flex min-w-0 flex-1 flex-col items-start gap-0.5 text-right">
-              <p className="m-0 w-full text-right text-[13px] leading-[22px]">شرایط استفاده و قوانین مشارکت در سامانه ماه را مطالعه کرده و می‌پذیرم.</p>
+              <p className="m-0 w-full text-right text-[13px] leading-[22px]">شرایط و قوانین مشارکت را می‌پذیرم.</p>
               <button type="button" onClick={onTerms} className="cursor-pointer border-0 bg-transparent p-0 text-right text-[12px] text-[#2094e3] underline">مطالعه شرایط استفاده و قوانین</button>
             </div>
           </div>
           <div className="flex w-full items-start justify-start gap-3">
-            <button type="button" onClick={() => setAcceptedPayment((value) => !value)} aria-pressed={acceptedPayment} className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded border ${acceptedPayment ? "border-[#2094e3] bg-[#2094e3]" : "border-[#e4ebf1] bg-white"}`}>
+            <button type="button" onClick={() => setAcceptedPayment((value) => !value)} aria-pressed={acceptedPayment} aria-label="تأیید انتقال منابع از مسیر رسمی" className={`flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded border ${acceptedPayment ? "border-[#2094e3] bg-[#2094e3]" : "border-[#e4ebf1] bg-white"}`}>
               {acceptedPayment && <img src={checkoutAssets.checkbox} alt="" className="h-3 w-3" />}
             </button>
             <p className="m-0 min-w-0 flex-1 text-right text-[13px] leading-[22px]">تأیید می‌کنم منابع فقط از مسیر رسمی و پس از فعال‌شدن درگاه پرداخت منتقل می‌شوند.</p>
@@ -66,7 +62,6 @@ export default function CheckoutFormCards({
         <div className="h-px w-full bg-[#e4ebf1]" />
         <div className="flex w-full items-center justify-start gap-1.5 text-right text-[12px] text-[#60758a]" dir="rtl">
           <img src={checkoutAssets.shield} alt="" className="h-3.5 w-3.5" />
-          <span>در وضعیت فعلی، شماره موبایل از این صفحه ارسال یا ذخیره نمی‌شود.</span>
           <button type="button" onClick={onPrivacy} className="cursor-pointer border-0 bg-transparent p-0 text-[#2094e3] underline">سیاست حریم خصوصی</button>
         </div>
         <div className="flex w-full flex-col items-center gap-4">
@@ -75,7 +70,7 @@ export default function CheckoutFormCards({
             disabled={!canPay || !paymentGatewayAvailable}
             onClick={onPay}
             className={`flex w-full items-center justify-center rounded-xl px-8 py-3.5 text-[16px] font-bold text-white ${canPay && paymentGatewayAvailable ? "cursor-pointer" : "cursor-not-allowed opacity-50"}`}
-            style={{ backgroundImage: "linear-gradient(4.13deg, rgb(32, 148, 227) 25%, rgb(20, 184, 166) 75%)" }}
+            style={{ backgroundColor: "#2094e3" }}
           >
             <span>درگاه پرداخت هنوز متصل نیست</span>
           </button>

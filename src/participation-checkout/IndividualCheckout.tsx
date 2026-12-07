@@ -48,7 +48,7 @@ export default function IndividualCheckout() {
         <CheckoutSidebar amount={amount} project={project} onProject={() => navigate(projectPath)} onCompany={() => navigate(companyPath)} />
         <div className="flex w-full min-w-0 flex-1 flex-col gap-6 text-right" dir="rtl">
           {projectLoading ? <p role="status" className="w-full rounded-2xl bg-[#eaf5fd] p-4 text-right text-[#60758a]">در حال دریافت اطلاعات پروژه…</p> : projectFailed || !project ? <p role="alert" className="w-full rounded-2xl bg-[#fff1ef] p-4 text-right text-[#a9342b]">اطلاعات پروژه دریافت نشد یا پروژهٔ منتشرشده در دسترس نیست. از صفحهٔ پروژه دوباره وارد شوید.</p> : (project.isClosed || !project.receivingOrganization) ? <p role="alert" className="w-full rounded-2xl bg-[#fff8e8] p-4 text-right text-[#8b5a00]">{project.isClosed ? "این پروژه خاتمه یافته است." : "سازمان دریافت‌کنندهٔ این پروژه هنوز تعیین نشده است."}</p> : <>
-          <ParticipantInfoCard />
+          <ParticipantInfoCard key={projectId} projectId={projectId} />
           <CheckoutFormCards
             amount={amount}
             project={project}

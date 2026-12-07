@@ -11,10 +11,13 @@ using Moon.Platform.Api.Modules.Identity;
 namespace Moon.Platform.Api.Modules.Funding;
 
 public sealed record RequestTaxCertificate(Guid ReceiptId);
-public sealed record IssueTaxCertificate(string LetterNumber);
+public sealed record IssueTaxCertificate(string? LetterNumber = null);
 public sealed record TaxCertificateView(Guid ReceiptId, string CompanyName, string NationalIdentifier,
     string OrganizationName, string ProjectTitle, string AmountRial, DateTimeOffset RequestedAtUtc,
-    string? LetterNumber = null, DateTimeOffset? IssuedAtUtc = null, bool ReceiptUnderCorrection = false);
+    string? LetterNumber = null, DateTimeOffset? IssuedAtUtc = null, bool ReceiptUnderCorrection = false,
+    TaxCertificateDocument? Document = null);
+public sealed record TaxCertificateDocument(string TaxOffice, string TaxOfficeCode, DateTimeOffset ReceivedAtUtc,
+    string SignerName, string SignerTitle, Guid SignatureRevision, string SignatureDigest, string SignaturePngBase64, string TemplateVersion);
 
 public static class TaxCertificateEndpoints
 {
@@ -23,7 +26,9 @@ public static class TaxCertificateEndpoints
     private const string Issued = "tax_certificate.issued";
     private sealed record RequestSnapshot(Guid CompanyId, Guid ReceiptId, string CompanyName,
         string NationalIdentifier, string OrganizationName, string ProjectTitle, long AmountRial);
-    private sealed record IssuedLetter(Guid RequestId, string LetterNumber);
+    private sealed record IssuedLetter(Guid RequestId, string LetterNumber, string? NumberingAuthorizationReference = null,
+        Guid? SignatureRevision = null, string? SignerName = null, string? SignerTitle = null, string? SignatureDigest = null,
+        string? TaxOffice = null, string? TaxOfficeCode = null, DateTimeOffset? ReceivedAtUtc = null, string? TemplateVersion = null);
 
     public static void MapTaxCertificateEndpoints(this IEndpointRouteBuilder endpoints)
     {
@@ -31,6 +36,7 @@ public static class TaxCertificateEndpoints
         const string organization = "/api/v1/organization-panel/{organizationId:guid}/workspace/certificates";
         endpoints.MapGet(company, ListCompanyAsync).RequireAuthorization();
         endpoints.MapPost(company, RequestAsync).RequireAuthorization();
+        endpoints.MapGet(company + "/{receiptId:guid}", DetailCompanyAsync).RequireAuthorization();
         endpoints.MapGet(organization, ListOrganizationAsync).RequireAuthorization();
         endpoints.MapPost(organization + "/{receiptId:guid}/issue", IssueAsync).RequireAuthorization();
     }
@@ -49,6 +55,39 @@ public static class TaxCertificateEndpoints
         return Results.Ok(await ViewsAsync(db, events, companyId, ct));
     }
 
+    // Only the owning company can retrieve a complete issued letter. No image-only endpoint.
+    public static async Task<IResult> DetailCompanyAsync(Guid receiptId, ClaimsPrincipal caller, HttpContext context,
+        MoonDbContext db, CancellationToken ct)
+    {
+        context.Response.Headers.CacheControl = "no-store";
+        await using var tx = await db.Database.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        if (await CompanyReceiptEndpoints.ResolveCompanyAsync(db, caller, ct) is not Guid companyId)
+            return Results.Forbid();
+        var receipt = await db.DirectFundingReceipts.AsNoTracking().SingleOrDefaultAsync(x =>
+            x.Id == receiptId && x.ContributorRef == companyId && x.ContributorKind == "COMPANY", ct);
+        if (receipt is null) return Results.NotFound();
+        var key = receiptId.ToString("D");
+        var events = await db.AuditEvents.AsNoTracking().Where(x => x.SubjectType == SubjectType && x.SubjectId == key).ToListAsync(ct);
+        var view = (await ViewsAsync(db, events, companyId, ct)).SingleOrDefault();
+        if (view is null) return Results.NotFound();
+        if (view.ReceiptUnderCorrection || view.IssuedAtUtc is null) return Results.Ok(view);
+        var issuedRow = events.Single(x => x.Action == Issued);
+        var letter = ReadIssued(issuedRow);
+        // Historical documents are not retrospectively signed or furnished with guessed tax offices.
+        if (letter.TemplateVersion is null) return Results.Ok(view);
+        if (letter.TemplateVersion != "emdad-a4-v1" || letter.SignatureRevision is not Guid revision
+            || letter.ReceivedAtUtc is not DateTimeOffset received || received != receipt.ReceivedAtUtc
+            || string.IsNullOrWhiteSpace(letter.TaxOffice) || string.IsNullOrWhiteSpace(letter.TaxOfficeCode)
+            || string.IsNullOrWhiteSpace(letter.SignerName) || string.IsNullOrWhiteSpace(letter.SignerTitle)
+            || string.IsNullOrWhiteSpace(letter.SignatureDigest))
+            return Results.Conflict(new { code = "certificate_document_unverified" });
+        var bytes = await TaxCertificateIssuerSettings.ReadApprovedSignatureAsync(db, receipt.OrganizationId, revision,
+            letter.SignerName, letter.SignerTitle, letter.SignatureDigest, ct);
+        if (bytes is null) return Results.Conflict(new { code = "certificate_document_unverified" });
+        return Results.Ok(view with { Document = new(letter.TaxOffice, letter.TaxOfficeCode, received,
+            letter.SignerName, letter.SignerTitle, revision, letter.SignatureDigest, Convert.ToBase64String(bytes), letter.TemplateVersion) });
+    }
+
     private static async Task<IResult> ListOrganizationAsync(Guid organizationId, ClaimsPrincipal caller,
         HttpContext context, MoonDbContext db, IConfiguration configuration, CancellationToken ct)
     {
@@ -60,7 +99,10 @@ public static class TaxCertificateEndpoints
         var events = await db.AuditEvents.AsNoTracking().Where(x =>
             x.SubjectType == SubjectType && x.OrganizationId == key).ToListAsync(ct);
         return Results.Ok(new { items = await ViewsAsync(db, events, null, ct),
-            canIssue = await TaxCertificateIssuerSettings.AllowedAsync(db,configuration,organizationId,caller,ct) });
+            canIssue = await TaxCertificateIssuerSettings.AllowedAsync(db,configuration,organizationId,caller,ct),
+            signatureApproved = await TaxCertificateIssuerSettings.ActiveSignatureAsync(db, organizationId, configuration, ct) is not null,
+            automaticNumbering = configuration.GetValue<bool>("TaxCertificates:AutomaticLetterNumberingEnabled"),
+            automaticNumberingReady = TaxCertificateNumbering.FromConfiguration(configuration, organizationId) is not null });
     }
 
     public static async Task<IResult> RequestAsync(RequestTaxCertificate input, ClaimsPrincipal caller, HttpContext context,
@@ -119,8 +161,11 @@ public static class TaxCertificateEndpoints
         ClaimsPrincipal caller, HttpContext context, MoonDbContext db, IConfiguration configuration, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
+        var automatic = configuration.GetValue<bool>("TaxCertificates:AutomaticLetterNumberingEnabled");
         var letter = input.LetterNumber?.Trim();
-        if (letter is not { Length: > 0 and <= 100 } || !letter.Any(char.IsLetterOrDigit) || letter.Any(char.IsControl))
+        if (automatic && input.LetterNumber is not null)
+            return Results.BadRequest(new { code = "automatic_letter_number_required" });
+        if (!automatic && (letter is not { Length: > 0 and <= 100 } || !letter.Any(char.IsLetterOrDigit) || letter.Any(char.IsControl)))
             return Results.BadRequest(new { code = "invalid_official_letter_number" });
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await TaxCertificateIssuerSettings.LockAsync(db,organizationId,ct);
@@ -141,15 +186,40 @@ public static class TaxCertificateEndpoints
         if (request is null) return Results.NotFound();
         var prior = rows.SingleOrDefault(x => x.Action == Issued && x.SubjectId == receiptKey);
         if (prior is not null)
-            return ReadIssued(prior).LetterNumber == letter ? Results.Ok() : Results.Conflict(new { code = "certificate_already_issued" });
+            return automatic || ReadIssued(prior).LetterNumber == letter ? Results.Ok() : Results.Conflict(new { code = "certificate_already_issued" });
         if (await HasCorrectionAsync(db, receiptKey, ct))
             return Results.Conflict(new { code = "certificate_receipt_under_correction" });
-        if (rows.Where(x => x.Action == Issued).Any(x => NormalizeNumber(ReadIssued(x).LetterNumber) == NormalizeNumber(letter)))
+        var signature = await TaxCertificateIssuerSettings.ActiveSignatureAsync(db, organizationId, configuration, ct);
+        if (signature is null) return Results.Conflict(new { code = "certificate_signature_not_approved" });
+        var requested = JsonSerializer.Deserialize<RequestSnapshot>(request.AfterJson ?? "null");
+        if (requested is null || requested.ReceiptId != receiptId || receipt.ContributorKind != "COMPANY"
+            || requested.CompanyId != receipt.ContributorRef || requested.AmountRial != receipt.AmountRial)
+            return Results.Conflict(new { code = "certificate_document_unverified" });
+        var tax = await db.CompanyApplications.AsNoTracking().Where(x => x.ActivatedOrganizationId == requested.CompanyId
+            && x.Status == "approved").Select(x => new { x.TaxOffice, x.TaxOfficeCode }).SingleOrDefaultAsync(ct);
+        if (tax is null || string.IsNullOrWhiteSpace(tax.TaxOffice) || string.IsNullOrWhiteSpace(tax.TaxOfficeCode))
+            return Results.Conflict(new { code = "certificate_tax_office_missing" });
+        var existingNumbers = rows.Where(x => x.Action == Issued).Select(x => NormalizeNumber(ReadIssued(x).LetterNumber)).ToArray();
+        string? numberingAuthorization = null;
+        if (automatic)
+        {
+            var policy = TaxCertificateNumbering.FromConfiguration(configuration, organizationId);
+            if (policy is null)
+                return Results.Conflict(new { code = "certificate_numbering_unavailable" });
+            // The organization advisory transaction lock serializes all issuance and numbering.
+            letter = TaxCertificateNumbering.Next(policy, existingNumbers);
+            if (letter is null)
+                return Results.Conflict(new { code = "certificate_numbering_unavailable" });
+            numberingAuthorization = policy.AuthorizationReference;
+        }
+        if (letter is null || existingNumbers.Contains(NormalizeNumber(letter)))
             return Results.Conflict(new { code = "certificate_letter_in_use" });
 
         await new AuditWriter(db).AppendAsync(new AuditWriteRequest(caller.FindFirstValue("sub")!, Issued, SubjectType,
             receiptKey, Guid.NewGuid().ToString("D"), OrganizationId: key, ProjectId: request.ProjectId,
-            AfterJson: JsonSerializer.Serialize(new IssuedLetter(request.Id, letter))), ct);
+            AfterJson: JsonSerializer.Serialize(new IssuedLetter(request.Id, letter, numberingAuthorization, signature.RevisionId,
+                signature.Name, signature.Title, signature.Digest, tax.TaxOffice.Trim(), tax.TaxOfficeCode.Trim(),
+                receipt.ReceivedAtUtc, "emdad-a4-v1"))), ct);
         await tx.CommitAsync(ct);
         return Results.Ok();
     }

@@ -13,11 +13,12 @@ type Certificate = {
   receiptId: string; companyName: string; nationalIdentifier: string; organizationName: string;
   projectTitle: string; amountRial: string; requestedAtUtc: string; letterNumber?: string;
   issuedAtUtc?: string; receiptUnderCorrection: boolean;
+  document?: {taxOffice:string;taxOfficeCode:string;receivedAtUtc:string;signerName:string;signerTitle:string;signatureRevision:string;signatureDigest:string;signaturePngBase64:string;templateVersion:string};
 };
 
 type Receipt = { receiptId: string; projectTitle: string; organizationName: string; amountRial: string; receivedAtUtc: string; correctionStatus: string };
 type ReceiptPage = { items: Receipt[]; hasNextPage: boolean };
-type OrganizationQueue = { items: Certificate[]; canIssue: boolean };
+type OrganizationQueue = { items: Certificate[]; canIssue: boolean; automaticNumbering?: boolean; automaticNumberingReady?: boolean; signatureApproved?: boolean };
 const base = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "");
 const companyPath = "/api/v1/company-panel/certificates";
 const panelRoot = "/panel/company/certificates";
@@ -33,6 +34,11 @@ const messages: Record<string, string> = {
   certificate_already_issued: "برای این رسید پیش‌تر گواهی صادر شده است.",
   certificate_letter_in_use: "این شمارهٔ نامه قبلاً برای گواهی دیگری ثبت شده است.",
   invalid_official_letter_number: "شمارهٔ نامهٔ رسمی را بررسی کنید.",
+  automatic_letter_number_required: "شمارهٔ نامه در سامانه تولید می‌شود.",
+  certificate_numbering_unavailable: "شماره‌گذاری مجاز نامه هنوز پیکربندی نشده است.",
+  certificate_signature_not_approved: "امضای مجاز مسئول تأیید نشده است.",
+  certificate_tax_office_missing: "نام و کد اداره مالیاتی در پرونده شرکت کامل نیست.",
+  certificate_document_unverified: "اصالت اطلاعات نسخه صادرشده تأیید نشد."
 };
 
 async function call(path: string, signal?: AbortSignal, data?: object) {
@@ -59,20 +65,39 @@ function status(row: Certificate) {
   return row.receiptUnderCorrection ? "نیازمند بررسی مالی" : isIssued(row) ? "صادرشده" : "در انتظار بررسی و صدور امداد";
 }
 
+function digits(value:string) { return value.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]); }
+function amountWords(value:string):string {
+  const ones=["","یک","دو","سه","چهار","پنج","شش","هفت","هشت","نه"];
+  const teens=["ده","یازده","دوازده","سیزده","چهارده","پانزده","شانزده","هفده","هجده","نوزده"];
+  const tens=["","","بیست","سی","چهل","پنجاه","شصت","هفتاد","هشتاد","نود"];
+  const hundreds=["","صد","دویست","سیصد","چهارصد","پانصد","ششصد","هفتصد","هشتصد","نهصد"];
+  const scales=["","هزار","میلیون","میلیارد","تریلیون","کوادریلیون","کوینتیلیون"];
+  let n=BigInt(value); if(n===0n)return "صفر";
+  const parts:string[]=[];let i=0;
+  while(n>0n){const v=Number(n%1000n),r=v%100;if(v){const group=[hundreds[Math.floor(v/100)],r>=10&&r<20?teens[r-10]:[tens[Math.floor(r/10)],ones[r%10]].filter(Boolean).join(" و ")].filter(Boolean).join(" و ");parts.unshift(group+(scales[i]?" "+scales[i]:""));}n/=1000n;i++;}
+  return parts.join(" و ");
+}
 function CertificateLetter({ certificate }: { certificate: Certificate }) {
-  return <article className="mah-tax-letter" dir="rtl">
+  const d=certificate.document;
+  return <article className="mah-tax-letter" dir="rtl" aria-label="نامه گواهی مالیاتی">
     <header>
-      <img src="/assets/company-panel/emdad-logo-official.png" alt="" />
-      <div><p>{certificate.organizationName}</p><h2>گواهی مالیاتی</h2></div>
-      <dl><dt>شمارهٔ نامه</dt><dd><bdi>{certificate.letterNumber}</bdi></dd>
-        <dt>تاریخ ثبت صدور</dt><dd>{date(certificate.issuedAtUtc!)}</dd></dl>
+      <div className="mah-tax-letter-organization"><img src="/assets/company-panel/emdad-logo-official.png" alt="نشان رنگی کمیته امداد" /><p>{certificate.organizationName}</p></div>
+      <div className="mah-tax-letter-heading"><p>بسمه تعالی</p><h2>گواهی مالیاتی</h2></div>
+      <dl><dt>شماره:</dt><dd><bdi>{digits(certificate.letterNumber!)}</bdi></dd>
+        <dt>تاریخ:</dt><dd>{date(certificate.issuedAtUtc!)}</dd></dl>
     </header>
-    <dl className="mah-tax-letter-fields">
-      <dt>شرکت</dt><dd>{certificate.companyName}</dd>
-      <dt>شناسهٔ ملی شرکت</dt><dd>{certificate.nationalIdentifier.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)])}</dd>
-      <dt>پروژه</dt><dd>{certificate.projectTitle}</dd>
-      <dt>مبلغ مشارکت</dt><dd>{money(certificate.amountRial)}</dd>
-    </dl>
+    {d ? <>
+      <div className="mah-tax-letter-body">
+        <p className="mah-tax-letter-subject">مدیریت محترم اداره امور مالیاتی {d.taxOffice} (کد {digits(d.taxOfficeCode)})</p>
+        <p className="mah-tax-letter-subject">موضوع: تأییدیه مشارکت مالی شرکت {certificate.companyName}</p>
+        <p>سلام علیکم</p>
+        <p>پس از حمد خدا و صلوات بر محمد و آل محمد (ص)، احتراماً، در ارتباط با ماده ۱۷۲ قانون مالیات‌های مستقیم، به استحضار می‌رساند شرکت <strong>{certificate.companyName}</strong> به شناسه ملی <bdi>{digits(certificate.nationalIdentifier)}</bdi>، مبلغ <strong>{money(certificate.amountRial)}</strong>، معادل {amountWords(certificate.amountRial)} ریال، در تاریخ {date(d.receivedAtUtc)}، در راستای ایفای مسئولیت اجتماعی و حمایت از اجرای پروژه «{certificate.projectTitle}» از طریق سامانه ماه، به {certificate.organizationName} پرداخت نموده است.</p>
+        <p>بدین‌وسیله دریافت مبلغ مذکور بر اساس سوابق مالی تأییدشده مورد تأیید قرار گرفته و این گواهی جهت بررسی و بهره‌مندی از مزایای قانونی ماده یادشده، در صورت احراز شرایط قانونی، صادر می‌گردد.</p>
+      </div>
+      <div className="mah-tax-letter-signature"><p>با احترام</p><strong>{d.signerName}</strong><p>{d.signerTitle}</p><img className="mah-tax-signature-image" src={"data:image/png;base64,"+d.signaturePngBase64} alt="تصویر امضای تأییدشده مسئول صادرکننده" draggable={false}/></div>
+      <div className="mah-tax-letter-copy"><strong>رونوشت:</strong><p>شرکت {certificate.companyName}، جهت استحضار و پیگیری امور مالیاتی.</p></div>
+    </> : <div className="mah-tax-letter-body"><p>گواهی تاریخی — نسخه پیشین بدون تصویر امضای ثبت‌شده در ماه.</p><p>شرکت {certificate.companyName}، شناسه ملی {digits(certificate.nationalIdentifier)}، پروژه {certificate.projectTitle}، مبلغ {money(certificate.amountRial)}.</p><p>این نسخه نباید به عنوان گواهی دارای امضای تأییدشده جدید تلقی شود.</p></div>}
+    <footer>سامانه ماه — سابقهٔ صدور گواهی مالیاتی</footer>
   </article>;
 }
 
@@ -114,8 +139,9 @@ function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string
       const identity = requireCompanyContext(await getCurrentIdentity(session));
       if (controller.signal.aborted) return;
       setCompanyName(identity.organizationName);
-      const result = await call(companyPath, controller.signal);
-      const certificates = await result.json() as Certificate[];
+      const result = await call(certificateId ? companyPath + "/" + encodeURIComponent(certificateId) : companyPath, controller.signal);
+      const certificates = certificateId ? [await result.json() as Certificate] : await result.json() as Certificate[];
+      if(certificateId && certificates[0].receiptId!==certificateId)throw Error("نسخه گواهی مطابقت ندارد.");
       const receiptPage = certificateId ? null : await (await call(`/api/v1/company-panel/receipts?page=${page}`, controller.signal)).json() as ReceiptPage;
       if (!controller.signal.aborted) {
         setRows(certificates);
@@ -148,15 +174,17 @@ function CompanyCertificateWorkspace({ certificateId }: { certificateId?: string
     setBusy("print");
     setNotice("");
     try {
-      const result = await call(companyPath, controller.signal);
-      const latest = (await result.json() as Certificate[]).find(row => row.receiptId === displayed.receiptId);
+      const result = await call(companyPath + "/" + encodeURIComponent(displayed.receiptId), controller.signal);
+      const latest = await result.json() as Certificate;
       if (controller.signal.aborted) return;
       if (!latest || !isIssued(latest) || JSON.stringify(latest) !== JSON.stringify(displayed)) {
         setNotice("وضعیت گواهی تغییر کرده است؛ اطلاعات به‌روز را بررسی کنید.");
         refresh();
         return;
       }
-      window.print();
+      await document.fonts.ready;
+      await Promise.all(Array.from(document.querySelectorAll<HTMLImageElement>(".mah-tax-letter img"), img=>img.decode()));
+      if (!controller.signal.aborted) window.print();
     } catch (cause) {
       if (!controller.signal.aborted) {
         invalidate();
@@ -229,11 +257,12 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
 
   async function issue(event: FormEvent<HTMLFormElement>, receiptId: string) {
     event.preventDefault();
+    if (busy || !queue?.canIssue || queue.signatureApproved === false || (queue.automaticNumbering && !queue.automaticNumberingReady)) return;
     const letterNumber = String(new FormData(event.currentTarget).get("letterNumber") ?? "");
     setBusy(receiptId);
     setNotice("");
     try {
-      await call(path + "/" + encodeURIComponent(receiptId) + "/issue", undefined, { letterNumber });
+      await call(path + "/" + encodeURIComponent(receiptId) + "/issue", undefined, queue.automaticNumbering ? {} : { letterNumber });
       setNotice("گواهی صادر شد و در پنل شرکت قرار گرفت.");
     } catch (cause) {
       setNotice((cause as Error).message);
@@ -245,6 +274,8 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
     {error && <p role="alert">{error}</p>}
     <button type="button" disabled={!!busy} onClick={() => { setQueue(null); setError(""); setRevision(value => value + 1); }}>به‌روزرسانی درخواست‌ها</button>
     {queue && !queue.canIssue && <p>صدور گواهی با حساب صادرکنندهٔ مجاز امداد انجام می‌شود.</p>}
+    {queue?.canIssue && queue.signatureApproved === false && <p role="alert">امضای مجاز مسئول هنوز تأیید نشده است.</p>}
+    {queue?.canIssue && queue.automaticNumbering && !queue.automaticNumberingReady && <p role="alert">شماره‌گذاری مجاز نامه هنوز پیکربندی نشده است.</p>}
     <div className="mah-tax-table"><table className="moon-organization-table">
       <thead><tr><th>شرکت</th><th>پروژه</th><th>مبلغ مشارکت</th><th>تاریخ درخواست</th><th>وضعیت</th><th>شمارهٔ نامه و صدور</th></tr></thead>
       <tbody>
@@ -255,8 +286,8 @@ export function OrganizationTaxCertificates({ organizationId }: { organizationId
           <td>{row.issuedAtUtc ? <><bdi>{row.letterNumber}</bdi> · {date(row.issuedAtUtc)}</>
             : queue.canIssue && !row.receiptUnderCorrection ? (
               <form className="mah-tax-issue" onSubmit={event => void issue(event, row.receiptId)}>
-                <label>شمارهٔ نامهٔ بیرونی<input name="letterNumber" maxLength={100} required /></label>
-                <button type="submit" disabled={!!busy}>صدور گواهی</button>
+                {queue.automaticNumbering ? <p>شمارهٔ نامه هنگام صدور در ماه تولید می‌شود.</p> : <label>شمارهٔ نامهٔ بیرونی<input name="letterNumber" maxLength={100} required /></label>}
+                <button type="submit" disabled={!!busy || queue.signatureApproved === false || (queue.automaticNumbering === true && !queue.automaticNumberingReady)}>صدور گواهی</button>
               </form>
             ) : "—"}</td>
         </tr>)}

@@ -25,7 +25,7 @@ export function CheckoutHeader({ projectTitle, onBack }: { projectTitle: string;
           <div className="h-px w-10 bg-[#2094e3]" />
           <div className="flex items-center gap-2" dir="rtl"><div className="flex h-6 w-6 items-center justify-center rounded-full bg-[#eaf5fd]"><img src={checkoutAssets.completedStep} alt="" className="h-3 w-3" /></div><span className="text-[13px] font-medium text-[#2094e3]">انتخاب مبلغ</span></div>
         </div>
-        <p className="m-0 w-full text-center text-[14px] text-[#60758a]">اطلاعات پروژه و سازمان دریافت‌کننده را بررسی کنید؛ پرداخت پس از اتصال درگاه فعال می‌شود.</p>
+        <p className="m-0 w-full text-center text-[14px] text-[#60758a]">اطلاعات مشارکت خود را بررسی کنید.</p>
       </section>
     </>
   );

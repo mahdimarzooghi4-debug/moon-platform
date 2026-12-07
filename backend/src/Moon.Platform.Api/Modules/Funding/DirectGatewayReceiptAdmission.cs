@@ -25,7 +25,9 @@ public sealed record DirectGatewayReceiptEvidence(
     bool Verified,
     string TransactionFingerprint,
     string VerificationEvidenceRef,
-    string? ReconciliationEvidenceRef);
+    string? ReconciliationEvidenceRef,
+    string? FinalBankReference = null,
+    string? VerifiedPayerMobile = null);
 
 public sealed class DirectGatewayReceiptAdmission(IDirectGatewayReceiptSource source) : IDirectReceiptAdmission
 {
@@ -70,7 +72,8 @@ public sealed class DirectGatewayReceiptAdmission(IDirectGatewayReceiptSource so
             evidence.AmountRial, evidence.ReceivedAtUtc, evidence.TransactionFingerprint,
             evidence.VerificationEvidenceRef, evidence.ReconciliationEvidenceRef, actor,
             IndividualReservationId: reservation.ContributorKind == "INDIVIDUAL" ? reservation.Id : null,
-            GatewayReservationId: reservation.Id);
+            GatewayReservationId: reservation.Id,
+            PaymentSms: PaymentConfirmationEvidence.FromGateway(evidence, order));
     }
 }
 

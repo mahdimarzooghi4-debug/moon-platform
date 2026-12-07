@@ -91,6 +91,9 @@ try {
       const api = "/api/v1/organization-panel";
       const workspace = api + "/fixture-org/workspace";
       let releaseRequests = [];
+      let financeDenied = true;
+      let projectFinanceAvailable = true;
+      let projectFinanceEntries = [];
       let receivedMinor = 30000;
       let organizationName = "کمیته امداد";
       let accountRegistered = false;
@@ -111,7 +114,7 @@ try {
           return route.fulfill({ json: {
             project, description: "شرح آزمایشی", startupName: "استارتاپ آزمایشی", hasCoverImage: false,
             fundingTargetMinor: 100000, fundingCurrency: "IRR", receivedMinor, paidMinor: 5000,
-            financeEntries: [], financeAvailable: true, canRecordReceipt: true,
+            financeEntries: projectFinanceEntries, financeAvailable: projectFinanceAvailable, canRecordReceipt: true,
           } });
         if (url.pathname === workspace + "/projects/fixture-project/record-receipt") {
           const wire = route.request().postDataJSON();
@@ -143,15 +146,18 @@ try {
           return route.fulfill({ json: { revision: 1 } });
         }
         if (url.pathname === workspace + "/certificates") {
-          return route.fulfill({ json: { canIssue: true, items: [{
+          return route.fulfill({ json: { canIssue: true, automaticNumbering: true, automaticNumberingReady: true, items: [{
             ...certificate, letterNumber: issuedLetter, issuedAtUtc: issuedLetter ? project.createdAtUtc : null,
           }] } });
         }
         if (url.pathname === workspace + "/certificates/fixture-receipt/issue") {
-          issuedLetter = route.request().postDataJSON().letterNumber;
-          assert.equal(issuedLetter, "۱۴۰۵/۱۲۳۴");
+          assert.deepEqual(route.request().postDataJSON(), {});
+          issuedLetter = "FIXTURE-00000001";
           return route.fulfill({ status: 200, body: "" });
         }
+        if (url.pathname === workspace + "/transactions") return route.fulfill({ json: [] });
+        if ([api+"/fixture-org/receipts",api+"/fixture-org/pending-reservations"].includes(url.pathname)) return financeDenied?route.fulfill({status:403,body:""}):route.fulfill({json:{items:[],hasNextPage:false}});
+        if (url.pathname === "/api/v1/panel-access/principal-acceptance/organization") return route.fulfill({status:404,body:""});
         if (url.pathname === workspace + "/release-requests")
           return route.fulfill({ json: releaseRequests });
         if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
@@ -171,6 +177,11 @@ try {
       const overview = page.locator(".moon-organization-project-overview");
       await overview.getByText("شرح آزمایشی").waitFor();
       assert.equal(await page.locator("progress").evaluate(progress => progress.value), 30);
+      const projectPayments = page.getByRole("table", { name: "پرداخت‌های پروژه", exact: true });
+      await projectPayments.getByText("سابقهٔ مالی ثبت‌شده‌ای برای این پروژه وجود ندارد.").waitFor();
+      assert.equal(await projectPayments.getByRole("columnheader").count(), 5);
+      assert.equal(await page.getByText("ثبت پرداخت انجام‌شده", { exact: true }).count(), 0);
+      assert.equal(await page.getByText("ثبت پرداخت آزادسازی", { exact: true }).count(), 0);
       if (width === 1440) {
         await page.getByText("ثبت دریافت مشارکت", { exact: true }).click();
         const form = page.locator(".moon-organization-bank-entry");
@@ -184,6 +195,23 @@ try {
         await page.getByText("دریافت مشارکت در سوابق پروژه ثبت شد.").waitFor();
         assert.equal(await page.locator("progress").evaluate(progress => progress.value), 31);
       }
+
+      projectFinanceEntries = [{
+        occurredAtUtc: project.createdAtUtc, amountMinor: 5000, currency: "IRR",
+        kind: "stage_release", status: "posted", stageNumber: 1, contributorType: null,
+      }];
+      await page.getByRole("button", { name: "بستن جزئیات", exact: true }).click();
+      await page.getByRole("button", { name: "مشاهدهٔ پروژه" }).click();
+      await projectPayments.getByText("پرداخت ثبت‌شده", { exact: true }).waitFor();
+      assert.equal(await projectPayments.getByText("استارتاپ", { exact: true }).count(), 1);
+      projectFinanceAvailable = false;
+      await page.getByRole("button", { name: "بستن جزئیات", exact: true }).click();
+      await page.getByRole("button", { name: "مشاهدهٔ پروژه" }).click();
+      await projectPayments.getByRole("alert").getByText("سوابق مالی در دسترس نیست.").waitFor();
+      assert.equal(await projectPayments.getByRole("columnheader").count(), 5);
+      assert.equal(await projectPayments.getByText("پرداخت ثبت‌شده", { exact: true }).count(), 0);
+      assert.equal(await page.getByText("ثبت پرداخت انجام‌شده", { exact: true }).count(), 0);
+      assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
 
       await sidebar.getByRole("link", { name: "درخواست آزادسازی", exact: true }).click();
       const queue = page.locator(".moon-organization-release-table");
@@ -204,14 +232,35 @@ try {
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
       if (width === 1440) {
         await sidebar.getByRole("link", { name: "گواهی مالیاتی", exact: true }).click();
-        await page.getByLabel("شمارهٔ نامهٔ بیرونی").fill("۱۴۰۵/۱۲۳۴");
+        assert.equal(await page.getByLabel("شمارهٔ نامهٔ بیرونی").count(), 0);
+        await page.getByText("شمارهٔ نامه هنگام صدور در ماه تولید می‌شود.").waitFor();
         await page.getByRole("button", { name: "صدور گواهی" }).click();
         await page.getByText("گواهی صادر شد و در پنل شرکت قرار گرفت.").waitFor();
-        await page.getByText("۱۴۰۵/۱۲۳۴", { exact: true }).waitFor();
+        await page.getByText("FIXTURE-00000001", { exact: true }).waitFor();
       }
+      await sidebar.getByRole("link", { name: "سوابق دریافت و پرداخت", exact: true }).click();
+      const transactions=page.getByRole("table",{name:"سوابق دریافت و پرداخت",exact:true});
+      const receipts=page.getByRole("table",{name:"رسیدهای ثبت‌شده",exact:true});
+      const pending=page.getByRole("table",{name:"رزروهای در انتظار تطبیق",exact:true});
+      await transactions.getByText("برای پروژه‌های این سازمان سابقه‌ای در دفتر مالی ماه ثبت نشده است.").waitFor();
+      await receipts.getByRole("alert").waitFor();
+      await pending.getByRole("alert").waitFor();
+      assert.equal(await transactions.getByRole("columnheader").count(),6);
+      assert.equal(await receipts.getByRole("columnheader").count(),5);
+      assert.equal(await pending.getByRole("columnheader").count(),3);
+      assert.equal(await receipts.getByText("رسیدی برای نمایش وجود ندارد.").count(),0);
+      assert.equal(await pending.getByText("رزروی در انتظار تطبیق نیست.").count(),0);
+      financeDenied=false;
+      await receipts.getByRole("button",{name:"تلاش مجدد"}).click();
+      await pending.getByRole("button",{name:"تلاش مجدد"}).click();
+      await receipts.getByText("رسیدی برای نمایش وجود ندارد.").waitFor();
+      await pending.getByText("رزروی در انتظار تطبیق نیست.").waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
       await sidebar.getByRole("link", { name: "تنظیمات", exact: true }).click();
       const settings = page.locator(".moon-organization-settings-layout");
       await settings.getByText("صادرکننده آزمایشی", { exact: true }).waitFor();
+      await settings.getByText("حکمی برای حساب شما ثبت نشده است.",{exact:true}).waitFor();
+      assert.equal(await settings.getByRole("button",{name:"پذیرش صریح حکم"}).count(),0);
       assert.equal(await settings.locator(".moon-organization-settings-grid > section").count(), 6);
       const geometry = await settings.evaluate(layout => {
         const bounds = layout.getBoundingClientRect();
@@ -289,6 +338,12 @@ try {
           }
           return denyRead ? route.fulfill({ status: 403, body: "" }) : route.fulfill({ json: rows() });
         }
+        if (url.pathname === companyApi + "/" + receiptId) {
+          assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");
+          if(denyRead)return route.fulfill({status:403,body:""});
+          const row=rows()[0];
+          return route.fulfill({json:{...row,document:issued&&!corrected?{taxOffice:"شمال تهران",taxOfficeCode:"4005",receivedAtUtc:when,signerName:"مسئول آزمایشی",signerTitle:"سمت آزمایشی",signatureRevision:"fixture",signatureDigest:"fixture",signaturePngBase64:"iVBORw0KGgoAAAANSUhEUgAAACAAAAAQCAYAAAB3AH1ZAAAAV0lEQVR4nGNgGAUI8H8gLGXE4wBGBjoAXJb8J0INTR2AzSHEqKe6A5ABTUKFHIOoGiqU+oRix1AzTsmKIlqkcJJChdZ5nWCo0KWwYRigQg4XGJAif/ACAMcUDAkroAQMAAAAAElFTkSuQmCC",templateVersion:"emdad-a4-v1"}:null}});
+        }
         if (url.pathname === "/api/v1/company-panel/receipts") return route.fulfill({ json: { items: [receipt, { ...receipt, receiptId: blockedId, projectTitle: "رسید در اصلاح", correctionStatus: "pending" }], hasNextPage: false } });
         if (url.pathname.startsWith("/api/")) return route.fulfill({ status: 503, body: "" });
         return route.continue();
@@ -341,6 +396,9 @@ try {
       await certificateTable.getByRole("row").filter({hasText:snapshot.projectTitle}).getByText(letter,{exact:true}).waitFor();
       await certificateTable.getByRole("link", { name: "دریافت گواهی" }).click();
       await company.locator(".mah-tax-letter").getByText(letter, { exact: true }).waitFor();
+      await company.locator(".mah-tax-letter").getByText(/شمال تهران.*۴۰۰۵/).waitFor();
+      await company.locator(".mah-tax-letter").getByText("مسئول آزمایشی",{exact:true}).waitFor();
+      assert.equal(await company.locator(".mah-tax-signature-image").count(),1);
       await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
       await company.waitForFunction(() => window.__certificatePrintCount === 1);
       assert.equal(companyPosts, 1);
@@ -368,7 +426,7 @@ try {
     const page=await browser.newPage({viewport:{width,height:900}});
     const id="00000000-0000-0000-0000-000000000201",receiptId="00000000-0000-0000-0000-000000000202";
     const project={projectId:id,title:"پروژه کارت آزمایشی",description:"شرح پروژه",startup:"استارتاپ آزمایشی",receivingOrganization:"کمیته امداد",impactArea:"آموزش",region:"تهران",targetGroup:"خانواده",publishedAtUtc:"2026-12-01T04:30:00Z",isClosed:false,fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:"2500000",fundingPercent:25,hasCoverImage:false};
-    let empty=true,posts=0,receiptDenied=true,reportDenied=true,settingsDenied=true;
+    let empty=true,posts=0,receiptDenied=true,reportDenied=true,settingsDenied=true,dashboardEmpty=true,certificateDenied=true;
     try{
       await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","company");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-company-token",expiresAt:Date.now()+600000,roles:["company"]}));});
       await page.route("**/*",route=>{
@@ -378,7 +436,8 @@ try {
         if(url.pathname.endsWith("/contribution-options"))return route.fulfill({json:{projectId:id,status:"payment_source_unavailable",minimumRial:"1000000",incrementRial:"1000000",targetRial:"10000000",recordedRemainingRial:"7500000",canInitiate:false}});
         if(url.pathname.endsWith("/contribution-checkout")){posts++;return route.fulfill({status:503,body:""});}
         if(url.pathname==="/api/v1/company-panel/settings")return settingsDenied?route.fulfill({status:403,body:""}):route.fulfill({json:{profile:{name:"شرکت آزمایشی",nationalIdentifier:"12345678901",registrationNumber:"12",legalForm:"سهامی",registrationDate:"1405/01/01",activityField:"آموزش",province:"تهران",city:"تهران",address:"آزمایشی",email:"test@example.invalid",representativeFirstName:"نماینده",representativeLastName:"آزمایشی",representativeNationalId:"1234567890",representativePosition:"مدیر",mobile:"09123456789",taxFileStatus:"ثبت شده",economicCode:"123",taxIdentifier:"456",submittedAtUtc:project.publishedAtUtc,hasRepresentativeLetter:true,hasEstablishmentNotice:true,hasArticles:true,hasLatestChanges:true}}});
-        if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(reportDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
+        if(url.pathname==="/api/v1/company-panel/certificates"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return certificateDenied?route.fulfill({status:403,body:""}):route.fulfill({json:dashboardEmpty?[]:[{receiptId,letterNumber:"FIXTURE-1",issuedAtUtc:project.publishedAtUtc,receiptUnderCorrection:false}]});}
+        if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(reportDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:dashboardEmpty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
         if(url.pathname==="/api/v1/company-panel/access-status")return route.fulfill({json:{code:"company_token_role_missing"}});
         if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(receiptDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
@@ -387,6 +446,16 @@ try {
       await page.locator(".company-quick-card").first().waitFor();
       assert.equal(await page.locator(".company-quick-card").count(),3);
       assert.equal(await page.getByText("مسیر پیگیری",{exact:true}).count(),0);
+      const values=()=>page.locator(".company-live-metric > strong").allTextContents();
+      await page.getByRole("alert").filter({hasText:"علامت خط تیره به معنی صفر نیست."}).waitFor();
+      assert.deepEqual(await values(),["۱","—","—","—"]);
+      reportDenied=false;certificateDenied=false;
+      await page.getByRole("button",{name:"به‌روزرسانی",exact:true}).click();
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll(".company-live-metric > strong"),el=>el.textContent).join("|")==="۱|۰|۰|۰");
+      dashboardEmpty=false;
+      await page.getByRole("button",{name:"به‌روزرسانی",exact:true}).click();
+      await page.waitForFunction(()=>Array.from(document.querySelectorAll(".company-live-metric > strong"),el=>el.textContent).join("|")==="۱|۲|۳٬۵۰۰٬۰۰۰|۱");
+      reportDenied=true;
       await page.locator(".company-quick-card").first().click();
       const card=page.locator(".company-project-grid .mah-project-list-card");await card.waitFor();
       assert.equal(await card.count(),1);
@@ -468,6 +537,8 @@ try {
     ["/panel/admin/content", "تنظیمات سامانه", "settings"],
     ["/panel/admin/settings/access-policy", "سیاست سطح دسترسی", "settings"],
     ["/panel/admin/settings", "تنظیمات سامانه", "settings"],
+    ["/panel/admin/users", "کاربران و نقش‌ها", "users"],
+    ["/panel/admin/users/new", "تعریف کاربر", "users"],
   ];
   for (const width of [1440, 1024, 390]) {
     for (const [path, heading, active] of adminPages) {
@@ -505,6 +576,18 @@ try {
         assert.ok(geometry.main.left >= -1 && geometry.main.right <= width + 1, path + " main stays inside viewport " + JSON.stringify(geometry));
         assert.ok(geometry.sidebar.left >= -1 && geometry.sidebar.right <= width + 1, path + " sidebar stays inside viewport " + JSON.stringify(geometry));
         assert.ok(geometry.scrollWidth <= width + 2, path + " no document horizontal overflow " + JSON.stringify(geometry));
+        if(path==="/panel/admin/users") {
+          await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).waitFor();
+          assert.deepEqual(await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).locator("thead th").allTextContents(),["کاربر / سازمان","نقش","وضعیت","شماره موبایل","دسترسی","اقدام"]);
+        }
+        if(path==="/panel/admin/users/new") {
+          assert.equal(await page.locator(".moon-user-form-step").count(),3);
+          await page.getByLabel("نام و نام خانوادگی",{exact:true}).fill("کاربر آزمایشی");
+          await page.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
+          assert.equal(await page.locator(".moon-user-review-summary dd").first().textContent(),"کاربر آزمایشی");
+          assert.equal(await page.getByRole("button",{name:"ثبت و تأیید دسترسی",exact:true}).isDisabled(),true);
+          assert.equal(await page.getByLabel("سازمان / مجموعه",{exact:true}).isDisabled(),true);
+        }
         console.log("Admin shared workspace:", path, width);
       } finally { await page.close(); }
     }
@@ -755,6 +838,53 @@ try {
     await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
     assert.equal(await aineh.getByRole("button",{name:"رد درخواست استارتاپ",exact:true}).count(),0);
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
+    // Independent stop action in the project dossier: mock transport, no real project mutation.
+    const lifecyclePath="/api/v1/creative-house/project-followup/"+projectId;
+    const lineage={versionId:"00000000-0000-4000-8000-000000000321",planDigest:"a".repeat(64),associationId:"00000000-0000-4000-8000-000000000654"};
+    let projectState="published",stopAllowed=false,stopPosts=0,denyStop=false;
+    await aineh.route("**"+lifecyclePath,route=>route.fulfill({json:{projectId,title:"Fixture project",status:projectState,fundingStatus:"not_closed",receivingOrganization:"Fixture organization",startedAtUtc:null,stoppedAtUtc:projectState==="stopped"?"2026-12-07T08:00:00Z":null,completedAtUtc:null,reports:[],publicationStatus:"published",executionActions:projectState==="stopped"?null:{...lineage,canStart:false,canStop:stopAllowed}}}));
+    await aineh.route("**"+lifecyclePath+"/stop",route=>{
+      assert.equal(route.request().method(),"POST");
+      assert.equal(route.request().headers().authorization,"Bearer fixture-token");
+      const body=route.request().postDataJSON();
+      for(const [key,value] of Object.entries(lineage))assert.equal(body[key],value);
+      assert.equal(body.reason,"Fixture reason");assert.equal(body.publicNotice,"Fixture public notice");assert.equal(body.privacyReviewed,true);
+      assert.match(body.commandId,/^[0-9a-f-]{36}$/i);
+      stopPosts++;
+      if(denyStop)return route.fulfill({status:403,body:""});
+      projectState="stopped";return route.fulfill({json:{code:"applied"}});
+    });
+    const dossier=base+root+"/project-evaluations/"+projectId+"?view=followup";
+    await aineh.goto(dossier,{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("heading",{name:"Fixture project",exact:true}).waitFor();
+    assert.equal(await aineh.getByRole("button",{name:"توقف قطعی پروژه",exact:true}).count(),0);
+    stopAllowed=true;
+    const openStop=async()=>{await aineh.getByRole("button",{name:"توقف قطعی پروژه",exact:true}).click();};
+    const fillStop=async()=>{
+      await aineh.getByLabel("دلیل توقف",{exact:true}).fill("Fixture reason");
+      await aineh.getByLabel("متن عمومی اعلام توقف",{exact:true}).fill("Fixture public notice");
+      await aineh.getByLabel("متن عمومی را از نظر حریم خصوصی بازبینی کرده‌ام.").check();
+      const submit=aineh.getByRole("button",{name:"ثبت توقف قطعی",exact:true});
+      assert.equal(await submit.isDisabled(),true);
+      await aineh.getByLabel("تأیید می‌کنم توقف پروژه قطعی است.").check();
+      return submit;
+    };
+    await aineh.goto(dossier,{waitUntil:"domcontentloaded"});
+    await openStop();await fillStop();
+    await aineh.getByRole("button",{name:"انصراف",exact:true}).click();
+    assert.equal(stopPosts,0);
+    await openStop();denyStop=true;
+    await (await fillStop()).click();
+    await aineh.getByRole("alert").getByText("اختیار ثبت این اقدام تأیید نشد.").waitFor();
+    assert.equal(await aineh.getByRole("button",{name:"ثبت توقف قطعی",exact:true}).isDisabled(),true);
+    assert.equal(stopPosts,1);
+    denyStop=false;
+    await aineh.getByRole("button",{name:"بررسی مجدد وضعیت پروژه",exact:true}).click();
+    await openStop();await (await fillStop()).click();
+    await aineh.getByText("متوقف‌شده",{exact:true}).waitFor();
+    assert.equal(await aineh.getByRole("button",{name:"توقف قطعی پروژه",exact:true}).count(),0);
+    assert.equal(stopPosts,2);
+    await aineh.unroute("**"+lifecyclePath);await aineh.unroute("**"+lifecyclePath+"/stop");
     // History filters use server query parameters; denied access remains distinct from empty data.
     await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
       const q=new URL(route.request().url()).searchParams;

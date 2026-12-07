@@ -275,6 +275,14 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasOne<ProjectVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict);
         });
 
+        modelBuilder.Entity<TaxCertificateSignatureArtifact>(entity =>
+        {
+            entity.ToTable("tax_certificate_signature_artifacts");
+            entity.HasKey(x => x.RevisionId);
+            entity.Property(x => x.RevisionId).ValueGeneratedNever();
+            entity.Property(x => x.Data).IsRequired();
+        });
+
         modelBuilder.Entity<ProjectPrivateDocument>(entity =>
         {
             entity.ToTable("project_private_documents");

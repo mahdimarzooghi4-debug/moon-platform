@@ -770,3 +770,20 @@ body.mah-panel-actions .moon-organization-settings-grid > section > button:only-
     grid-template-columns: minmax(0, 1fr);
   }
 }
+
+/* Consistent settings and independent financial tables, including denied/empty states. */
+.moon-organization-settings-overview { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:16px; }
+.moon-organization-settings-overview > div { min-width:0; flex:1 1 16rem; }
+.moon-organization-settings-overview > p { flex:1 1 16rem; color:#50677d; padding:12px; background:#edf5fc; border-radius:10px; }
+.moon-organization-manager-fields { width:100%; display:grid; gap:8px; margin:0; }
+.moon-organization-manager-fields > div { background:#f4f8fc; border:1px solid #e4ebf1; border-radius:8px; padding:9px 12px; }
+.moon-organization-manager-fields dt { font-size:11px; color:#60758a; }
+.moon-organization-manager-fields dd { margin:4px 0 0; font-weight:700; color:#17324d; }
+.moon-organization-finance-sections { display:grid; gap:16px; min-width:0; width:100%; }
+.moon-organization-finance-subcard { display:grid; gap:12px; min-width:0; padding:16px; border:1px solid #e4ebf1; border-radius:12px; background:#fff; }
+.moon-organization-finance-subcard h3 { margin:0; font-size:15px; color:#17324d; }
+.moon-organization-table-state { min-height:64px; display:flex; flex-wrap:wrap; gap:12px; align-items:center; justify-content:center; padding:10px; text-align:center; color:#50677d; }
+.moon-organization-table-state [role="alert"] { color:#92400e; }
+#app .moon-organization-table-state button { min-height:36px; border:1px solid #d5e4ef; border-radius:8px; padding:7px 12px; background:#f3f8fd; color:#185e95; font-size:12px; font-weight:700; cursor:pointer; }
+#app .moon-organization-table-state button:hover { background:#e6f1fc; }
+.moon-organization-finance-subcard > nav { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }

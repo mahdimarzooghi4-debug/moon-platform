@@ -37,9 +37,13 @@ test("public checkout does not simulate payment or participant verification",()=
  assert.match(checkout,/ParticipantInfoCard/);
  assert.match(checkout,/parseAmount\(searchParams\.get\("amount"\)\)/);
  const participantInfo=read("src/participation-checkout/ParticipantInfoCard.tsx");
- assert.doesNotMatch(participantInfo,/fetch\s*\(|localStorage|sessionStorage|sendBeacon|setVerified|verified/);
- assert.match(participantInfo,/این شماره تا فعال‌شدن مسیر مشارکت ذخیره یا ارسال نمی‌شود/);
- assert.match(participantInfo,/<button[^>]*\bdisabled\b[^>]*>ارسال و تأیید کد فعلاً غیرفعال است<\/button>/);
+ assert.doesNotMatch(participantInfo,/localStorage|sessionStorage|sendBeacon|XMLHttpRequest/);
+ assert.match(participantInfo,/\/guest-mobile/);
+ assert.match(participantInfo,/response\.status===204/);
+ assert.match(participantInfo,/credentials:"omit"/);
+ assert.match(participantInfo,/شماره موبایل و نام از این فرم ارسال یا ذخیره نمی‌شوند/);
+ assert.match(participantInfo,/disabled=\{!available\|\|busy\|\|confirmed/);
+ assert.match(participantInfo,/challenge&&!confirmed/);
  assert.doesNotMatch(participantInfo,/<form\b|onSubmit=|XMLHttpRequest/);
  const paymentForm=read("src/participation-checkout/CheckoutFormCards.tsx");
  assert.match(paymentForm,/paymentGatewayAvailable = false/);

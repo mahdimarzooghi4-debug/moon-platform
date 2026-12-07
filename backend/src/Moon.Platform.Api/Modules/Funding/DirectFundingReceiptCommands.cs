@@ -13,7 +13,7 @@ public sealed record RecordDirectReceiptCommand(Guid ProjectId,Guid Organization
 public sealed record VerifiedDirectReceipt(Guid EvidenceId,Guid ProjectId,Guid OrganizationId,Guid ProjectVersionId,
     Guid AssociationId,Guid AccountRef,Guid AccountVerificationEventId,Guid ContributorRef,string ContributorKind,
     long AmountRial,DateTimeOffset ReceivedAtUtc,string TransactionFingerprint,string EvidenceRef,
-    string ReconciliationEvidenceRef,string ActorSubject,RegisteredIndividualContact? IndividualContact=null,Guid? IndividualReservationId=null, Guid? GatewayReservationId=null);
+    string ReconciliationEvidenceRef,string ActorSubject,RegisteredIndividualContact? IndividualContact=null,Guid? IndividualReservationId=null, Guid? GatewayReservationId=null, PaymentConfirmationEvidence? PaymentSms=null);
 public sealed record RecordDirectReceiptResult(string Code,Guid? ReceiptId=null);
 
 // Must resolve authoritative bank evidence and reconciliation, actual contributor
@@ -171,6 +171,8 @@ public sealed class DirectFundingReceiptCommands(MoonDbContext db,IDirectReceipt
                 OrganizationId: cmd.OrganizationId.ToString("D"), ProjectId: key,
                 AfterJson: JsonSerializer.Serialize(new { ReceiptId = receipt.Id, NoPaymentConclusivelyEstablished = false })), ct);
         }
+        if (proof.PaymentSms is not null || proof.GatewayReservationId is not null)
+            await DirectPaymentSmsNotice.RecordAsync(db, receipt, proof, contact, ct);
         await tx.CommitAsync(ct);
         return new("recorded",receipt.Id);
     }

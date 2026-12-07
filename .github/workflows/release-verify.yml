@@ -16,6 +16,7 @@ on:
       - codex/public-project-pages-polish
       - fix/company-role-on-public-release
       - fix/shared-panel-logout-persian-digits
+      - fix/organization-settings-finance-tables
   workflow_dispatch:
 
 jobs:
@@ -150,3 +151,8 @@ jobs:
         run: dotnet ef migrations has-pending-model-changes --project src/Moon.Platform.Api/Moon.Platform.Api.csproj --startup-project src/Moon.Platform.Api/Moon.Platform.Api.csproj
       - working-directory: backend
         run: dotnet test Moon.Platform.slnx -c Release --no-build --no-restore --logger "console;verbosity=normal"
+      - name: Populated baseline upgrade and isolated backup restore rehearsal (CI only)
+        env:
+          MOON_REHEARSAL_POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: bash scripts/rehearse-pr417-database-upgrade.sh
+

@@ -1,70 +1,69 @@
-import React, { useState } from "react";
-import { checkoutAssets, toFaDigits, toLatinDigits } from "./checkout-utils";
+import { useEffect, useState } from "react";
+import { toFaDigits, toLatinDigits } from "./checkout-utils";
 
-export default function ParticipantInfoCard() {
-  const [phone, setPhone] = useState("");
-  const [name, setName] = useState("");
-
-  const changePhone = (value: string) => {
-    setPhone(toLatinDigits(value).replace(/\D/g, "").slice(0, 11));
-  };
-
-  return (
-    <section className="mah-checkout-card mah-checkout-participant-card flex w-full flex-col gap-5 rounded-3xl border border-[#e4ebf1] bg-white p-8 text-right shadow-[0_4px_16px_rgba(23,46,71,0.08)]" dir="rtl">
-      <div className="flex w-full flex-col items-start gap-2 text-right">
-        <h1 className="m-0 w-full text-right text-[20px] font-extrabold leading-[31px]">۱. تأیید اطلاعات و شماره موبایل</h1>
-        <p className="m-0 w-full text-right text-[14px] leading-[22px] text-[#60758a]">برای مشارکت حقیقی حساب کاربری لازم نیست. تأیید شماره پس از اتصال سرویس پیامک فعال می‌شود.</p>
-      </div>
-      <div className="h-px w-full bg-[#e4ebf1]" />
-
-      <div className="grid w-full gap-6 lg:grid-cols-2" dir="ltr">
-        <div className="flex w-full flex-col items-start gap-4 rounded-2xl border border-[#e4ebf1] bg-[#fcfbf8] p-6 text-right" dir="rtl">
-          <div className="flex w-full flex-col items-start gap-1 text-right">
-            <strong className="w-full text-right text-[14px]">تأیید شماره موبایل</strong>
-            <span className="w-full text-right text-[12px] text-[#60758a]">کد تأیید تا زمان اتصال سرویس پیامک ارسال نمی‌شود.</span>
-          </div>
-          <div className="flex w-full justify-center gap-2.5" dir="ltr" aria-label="کد تأیید غیرفعال است">
-            {Array.from({ length: 6 }, (_, index) => (
-              <input
-                key={index}
-                value=""
-                disabled
-                inputMode="numeric"
-                maxLength={1}
-                aria-label={`رقم ${index + 1} کد تأیید`}
-                className="h-12 w-11 rounded-[10px] border border-[#e4ebf1] bg-[#f7f9fb] px-0 text-center text-[18px] text-[#60758a]"
-              />
-            ))}
-          </div>
-          <button type="button" disabled className="min-h-11 w-full cursor-not-allowed rounded-xl border border-[#e4ebf1] bg-white px-5 py-[11px] text-[14px] font-medium text-[#60758a] opacity-60">ارسال و تأیید کد فعلاً غیرفعال است</button>
-        </div>
-
-        <div className="flex w-full flex-col items-start gap-4 text-right" dir="rtl">
-          <div className="flex w-full flex-col items-start gap-2 text-right">
-            <label htmlFor="individual-phone" className="w-full text-right text-[14px] font-bold">شماره موبایل</label>
-            <div className="flex w-full items-center gap-3 rounded-xl border border-[#e4ebf1] bg-white p-3.5" dir="ltr">
-              <img src={checkoutAssets.phone} alt="" className="h-4 w-4 shrink-0" />
-              <input
-                id="individual-phone"
-                value={toFaDigits(phone)}
-                onChange={(event) => changePhone(event.target.value)}
-                inputMode="numeric"
-                autoComplete="tel"
-                placeholder="۰۹۱۲۱۲۳۴۵۶۷"
-                className="min-w-0 flex-1 border-0 bg-transparent p-0 text-right text-[14px] text-[#17324d] outline-none placeholder:text-[#9aa9b6]"
-                dir="ltr"
-              />
-            </div>
-            <span className="w-full text-right text-[12px] text-[#60758a]">این شماره تا فعال‌شدن مسیر مشارکت ذخیره یا ارسال نمی‌شود.</span>
-          </div>
-        </div>
-      </div>
-
-      <div className="flex w-full flex-col items-start gap-2 pt-3 text-right" dir="rtl">
-        <label htmlFor="participant-name" className="w-full text-right text-[14px] font-bold">نام مشارکت‌کننده <span className="font-normal text-[#60758a]">(اختیاری)</span></label>
-        <span className="w-full text-right text-[12px] text-[#60758a]">در صورت تمایل، نام برای رسید مشارکت درج می‌شود.</span>
-        <input id="participant-name" value={name} onChange={(event) => setName(event.target.value)} placeholder="مثلاً مریم احمدی" className="w-full rounded-xl border border-[#e4ebf1] bg-[#fcfbf8] p-3.5 text-right text-[14px] text-[#17324d] placeholder:text-[#60758a]" dir="rtl" />
-      </div>
-    </section>
-  );
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+type Challenge={challengeId:string;expiresAtUtc:string};
+export default function ParticipantInfoCard({projectId}:{projectId:string}) {
+  const [phone,setPhone]=useState("");
+  const [name,setName]=useState("");
+  const [code,setCode]=useState("");
+  const [available,setAvailable]=useState(false);
+  const [challenge,setChallenge]=useState<Challenge|null>(null);
+  const [confirmed,setConfirmed]=useState(false);
+  const [busy,setBusy]=useState(false);
+  const [message,setMessage]=useState("");
+  const path=base+"/api/v1/public/projects/"+encodeURIComponent(projectId)+"/guest-mobile";
+  useEffect(()=>{
+    const controller=new AbortController();
+    fetch(path,{signal:controller.signal,credentials:"omit",cache:"no-store"})
+      .then(async r=>{if(r.ok){const v=await r.json();if(!controller.signal.aborted)setAvailable(v.available===true);}})
+      .catch(()=>{});
+    return ()=>controller.abort();
+  },[path]);
+  async function send(){
+    if(!available||busy||!/^09\d{9}$/.test(phone))return;
+    setBusy(true);setMessage("");setChallenge(null);setConfirmed(false);setCode("");
+    try{
+      const response=await fetch(path+"/send",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({mobile:phone})});
+      if(!response.ok){setMessage(response.status===429?"ارسال مجدد محدود شده است. کمی بعد دوباره اقدام کنید.":"ارسال کد تأیید انجام نشد.");return;}
+      const next=await response.json() as Challenge;
+      if(typeof next.challengeId!=="string"||!Number.isFinite(Date.parse(next.expiresAtUtc)))throw Error("invalid_challenge");
+      setChallenge(next);setMessage("کد تأیید ارسال شد.");
+    }catch{setMessage("نتیجه ارسال تأیید نشد؛ دوباره بررسی کنید.");}
+    finally{setBusy(false);}
+  }
+  async function verify(){
+    if(!challenge||busy||confirmed||!/^\d{6}$/.test(code))return;
+    setBusy(true);setMessage("");
+    try{
+      const response=await fetch(path+"/verify",{method:"POST",credentials:"omit",cache:"no-store",headers:{"Content-Type":"application/json"},body:JSON.stringify({mobile:phone,challengeId:challenge.challengeId,code})});
+      if(response.status===204){setConfirmed(true);setCode("");setMessage("شماره موبایل تأیید شد.");}
+      else setMessage("کد تأیید معتبر نیست یا منقضی شده است.");
+    }catch{setMessage("نتیجه تأیید دریافت نشد. در صورت نیاز کد جدید بگیرید.");}
+    finally{setBusy(false);}
+  }
+  return <section className="mah-checkout-card mah-checkout-participant-card" dir="rtl">
+    <h1>۱. اطلاعات مشارکت‌کننده</h1>
+    <p className="mah-checkout-small-note">برای مشارکت فردی حساب کاربری سازمانی لازم نیست.</p>
+    <div className="mah-checkout-contact-fields">
+      <label htmlFor="individual-phone">شماره موبایل
+        <input id="individual-phone" value={toFaDigits(phone)} disabled={busy}
+          onChange={event=>{setPhone(toLatinDigits(event.target.value).replace(/\D/g,"").slice(0,11));setChallenge(null);setConfirmed(false);setCode("");setMessage("");}}
+          inputMode="numeric" autoComplete="tel" placeholder="۰۹۱۲۱۲۳۴۵۶۷" dir="ltr"/>
+      </label>
+      <button type="button" disabled={!available||busy||confirmed||!/^09\d{9}$/.test(phone)} className="mah-checkout-otp-action" onClick={send}>{challenge&&!confirmed?"ارسال مجدد کد":"دریافت کد تأیید"}</button>
+      {challenge&&!confirmed&&<div className="mah-checkout-code-entry">
+        <label htmlFor="individual-otp">کد تأیید شش‌رقمی<input id="individual-otp" value={toFaDigits(code)} disabled={busy}
+          onChange={event=>setCode(toLatinDigits(event.target.value).replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr"/></label>
+        <button type="button" className="mah-checkout-otp-action" disabled={busy||code.length!==6} onClick={verify}>تأیید شماره موبایل</button>
+      </div>}
+      <label htmlFor="participant-name" className="mah-checkout-name-field">نام مشارکت‌کننده (اختیاری)
+        <input id="participant-name" value={name} onChange={event=>setName(event.target.value)}
+          autoComplete="name" placeholder="نام و نام خانوادگی" dir="rtl"/>
+      </label>
+    </div>
+    {!available&&<p className="mah-checkout-service-note" role="status">تأیید شماره در مسیر مشارکت فردی در دسترس نیست؛ شماره موبایل و نام از این فرم ارسال یا ذخیره نمی‌شوند.</p>}
+    {message&&<p role="status" className="mah-checkout-service-note">{message}</p>}
+    {confirmed&&<p className="mah-checkout-small-note">تأیید شماره به معنی ثبت مشارکت یا پرداخت نیست.</p>}
+  </section>;
 }

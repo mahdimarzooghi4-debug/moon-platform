@@ -16,6 +16,7 @@ import "../../../panels/creative-house/AinehShell";
 import "../../startup-panel/startup-workspace.css";
 import "../dashboard-live.css";
 import "./index.css";
+import "../users-friendly.css";
 
 const PENDING_ADMIN_USER_REQUEST_KEY = "moon.admin-user-provisioning.request-id.v1";
 const faDigits = (value:string) => value.replace(/[0-9]/g, digit => "۰۱۲۳۴۵۶۷۸۹"[Number(digit)]);
@@ -197,11 +198,11 @@ export default function AdminAddUser() {
 
   return (
     <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace startup-shared-workspace admin-shared-workspace">
-      <main data-name="Main Content" className="aineh-review-main admin-user-workspace">
+      <main data-name="Main Content" className="aineh-review-main admin-user-workspace moon-users-friendly">
         <header className="aineh-page-header">
           <div >
-            <h1>تعریف کاربر</h1>
-            <p>مدیر سامانه ابتدا شخص را تعریف می‌کند، سپس نقش و مجموعه مرتبط را مشخص می‌کند.</p>
+            <p className="aineh-eyebrow">کاربران و نقش‌ها</p><h1>تعریف کاربر</h1>
+            <p>مشخصات شخص را وارد کنید و دسترسی مناسب او را تعیین کنید.</p>
           </div>
           <div className="admin-users-actions">
             <Link className="admin-users-button admin-users-button-wide" to="/panel/admin/users">بازگشت به کاربران</Link>
@@ -209,14 +210,8 @@ export default function AdminAddUser() {
         </header>
 
         <form className="admin-users-create-form" onSubmit={submitUser}>
-          <section className="aineh-review-card admin-user-definition">
-            <div className="admin-provisioning-heading">
-              <div>
-                <h2>۱. مشخصات شخص</h2>
-                <p>شخص قبل از تخصیص نقش همین‌جا تعریف می‌شود و لازم نیست از قبل وارد سامانه شده باشد.</p>
-              </div>
-              <span>تعریف هویت اولیه</span>
-            </div>
+          <section className="aineh-review-card admin-user-definition moon-user-form-step">
+            <div className="moon-user-step-heading"><span aria-hidden="true">۱</span><div><h2>مشخصات شخص</h2><p>نیازی نیست شخص از قبل در سامانه حساب داشته باشد.</p></div></div>
 
             <div className="admin-form-grid">
               <div className="admin-form-field">
@@ -234,15 +229,9 @@ export default function AdminAddUser() {
               </div>
             </div>
 
-            <div className="admin-provisioning-divider" />
-
-            <div className="admin-provisioning-heading">
-              <div>
-                <h2>۲. نقش و مجموعه</h2>
-                
-              </div>
-              <span>تخصیص دسترسی</span>
-            </div>
+          </section>
+          <section className="aineh-review-card moon-user-form-step">
+            <div className="moon-user-step-heading"><span aria-hidden="true">۲</span><div><h2>نقش و مجموعه</h2><p>ابتدا نوع دسترسی و سپس سازمان مرتبط را انتخاب کنید.</p></div></div>
 
             <div className="admin-form-grid">
               <div className="admin-form-field">
@@ -267,17 +256,18 @@ export default function AdminAddUser() {
 
                 <div className="admin-form-field">
                   <label htmlFor="admin-user-org">سازمان / مجموعه</label>
-                  <select id="admin-user-org" className="admin-form-input" value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} disabled={loading || saving} required>
-                    <option value="">انتخاب سازمان فعال</option>
+                  <select id="admin-user-org" className="admin-form-input" value={organizationId} onChange={(event) => setOrganizationId(event.target.value)} disabled={loading || saving || !selectedRole} required>
+                    <option value="">{selectedRole?"انتخاب سازمان فعال":"ابتدا نقش را انتخاب کنید"}</option>
                     {organizationOptions.map((organization) => (
                       <option value={organization.organizationId} key={organization.organizationId}>{organization.name}</option>
                     ))}
                   </select>
-                  {!loading && organizationOptions.length === 0 && (
+                  {!loading && selectedRole && organizationOptions.length === 0 && (
                     <small>برای این نقش سازمان فعالی در فهرست نیست.</small>
                   )}
                   {!loading && newOrganizationType && (
-                    <>
+                    <details className="moon-user-add-org" open={organizationName.trim()?true:undefined}>
+                      <summary>سازمان مورد نظر در فهرست نیست؟</summary>
                       <label htmlFor="admin-new-organization">نام سازمان جدید برای این نقش</label>
                       <input id="admin-new-organization" className="admin-form-input"
                         value={organizationName} onChange={(event) => setOrganizationName(event.target.value)}
@@ -287,22 +277,31 @@ export default function AdminAddUser() {
                         onClick={addOrganization}>
                         {creatingOrganization ? "در حال ثبت…" : "افزودن سازمان"}
                       </button>
-                    </>
+                    </details>
                   )}
                 </div>
             </div>
 
-            {error ? <p className="admin-form-actions-note">{error}</p> : null}
+            {error ? <p className="moon-user-form-error" role="alert">{error}</p> : null}
           </section>
 
-          <aside className="admin-info-note admin-info-note-tall">حساب با ورود پیامکی فعال می‌شود؛ در این مسیر رمز موقت تعریف یا ارسال نمی‌شود. مالکیت شماره موبایل در فرایند ورود پیامکی احراز خواهد شد.</aside>
-
-          <section className="admin-form-actions">
+          <section className="aineh-review-card moon-user-form-step moon-user-confirm-step">
+            <div className="moon-user-step-heading"><span aria-hidden="true">۳</span><div><h2>مرور و تأیید نهایی</h2><p>پیش از ثبت، مشخصات و دسترسی را بررسی کنید.</p></div></div>
+            <dl className="moon-user-review-summary">
+              <div><dt>نام و نام خانوادگی</dt><dd>{displayName.trim()||"—"}</dd></div>
+              <div><dt>شماره موبایل</dt><dd><bdi>{mobile?faDigits(mobile):"—"}</bdi></dd></div>
+              <div><dt>ایمیل</dt><dd><bdi>{email.trim()||"—"}</bdi></dd></div>
+              <div><dt>دسترسی</dt><dd>{selectedRole?assignableRoleLabels[selectedRole.code]:"—"}</dd></div>
+              <div><dt>سازمان</dt><dd>{selectedOrganization?.name||"—"}</dd></div>
+            </dl>
+            <p className="moon-user-login-note">حساب با ورود پیامکی فعال می‌شود؛ نیازی به تعریف یا ارسال رمز موقت نیست. مالکیت شماره در زمان ورود احراز می‌شود.</p>
+            <div className="moon-user-final-actions">
             <label className="admin-access-confirm"><input type="checkbox" checked={confirmed} disabled={saving} onChange={event=>setConfirmed(event.target.checked)} /> نقش و مجموعهٔ انتخاب‌شده را تأیید می‌کنم.</label>
             <button className="aineh-action primary" type="submit" disabled={loading || saving || !formIsValid}>{saving?"در حال بررسی…":requestId?"بررسی نتیجه ساخت حساب":"ثبت و تأیید دسترسی"}</button>
             <Link className="admin-users-button" to="/panel/admin/users">انصراف</Link>
             {requestId ? <p className="admin-form-actions-note" role="status">شناسه درخواست قبلی در این نشست حفظ شده است. برای بازیابی، همان مشخصات اولیه را وارد کنید.</p> : null}
-            <p className="admin-form-actions-note">برای تعیین مدیر آینه یا سازمان، از بخش <Link to="/panel/admin/users#manager-appointments">انتصاب مدیران</Link> استفاده کنید.</p>
+            </div>
+            <p className="moon-user-manager-note">برای تعیین مدیر آینه یا سازمان، از بخش <Link to="/panel/admin/users#manager-appointments">انتصاب مدیران</Link> استفاده کنید.</p>
           </section>
         </form>
       </main>
