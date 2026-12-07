@@ -33,7 +33,7 @@ try {
           fundingCurrency: "IRR", targetMinor: "1234567890000", raisedMinor: "123456789000",
           fundingPercent: 10, hasCoverImage: false, metrics: [{label:"افراد بهره‌مند",value:"450 نفر"},{label:"فرصت شغلی",value:"120 فرصت"},{label:"توسعه درآمدی",value:"30 درصد"},{label:"پوشش جغرافیایی",value:"25 روستا"}] };
         const news = { id: "layout-fixture", title: "خبر آزمایشی با عنوان طولانی برای چیدمان موبایل",
-          summary: "متن آزمایشی چیدمان خبر در نمایشگر کوچک", status: "published", updatedAtUtc: "2026-01-01T00:00:00Z" };
+          summary: "متن آزمایشی چیدمان خبر در نمایشگر کوچک", body: "شرح کامل مستقل خبر\nبند دوم متن خبر", status: "published", updatedAtUtc: "2026-01-01T00:00:00Z" };
         if (path.startsWith("/projects")) {
           const projectApi = "/api/v1/public/projects";
           const detailApi = `${projectApi}/${project.projectId}`;
@@ -98,6 +98,15 @@ try {
           await root.getByRole("button",{name:"مشارکت فردی",exact:true}).click();
           await root.getByRole("button",{name:"۵۰۰ هزار تومان",exact:true}).click();
           assert.equal(await root.getByLabel("مبلغ دلخواه").inputValue(),"۵۰۰٬۰۰۰");
+        }
+        if (path === "/news/layout-fixture") {
+          await root.getByRole("heading",{name:news.title,exact:true}).waitFor();
+          await root.getByText(news.summary,{exact:true}).waitFor();
+          assert.equal(await root.getByRole("region",{name:"شرح خبر"}).textContent(),news.body);
+        }
+        if (path === "/news") {
+          await root.locator(".mah-live-news-card").first().waitFor();
+          assert.equal(await root.getByText("شرح کامل مستقل خبر",{exact:false}).count(),0);
         }
         const header = page.locator(".mah-mobile-public-header");
         assert.equal(await header.isVisible(), width <= 1024, path + " header " + width);
@@ -198,6 +207,10 @@ try {
         contentType:"image/png",
         body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=","base64")
       }));
+      await page.route("**/api/v1/public/content/news",route=>route.fulfill({json:Array.from({length:count},(_,i)=>({
+        id:"news-home-"+i,title:"خبر آزمایشی "+i,summary:"هدلاین کوتاه آزمایشی",body:"شرح کامل فقط در جزئیات",status:"published",updatedAtUtc:"2026-01-01T00:00:00Z"
+      }))}));
+      let newsFullWidth;
       let fullWidth;
       for (const size of [3,2,1]) {
         count = size;
@@ -239,6 +252,21 @@ try {
           assert.ok(Math.abs(info[0].w-fullWidth)<2,"sparse card expanded "+width);
         }
         await cards.first().getByRole("link",{name:"مشاهده و مشارکت",exact:true}).waitFor();
+        const newsCards=page.locator(".mah-home-news-card");
+        await newsCards.first().waitFor();
+        assert.equal(await newsCards.count(),size);
+        const newsRect=await newsCards.first().evaluate(el=>{
+          const box=el.getBoundingClientRect(), cover=el.querySelector(".mah-home-news-image").getBoundingClientRect();
+          const badge=el.querySelector(".mah-home-news-category").getBoundingClientRect();
+          const date=el.querySelector(".mah-home-news-meta > span:last-child").getBoundingClientRect();
+          return {width:box.width,coverRatio:cover.width/cover.height,badgeX:badge.x,dateX:date.x};
+        });
+        assert.ok(Math.abs(newsRect.coverRatio-32/15)<0.04,"news cover reference ratio "+width);
+        assert.ok(newsRect.badgeX>newsRect.dateX,"news category on right "+width);
+        if(size===3)newsFullWidth=newsRect.width;
+        else assert.ok(Math.abs(newsFullWidth-newsRect.width)<2,"news sparse card width "+width);
+        await newsCards.first().getByText("هدلاین کوتاه آزمایشی",{exact:true}).waitFor();
+        assert.equal(await newsCards.getByText("شرح کامل فقط در جزئیات",{exact:true}).count(),0);
       }
     } finally { await page.close(); }
   }
