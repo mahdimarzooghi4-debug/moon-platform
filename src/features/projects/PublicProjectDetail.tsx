@@ -3,7 +3,6 @@ import { useLocation, useParams } from "react-router-dom";
 import PublicSiteHeader from "../../shared/PublicSiteHeader";
 import { fetchPublicProject, fetchApprovedReports, publicCoverUrl, toPersianDigits, type PublicProject, type PublicApprovedReport } from "./public-api";
 import { FundingView } from "./PublicProjectCatalog";
-import { ContributionStatus } from "../../participation-checkout/ContributionStatus";
 import ProjectContributionForm from "../project-details/ProjectContributionForm";
 import "./public-detail-redesign.css";
 
@@ -134,7 +133,6 @@ export default function PublicProjectDetail() {
                   <PublishedReports key={item.projectId} projectId={item.projectId} />
                   <a className="mah-project-all-reports" href="/impact-reports">مشاهده همهٔ گزارش‌های اثر <span aria-hidden="true">←</span></a>
                 </div>
-                {!item.isClosed && <ContributionStatus key={item.projectId} projectId={item.projectId} />}
               </div>
             </section>
           </>
