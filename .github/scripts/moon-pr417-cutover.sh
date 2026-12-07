@@ -69,9 +69,14 @@ trap 'exit 130' INT
 trap 'exit 143' TERM HUP
 one() {
   local service=$1 id
-  id=$("${base[@]}" ps -q "$service")
-  [[ "$id" =~ ^[a-f0-9]{64}$ ]]
-  test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+  if [[ "$service" == moon-login-otp-db ]]; then
+    # Known exact container from the successful live backup/restore.
+    id=$(docker inspect -f '{{.Id}}' moon-platform-moon-login-otp-db-1) || return 1
+  else
+    id=$("${base[@]}" ps -q "$service") || return 1
+  fi
+  [[ "$id" =~ ^[a-f0-9]{64}$ ]] || return 1
+  test "$(docker inspect -f '{{.State.Running}}' "$id")" = true || return 1
   printf '%s\n' "$id"
 }
 history() {
@@ -82,6 +87,23 @@ for s in api web keycloak gateway moon-db keycloak-db moon-login-otp-db; do
   ids[$s]=$(one "$s")
   docker inspect -f '{{.Config.Image}} {{.Image}}' "${ids[$s]}" >> "$B/previous-images"
 done
+# Protect recovery metadata locally; never emit the container environment.
+docker inspect "${ids[moon-login-otp-db]}" > "$B/otp-runtime-inspect.json"
+python3 - "$B/otp-runtime-inspect.json" <<'PY'
+import json,sys
+x=json.load(open(sys.argv[1]))[0]
+assert x["Name"] == "/moon-platform-moon-login-otp-db-1"
+assert x["State"]["Running"] and x["State"]["Health"]["Status"] == "healthy"
+assert not x["HostConfig"].get("PortBindings")
+assert x["HostConfig"]["NetworkMode"] not in ("host", "none")
+assert any(m["Type"]=="volume" and m["RW"] and m["Destination"].startswith("/var/lib/postgresql") for m in x["Mounts"])
+PY
+test "$(docker inspect -f '{{.Image}}' "${ids[moon-login-otp-db]}")" = "$(docker inspect -f '{{.Image}}' "${ids[moon-db]}")"
+otp_role=$(docker exec "${ids[moon-login-otp-db]}" sh -ec '
+  psql -X -qAt -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "${POSTGRES_DB:-$POSTGRES_USER}" -c "SELECT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = '\''moon_login_otp'\'')"
+')
+test "$otp_role" = t
+echo OTP_RUNTIME_IDENTITY_VERIFIED
 test "$(docker inspect -f '{{.Config.Image}}' "${ids[api]}")" = "moon-platform/api:$old"
 test "$(docker inspect -f '{{.Config.Image}}' "${ids[web]}")" = "moon-platform/web:$old"
 for s in api web; do
@@ -100,8 +122,12 @@ python3 "$dir/moon-pr417-cutover-config.py" validate "$B/before-config.json" "$B
 for s in api web keycloak gateway moon-db keycloak-db moon-login-otp-db; do
   docker inspect "${ids[$s]}" | python3 -c '
 import json,sys
-cfg=json.load(open(sys.argv[1]))["services"][sys.argv[2]]
+services=json.load(open(sys.argv[1]))["services"]
 actual=json.load(sys.stdin)[0]["Config"]
+if sys.argv[2]=="moon-login-otp-db" and sys.argv[2] not in services:
+    # Already verified independently; do not reconcile or recreate it.
+    sys.exit(0)
+cfg=services[sys.argv[2]]
 assert cfg["image"]==actual["Image"]
 env=dict(v.split("=",1) for v in actual["Env"])
 assert all(env.get(k)==v for k,v in cfg.get("environment",{}).items()), "runtime/config environment drift"
@@ -168,7 +194,7 @@ for s in moon-db keycloak-db moon-login-otp-db; do
   echo "FINAL_BACKUP_OK $s"
 done
 tar -C "$prod" -czf "$B/production-config.tar.gz" .env.production compose.yaml Caddyfile
-(cd "$B" && sha256sum *.dump *.globals.sql production-config.tar.gz previous-images > SHA256SUMS && sha256sum -c SHA256SUMS)
+(cd "$B" && sha256sum *.dump *.globals.sql production-config.tar.gz previous-images otp-runtime-inspect.json > SHA256SUMS && sha256sum -c SHA256SUMS)
 history "${ids[moon-db]}" | cmp - "$dir/old-history"
 sync -f "$B"
 echo FINAL_QUIESCED_BACKUPS_VERIFIED
