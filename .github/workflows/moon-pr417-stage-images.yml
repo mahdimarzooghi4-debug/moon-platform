@@ -1,0 +1,109 @@
+name: Moon PR417 candidate image preparation
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr417-stage-images.yml'
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr417-stage-images.yml'
+permissions:
+  contents: read
+  actions: read
+env:
+  RELEASE_SHA: 89d8ecc3a0f4c6362047a3e5f94724265453b5c9
+  RELEASE_TREE: 87720b491c68ad82ed21c2427fae7b7e2c47149c
+jobs:
+  prepare:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 89d8ecc3a0f4c6362047a3e5f94724265453b5c9
+          path: candidate
+          persist-credentials: false
+      - name: Verify pinned candidate and release CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git -C candidate rev-parse HEAD^{tree})" = "$RELEASE_TREE"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47796487548" --jq '[.head_sha,.event,.conclusion] | @tsv' |
+            grep -Fxq "$(printf '%s\tpush\tsuccess' "$RELEASE_SHA")"
+      - name: Build candidate API and Web on runner (no server access)
+        run: |
+          set -Eeuo pipefail
+          cd candidate
+          docker build --tag "moon-platform/api:$RELEASE_SHA" --file backend/Dockerfile backend
+          docker build --tag "moon-platform/web:$RELEASE_SHA" \
+            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
+            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
+            --build-arg NODE_OPTIONS=--max-old-space-size=5120 .
+          docker image inspect --format '{{.Id}} {{.Size}}' "moon-platform/api:$RELEASE_SHA" "moon-platform/web:$RELEASE_SHA"
+      - uses: actions/checkout@v4
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        with:
+          ref: 9587d959626c1a7bfa8a0c18b1c585bfada0c667
+          path: reviewed-preflight
+          persist-credentials: false
+      - name: Stage immutable candidate images only (no container or schema changes)
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" 'bash -s -- /opt/moon/app/deploy/production' < reviewed-preflight/.github/scripts/moon-pr417-readonly-preflight.sh > "$dir/preflight"
+          grep -Fxq PR417_READONLY_BASELINE_MATCHED "$dir/preflight"
+          api="moon-platform/api:$RELEASE_SHA"
+          web="moon-platform/web:$RELEASE_SHA"
+          api_id=$(docker image inspect -f '{{.Id}}' "$api")
+          web_id=$(docker image inspect -f '{{.Id}}' "$web")
+          api_size=$(docker image inspect -f '{{.Size}}' "$api")
+          web_size=$(docker image inspect -f '{{.Size}}' "$web")
+          [[ "$api_id" =~ ^sha256:[a-f0-9]{64}$ && "$web_id" =~ ^sha256:[a-f0-9]{64}$ ]]
+          [[ "$api_size" =~ ^[0-9]+$ && "$web_size" =~ ^[0-9]+$ ]]
+          # Conservative admission: twice the image sizes plus 3 GiB reserve.
+          # Never reclaim or delete existing images/volumes.
+          required=$((2 * (api_size + web_size) + 3 * 1024 * 1024 * 1024))
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$api' '$api_id' '$web' '$web_id' '$required'" <<'REMOTE'
+          set -Eeuo pipefail
+          root=$(docker info --format '{{.DockerRootDir}}')
+          free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
+          [[ "$free" =~ ^[0-9]+$ ]]
+          test "$free" -ge "$5" || { echo STAGING_BLOCKED_DISK_CAPACITY; exit 1; }
+          for pair in "$1 $2" "$3 $4"; do
+            read -r tag expected <<< "$pair"
+            if actual=$(docker image inspect -f '{{.Id}}' "$tag" 2>/dev/null); then
+              test "$actual" = "$expected" || { echo STAGING_BLOCKED_EXISTING_TAG; exit 1; }
+            fi
+          done
+          echo STAGING_DISK_AND_TAGS_VERIFIED
+          REMOTE
+          docker save "$api" "$web" | gzip -1 | ssh "${ssh_args[@]}" "$target" 'docker load'
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$api' '$api_id' '$web' '$web_id'" <<'REMOTE'
+          set -Eeuo pipefail
+          test "$(docker image inspect -f '{{.Id}}' "$1")" = "$2"
+          test "$(docker image inspect -f '{{.Id}}' "$3")" = "$4"
+          echo CANDIDATE_IMAGES_STAGED_ONLY
+          REMOTE
+          ssh "${ssh_args[@]}" "$target" 'bash -s -- /opt/moon/app/deploy/production' < reviewed-preflight/.github/scripts/moon-pr417-readonly-preflight.sh > "$dir/after"
+          cmp "$dir/preflight" "$dir/after"
+          echo RUNNING_BASELINE_UNCHANGED
+    concurrency:
+      group: moon-production
+      cancel-in-progress: false
