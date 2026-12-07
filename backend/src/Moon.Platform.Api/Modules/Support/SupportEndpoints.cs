@@ -70,7 +70,8 @@ public static class SupportEndpoints
             if(!MayManage(actor))return Results.Forbid();
             if(!FooterContactSettingsValidation.TryNormalize(request,out var normalized))
                 return Results.BadRequest(new{code="invalid_footer_contact_settings"});
-            await using var tx=await db.Database.BeginTransactionAsync(ct);
+            // ActiveMoonAdminFilter owns the authorization transaction and lock.
+            // Reuse it for the settings update and its audit event.
             var value=await db.PublicFooterContactSettings.SingleOrDefaultAsync(x=>x.Id==1,ct);
             if(value is null)return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
             if(value.Revision!=normalized.Revision||value.Revision==int.MaxValue)
@@ -94,7 +95,6 @@ public static class SupportEndpoints
                         value.Phone,value.Email,value.Address,value.InstagramUrl,value.LinkedInUrl,
                         value.TelegramUrl,value.BaleUrl,value.Revision
                     })),ct);
-                await tx.CommitAsync(ct);
             }
             catch(DbUpdateConcurrencyException)
             {
