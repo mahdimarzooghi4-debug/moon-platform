@@ -329,3 +329,20 @@ export async function getPublicFooterContactSettings(signal?: AbortSignal): Prom
   if (!response.ok) throw new Error(`public_footer_contact_${response.status}`);
   return response.json() as Promise<AdminFooterContactSettings>;
 }
+
+export type NewsGalleryEntry = {slot:number;fileName:string};
+const adminGalleryPath = (id:string) => `/api/v1/admin/management/content/news/${encodeURIComponent(id)}/gallery`;
+const publicGalleryPath = (id:string) => `${apiBaseUrl}/api/v1/public/content/news/${encodeURIComponent(id)}/gallery`;
+export const listAdminNewsGallery = (id:string) => authorizedRequest<NewsGalleryEntry[]>(adminGalleryPath(id),{cache:"no-store"});
+export const loadAdminNewsGalleryImage = (id:string,slot:number) => authorizedBlobRequest(adminGalleryPath(id)+"/"+slot);
+export function saveAdminNewsGalleryImage(id:string,slot:number,file:File){
+  const body=new FormData();body.append("file",file,file.name);
+  return authorizedRequest<NewsGalleryEntry>(adminGalleryPath(id)+"/"+slot,{method:"PUT",body});
+}
+export const deleteAdminNewsGalleryImage = (id:string,slot:number) => authorizedRequest<void>(adminGalleryPath(id)+"/"+slot,{method:"DELETE"});
+export async function listPublicNewsGallery(id:string,signal?:AbortSignal):Promise<{slot:number}[]>{
+  const response=await fetch(publicGalleryPath(id),{signal,cache:"no-store",headers:{Accept:"application/json"}});
+  if(!response.ok)throw new Error("public_news_gallery_"+response.status);
+  return response.json();
+}
+export const publicNewsGalleryImageUrl=(id:string,slot:number)=>publicGalleryPath(id)+"/"+slot;
