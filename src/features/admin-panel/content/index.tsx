@@ -12,6 +12,7 @@ import {
   saveAdminNewsImage,
 } from "../management-api";
 import TrustedCompaniesEditor from "./trusted-companies";
+import NewsGalleryEditor from "./NewsGalleryEditor";
 import {
   ADMIN_NEWS_CHANGED,
   deleteAdminNews,
@@ -481,9 +482,10 @@ export function ContentWorkspace() {
               <div className="admin-mini-field"><label>وضعیت</label><select className="admin-content-input" value={status} onChange={(event) => setStatus(event.target.value as AdminNewsItem["status"])}><option value="published">منتشرشده</option><option value="draft">پیش‌نویس</option></select></div>
               <div className="admin-mini-field"><label htmlFor="admin-news-headline">هد‌لاین خبر</label><textarea id="admin-news-headline" className="admin-content-input admin-content-textarea" maxLength={4000} value={summary} onChange={(event) => setSummary(event.target.value)} placeholder="متن کوتاه زیر عنوان در کارت صفحه اصلی" /></div>
               <div className="admin-mini-field"><label htmlFor="admin-news-body">شرح کامل خبر</label><textarea id="admin-news-body" className="admin-content-input admin-content-textarea admin-news-body-input" maxLength={40000} value={body} onChange={(event) => setBody(event.target.value)} placeholder="متن کامل خبر؛ در صفحه مطالعه خبر نمایش داده می‌شود" /></div>
-              <div className="admin-mini-field"><label>عکس خبر</label><div className="admin-news-image-editor"><div className="admin-news-image-preview">{newsImageUrl ? <img src={newsImageUrl} alt="پیش‌نمایش عکس خبر" /> : <span>بدون عکس</span>}</div><div className="admin-news-image-controls"><input className="admin-content-file admin-news-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setNewsImageFile(event.target.files?.[0] ?? null)} /><button type="button" onClick={clearNewsImage} disabled={busy || (!newsImageFile && !newsImageExists)}>حذف عکس</button></div></div></div>
+              <div className="admin-mini-field"><label>عکس اصلی خبر (کارت صفحه اصلی)</label><div className="admin-news-image-editor"><div className="admin-news-image-preview">{newsImageUrl ? <img src={newsImageUrl} alt="پیش‌نمایش عکس خبر" /> : <span>بدون عکس</span>}</div><div className="admin-news-image-controls"><input className="admin-content-file admin-news-image-file" type="file" accept="image/jpeg,image/png,image/webp" onChange={(event) => setNewsImageFile(event.target.files?.[0] ?? null)} /><button type="button" onClick={clearNewsImage} disabled={busy || (!newsImageFile && !newsImageExists)}>حذف عکس</button></div></div></div>
               <div className="admin-content-editor-actions"><button className="primary" type="button" onClick={persistNews} disabled={busy}>{busy ? "در حال ذخیره…" : creatingNews ? "ثبت خبر" : "ذخیره تغییرات"}</button><button type="button" onClick={removeNewsItem} disabled={creatingNews || !selectedId || busy}>حذف خبر</button></div>
               {message ? <div className="admin-content-message">{message}</div> : null}
+              {!creatingNews && selectedId && backendReady ? <NewsGalleryEditor key={selectedId} id={selectedId} disabled={busy}/> : <p>برای افزودن تصاویر تکمیلی، ابتدا خبر را در سرور ذخیره کنید.</p>}
             </article>
 
             <article className="admin-content-list admin-final-card">
