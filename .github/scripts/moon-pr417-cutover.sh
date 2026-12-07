@@ -50,7 +50,7 @@ cleanup() {
     printf '%s\n' "$phase" > "$B/failed-phase"
     if [[ "$phase" == quiescing || "$phase" == backup ]]; then
       # No migration was attempted. Restart only the original containers.
-      if "${base[@]}" start api web keycloak && "${base[@]}" start gateway && public_health; then
+      if docker start "${ids[api]}" "${ids[web]}" "${ids[keycloak]}" >/dev/null && docker start "${ids[gateway]}" >/dev/null && public_health; then
         echo ORIGINAL_BASELINE_RESTARTED
       else
         echo ORIGINAL_BASELINE_REQUIRES_OPERATOR
@@ -118,20 +118,42 @@ next=(docker compose --project-name moon-platform --project-directory "$prod" --
 "${base[@]}" --profile migrations config --format json > "$B/before-config.json"
 "${next[@]}" --profile migrations config --format json > "$B/next-config.json"
 python3 "$dir/moon-pr417-cutover-config.py" validate "$B/before-config.json" "$B/next-config.json"
-# Confirm configured environment still matches the currently running services.
+# API/Web are recreated: their current image/environment must match the admitted
+# configuration. Identity, ingress and databases are NOT recreated: retain their
+# exact existing containers even where a separately administered runtime differs
+# from the stock Compose definition. Preserve their complete inspection locally.
 for s in api web keycloak gateway moon-db keycloak-db moon-login-otp-db; do
-  docker inspect "${ids[$s]}" | python3 -c '
+  docker inspect "${ids[$s]}" > "$B/$s-runtime.json"
+  python3 - "$B/before-config.json" "$s" "$B/$s-runtime.json" <<'PY'
 import json,sys
 services=json.load(open(sys.argv[1]))["services"]
-actual=json.load(sys.stdin)[0]["Config"]
-if sys.argv[2]=="moon-login-otp-db" and sys.argv[2] not in services:
-    # Already verified independently; do not reconcile or recreate it.
+name=sys.argv[2]
+container=json.load(open(sys.argv[3]))[0]
+actual=container["Config"]
+assert container["State"]["Running"], "service not running: "+name
+if name=="moon-login-otp-db" and name not in services:
+    print("RUNTIME_INDEPENDENT_OTP_VERIFIED")
     sys.exit(0)
-cfg=services[sys.argv[2]]
-assert cfg["image"]==actual["Image"]
+cfg=services[name]
 env=dict(v.split("=",1) for v in actual["Env"])
-assert all(env.get(k)==v for k,v in cfg.get("environment",{}).items()), "runtime/config environment drift"
-' "$B/before-config.json" "$s"
+diff=sorted(k for k,v in cfg.get("environment",{}).items() if env.get(k)!=v)
+image_diff=cfg["image"]!=actual["Image"]
+if name in ("api","web"):
+    assert not image_diff, "recreated service image drift: "+name
+    assert not diff, "recreated service environment drift: "+name+" keys="+",".join(diff)
+elif name=="keycloak":
+    assert actual["Image"]=="moon-platform/keycloak:f8bdad2639c043806f5ff9a09f8a4f87494045d2", "unexpected custom identity image"
+    assert container["Image"]=="sha256:2734286d16b7b45009891c57bfa80cf2c91a131fbe0361cfa2bf76a283f050ac", "unexpected identity image digest"
+    print("CUSTOM_IDENTITY_CONTAINER_PRESERVED")
+elif name=="gateway":
+    assert actual["Image"]=="public.ecr.aws/docker/library/caddy:2.10.2-alpine"
+    assert container["Image"]=="sha256:4c6e91c6ed0e2fa03efd5b44747b625fec79bc9cd06ac5235a779726618e530d"
+    assert not image_diff and not diff, "gateway configuration drift"
+else:
+    assert container["Image"]=="sha256:0115267ab5a509022df9319c77be365cef335adb71556c75f60f5360ee247e71", "unexpected database image"
+    assert not image_diff and not diff, "database configuration drift: "+name
+print("RUNTIME_VERIFIED",name)
+PY
 done
 echo CURRENT_RUNTIME_CONFIG_VERIFIED
 # Run the four migrations on the already proven restored backup, in an isolated
@@ -166,8 +188,8 @@ echo REAL_BACKUP_MIGRATION_REHEARSAL_47_VERIFIED
 # writers are stopped; database containers remain intact.
 phase=quiescing
 printf '%s\n' "$phase" > "$B/state"
-"${base[@]}" stop -t 45 gateway
-"${base[@]}" stop -t 60 api web keycloak
+docker stop -t 45 "${ids[gateway]}" >/dev/null
+docker stop -t 60 "${ids[api]}" "${ids[web]}" "${ids[keycloak]}" >/dev/null
 for s in gateway api web keycloak; do
   test "$(docker inspect -f '{{.State.Running}}' "${ids[$s]}")" = false
 done
@@ -194,7 +216,7 @@ for s in moon-db keycloak-db moon-login-otp-db; do
   echo "FINAL_BACKUP_OK $s"
 done
 tar -C "$prod" -czf "$B/production-config.tar.gz" .env.production compose.yaml Caddyfile
-(cd "$B" && sha256sum *.dump *.globals.sql production-config.tar.gz previous-images otp-runtime-inspect.json > SHA256SUMS && sha256sum -c SHA256SUMS)
+(cd "$B" && sha256sum *.dump *.globals.sql production-config.tar.gz previous-images otp-runtime-inspect.json *-runtime.json > SHA256SUMS && sha256sum -c SHA256SUMS)
 history "${ids[moon-db]}" | cmp - "$dir/old-history"
 sync -f "$B"
 echo FINAL_QUIESCED_BACKUPS_VERIFIED
@@ -215,7 +237,7 @@ next_yaml=""
 mv -f -- "$next_env" "$env_file"
 next_env=""
 "${base[@]}" --profile migrations config --format json | cmp - "$B/next-config.json"
-"${base[@]}" start keycloak
+docker start "${ids[keycloak]}" >/dev/null
 "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web
 for s in api web; do
   id=$(one "$s")
@@ -236,7 +258,7 @@ test "$ready" = true
 for s in moon-db keycloak-db moon-login-otp-db keycloak; do
   test "$(one "$s")" = "${ids[$s]}"
 done
-"${base[@]}" start gateway
+docker start "${ids[gateway]}" >/dev/null
 test "$(one gateway)" = "${ids[gateway]}"
 public_health
 for path in / /panel/admin /panel/admin/support-requests /identity/realms/moon/.well-known/openid-configuration; do
