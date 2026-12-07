@@ -190,6 +190,14 @@ try {
           {label:"توسعه درآمدی",value:"30 درصد"},{label:"پوشش جغرافیایی",value:"25 روستا"}] };
       await page.route("**/api/v1/public/projects", route => route.fulfill({json:
         Array.from({length:count},(_,i)=>({...project,projectId:"home-layout-"+i,title:project.title+" "+i}))}));
+      await page.route("**/api/v1/public/content/trusted-companies", route => route.fulfill({json:[
+        {id:101,name:"شرکت آزمایشی لوگودار",sortOrder:1,hasLogo:true},
+        {id:102,name:"شرکت آزمایشی بدون لوگو",sortOrder:2,hasLogo:false}
+      ]}));
+      await page.route("**/api/v1/public/content/trusted-companies/101/logo", route => route.fulfill({
+        contentType:"image/png",
+        body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=","base64")
+      }));
       let fullWidth;
       for (const size of [3,2,1]) {
         count = size;
@@ -211,6 +219,20 @@ try {
           assert.equal(item.facts,4);
         }
         if (size===3) {
+          const tile=page.locator(".mah-trusted-carousel-tile").first();
+          const logo=tile.getByRole("img",{name:"شرکت آزمایشی لوگودار"});
+          await logo.scrollIntoViewIfNeeded();
+          await logo.waitFor();
+          await page.waitForFunction(()=>document.querySelector(".mah-trusted-carousel-tile img")?.naturalWidth>0);
+          const logoLayout=await tile.evaluate(el=>{
+            const t=el.getBoundingClientRect(), i=el.querySelector("img"), r=i.getBoundingClientRect();
+            return {tw:t.width,th:t.height,iw:r.width,ih:r.height,fit:getComputedStyle(i).objectFit,padding:getComputedStyle(el).padding};
+          });
+          assert.equal(logoLayout.fit,"cover");
+          assert.equal(logoLayout.padding,"0px");
+          assert.ok(Math.abs(logoLayout.tw-170)<=1 && Math.abs(logoLayout.th-96)<=1,"partner tile size "+width);
+          assert.ok(Math.abs(logoLayout.tw-logoLayout.iw-2)<=1 && Math.abs(logoLayout.th-logoLayout.ih-2)<=1,"partner logo fills tile interior "+width);
+          await page.locator(".mah-trusted-carousel-tile").nth(1).getByText("شرکت آزمایشی بدون لوگو",{exact:true}).waitFor();
           fullWidth=info[0].w;
           assert.equal(new Set(info.map(r=>Math.round(r.y))).size,width>900?1:width>560?2:3);
         } else {
