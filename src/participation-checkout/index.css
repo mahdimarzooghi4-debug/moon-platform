@@ -317,3 +317,46 @@ input[aria-label^="رقم "] {
     width: 16px;
   }
 }
+
+
+/* Compact individual checkout. No changes to SMS or payment admission. */
+.mah-individual-checkout .mah-checkout-layout { max-width: 1280px; padding-inline: clamp(16px,4vw,48px); gap: 20px; }
+.mah-individual-checkout .mah-checkout-layout > aside.mah-checkout-compact-sidebar { display: block; width: min(34%,350px); min-width: 0; flex-shrink: 0; }
+.mah-individual-checkout .mah-checkout-merged-card { display: flex; flex-direction: column; gap: 12px; padding: 18px; width: 100%; }
+.mah-individual-checkout .mah-checkout-merged-card > .mah-checkout-cover {
+  position: relative; display: grid; place-items: center; aspect-ratio: 16 / 9; height: auto; width: 100%;
+  border-radius: 15px; overflow: hidden; background: #eaf5fd; color: #60758a; text-align: center;
+}
+.mah-checkout-cover > img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.mah-checkout-cover-placeholder { font-size: 13px; padding: 12px; }
+.mah-checkout-cover .mah-project-image-recipient {
+  position: absolute; z-index: 4; inset-inline-start: 12px; inset-block-end: 12px;
+  max-width: calc(100% - 24px); overflow: hidden; padding: 7px 12px; border: 1px solid #ffffffa8;
+  border-radius: 999px; background: #102b46ef; color: #fff; font-size: 12px; font-weight: 700;
+  line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; box-shadow: 0 4px 14px #102b4630;
+}
+.mah-checkout-project-copy { display: grid; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.mah-checkout-project-copy > span { color: #60758a; font-size: 12px; }
+.mah-checkout-project-copy strong { font-size: 18px; line-height: 1.6; }
+.mah-checkout-project-copy button,.mah-checkout-company-note button,.mah-checkout-text-link { color: #1476b9; font-size: 13px; background: transparent; padding: 0; border: 0; text-align: right; text-decoration: underline; cursor: pointer; }
+.mah-checkout-summary-divider { height: 1px; background: #e4ebf1; }
+.mah-checkout-merged-card h2 { margin: 0; font-size: 17px; font-weight: 800; }
+.mah-checkout-summary-row { display: flex; justify-content: space-between; gap: 12px; font-size: 13px; align-items: baseline; }
+.mah-checkout-summary-row span { color: #60758a; }
+.mah-checkout-summary-row strong { text-align: left; min-width: 0; overflow-wrap: anywhere; }
+.mah-checkout-total { font-size: 18px; color: #1476b9; }
+.mah-checkout-small-note { font-size: 13px; color: #60758a; line-height: 1.85; margin: 0; }
+.mah-checkout-company-note { display: grid; gap: 6px; border-top: 1px solid #e4ebf1; padding-top: 12px; }
+.mah-checkout-company-note p { color: #60758a; font-size: 12px; margin: 0; }
+.mah-individual-checkout .mah-checkout-participant-card,
+.mah-individual-checkout .mah-checkout-amount-card,
+.mah-individual-checkout .mah-checkout-confirm-card { display: flex; flex-direction: column; gap: 14px; padding: clamp(16px,2vw,24px); width: 100%; }
+.mah-checkout-participant-card h1 { margin: 0; font-weight: 800; }
+.mah-checkout-contact-fields { display: grid; grid-template-columns: minmax(0,1fr) auto; align-items: end; gap: 12px; }
+.mah-checkout-contact-fields label { display: grid; gap: 6px; min-width: 0; font-size: 14px; font-weight: 600; }
+.mah-checkout-contact-fields input { min-width: 0; width: 100%; min-height: 44px; padding: 10px 12px; border: 1px solid #e4ebf1; border-radius: 10px; background: #fff; color: #17324d; text-align: right; }
+.mah-checkout-name-field { grid-column: 1 / -1; }
+.mah-checkout-otp-disabled { min-height: 44px; padding: 10px 16px; border-radius: 10px; border: 1px solid #e4ebf1; background: #f5f8fb; color: #60758a; cursor: not-allowed; font-size: 13px; }
+.mah-checkout-service-note { margin: 0; color: #76500b; font-size: 12px; line-height: 1.8; background: #fff8e8; border-radius: 10px; padding: 10px 12px; }
+@media (max-width: 1024px) { .mah-individual-checkout .mah-checkout-layout > aside.mah-checkout-compact-sidebar { width: 100%; } .mah-checkout-merged-card { max-width: 520px; margin-inline: auto; } }
+@media (max-width: 420px) { .mah-checkout-contact-fields { grid-template-columns: minmax(0,1fr); } .mah-checkout-otp-disabled { width: 100%; } }

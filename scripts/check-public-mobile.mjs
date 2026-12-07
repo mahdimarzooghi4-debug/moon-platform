@@ -285,6 +285,41 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Populated individual checkout: verify dynamic organization badge and fail-closed controls.
+  for (const width of [390,1440]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try {
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("https://mahcsr.ir/**",route=>route.abort());
+      let org="سازمان آزمایشی الف";
+      await page.route("**/api/v1/public/projects/checkout-fixture",route=>route.fulfill({json:{
+        projectId:"checkout-fixture",title:"پروژه آزمایشی مشارکت",description:"داده تست",startup:"استارتاپ آزمایشی",
+        receivingOrganization:org,impactArea:"آموزش",region:"تهران",targetGroup:null,isClosed:false,publishedAtUtc:"2026-01-01T00:00:00Z",
+        fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:null,fundingPercent:null,hasCoverImage:false
+      }}));
+      for(const name of ["سازمان آزمایشی الف","سازمان آزمایشی ب",null]) {
+        org=name;
+        await page.goto(base+"/projects/checkout-fixture/participate?type=individual&amount=500000",{waitUntil:"domcontentloaded"});
+        await page.getByText("پروژه آزمایشی مشارکت",{exact:true}).first().waitFor();
+        const badge=page.locator(".mah-checkout-cover .mah-project-image-recipient");
+        assert.equal(await badge.count(),name?1:0);
+        if(name) {
+          assert.equal(await badge.textContent(),name);
+          assert.equal(await page.locator(".mah-checkout-compact-sidebar > section").count(),1);
+          await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).waitFor();
+          assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).isEnabled(),false);
+          assert.equal(await page.locator('input[aria-label^="رقم "]').count(),0);
+          await page.getByRole("button",{name:"پذیرش شرایط و قوانین مشارکت"}).click();
+          await page.getByRole("button",{name:"تأیید انتقال منابع از مسیر رسمی"}).click();
+          assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
+        } else {
+          await page.getByText("سازمان دریافت‌کنندهٔ این پروژه هنوز تعیین نشده است.").waitFor();
+          assert.equal(await page.locator(".mah-checkout-participant-card").count(),0);
+        }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"checkout viewport "+width);
+      }
+    } finally { await page.close(); }
+  }
   // Receipt UX: keep the actual tracking code and copy action, but do not
   // offer a tracking-navigation button on either registration success page.
   // Synthetic session receipts only; no registration or SMS requests.
