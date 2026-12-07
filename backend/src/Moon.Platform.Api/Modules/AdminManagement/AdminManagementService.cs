@@ -111,6 +111,13 @@ public sealed class AdminManagementService(MoonDbContext dbContext, IAuditWriter
 
         item.Title = Required(request.Title, 300, nameof(request.Title));
         item.Summary = Required(request.Summary, 4000, nameof(request.Summary));
+        // Omitted body preserves existing content for older clients; explicit empty clears it.
+        if (request.Body is not null)
+        {
+            var body = request.Body.Trim();
+            if (body.Length > 40000) throw new ArgumentException("News body exceeds 40000 characters.");
+            item.Body = body.Length == 0 ? null : body;
+        }
         item.Status = request.Status is "published" or "draft" ? request.Status : throw new ArgumentException("News status must be 'published' or 'draft'.");
         item.UpdatedAtUtc = DateTimeOffset.UtcNow;
         await dbContext.SaveChangesAsync(cancellationToken);
@@ -268,7 +275,7 @@ public sealed class AdminManagementService(MoonDbContext dbContext, IAuditWriter
 
     private static AdminOrganizationProfileView ToView(AdminOrganizationProfile x) => new(x.OrganizationId, x.Name, x.Manager, x.Mobile, x.ActivityArea, x.UpdatedAtUtc);
     private static AdminManagedProjectView ToView(AdminManagedProject x) => new(x.Id, x.Name, x.Province, x.Track, x.FundingPercent, x.FundingTarget, x.Status, x.Stage, x.UpdatedAtUtc);
-    private static AdminNewsArticleView ToView(AdminNewsArticle x) => new(x.Id, x.Title, x.Summary, x.Status, x.UpdatedAtUtc);
+    private static AdminNewsArticleView ToView(AdminNewsArticle x) => new(x.Id, x.Title, x.Summary, x.Status, x.UpdatedAtUtc, x.Body);
     private static AdminHeroVideoMetaView ToMeta(AdminHeroVideo x) => new(x.FileName, x.ContentType, x.Size, x.UpdatedAtUtc);
     private static AdminTrustedCompanyView ToTrustedCompanyView(AdminTrustedCompany x) => new(x.Id, x.Name, x.SortOrder, x.IsPublished, x.LogoData is not null, x.UpdatedAtUtc);
     private static AdminTrustedCompanyLogoMeta ToTrustedCompanyLogoMeta(AdminTrustedCompany x) => new(x.Id, x.LogoFileName ?? string.Empty, x.LogoContentType ?? "", x.LogoSize ?? 0, x.UpdatedAtUtc);
