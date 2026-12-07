@@ -29,23 +29,29 @@ def prepare(compose, env):
     block = api.group()
     anchor = re.search(r"(?m)^    environment: &moon_api_environment[ \t]*$", block)
     assert anchor, "API environment anchor not recognized"
-    for key in NEW:
-        assert not re.search(r"(?m)^\s*" + re.escape(key) + r"\s*:", compose), "new setting already present"
-    settings = "".join(f'\n      {key}: "{value}"' for key, value in NEW.items())
+    missing = {}
+    for key, value in NEW.items():
+        matches = re.findall(r"(?m)^      " + re.escape(key) + r"[ \t]*:", block)
+        assert len(matches) <= 1, "duplicate API setting"
+        if not matches:
+            missing[key] = value
+    settings = "".join(f'\n      {key}: "{value}"' for key, value in missing.items())
     block = block[:anchor.end()] + settings + block[anchor.end():]
-    assert DEST not in compose and not re.search(r"(?m)^  moon-private-reports:", compose)
-    mount = f"      - {VOLUME}:{DEST}\n"
-    section = re.search(r"(?m)^    volumes:[ \t]*\n", block)
-    if section:
-        block = block[:section.end()] + mount + block[section.end():]
-    else:
-        section = re.search(r"(?m)^    expose:[ \t]*\n", block)
-        assert section, "API expose block not recognized"
-        block = block[:section.start()] + "    volumes:\n" + mount + block[section.start():]
+    if DEST not in block:
+        assert DEST not in compose, "report path belongs to another service"
+        mount = f"      - {VOLUME}:{DEST}\n"
+        section = re.search(r"(?m)^    volumes:[ \t]*\n", block)
+        if section:
+            block = block[:section.end()] + mount + block[section.end():]
+        else:
+            section = re.search(r"(?m)^    expose:[ \t]*\n", block)
+            assert section, "API expose block not recognized"
+            block = block[:section.start()] + "    volumes:\n" + mount + block[section.start():]
     compose = compose[:api.start()] + block + compose[api.end():]
     top = re.search(r"(?m)^volumes:[ \t]*\n", compose)
     assert top, "volume declaration not recognized"
-    compose = compose[:top.end()] + f"  {VOLUME}:\n" + compose[top.end():]
+    if not re.search(r"(?m)^  moon-private-reports:", compose):
+        compose = compose[:top.end()] + f"  {VOLUME}:\n" + compose[top.end():]
     for key in ("MOON_IMAGE_TAG", "MOON_API_IMAGE_TAG"):
         pat = r"(?m)^" + key + r"=.*$"
         assert len(re.findall(pat, env)) <= 1
@@ -71,9 +77,12 @@ def validate(before, after):
         assert "Host=moon-db;" in e["ConnectionStrings__Postgres"]
         assert "Database=moon;" in e["ConnectionStrings__Postgres"]
         assert "Username=moon;" in e["ConnectionStrings__Postgres"]
-        for key in NEW:
-            assert key not in e
-        e.update(NEW)
+        for key, value in NEW.items():
+            e.setdefault(key, value)
+        for key in ("ExternalServices__Sms__PaymentConfirmationEnabled",
+                    "ExternalServices__Sms__GuestCheckoutEnabled"):
+            assert e[key] == "false", "new SMS capability not disabled"
+        assert e["ExternalServices__Sms__PaymentConfirmationTemplateId"] == "341233"
         s[name]["image"] = f"moon-platform/api:{SHA}"
     assert s["migrate"]["environment"].get("Database__MigrateOnly") == "true"
     assert s["migrate"]["environment"]["ConnectionStrings__Postgres"] == s["api"]["environment"]["ConnectionStrings__Postgres"] + ";Search Path=public,moon"
@@ -86,14 +95,20 @@ def validate(before, after):
     mount = matches[0]
     assert mount.get("type") == "volume" and mount.get("source") == VOLUME
     assert not mount.get("read_only", False)
-    s["api"].setdefault("volumes", []).append(mount)
+    previous = [v for v in s["api"].get("volumes", []) if v.get("target") == DEST]
+    if previous:
+        assert previous == [mount], "existing private report mount changed"
+    else:
+        s["api"].setdefault("volumes", []).append(mount)
     # Compose may canonicalize mount ordering.
     for model in (expected, after):
         model["services"]["api"]["volumes"].sort(key=lambda v: v["target"])
-    assert VOLUME not in expected["volumes"]
     volume = after["volumes"][VOLUME]
-    assert volume == {"name": "moon-platform-" + VOLUME} or volume == {"name": "moon-platform_" + VOLUME}
-    expected["volumes"][VOLUME] = volume
+    if VOLUME in expected["volumes"]:
+        assert volume == expected["volumes"][VOLUME], "existing volume changed"
+    else:
+        assert volume == {"name": "moon-platform-" + VOLUME} or volume == {"name": "moon-platform_" + VOLUME}
+        expected["volumes"][VOLUME] = volume
     assert expected == after, "unapproved resolved configuration change"
     for name in ("api","web","moon-db","keycloak-db","moon-login-otp-db","keycloak"):
         assert not s[name].get("ports"), "unexpected published private port"
@@ -115,12 +130,11 @@ def main():
         new, e = prepare(c,"MOON_IMAGE_TAG=old\nKEEP=secret\n")
         assert "KEEP: existing" in new and "  keep:" in new
         assert DEST in new and "KEEP=secret" in e and e.count(SHA)==2
-        try:
-            prepare(new,e)
-        except AssertionError:
-            pass
-        else:
-            raise AssertionError("duplicate patch accepted")
+        assert prepare(new,e) == (new,e), "second edit must be idempotent"
+        existing = c.replace("      KEEP: existing", "      KEEP: existing\n      Reports__ProductionStorageEnabled: \"true\"")
+        updated, _ = prepare(existing,e)
+        assert updated.count("Reports__ProductionStorageEnabled:") == 1
+        assert 'Reports__ProductionStorageEnabled: "true"' in updated
         print("CONFIG_EDIT_FIXTURES_VERIFIED")
     else:
         raise SystemExit(2)
