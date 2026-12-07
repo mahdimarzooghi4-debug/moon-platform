@@ -234,3 +234,8 @@
 }
 .admin-trusted-logo-editor .admin-news-image-controls {flex:1 1 160px;}
 .admin-trusted-logo-hint {margin:4px 0 0; color:#60758a; font-size:11px; line-height:1.75;}
+
+/* News authoring needs space for a full article, without clipping existing controls. */
+.admin-content-row.admin-news-article-row { height:auto; align-items:start; }
+.admin-news-article-row .admin-content-editor, .admin-news-article-row .admin-content-list {height:auto; min-height:490px;}
+.admin-news-article-row .admin-news-body-input {min-height:180px; height:auto; resize:vertical; line-height:1.9; white-space:pre-wrap;}
