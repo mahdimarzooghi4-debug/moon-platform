@@ -183,6 +183,47 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Actual four-second synthetic VP8 WebM, no real production media or autoplay.
+  const heroFixture=Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAPLEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggO17AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAr0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIDxzyGU5buEucgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIDxzyGU5buEtnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1QgzngQCjwYEAAIBQAwCdASpAACQAAEcIhYWIhYSIAgICdaoD+AIHCNVnmY830gD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5aBAMgA0QEAARAQABgAGFgv9AAIjAAAo5aBAZAA0QEAARAQABgAGFgv9AAIjAAAo5aBAlgA0QEAARAQABgAGFgv9AAIjAAAo5aBAyAA0QEAARAQABgAGFgv9AAIjAAAo5aBA+gA0QEAARAQABgAGFgv9AAIjAAAo5aBBLAA0QEAARAQABgAGFgv9AAIjAAAo5WBBXgAsQEAARAQFGAAYWC/0AAiMACjloEGQADRAQABEBAAGAAYWC/0AAiMAACjloEHCADRAQABEBAAGAAYWC/0AAiMAACjloEH0ADRAQABEBAAGAAYWC/0AAiMAACjloEImADRAQABEBAAGAAYWC/0AAiMAACjloEJYADRAQABEBAAGAAYWC/0AAiMAACjloEKKADRAQABEBAAGAAYWC/0AAiMAACjloEK8ADRAQABEBAAGAAYWC/0AAiMAACjloELuADRAQABEBAAGAAYWC/0AAiMAACjloEMgADRAQABEBAAGAAYWC/0AAiMAACjloENSADRAQABEBAAGAAYWC/0AAiMAACjlYEOEACxAQABEBAUYABhYL/QACIwAKOWgQ7YANEBAAEQEAAYABhYL/QACIwAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=","base64");
+  for (const width of [390,1440]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try {
+      let available=true, mediaRequests=0;
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("https://mahcsr.ir/**",route=>route.abort());
+      await page.route("**/api/v1/public/content/hero/meta",route=>available
+        ? route.fulfill({json:{fileName:"fixture.webm",contentType:"video/webm",size:heroFixture.length,updatedAtUtc:"2026-01-01T00:00:00Z"}})
+        : route.fulfill({status:204}));
+      await page.route("**/api/v1/public/content/hero?v=*",route=>{
+        mediaRequests++;
+        return route.fulfill({status:200,contentType:"video/webm",body:heroFixture});
+      });
+      await page.goto(base+"/",{waitUntil:"domcontentloaded"});
+      const play=page.getByRole("button",{name:"پخش ویدئوی معرفی ماه",exact:true});
+      const video=page.locator(".mah-hero-video");
+      await play.waitFor();
+      assert.equal(await play.locator("svg path").count(),1);
+      assert.equal(await video.evaluate(v=>v.paused && v.currentTime===0 && !v.autoplay),true);
+      assert.equal(mediaRequests,0,"hero video must not load before click");
+      await play.click();
+      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
+      assert.equal(await page.getByRole("dialog").count(),0);
+      assert.equal(await video.evaluate(v=>v.controls),true);
+      await page.getByRole("button",{name:"بستن ویدئو",exact:true}).click();
+      await play.waitFor();
+      assert.equal(await video.evaluate(v=>v.paused),true);
+      await page.getByRole("button",{name:"معرفی ماه در ۹۰ ثانیه",exact:true}).click();
+      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
+      await page.getByRole("button",{name:"بستن ویدئو",exact:true}).click();
+      available=false;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.locator(".mah-mobile-hero-media").waitFor();
+      assert.equal(await play.count(),0);
+      assert.equal(await page.locator(".mah-hero-video").count(),0);
+      assert.equal(await page.getByRole("dialog").count(),0);
+    } finally {await page.close();}
+  }
+
   // Home-only card regression: real rendering with synthetic read-only project data.
   for (const width of [390, 768, 1024, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
