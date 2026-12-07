@@ -13,3 +13,11 @@
 @media(max-width:900px){.aineh-history-metrics{grid-template-columns:repeat(2,minmax(0,1fr))}.aineh-history-metrics>.aineh-metric:last-child{grid-column:1/-1}.aineh-workspace-intro{flex-wrap:wrap}.aineh-intro-count{border:0}.aineh-workspace-state{padding:18px}.aineh-workspace-toolbar>*{flex-basis:100%}.aineh-workspace-footer nav{width:100%;justify-content:space-between}}
 
 .aineh-lifecycle-workspace .aineh-project-stop-action{display:grid;gap:12px;padding:18px;border:1px solid #efcdcc;border-radius:14px;background:#fffafa;min-width:0}.aineh-project-stop-action h3{margin:0;color:#91251f;font-size:16px;font-weight:800}.aineh-project-stop-action p{margin:6px 0 0;color:#715553;font-size:13px;line-height:1.9}.aineh-lifecycle-workspace .aineh-project-stop-action .aineh-stop-open,.aineh-lifecycle-workspace .aineh-project-stop-action form .aineh-stop-submit{justify-self:start;background:#b42318;color:#fff;border:1px solid #b42318;border-radius:10px;padding:10px 18px;font-weight:700;min-height:44px}.aineh-lifecycle-workspace .aineh-project-stop-action form{background:white;border-color:#efcdcc;min-width:0}.aineh-project-stop-action button:disabled{opacity:.5;cursor:not-allowed}
+
+/* Stage actions remain discoverable even when the server does not permit evaluation. */
+.aineh-stage-actions { display: grid; gap: 12px; margin-block-start: 16px; padding: 16px; border: 1px solid #dce5ec; border-radius: 12px; background: #f8fafc; min-width: 0; }
+.aineh-stage-actions h4 { margin: 0; font-size: 15px; font-weight: 700; }
+.aineh-stage-actions > p { margin: 0; color: #536579; font-size: 13px; line-height: 1.8; }
+.aineh-stage-actions > button:disabled { background: #e2e8f0; color: #526579; cursor: not-allowed; opacity: 1; }
+.aineh-stage-actions > details { min-width: 0; }
+.aineh-stage-actions > details > summary { cursor: pointer; color: #0758a6; font-weight: 700; }

@@ -72,9 +72,10 @@ try {
         if (path === "/projects/layout-fixture") {
           await root.getByRole("heading", { name: project.title, exact: true }).waitFor();
           await root.getByText("هنوز گزارشی برای انتشار تأیید نشده است.").waitFor();
-          await root.getByText("تأیید معتبر حساب رسمی سازمان در دسترس نیست.").waitFor();
           assert.equal(await root.locator(".mah-project-impact-metrics dl > div").count(),4);
-          assert.equal(await root.locator(".mah-financial-facts > div").count(),4);
+          assert.equal(await root.locator(".mah-public-contribution-status").count(),0,"no duplicate financial transparency panel");
+          assert.equal(await root.getByText("شفافیت مالی",{exact:true}).count(),0);
+          assert.equal(await root.locator("[data-mah-contribution-form]").count(),1);
           assert.equal(await root.locator(".mah-project-image-recipient").textContent(),"سازمان آزمایشی");
           assert.equal(await root.getByRole("button",{name:"ادامه و پرداخت",exact:true}).count(),0);
           const layout = await root.evaluate(el=>{
@@ -82,13 +83,16 @@ try {
             return {cover:bounds(".mah-project-detail-cover"),hero:bounds(".mah-project-detail-summary"),
               metrics:bounds(".mah-project-impact-metrics"),contribution:bounds(".mah-project-contribution-panel"),
               story:bounds(".mah-project-story"),reports:bounds(".mah-project-report-section"),
-              finance:bounds(".mah-public-contribution-status")};
+              badge:bounds(".mah-project-detail-cover > .mah-project-image-recipient")};
           });
           assert.ok(Math.abs(layout.cover.w/layout.cover.h-16/9)<0.035,"detail cover ratio "+width);
           for(const rect of Object.values(layout)) assert.ok(rect.x>=-1&&rect.right<=width+1,"detail viewport "+width);
           if(width>900) assert.ok(layout.contribution.right<=layout.metrics.x+1,"desktop participation column "+width);
           else assert.ok(layout.metrics.bottom<=layout.contribution.y+1&&layout.contribution.bottom<=layout.story.y+1,"mobile section order "+width);
-          assert.ok(layout.story.bottom<=layout.reports.y+1&&layout.reports.bottom<=layout.finance.y+1,"detail section order "+width);
+          assert.ok(layout.story.bottom<=layout.reports.y+1,"detail section order "+width);
+          assert.ok(layout.badge.w>0 && layout.badge.h>0 && layout.badge.x>=layout.cover.x+10 && layout.badge.right<=layout.cover.right-10 && layout.badge.y>=layout.cover.y+10 && layout.badge.bottom<=layout.cover.bottom-10,"recipient badge fully inside cover "+width);
+          assert.ok(Math.abs(layout.cover.bottom-layout.badge.bottom-12)<=1.5,"recipient badge bottom inset "+width);
+          assert.equal(await root.locator(".mah-project-detail-cover > .mah-project-image-recipient").evaluate(el=>getComputedStyle(el).position),"absolute");
           await root.getByRole("button",{name:"مشارکت سازمانی",exact:true}).click();
           await root.getByText("برای مشارکت سازمانی به پنل شرکت منتقل می‌شوید.").waitFor();
           await root.getByRole("button",{name:"مشارکت فردی",exact:true}).click();
@@ -186,6 +190,14 @@ try {
           {label:"توسعه درآمدی",value:"30 درصد"},{label:"پوشش جغرافیایی",value:"25 روستا"}] };
       await page.route("**/api/v1/public/projects", route => route.fulfill({json:
         Array.from({length:count},(_,i)=>({...project,projectId:"home-layout-"+i,title:project.title+" "+i}))}));
+      await page.route("**/api/v1/public/content/trusted-companies", route => route.fulfill({json:[
+        {id:101,name:"شرکت آزمایشی لوگودار",sortOrder:1,hasLogo:true},
+        {id:102,name:"شرکت آزمایشی بدون لوگو",sortOrder:2,hasLogo:false}
+      ]}));
+      await page.route("**/api/v1/public/content/trusted-companies/101/logo", route => route.fulfill({
+        contentType:"image/png",
+        body:Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/l2cAAAAASUVORK5CYII=","base64")
+      }));
       let fullWidth;
       for (const size of [3,2,1]) {
         count = size;
@@ -207,6 +219,20 @@ try {
           assert.equal(item.facts,4);
         }
         if (size===3) {
+          const tile=page.locator(".mah-trusted-carousel-tile").first();
+          const logo=tile.getByRole("img",{name:"شرکت آزمایشی لوگودار"});
+          await logo.scrollIntoViewIfNeeded();
+          await logo.waitFor();
+          await page.waitForFunction(()=>document.querySelector(".mah-trusted-carousel-tile img")?.naturalWidth>0);
+          const logoLayout=await tile.evaluate(el=>{
+            const t=el.getBoundingClientRect(), i=el.querySelector("img"), r=i.getBoundingClientRect();
+            return {tw:t.width,th:t.height,iw:r.width,ih:r.height,fit:getComputedStyle(i).objectFit,padding:getComputedStyle(el).padding};
+          });
+          assert.equal(logoLayout.fit,"cover");
+          assert.equal(logoLayout.padding,"0px");
+          assert.ok(Math.abs(logoLayout.tw-170)<=1 && Math.abs(logoLayout.th-96)<=1,"partner tile size "+width);
+          assert.ok(Math.abs(logoLayout.tw-logoLayout.iw-2)<=1 && Math.abs(logoLayout.th-logoLayout.ih-2)<=1,"partner logo fills tile interior "+width);
+          await page.locator(".mah-trusted-carousel-tile").nth(1).getByText("شرکت آزمایشی بدون لوگو",{exact:true}).waitFor();
           fullWidth=info[0].w;
           assert.equal(new Set(info.map(r=>Math.round(r.y))).size,width>900?1:width>560?2:3);
         } else {

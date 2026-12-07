@@ -17,6 +17,7 @@ on:
       - fix/company-role-on-public-release
       - fix/shared-panel-logout-persian-digits
       - fix/organization-settings-finance-tables
+      - fix/pr417-public-project-visual-acceptance
   workflow_dispatch:
 
 jobs:

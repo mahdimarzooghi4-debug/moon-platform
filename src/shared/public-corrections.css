@@ -11,9 +11,11 @@
 .main-container .mah-legal-intro > div {direction:rtl!important;justify-content:flex-start!important;}
 .main-container .mah-trusted-carousel {display:grid!important;grid-template-columns:36px minmax(0,1fr) 36px;gap:12px;width:100%;align-items:center;direction:ltr!important;}
 .main-container .mah-trusted-carousel-track {display:flex!important;direction:rtl!important;flex-flow:row nowrap!important;gap:16px;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;-ms-overflow-style:none;padding:12px 4px;min-width:0;}
-.main-container .mah-trusted-carousel-tile {flex:0 0 170px;min-height:96px;display:flex!important;align-items:center;justify-content:center;gap:8px;flex-direction:column;border:1px solid #e4ebf1;background:#fff;border-radius:16px;padding:12px;color:#17324d;box-shadow:0 3px 10px #17324d0d;scroll-snap-align:start;text-align:center;direction:rtl!important;}
+.main-container .mah-trusted-carousel-tile {box-sizing:border-box;position:relative;overflow:hidden;flex:0 0 170px;height:96px;min-height:96px;display:flex!important;align-items:center;justify-content:center;gap:8px;flex-direction:column;border:1px solid #e4ebf1;background:#fff;border-radius:16px;padding:12px;color:#17324d;box-shadow:0 3px 10px #17324d0d;scroll-snap-align:start;text-align:center;direction:rtl!important;}
 .main-container .mah-trusted-carousel-track::-webkit-scrollbar {display:none;}
-.main-container .mah-trusted-carousel-tile img {display:block;width:100%;height:68px;object-fit:contain;background:#fff;}
+.main-container .mah-trusted-carousel-tile:has(img) {padding:0;}
+.main-container .mah-trusted-carousel-tile img {display:block;width:100%;height:100%;max-width:none;max-height:none;object-fit:cover;object-position:center;background:#fff;border-radius:inherit;}
+.main-container .mah-trusted-carousel-tile > span {max-width:100%;overflow-wrap:anywhere;}
 .main-container .mah-trusted-carousel-arrow {box-sizing:border-box;display:grid!important;place-items:center;flex-shrink:0;height:36px;width:36px;padding:0;border:1px solid #e4ebf1;border-radius:50%;background:#fff;color:#1476b9;line-height:1;cursor:pointer;}
 .mah-trusted-carousel-arrow svg {display:block;flex-shrink:0;}
 .mah-trusted-carousel-arrow:focus-visible,.mah-trusted-carousel-track:focus-visible {outline:2px solid #1476b9;outline-offset:2px;}
