@@ -472,9 +472,11 @@ try {
       ["/projects/layout-fixture/participate/"+state, ".main-container"],
     ]),
     ["/participation/modal", ".main-container"],
+    ["/projects/00000000-0000-4000-8000-000000000777/residual-choice", ".mah-live-project-detail"],
+    ["/projects/00000000-0000-4000-8000-000000000777/payment-status/00000000-0000-4000-8000-000000000778", ".mah-live-project-detail"],
     ...["success","failed","pending","canceled","errors","receipt"].map(state=>["/payment/result/"+state,".main-container"]),
   ];
-  for (const width of [320,390,768,1024,1440]) {
+  for (const width of [320,360,390,430,768,1024,1440]) {
     for (const [path,selector] of financialPaths) {
       const page = await browser.newPage({viewport:{width,height:900}});
       try {
@@ -501,7 +503,7 @@ try {
     }
   }
   // Populated individual checkout: verify dynamic organization badge and fail-closed controls.
-  for (const width of [390,1440]) {
+  for (const width of [320,360,390,430,768,1440]) {
     const page=await browser.newPage({viewport:{width,height:900}});
     try {
       await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
@@ -524,6 +526,12 @@ try {
           await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).waitFor();
           assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).isEnabled(),false);
           assert.equal(await page.getByLabel("کد تأیید شش‌رقمی",{exact:true}).count(),0);
+          if(width<=768){
+            const inputs=await page.locator(".mah-checkout-contact-fields input").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+            assert.ok(inputs.length>=2&&inputs.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"mobile checkout fields "+width);
+            const toggles=await page.locator(".mah-checkout-confirm-card button[aria-pressed]").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right};}));
+            assert.ok(toggles.length===2&&toggles.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"mobile consent touch targets "+width);
+          }
           await page.getByRole("button",{name:"پذیرش شرایط و قوانین مشارکت"}).click();
           await page.getByRole("button",{name:"تأیید انتقال منابع از مسیر رسمی"}).click();
           assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
@@ -536,8 +544,8 @@ try {
     } finally { await page.close(); }
   }
   // Guest mobile OTP: provider acceptance controls OTP visibility; never enable payment.
-  {
-    const page=await browser.newPage({viewport:{width:390,height:900}});
+  for(const width of [320,360,390,430,768]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
     try{
       const id="00000000-0000-4000-8000-000000000777";
       const challengeId="00000000-0000-4000-8000-000000000778";
@@ -562,6 +570,9 @@ try {
       assert.equal(await page.getByLabel("کد تأیید شش‌رقمی").count(),0);
       accept=true;await send.click();
       const code=page.getByLabel("کد تأیید شش‌رقمی");await code.fill("۰۰۰۰۰۰");
+      const codeBounds=await code.boundingBox();
+      assert.ok(codeBounds && codeBounds.height>=44 && codeBounds.x>=-1 && codeBounds.x+codeBounds.width<=width+1,"OTP bounds "+width);
+      assert.ok(await code.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16),"OTP font "+width);
       const verify=page.getByRole("button",{name:"تأیید شماره موبایل",exact:true});
       await verify.click();await page.getByText("کد تأیید معتبر نیست یا منقضی شده است.",{exact:true}).waitFor();
       await code.fill("۱۲۳۴۵۶");await verify.click();

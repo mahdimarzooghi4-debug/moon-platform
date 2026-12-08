@@ -362,3 +362,18 @@ input[aria-label^="رقم "] {
 @media (max-width: 420px) { .mah-checkout-contact-fields { grid-template-columns: minmax(0,1fr); } .mah-checkout-otp-disabled { width: 100%; } }
 
 .mah-checkout-otp-action{min-height:44px;padding:10px 16px;border:1px solid #2094e3;background:#e8f4fc;color:#1476b9;border-radius:10px;font:inherit;font-weight:650;cursor:pointer}.mah-checkout-otp-action:disabled{background:#f5f8fb;color:#60758a;border-color:#e4ebf1;cursor:not-allowed}.mah-checkout-code-entry{grid-column:1/-1;display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:end;gap:12px;padding:12px;background:#f5f9fc;border-radius:12px;min-width:0}@media(max-width:420px){.mah-checkout-code-entry{grid-template-columns:minmax(0,1fr)}.mah-checkout-otp-action{width:100%}}
+
+/* Checkout: mobile touch and text sizing only; payment admission is unchanged. */
+@media (max-width: 900px) {
+  .mah-individual-checkout .mah-checkout-contact-fields input { font-size:16px; max-width:100%; box-sizing:border-box; }
+  .mah-individual-checkout .mah-checkout-contact-fields button { min-width:0; max-width:100%; min-height:44px; overflow-wrap:anywhere; }
+  .mah-individual-checkout .mah-checkout-confirm-card button[aria-pressed] { width:44px; height:44px; min-width:44px; min-height:44px; }
+  .mah-individual-checkout :is(.mah-checkout-confirm-card,.mah-checkout-amount-card,.mah-checkout-project-copy,.mah-checkout-company-note) button { min-height:44px; max-width:100%; overflow-wrap:anywhere; }
+  .mah-individual-checkout :is(.mah-checkout-confirm-card,.mah-checkout-amount-card,.mah-checkout-summary-row) { min-width:0; overflow-wrap:anywhere; }
+}
+@media (max-width: 430px) {
+  .mah-individual-checkout :is(.mah-checkout-contact-fields,.mah-checkout-code-entry) { grid-template-columns:minmax(0,1fr); }
+  .mah-individual-checkout .mah-checkout-otp-action { width:100%; }
+  .mah-individual-checkout .mah-checkout-amount-card > div:nth-of-type(2) { flex-wrap:wrap; }
+  .mah-individual-checkout .mah-checkout-amount-card > div:nth-of-type(2) > * { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+}
