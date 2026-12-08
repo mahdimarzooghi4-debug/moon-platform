@@ -432,6 +432,42 @@ try {
     } finally { await page.close(); }
   }
 
+  // Independent public company/startup responsive QA; no production API calls.
+  for(const width of [320,360,390,430,768,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("https://mahcsr.ir/**",route=>route.abort());
+      for(const path of ["/companies","/for-companies","/startups","/for-startups","/startups-directory","/startups/directory","/startups/profile/share"]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const directory=path==="/startups-directory"||path==="/startups/directory";
+        const share=path==="/startups/profile/share";
+        const root=page.locator(directory?".mah-startups-directory-page":share?".mah-startup-share-sheet":".mah-mobile-hero-row");
+        await root.waitFor({state:"visible"});
+        if(width<=768){
+          const box=await root.boundingBox();
+          assert.ok(box&&box.x>=-1&&box.x+box.width<=width+1,path+" viewport "+width);
+          if(directory){
+            const form=root.getByRole("form",{name:"جست‌وجو و فیلتر استارتاپ‌ها"});
+            const controls=await form.locator("input,select,button").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize),tag:el.tagName};}));
+            assert.ok(controls.length>=7&&controls.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),path+" touch controls "+width);
+            assert.ok(controls.filter(r=>r.tag!=="BUTTON").every(r=>r.font>=16),path+" field font "+width);
+            await form.getByRole("searchbox").fill("no-match-qa-98765");
+            await form.getByRole("button",{name:"اعمال فیلتر",exact:true}).click();
+            await form.getByRole("status").filter({hasText:"موردی مطابق فیلترها پیدا نشد"}).waitFor();
+            await form.getByRole("button",{name:"پاک کردن فیلترها",exact:true}).click();
+            await form.getByRole("status").filter({hasText:"همه فیلترها پاک شدند"}).waitFor();
+          }
+          if(share){
+            const inside=await root.evaluate(el=>{const b=el.getBoundingClientRect();return [...el.children].every(n=>{const r=n.getBoundingClientRect();return r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1;});});
+            assert.ok(inside,"share sheet content clipping "+width);
+          }
+        }
+        console.log("Company/startup responsive:",path,width);
+      }
+    }finally{await page.close();}
+  }
+
   // Layout-only registration checks. No actual application or SMS requests.
   for (const width of [320, 390, 768, 1024, 1440]) {
     for (const [path, selector] of [
