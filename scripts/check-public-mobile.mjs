@@ -77,6 +77,8 @@ try {
           assert.equal(await root.locator(".mah-project-impact-metrics dl > div").count(),4);
           assert.equal(await root.locator(".mah-public-contribution-status").count(),0,"no duplicate financial transparency panel");
           assert.equal(await root.locator(".mah-project-all-reports").count(),0,"no all-impact-reports link in project detail");
+          assert.equal(await root.locator(".mah-project-jump-link").count(),0,"no redundant participation jump link");
+          assert.equal(await root.locator("#project-contribution").count(),1,"participation section preserved");
           assert.equal(await root.getByText("شفافیت مالی",{exact:true}).count(),0);
           assert.equal(await root.locator("[data-mah-contribution-form]").count(),1);
           assert.equal(await root.locator(".mah-project-image-recipient").textContent(),"سازمان آزمایشی");
