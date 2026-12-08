@@ -107,3 +107,13 @@
   }
 }
 .aineh-route-loading{padding:24px;color:#536a84;font-size:14px}
+
+/* Mobile creative-house workspace only; preserve independent shared-panel layouts. */
+@media(max-width:900px){
+ .moon-creative-house-mobile-scope .aineh-review-card :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]),select,textarea){font-size:16px;min-width:0;max-width:100%;box-sizing:border-box;}
+ .moon-creative-house-mobile-scope .aineh-review-card :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]),select,button){min-height:44px;}
+ .moon-creative-house-mobile-scope :is(.aineh-header-actions,.aineh-notice) :is(button,.aineh-action){min-height:44px;max-width:100%;overflow-wrap:anywhere;}
+ .moon-creative-house-mobile-scope .aineh-table-wrap{min-width:0;max-width:100%;}
+ .moon-creative-house-mobile-scope .aineh-section-title{flex-wrap:wrap;}
+}
+@media(max-width:430px){.moon-creative-house-mobile-scope .aineh-review-card .aineh-plan-fields{grid-template-columns:minmax(0,1fr);}.moon-creative-house-mobile-scope .aineh-header-actions > *{max-width:100%;}}
