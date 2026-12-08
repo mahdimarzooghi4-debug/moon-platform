@@ -118,6 +118,16 @@ try {
         if (path === "/news") {
           await root.locator(".mah-live-news-card").first().waitFor();
           assert.equal(await root.getByText("شرح کامل مستقل خبر",{exact:false}).count(),0);
+          if(width<=768){
+            const filter=root.locator(".mah-live-news-filter");
+            const controls=await filter.locator("input,select,button").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize),tag:el.tagName};}));
+            assert.ok(controls.length===4&&controls.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"news filter geometry "+width);
+            assert.ok(controls.filter(r=>r.tag!=="BUTTON").every(r=>r.font>=16),"news mobile input font "+width);
+            await filter.getByRole("searchbox").fill("no-match-qa-98765");
+            await root.getByText("خبری مطابق فیلترها پیدا نشد.",{exact:true}).waitFor();
+            await filter.getByRole("button",{name:"پاک کردن فیلترها",exact:true}).click();
+            await root.locator(".mah-live-news-card").first().waitFor();
+          }
         }
         const header = page.locator(".mah-mobile-public-header");
         assert.equal(await header.isVisible(), width <= 1024, path + " header " + width);
