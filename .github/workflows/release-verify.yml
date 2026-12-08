@@ -22,6 +22,7 @@ on:
       - fix/hero-manual-video-playback
       - fix/hero-controls-always-visible
       - fix/project-remove-participation-jump
+      - fix/mobile-home-touch-targets
   workflow_dispatch:
 
 jobs:

@@ -249,3 +249,11 @@ html.moon-public-footer-active [class~="bg-[#111e30]"]:last-child {
 }
 .moon-footer-socials > a:hover {background:#ffffff18;}
 .moon-footer-socials > a:focus-visible {outline:2px solid #fff;outline-offset:2px;}
+
+/* Mobile-only touch targets and wrapping for real contact details. */
+@media (max-width: 1024px) {
+  .moon-footer-socials { flex-wrap:wrap; max-width:100%; }
+  .moon-footer-socials > a { width:44px; height:44px; }
+  .moon-footer-contact-row > a { min-width:0; width:auto; overflow-wrap:anywhere; }
+  .moon-footer-contact-row bdi { white-space:normal; overflow-wrap:anywhere; }
+}
