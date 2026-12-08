@@ -175,3 +175,12 @@
 @media(max-width: 360px) {
   .mah-project-detail-redesign .mah-project-detail-contribution .mah-funding-amounts.is-detail { grid-template-columns: minmax(0,1fr); }
 }
+
+/* Keep full published values readable on narrow mobile screens. */
+@media (max-width: 900px) {
+  .mah-project-detail-redesign :is(.mah-project-detail-summary h1, .mah-project-detail-facts dt, .mah-project-detail-facts dd, .mah-project-impact-metrics dt, .mah-project-impact-metrics dd, .mah-project-story p, .mah-project-breadcrumb) { overflow-wrap: anywhere; }
+  .mah-project-detail-redesign [data-mah-contribution-form] :is(input:not([type=checkbox]):not([type=radio]),select,textarea) { min-width:0; max-width:100%; min-height:44px; font-size:16px; box-sizing:border-box; }
+}
+@media (max-width: 430px) {
+  .mah-project-detail-redesign .mah-project-detail-contribution .mah-funding-amounts.is-detail { grid-template-columns: minmax(0,1fr); }
+}
