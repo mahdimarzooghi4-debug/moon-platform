@@ -731,6 +731,23 @@ try {
       assert.equal(await aineh.locator(".aineh-sidebar nav a[aria-current=page]").getAttribute("href"),root+suffix);
       console.log("Aineh workspace:",suffix||"/");
     }
+    // Check each existing authorized workspace, not only the dashboard, on narrow screens.
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      for(const [suffix,heading] of cases){
+        await aineh.goto(base+root+suffix,{waitUntil:"domcontentloaded"});
+        await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
+        const scope=aineh.locator(".moon-creative-house-mobile-scope");
+        await scope.waitFor({state:"visible"});
+        const box=await scope.locator('[data-name="Main Content"]').boundingBox();
+        assert.ok(box&&box.width>0&&box.x>=-1&&box.x+box.width<=width+1,"creative-house main bounds "+suffix+" "+width);
+        assert.ok(await aineh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"creative-house document bounds "+suffix+" "+width);
+        const actions=await scope.locator(".aineh-header-actions button,.aineh-header-actions .aineh-action").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().width>0).map(el=>el.getBoundingClientRect().height));
+        assert.ok(actions.every(h=>h>=44),"creative-house header touch targets "+suffix+" "+width);
+      }
+    }
+    await aineh.setViewportSize({width:1440,height:900});
+    await aineh.goto(base+root+"/settings",{waitUntil:"domcontentloaded"});
     await aineh.getByText("شرایط پایه مشاهده اطلاعات پروژه‌ها",{exact:true}).waitFor({state:"visible"});
     await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").last().waitFor({state:"visible"});
     assert.equal(await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").count(),3);
