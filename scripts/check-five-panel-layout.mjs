@@ -431,7 +431,7 @@ try {
 
 
   // Real browser UI with mocked published catalog and company-scoped receipt API.
-  for(const width of [1440,390]){
+  for(const width of [1440,320,360,390,430,768]){
     const page=await browser.newPage({viewport:{width,height:900}});
     const id="00000000-0000-0000-0000-000000000201",receiptId="00000000-0000-0000-0000-000000000202";
     const project={projectId:id,title:"پروژه کارت آزمایشی",description:"شرح پروژه",startup:"استارتاپ آزمایشی",receivingOrganization:"کمیته امداد",impactArea:"آموزش",region:"تهران",targetGroup:"خانواده",publishedAtUtc:"2026-12-01T04:30:00Z",isClosed:false,fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:"2500000",fundingPercent:25,hasCoverImage:false};
@@ -476,6 +476,8 @@ try {
       assert.equal(await payment.locator(".company-contribution-facts>div").count(),4);
       assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
       assert.equal(await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).isEnabled(),true);
+      if(width<=768){const refresh=await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).boundingBox();assert.ok(refresh&&refresh.height>=44&&refresh.width>=44,"company refresh touch target "+width);}
+      if(width<=430){assert.equal(await payment.locator(".mah-funding-amounts.is-detail").evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length),1,"company amount column "+width);}
       await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).click();
       await payment.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
       assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
@@ -495,6 +497,14 @@ try {
       await table.getByText("هنوز پرداخت تطبیق‌شده‌ای برای شرکت ثبت نشده است.").waitFor();
       assert.equal(await table.getByRole("columnheader").count(),7);
       empty=false;
+      await page.reload({waitUntil:"domcontentloaded"});
+      const receiptLink=table.getByRole("link",{name:"مشاهده رسید",exact:true});
+      await receiptLink.waitFor();
+      if(width<=768){const box=await receiptLink.boundingBox();assert.ok(box&&box.height>=44,"receipt link touch height "+width);}
+      await receiptLink.click();
+      await page.waitForURL("**/panel/company/participations/"+receiptId);
+      await table.getByText(receiptId,{exact:true}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company receipt detail document bounds "+width);
       await page.locator(".company-nav a[href='/panel/company/reports']").click();
       await table.getByRole("alert").waitFor();
       assert.equal(await table.getByRole("columnheader").count(),6);
