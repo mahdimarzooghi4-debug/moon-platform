@@ -41,7 +41,7 @@ export default function TrackingPage() {
     }
   }
   return (
-    <main dir="rtl" className="mx-auto flex min-h-screen max-w-xl flex-col justify-center px-4 py-12">
+    <main dir="rtl" className="mah-registration-tracking mx-auto flex min-h-screen max-w-xl flex-col justify-center px-4 py-12">
       <section className="rounded-2xl border border-slate-200 bg-white p-6 text-right sm:p-8">
         <h1 className="mb-3 text-xl font-bold text-slate-800">پیگیری درخواست ثبت‌نام</h1>
         <p className="mb-6 text-sm leading-7 text-slate-600">کد پیگیری و شماره موبایل ثبت‌شده را وارد کنید. وضعیت درخواست پس از تأیید پیامکی نمایش داده می‌شود.</p>
