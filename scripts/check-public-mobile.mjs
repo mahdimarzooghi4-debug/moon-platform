@@ -433,14 +433,21 @@ try {
   }
 
   // Layout-only registration checks. No actual application or SMS requests.
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
     for (const [path, selector] of [
       ["/register/startup", ".mah-startup-step1"],
       ["/register/startup/states/step2", ".mah-startup-step2"],
       ["/register/startup/states/step3", ".mah-startup-step3"],
       ["/register/startup/states/step4", ".mah-startup-step4"],
       ["/register/company", ".mah-company-registration"],
-      ["/registration/track", "main"],
+      ["/registration/track", ".mah-registration-tracking"],
+      ["/registration/track/states/approved", ".mah-registration-tracking"],
+      ["/registration/track/states/not-found", ".mah-registration-tracking"],
+      ["/registration/track/states/error", ".mah-registration-tracking"],
+      ["/registration/track/states/needs-edit", ".mah-registration-tracking"],
+      ["/registration/track/states/rejected", ".mah-registration-tracking"],
+      ["/register/company/status", ".mah-registration-tracking"],
+      ["/auth", ".mah-auth-entry"],
     ]) {
       const page=await browser.newPage({viewport:{width,height:900}});
       try {
@@ -456,6 +463,8 @@ try {
             return r.width>0&&(r.left < -1||r.right>innerWidth+1)?[{tag:n.tagName,class:n.className,left:r.left,right:r.right}]:[];
           }));
           assert.deepEqual(bad,[],path+" registration bounds "+width);
+          if(width<=768){const fields=await root.locator("input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().width>0).map(el=>parseFloat(getComputedStyle(el).fontSize)));assert.ok(fields.every(n=>n>=16),path+" mobile input font "+width);}
+
         }
         console.log("Registration layout:",path,width);
       } finally { await page.close(); }
