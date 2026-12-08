@@ -251,8 +251,8 @@ export async function getPublicHeroVideoMeta(signal?: AbortSignal): Promise<Admi
   return item && item.size > 0 && item.contentType.startsWith("video/") ? item : null;
 }
 
-export function publicHeroVideoUrl(updatedAtUtc: string) {
-  return `${apiBaseUrl}/api/v1/public/content/hero?v=${encodeURIComponent(updatedAtUtc)}`;
+export function publicHeroVideoUrl(updatedAtUtc?: string) {
+  return `${apiBaseUrl}/api/v1/public/content/hero${updatedAtUtc ? "?v="+encodeURIComponent(updatedAtUtc) : ""}`;
 }
 
 export async function loadPublicHeroVideo(): Promise<Blob | null> {
