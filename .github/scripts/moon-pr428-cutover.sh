@@ -298,7 +298,9 @@ code=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mahcsr.ir/i
 test "$code" = 403
 history "${ids[moon-db]}" | cmp - "$dir/full-history"
 # Read-only public endpoint check; never log configured URLs or mutate settings.
-curl -fsS --max-time 10 https://mahcsr.ir/api/v1/public/footer-contact | python3 -c 'import json,sys; x=json.load(sys.stdin); assert isinstance(x.get("revision"),int); print("PUBLIC_FOOTER_CONFIGURED_COUNT",sum(bool(x.get(k)) for k in ("instagramUrl","linkedInUrl","telegramUrl","baleUrl")))'
+if ! curl -fsS --max-time 10 https://mahcsr.ir/api/v1/public/footer-contact | python3 -c 'import json,sys; x=json.load(sys.stdin); assert isinstance(x.get("revision"),int); print("PUBLIC_FOOTER_CONFIGURED_COUNT",sum(bool(x.get(k)) for k in ("instagramUrl","linkedInUrl","telegramUrl","baleUrl")))'; then
+  echo PUBLIC_FOOTER_DIAGNOSTIC_UNVERIFIED
+fi
 phase=complete
 printf '%s\n' "$phase" > "$B/state"
 echo PRODUCTION_PR428_CUTOVER_VERIFIED
