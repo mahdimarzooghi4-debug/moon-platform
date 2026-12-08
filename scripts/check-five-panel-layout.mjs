@@ -506,6 +506,12 @@ try {
       reportDenied=false;
       await table.getByRole("button",{name:"تلاش مجدد"}).click();
       await table.getByText(project.title,{exact:true}).waitFor();
+      if(width<=768){
+        const fields=await page.locator(".company-report-filter-grid select").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {h:r.height,w:r.width,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+        assert.ok(fields.length===3&&fields.every(r=>r.h>=44&&r.w>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"company mobile report fields "+width);
+        const actions=await page.locator(".company-report-export button").evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().height));
+        assert.ok(actions.length===2&&actions.every(h=>h>=44),"company report export touch targets "+width);
+      }
       await page.getByLabel("وضعیت پرداخت").selectOption("none");
       await table.getByText("تطبیق‌شده",{exact:true}).waitFor();
       assert.equal(await table.getByText("پروژه دیگر",{exact:true}).count(),0);
