@@ -24,6 +24,7 @@ on:
       - fix/project-remove-participation-jump
       - fix/mobile-home-touch-targets
       - fix/mobile-project-pages
+      - fix/mobile-moon-admin
   workflow_dispatch:
 
 jobs:
