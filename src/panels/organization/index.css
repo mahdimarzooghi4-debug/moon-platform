@@ -787,3 +787,13 @@ body.mah-panel-actions .moon-organization-settings-grid > section > button:only-
 #app .moon-organization-table-state button { min-height:36px; border:1px solid #d5e4ef; border-radius:8px; padding:7px 12px; background:#f3f8fd; color:#185e95; font-size:12px; font-weight:700; cursor:pointer; }
 #app .moon-organization-table-state button:hover { background:#e6f1fc; }
 .moon-organization-finance-subcard > nav { display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+
+/* Organization mobile controls; keep financial tables locally scrollable. */
+@media(max-width:900px){
+ .moon-organization-shell :is(.moon-organization-picker,.moon-organization-report-filters,.moon-organization-bank-entry,.moon-organization-settings-layout) :is(input:not([type=checkbox]):not([type=radio]):not([type=hidden]):not([type=file]),select,textarea){font-size:16px;min-width:0;max-width:100%;min-height:44px;box-sizing:border-box;}
+ .moon-organization-shell :is(.moon-organization-report-filters,.moon-organization-project-heading-actions,.moon-organization-settings-layout) button,.moon-organization-shell .moon-organization-project-open{min-height:44px;max-width:100%;overflow-wrap:anywhere;}
+ .moon-organization-shell .moon-organization-bank-entry form{min-width:0;max-width:100%;}
+ .moon-organization-shell .moon-organization-table-wrap{min-width:0;max-width:100%;}
+ .moon-organization-shell .moon-organization-project-heading-actions{flex-wrap:wrap;}
+}
+@media(max-width:430px){.moon-organization-shell .moon-organization-main > .aineh-page-header{grid-template-columns:minmax(0,1fr);}.moon-organization-shell .moon-organization-funding{grid-template-columns:minmax(0,1fr);}}
