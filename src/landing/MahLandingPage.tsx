@@ -4,7 +4,7 @@ import React from "react";
 import "./index.css";
 
 import { getPublicLandingKpis } from "../impact/api";
-import { listPublicNews, publicNewsImageUrl, getPublicHeroVideoMeta, publicHeroVideoUrl } from "../features/admin-panel/management-api";
+import { listPublicNews, publicNewsImageUrl, publicHeroVideoUrl } from "../features/admin-panel/management-api";
 
 const integerFormatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const decimalFormatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 });
@@ -19,24 +19,19 @@ type LandingKpiView = {
 };
 
 export default function Main() {
-  const [heroSource, setHeroSource] = React.useState("");
+  const heroSource = publicHeroVideoUrl();
+  const [heroFailed, setHeroFailed] = React.useState(false);
   const [heroActive, setHeroActive] = React.useState(false);
   const videoRef = React.useRef<HTMLVideoElement>(null);
   const playRef = React.useRef<HTMLButtonElement>(null);
 
-  React.useEffect(() => {
-    const controller = new AbortController();
-    getPublicHeroVideoMeta(controller.signal).then(meta => {
-      if (!controller.signal.aborted && meta) setHeroSource(publicHeroVideoUrl(meta.updatedAtUtc));
-    }).catch(() => { /* Keep the poster when no playable video is available. */ });
-    return () => controller.abort();
-  }, []);
-
   function playHero() {
     const video = videoRef.current;
-    if (!heroSource || !video) return;
+    if (!video) return;
+    setHeroFailed(false);
+    if (video.error) video.load();
     setHeroActive(true);
-    void video.play().catch(() => { /* Native controls allow manual retry. */ });
+    void video.play().catch(() => { /* Native controls or the persistent Play button allow retry. */ });
   }
 
   function closeHero() {
@@ -134,16 +129,17 @@ export default function Main() {
           <div className="flex flex-col items-center grow shrink-0 basis-0 flex-nowrap relative z-[19]">
             <div className="mah-mobile-hero-media flex h-[380px] flex-col justify-center items-center self-stretch shrink-0 flex-nowrap bg-[rgba(17,30,48,0.06)] bg-cover bg-no-repeat rounded-[24px] relative overflow-hidden z-20" style={{ backgroundImage: `url(${import.meta.env.PROD ? "/assets/mah-hero/landing.webp" : "/assets/codia/rO73Py6N6q.png"})` }}>
               <div className="flex h-[71px] pt-0 pr-0 pb-0 pl-0 justify-between items-start shrink-0 flex-nowrap absolute top-[19px] left-[19px] right-[19px] z-[21]" />
-              {heroSource && <>
+              <>
                 <video ref={videoRef} className={"mah-hero-video"+(heroActive?" is-active":"")} src={heroSource}
                   preload="none" playsInline controls={heroActive} aria-label="ویدئوی معرفی ماه"
-                  onEnded={closeHero} onError={() => {setHeroActive(false);setHeroSource("");}} />
+                  onEnded={closeHero} onError={() => {setHeroActive(false);setHeroFailed(true);}} />
                 {!heroActive && <button ref={playRef} type="button" aria-label="پخش ویدئوی معرفی ماه"
                   className="mah-hero-play" onClick={playHero}>
                   <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l11-6.8a1 1 0 0 0 0-1.8l-11-6.8C8.9 3.9 8 4.4 8 5.2Z"/></svg>
                 </button>}
                 {heroActive && <button type="button" aria-label="بستن ویدئو" className="mah-hero-video-close" onClick={closeHero}>×</button>}
-              </>}
+              {heroFailed && !heroActive && <span className="mah-hero-media-status" role="status">ویدئو در دسترس نیست؛ دوباره تلاش کنید.</span>}
+              </>
             </div>
           </div>
           <div className="mah-mobile-hero-copy flex flex-col gap-[24px] items-end grow shrink-0 basis-0 flex-nowrap relative z-[25]">
@@ -156,7 +152,7 @@ export default function Main() {
               </span>
             </div>
             <div className="flex w-[301px] gap-[12px] items-center shrink-0 flex-nowrap relative z-[28]">
-              {heroSource && <button
+              <button
                 type="button"
                 onClick={playHero}
                 className="flex w-[167px] pt-[11px] pr-[20px] pb-[11px] pl-[20px] gap-[8px] justify-center items-center shrink-0 flex-nowrap bg-[#fff] rounded-[12px] border-solid border border-[#e4ebf1] relative z-[29] cursor-pointer hover:bg-[#f2f8ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2094e3]"
@@ -164,7 +160,7 @@ export default function Main() {
                 <span className="flex w-[119px] h-[22px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-medium leading-[22px] text-[#2094e3] relative text-center whitespace-nowrap z-30">
                   معرفی ماه در ۹۰ ثانیه
                 </span>
-              </button>}
+              </button>
               <div className="flex w-[122px] pt-[11px] pr-[20px] pb-[11px] pl-[20px] gap-[8px] justify-center items-center shrink-0 flex-nowrap bg-[#2094e3] rounded-[12px] relative z-[31]">
                 <span className="flex w-[82px] h-[22px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-medium leading-[22px] text-[#fff] relative text-center whitespace-nowrap z-[32]">
                   شروع مشارکت

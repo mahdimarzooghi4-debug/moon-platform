@@ -131,7 +131,6 @@ export default function PublicProjectDetail() {
                 {item.isClosed && <PublishedStoppage key={item.projectId} projectId={item.projectId} />}
                 <div className="mah-project-report-section">
                   <PublishedReports key={item.projectId} projectId={item.projectId} />
-                  <a className="mah-project-all-reports" href="/impact-reports">مشاهده همهٔ گزارش‌های اثر <span aria-hidden="true">←</span></a>
                 </div>
               </div>
             </section>
