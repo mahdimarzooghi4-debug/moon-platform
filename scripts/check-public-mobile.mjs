@@ -201,9 +201,9 @@ try {
       await page.route("**/api/v1/public/content/hero/meta",route=>available
         ? route.fulfill({json:{fileName:"fixture.webm",contentType:"video/webm",size:heroFixture.length,updatedAtUtc:"2026-01-01T00:00:00Z"}})
         : route.fulfill({status:204}));
-      await page.route("**/api/v1/public/content/hero?v=*",route=>{
+      await page.route("**/api/v1/public/content/hero",route=>{
         mediaRequests++;
-        return route.fulfill({status:200,contentType:"video/webm",body:heroFixture});
+        return available?route.fulfill({status:200,contentType:"video/webm",body:heroFixture}):route.fulfill({status:404,body:""});
       });
       await page.goto(base+"/",{waitUntil:"domcontentloaded"});
       const play=page.getByRole("button",{name:"پخش ویدئوی معرفی ماه",exact:true});
@@ -226,9 +226,16 @@ try {
       available=false;
       await page.reload({waitUntil:"domcontentloaded"});
       await page.locator(".mah-mobile-hero-media").waitFor();
-      assert.equal(await play.count(),0);
-      assert.equal(await page.locator(".mah-hero-video").count(),0);
+      await play.waitFor();
+      assert.equal(await video.count(),1);
+      await page.getByRole("button",{name:"معرفی ماه در ۹۰ ثانیه",exact:true}).waitFor();
+      await play.click();
+      await page.getByText("ویدئو در دسترس نیست؛ دوباره تلاش کنید.",{exact:true}).waitFor();
+      await play.waitFor();
       assert.equal(await page.getByRole("dialog").count(),0);
+      available=true;
+      await play.click();
+      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
     } finally {await page.close();}
   }
 
