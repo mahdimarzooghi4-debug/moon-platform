@@ -74,6 +74,27 @@ try {
       }
     }
   }
+  // Startup list with an authorized, read-only empty fixture; no real project creation.
+  for(const width of [320,360,390,430,768,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","startup");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-startup-token",expiresAt:Date.now()+600000,roles:["startup"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname==="/api/v1/me")return route.fulfill({json:{userId:"fixture-startup-user",externalSubject:"fixture",isActive:true,identityRoles:["startup"],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-startup",organizationName:"استارتاپ آزمایشی",organizationType:"startup",roleCode:"startup",roleName:"Startup"}]}});
+        if(url.pathname==="/api/v1/projects/organization/fixture-startup"){assert.equal(route.request().method(),"GET");return route.fulfill({json:[]});}
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      await page.goto(base+"/panel/startup/projects",{waitUntil:"domcontentloaded"});
+      await page.getByText("هنوز پروژه‌ای ثبت نکرده‌اید",{exact:true}).waitFor();
+      const filters=page.locator(".startup-filters");
+      if(width<=768){
+        const fields=await filters.locator("input,select").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+        assert.ok(fields.length===2&&fields.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"startup mobile filters "+width);
+      }
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"startup list bounds "+width);
+    }finally{await page.close();}
+  }
   // The Emdad workspace must preserve readable tiles and review tables independently of data state.
   for (const width of [1440, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
