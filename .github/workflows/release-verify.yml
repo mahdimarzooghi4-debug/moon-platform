@@ -23,6 +23,7 @@ on:
       - fix/hero-controls-always-visible
       - fix/project-remove-participation-jump
       - fix/mobile-home-touch-targets
+      - fix/mobile-project-pages
   workflow_dispatch:
 
 jobs:

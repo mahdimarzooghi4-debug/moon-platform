@@ -10,7 +10,7 @@ const marketingPages = ["/", "/startups", "/companies", "/about"];
 const extraPages = { "/projects": ".mah-projects-page", "/projects/layout-fixture": ".mah-live-project-detail", "/news": ".mah-live-news", "/news/layout-fixture": ".mah-live-news", "/contact": ".mah-contact-page", "/faq": ".faq-page", "/privacy-policy": ".mah-legal-page", "/terms": ".mah-legal-page", "/how-it-works": ".mah-how-it-works-page", "/article-172-guide": ".article-172-page", "/impact": ".mah-live-impact-page", "/impact-reports": ".mah-live-impact-page", "/projects/layout-fixture/impact-report?reportId=layout-report": ".mah-live-impact-page", "/startups-directory": ".mah-startups-directory-page", "/startups-directory/family-health": "main", "/startups/layout-fixture": ".main-container", "/startups/profile/states/no-projects": ".main-container", "/startups/profile/states/unavailable": ".main-container", "/search": ".main-container", "/search/states/initial": ".main-container", "/search/states/loading": ".main-container", "/search/states/error": ".main-container", "/search/states/empty": ".main-container", "/404": ".main-container" };
 const pages = [...marketingPages, ...Object.keys(extraPages)];
 try {
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
     for (const path of pages) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
@@ -91,6 +91,7 @@ try {
               badge:bounds(".mah-project-detail-cover > .mah-project-image-recipient")};
           });
           assert.ok(Math.abs(layout.cover.w/layout.cover.h-16/9)<0.035,"detail cover ratio "+width);
+          if(width<=430){const amounts=root.locator(".mah-funding-amounts.is-detail");assert.equal(await amounts.evaluate(el=>getComputedStyle(el).gridTemplateColumns.split(" ").length),1,"detail amounts single column "+width);}
           for(const rect of Object.values(layout)) assert.ok(rect.x>=-1&&rect.right<=width+1,"detail viewport "+width);
           if(width>900) assert.ok(layout.contribution.right<=layout.metrics.x+1,"desktop participation column "+width);
           else assert.ok(layout.metrics.bottom<=layout.contribution.y+1&&layout.contribution.bottom<=layout.story.y+1,"mobile section order "+width);
@@ -287,8 +288,8 @@ try {
     }finally{await context.close();}
   }
 
-  // Home-only card regression: real rendering with synthetic read-only project data.
-  for (const width of [390, 768, 1024, 1440]) {
+  // Home and directory card regression: real rendering with synthetic read-only project data.
+  for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     try {
       await page.route("**/api/**", route => route.fulfill({ status: 503, body: "" }));
@@ -411,6 +412,21 @@ try {
         const columns=width>900?3:width>560?2:1;
         const expected=(directoryGeometry.width-(columns-1)*directoryGeometry.gap)/columns;
         for(const card of directoryGeometry.cards){assert.ok(Math.abs(card.width-expected)<2,"directory card standard width "+width);assert.ok(Math.abs(card.ratio-16/9)<0.035,"directory image aspect "+width);assert.ok(card.left>=-1&&card.right<=width+1);}
+        if(width<=768 && size===3){
+          const filters=page.locator(".mah-public-project-filters");
+          const controls=await filters.locator("input,select,button").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:getComputedStyle(el).fontSize,tag:el.tagName};}));
+          assert.ok(controls.every(r=>r.h>=44&&r.w>=44&&r.left>=-1&&r.right<=width+1),"mobile catalog control geometry "+width);
+          assert.ok(controls.filter(r=>r.tag!=="BUTTON").every(r=>parseFloat(r.font)>=16),"mobile catalog input font "+width);
+          const search=filters.getByRole("searchbox");
+          await search.fill("layout-no-match-98765");
+          await filters.getByRole("button",{name:"اعمال فیلتر",exact:true}).click();
+          await page.getByText("پروژه‌ای مطابق فیلترها پیدا نشد.",{exact:true}).waitFor();
+          await filters.getByRole("button",{name:"پاک کردن فیلترها",exact:true}).click();
+          await directoryCards.first().waitFor();
+          assert.equal(await directoryCards.count(),size);
+          const pager=await page.locator(".mah-public-project-pagination button").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right};}));
+          assert.ok(pager.length>0&&pager.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"mobile catalog pagination "+width);
+        }
         if(size===1){const center=await directory.evaluate(el=>{const r=el.getBoundingClientRect();return (r.left+r.right)/2});assert.ok(Math.abs((directoryGeometry.cards[0].left+directoryGeometry.cards[0].right)/2-center)<2,"single catalog card centered");}
       }
     } finally { await page.close(); }

@@ -1130,3 +1130,18 @@
 @media (min-width:561px) and (max-width:900px){
  .mah-public-project-directory > .mah-project-list-card:nth-child(5):last-child {grid-column:2 / span 2;}
 }
+
+/* Mobile project catalog controls only. Keep the approved card geometry intact. */
+@media (max-width: 900px) {
+  .mah-public-project-results .mah-public-project-filters :is(input, select) {
+    box-sizing: border-box; width: 100%; max-width: 100%; min-height: 44px; font-size: 16px;
+  }
+  .mah-public-project-results :is(.mah-project-filter-actions, .mah-public-project-chips, .mah-public-project-pagination) button {
+    min-height: 44px; min-width: 44px; max-width: 100%; overflow-wrap: anywhere;
+  }
+  .mah-public-project-results .mah-public-project-pagination nav { min-width: 0; max-width: 100%; }
+}
+@media (max-width: 430px) {
+  .mah-public-project-results .mah-project-filter-actions { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .mah-public-project-results .mah-project-filter-actions button { width: 100%; }
+}
