@@ -549,7 +549,7 @@ try {
     ["/panel/admin/users", "کاربران و نقش‌ها", "users"],
     ["/panel/admin/users/new", "تعریف کاربر", "users"],
   ];
-  for (const width of [1440, 1024, 390]) {
+  for (const width of [1440, 1024, 768, 430, 390, 360, 320]) {
     for (const [path, heading, active] of adminPages) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
@@ -588,6 +588,10 @@ try {
         if(path==="/panel/admin/users") {
           await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).waitFor();
           assert.deepEqual(await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).locator("thead th").allTextContents(),["کاربر / سازمان","نقش","وضعیت","شماره موبایل","دسترسی","اقدام"]);
+        }
+        if(width<=768&&(path==="/panel/admin/users"||path==="/panel/admin/users/new")){
+          const fields=await main.locator(".moon-users-filters input,.moon-users-filters select,.moon-user-form-step .admin-form-input").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().width>0).map(el=>{const r=el.getBoundingClientRect();return {h:r.height,w:r.width,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+          assert.ok(fields.length>0&&fields.every(r=>r.h>=44&&r.w>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"admin mobile form geometry "+path+" "+width);
         }
         if(path==="/panel/admin/users/new") {
           assert.equal(await page.locator(".moon-user-form-step").count(),3);
