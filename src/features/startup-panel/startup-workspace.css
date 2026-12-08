@@ -105,3 +105,11 @@
   .startup-dashboard-metrics .startup-dashboard-metric { padding: 10px; }
   .startup-dashboard-metric-content { font-size: 12px; }
 }
+
+@media(max-width:900px){
+ .startup-shared-workspace .startup-filters label{min-width:0;max-width:100%;}
+ .startup-shared-workspace .startup-filters :is(input,select){width:100%;min-width:0;max-width:100%;min-height:44px;font-size:16px;box-sizing:border-box;}
+ .startup-shared-workspace .startup-view .aineh-table-wrap{min-width:0;max-width:100%;}
+ .startup-shared-workspace .startup-view .aineh-header-actions :is(a,button){min-height:44px;max-width:100%;overflow-wrap:anywhere;}
+ .startup-shared-workspace .startup-lifecycle-view :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select){font-size:16px;min-width:0;max-width:100%;box-sizing:border-box;}
+}
