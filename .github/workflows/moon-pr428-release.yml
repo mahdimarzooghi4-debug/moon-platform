@@ -1,0 +1,106 @@
+name: Moon PR428 direct production release
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-pr428-release.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+env:
+  RELEASE_SHA: 04c220e04dc8c7c2a2fe707476645f6e2894905d
+  BASELINE_SHA: 08b1bbd65a6a659002c697cf57e56d3f985e8bc9
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 04c220e04dc8c7c2a2fe707476645f6e2894905d
+          path: candidate
+          persist-credentials: false
+      - name: Confirm exact green release and validate deployment scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs/47876329412" --jq '[.head_sha,.event,.conclusion] | @tsv' |
+            grep -Fxq "$(printf '%s\tpush\tsuccess' "$RELEASE_SHA")"
+          bash -n .github/scripts/moon-pr428-cutover.sh
+          python3 .github/scripts/moon-pr428-attest-loaded-images.py --self-test
+      - name: Build exact API and web release images
+        run: |
+          set -Eeuo pipefail
+          cd candidate
+          docker build --tag "moon-platform/api:$RELEASE_SHA" --file backend/Dockerfile backend
+          docker build --tag "moon-platform/web:$RELEASE_SHA" \
+            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
+            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
+            --build-arg NODE_OPTIONS=--max-old-space-size=5120 .
+      - name: Transfer and activate exact candidate with integrated backups
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          api="moon-platform/api:$RELEASE_SHA"
+          web="moon-platform/web:$RELEASE_SHA"
+          api_size=$(docker image inspect -f '{{.Size}}' "$api")
+          web_size=$(docker image inspect -f '{{.Size}}' "$web")
+          required=$((2 * (api_size + web_size) + 3 * 1024 * 1024 * 1024))
+          cp .github/scripts/moon-pr428-cutover.sh .github/scripts/pr428-migration-manifest.txt "$dir/"
+          python3 - "$dir" <<'PY'
+          import importlib.util,os,pathlib,subprocess,sys
+          p=pathlib.Path(".github/scripts/moon-pr428-attest-loaded-images.py")
+          spec=importlib.util.spec_from_file_location("attest",p)
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          s=p.read_text()
+          for kind in ("api","web"):
+              tag="moon-platform/"+kind+":"+os.environ["RELEASE_SHA"]
+              with subprocess.Popen(["docker","image","save",tag],stdout=subprocess.PIPE) as proc:
+                  digest,os_name,arch=m.archive_config(proc.stdout,tag)
+                  assert proc.wait()==0 and (os_name,arch)==("linux","amd64")
+              s=s.replace(kind.upper()+"_BUILD_CONFIG_DIGEST",digest)
+              print("EXACT_BUILD_CONFIG",tag,digest,flush=True)
+          (pathlib.Path(sys.argv[1])/p.name).write_text(s)
+          PY
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$RELEASE_SHA' '$required'" <<'REMOTE'
+          set -Eeuo pipefail
+          prod=/opt/moon/app/deploy/production
+          root=$(docker info --format '{{.DockerRootDir}}')
+          free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
+          test "$free" -ge "$3" || { echo RELEASE_BLOCKED_DISK_CAPACITY; exit 1; }
+          for kind in api web; do
+            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
+            test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$1"
+            test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+            if docker image inspect "moon-platform/$kind:$2" >/dev/null 2>&1; then
+              echo RELEASE_BLOCKED_EXISTING_CANDIDATE_TAG
+              exit 1
+            fi
+          done
+          curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
+          echo LIVE_BASELINE_AND_CAPACITY_VERIFIED
+          REMOTE
+          docker save "$api" "$web" | gzip -1 | ssh "${ssh_args[@]}" "$target" 'docker load'
+          tar -C "$dir" -cf - moon-pr428-cutover.sh moon-pr428-attest-loaded-images.py pr428-migration-manifest.txt |
+            ssh "${ssh_args[@]}" "$target" 'set -eu; umask 077; work=$(mktemp -d); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/moon-pr428-cutover.sh"'
