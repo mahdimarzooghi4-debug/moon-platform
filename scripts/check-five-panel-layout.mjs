@@ -75,7 +75,7 @@ try {
     }
   }
   // The Emdad workspace must preserve readable tiles and review tables independently of data state.
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 430, 390, 360, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     try {
       await page.addInitScript(() => {
@@ -286,7 +286,7 @@ try {
         };
       });
       assert.ok(geometry.cardsInside, "settings card content inside its layout");
-      assert.equal(geometry.columns, width === 390 ? 1 : 3);
+      assert.equal(geometry.columns, width <= 430 ? 1 : 3);
       if (width === 1440) {
 
         await page.getByLabel("نام سازمان", { exact: true }).fill("امداد آزمایشی");
@@ -301,6 +301,14 @@ try {
         assert.equal(await page.getByText("۱۰۰۱", { exact: true }).count(), 1);
 
       }
+      await sidebar.getByRole("link",{name:"گزارش‌ها",exact:true}).click();
+      const filters=page.locator(".moon-organization-report-filters");
+      await filters.waitFor({state:"visible"});
+      if(width<=430){
+        const fields=await filters.locator("select").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {h:r.height,w:r.width,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+        assert.ok(fields.length===3&&fields.every(r=>r.h>=44&&r.w>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"organization mobile report filters "+width);
+      }
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"organization report document bounds "+width);
       console.log("Emdad organization review tables:", width);
     } finally { await page.close(); }
   }
