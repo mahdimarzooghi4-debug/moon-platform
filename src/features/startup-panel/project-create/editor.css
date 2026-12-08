@@ -78,3 +78,14 @@
   border-radius: 12px;
   background: #f2f5f8;
 }
+
+@media(max-width:900px){
+ .startup-editor-field :is(input:not([type=file]),textarea,select){font-size:16px;min-width:0;max-width:100%;box-sizing:border-box;}
+ .startup-editor-stepper button,.startup-editor-actions button{min-height:44px;overflow-wrap:anywhere;}
+ .startup-editor-row,.startup-editor-preview,.startup-date-calendar{min-width:0;max-width:100%;box-sizing:border-box;}
+}
+@media(max-width:430px){
+ .startup-editor-stepper{grid-template-columns:minmax(0,1fr);}
+ .startup-editor-actions > *{flex:1 1 100%;max-width:100%;}
+ .startup-editor-preview dl{grid-template-columns:minmax(0,1fr);}
+}
