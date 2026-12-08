@@ -41,3 +41,10 @@ textarea,
 button {
   outline: 0;
 }
+
+@media(max-width:430px){
+ .mah-startup-share-sheet{width:min(360px,100%);height:auto;min-height:286px;box-sizing:border-box;}
+ .mah-startup-share-sheet > div{width:100%;min-width:0;}
+ .mah-startup-share-sheet > span{width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;}
+ .mah-startup-share-sheet > div > span{max-width:100%;width:auto;height:auto;white-space:normal;}
+}
