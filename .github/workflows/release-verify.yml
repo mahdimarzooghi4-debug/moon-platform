@@ -21,6 +21,7 @@ on:
       - feat/news-headline-article-body
       - fix/hero-manual-video-playback
       - fix/hero-controls-always-visible
+      - fix/project-remove-participation-jump
   workflow_dispatch:
 
 jobs:

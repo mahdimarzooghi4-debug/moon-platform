@@ -79,7 +79,6 @@ export default function PublicProjectDetail() {
                   <div><dt>استارتاپ مجری</dt><dd>{toPersianDigits(item.startup)}</dd></div>
                   <div><dt>جامعهٔ هدف</dt><dd>{item.targetGroup ? toPersianDigits(item.targetGroup) : "در اطلاعات منتشرشده ثبت نشده"}</dd></div>
                 </dl>
-                {!item.isClosed && <a className="mah-project-jump-link" href="#project-contribution">مشاهده شرایط مشارکت <span aria-hidden="true">↓</span></a>}
               </article>
             </section>
 
