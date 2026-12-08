@@ -195,8 +195,8 @@ try {
   }
   // Actual four-second synthetic VP8 WebM, no real production media or autoplay.
   const heroFixture=Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAPLEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggO17AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAr0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIDxzyGU5buEucgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIDxzyGU5buEtnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1QgzngQCjwYEAAIBQAwCdASpAACQAAEcIhYWIhYSIAgICdaoD+AIHCNVnmY830gD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5aBAMgA0QEAARAQABgAGFgv9AAIjAAAo5aBAZAA0QEAARAQABgAGFgv9AAIjAAAo5aBAlgA0QEAARAQABgAGFgv9AAIjAAAo5aBAyAA0QEAARAQABgAGFgv9AAIjAAAo5aBA+gA0QEAARAQABgAGFgv9AAIjAAAo5aBBLAA0QEAARAQABgAGFgv9AAIjAAAo5WBBXgAsQEAARAQFGAAYWC/0AAiMACjloEGQADRAQABEBAAGAAYWC/0AAiMAACjloEHCADRAQABEBAAGAAYWC/0AAiMAACjloEH0ADRAQABEBAAGAAYWC/0AAiMAACjloEImADRAQABEBAAGAAYWC/0AAiMAACjloEJYADRAQABEBAAGAAYWC/0AAiMAACjloEKKADRAQABEBAAGAAYWC/0AAiMAACjloEK8ADRAQABEBAAGAAYWC/0AAiMAACjloELuADRAQABEBAAGAAYWC/0AAiMAACjloEMgADRAQABEBAAGAAYWC/0AAiMAACjloENSADRAQABEBAAGAAYWC/0AAiMAACjlYEOEACxAQABEBAUYABhYL/QACIwAKOWgQ7YANEBAAEQEAAYABhYL/QACIwAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=","base64");
-  for (const width of [390,1440]) {
-    const page=await browser.newPage({viewport:{width,height:900}});
+  for (const width of [320,360,390,430,768,1440]) {
+    const page=await browser.newPage({viewport:{width,height:900},hasTouch:width<=768});
     try {
       let available=true, mediaRequests=0;
       await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
@@ -220,7 +220,12 @@ try {
       await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
       assert.equal(await page.getByRole("dialog").count(),0);
       assert.equal(await video.evaluate(v=>v.controls),true);
-      await page.getByRole("button",{name:"بستن ویدئو",exact:true}).click();
+      const close=page.getByRole("button",{name:"بستن ویدئو",exact:true});
+      const closeBox=await close.boundingBox();
+      const mediaBox=await page.locator(".mah-mobile-hero-media").boundingBox();
+      assert.ok(closeBox && mediaBox && closeBox.x>=mediaBox.x && closeBox.y>=mediaBox.y && closeBox.x+closeBox.width<=mediaBox.x+mediaBox.width+1 && closeBox.y+closeBox.height<=mediaBox.y+mediaBox.height+1,"hero close inside video frame "+width);
+      if(width<=768){assert.ok(closeBox.width>=44 && closeBox.height>=44,"mobile close touch area "+width);await close.tap();}
+      else await close.click();
       await play.waitFor();
       assert.equal(await video.evaluate(v=>v.paused),true);
       await page.getByRole("button",{name:"معرفی ماه در ۹۰ ثانیه",exact:true}).click();
@@ -243,11 +248,11 @@ try {
   }
 
   // Public social destinations are server-managed, not decorative icons.
-  for(const width of [390,1440]){
+  for(const width of [320,360,390,430,768,1440]){
     const context=await browser.newContext({viewport:{width,height:900}});
     const page=await context.newPage();
     try{
-      const fixture={phone:null,email:null,address:null,instagramUrl:"https://www.instagram.com/fixture",linkedInUrl:"https://www.linkedin.com/company/fixture",telegramUrl:"https://t.me/fixture",baleUrl:"https://ble.ir/fixture"};
+      const fixture={phone:null,email:width<=768?"very-long-mobile-layout-fixture-address@example.invalid":null,address:null,instagramUrl:"https://www.instagram.com/fixture",linkedInUrl:"https://www.linkedin.com/company/fixture",telegramUrl:"https://t.me/fixture",baleUrl:"https://ble.ir/fixture"};
       await context.route("**/api/**",route=>route.fulfill({status:503,body:""}));
       await context.route("https://mahcsr.ir/**",route=>route.abort());
       await context.route("**/api/v1/public/footer-contact",route=>route.fulfill({json:fixture}));
@@ -255,11 +260,21 @@ try {
         await page.goto(base+path,{waitUntil:"domcontentloaded"});
         const footer=page.locator("footer.moon-shared-footer");
         await footer.waitFor();
+        if(width<=768){
+          const email=footer.getByRole("link",{name:fixture.email,exact:true});
+          await email.waitFor();
+          const fits=await email.evaluate(el=>{const box=el.closest(".moon-footer-contact").getBoundingClientRect();const range=document.createRange();range.selectNodeContents(el);return [...range.getClientRects()].every(r=>r.left>=box.left-1&&r.right<=box.right+1&&r.left>=-1&&r.right<=innerWidth+1);});
+          assert.ok(fits,"footer email text clipped "+width);
+        }
         for(const [label,url] of [["اینستاگرام",fixture.instagramUrl],["لینکدین",fixture.linkedInUrl],["تلگرام",fixture.telegramUrl],["بله",fixture.baleUrl]]){
           const link=footer.getByRole("link",{name:label,exact:true});
           await link.waitFor();
           assert.equal(await link.getAttribute("href"),url);
           assert.equal(await link.getAttribute("target"),"_blank");
+          if(width<=768){
+            const box=await link.boundingBox();
+            assert.ok(box && box.width>=44 && box.height>=44 && box.x>=-1 && box.x+box.width<=width+1,"footer social touch area "+label+" "+width);
+          }
           await context.route(url,route=>route.fulfill({status:200,contentType:"text/html",body:"<title>social fixture</title>"}));
           const [popup]=await Promise.all([page.waitForEvent("popup"),link.click()]);
           await popup.waitForURL(url);await popup.close();
