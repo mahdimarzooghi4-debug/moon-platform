@@ -276,3 +276,11 @@ button {
   direction: rtl !important;
   justify-content: flex-start !important;
 }
+
+/* Directory touch targets; retain existing card layout and sample-data contract. */
+@media (max-width:900px){
+ .mah-startups-directory-page form[aria-label="جست‌وجو و فیلتر استارتاپ‌ها"] :is(input,select){min-height:44px;font-size:16px;max-width:100%;min-width:0;box-sizing:border-box;}
+ .mah-startups-directory-page form[aria-label="جست‌وجو و فیلتر استارتاپ‌ها"] button,
+ .mah-startups-directory-page form[aria-label="جست‌وجو و فیلتر استارتاپ‌ها"] + div button,
+ .mah-startups-directory-page .mah-directory-card a{min-height:44px;min-width:44px;max-width:100%;}
+}
