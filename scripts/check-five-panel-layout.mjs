@@ -431,7 +431,7 @@ try {
 
 
   // Real browser UI with mocked published catalog and company-scoped receipt API.
-  for(const width of [1440,390]){
+  for(const width of [320,360,390,430,768,1024,1440]){
     const page=await browser.newPage({viewport:{width,height:900}});
     const id="00000000-0000-0000-0000-000000000201",receiptId="00000000-0000-0000-0000-000000000202";
     const project={projectId:id,title:"پروژه کارت آزمایشی",description:"شرح پروژه",startup:"استارتاپ آزمایشی",receivingOrganization:"کمیته امداد",impactArea:"آموزش",region:"تهران",targetGroup:"خانواده",publishedAtUtc:"2026-12-01T04:30:00Z",isClosed:false,fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:"2500000",fundingPercent:25,hasCoverImage:false};
@@ -468,6 +468,12 @@ try {
       await page.locator(".company-quick-card").first().click();
       const card=page.locator(".company-project-grid .mah-project-list-card");await card.waitFor();
       assert.equal(await card.count(),1);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company catalog bounds "+width);
+      if(width<=768){
+        const search=page.locator(".company-catalog-toolbar input");
+        assert.equal(await search.count(),1);
+        assert.ok(await search.evaluate(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.width>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;}),"company catalog search touch target "+width);
+      }
       await card.getByRole("link",{name:"مشاهده پروژه و انتخاب مبلغ"}).click();
       await page.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
       const payment=page.locator(".company-project-payment");
@@ -476,6 +482,7 @@ try {
       assert.equal(await payment.locator(".company-contribution-facts>div").count(),4);
       assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
       assert.equal(await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).isEnabled(),true);
+      if(width<=768)assert.ok(await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).evaluate(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.width>=44;}),"company payment retry touch target "+width);
       await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).click();
       await payment.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
       assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
@@ -519,6 +526,11 @@ try {
       await page.getByRole("button",{name:"پاک کردن فیلترها"}).click();
       await table.getByText("پروژه دیگر",{exact:true}).waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      if(width<=768){
+        const wrapper=page.locator(".company-financial-report .company-payment-table-wrap").first();
+        assert.ok(await wrapper.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&["auto","scroll"].includes(getComputedStyle(el).overflowX);}),"company financial table scroll stays local "+width);
+        assert.ok(await table.getByRole("link",{name:"مشاهده رسید"}).first().evaluate(el=>el.getBoundingClientRect().height>=44),"receipt touch target "+width);
+      }
       await page.locator(".company-nav a[href='/panel/company/account']").click();
       const settings=page.locator(".company-settings");
       await settings.getByRole("alert").waitFor();
