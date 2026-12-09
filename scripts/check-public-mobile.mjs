@@ -204,6 +204,41 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Public empty/error states on live components, never sample production records.
+  for(const width of [320,360,390,430,768,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    let failed=false;
+    const code="0123456789abcdef0123456789abcdef";
+    const projectId="12345678-1234-4234-8234-123456789012";
+    try{
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname==="/api/v1/public/projects")return failed?route.fulfill({status:503,body:""}):route.fulfill({json:[]});
+        if(url.pathname==="/api/v1/public/impact-reports")return route.fulfill({json:[]});
+        if(url.pathname==="/api/v1/public/reports/"+code)return failed?route.fulfill({status:404,body:""}):route.fulfill({json:{projectId,projectTitle:"گزارش پیوندی آزمایشی",report:{reportId:"fixture",stage:1,text:"شرح آزمایشی",publishedAtUtc:"2026-01-01T00:00:00Z"}}});
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      const cases=[
+        ["/projects/variants/rural-women","هنوز پروژه‌ای برای نمایش منتشر نشده است."],
+        ["/impact-reports","هنوز گزارش عمومی منتشر نشده است"],
+        ["/projects/"+projectId+"/impact-report","گزارش عمومی قابل نمایش نیست"],
+        ["/r/"+code,"گزارش پیوندی آزمایشی"]
+      ];
+      for(const [path,message] of cases){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        await page.getByText(message,{exact:true}).first().waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),path+" document bounds "+width);
+      }
+      failed=true;
+      for(const [path,message] of [["/projects","دریافت پروژه‌ها از سرور انجام نشد."],["/r/"+code,"گزارش موردنظر منتشر نشده یا در دسترس نیست."]]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        await page.getByText(message,{exact:true}).first().waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),path+" error bounds "+width);
+      }
+      console.log("Public state QA:",width);
+    }finally{await page.close();}
+  }
+
   // Actual four-second synthetic VP8 WebM, no real production media or autoplay.
   const heroFixture=Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAPLEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggO17AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAr0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIDxzyGU5buEucgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIDxzyGU5buEtnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1QgzngQCjwYEAAIBQAwCdASpAACQAAEcIhYWIhYSIAgICdaoD+AIHCNVnmY830gD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5aBAMgA0QEAARAQABgAGFgv9AAIjAAAo5aBAZAA0QEAARAQABgAGFgv9AAIjAAAo5aBAlgA0QEAARAQABgAGFgv9AAIjAAAo5aBAyAA0QEAARAQABgAGFgv9AAIjAAAo5aBA+gA0QEAARAQABgAGFgv9AAIjAAAo5aBBLAA0QEAARAQABgAGFgv9AAIjAAAo5WBBXgAsQEAARAQFGAAYWC/0AAiMACjloEGQADRAQABEBAAGAAYWC/0AAiMAACjloEHCADRAQABEBAAGAAYWC/0AAiMAACjloEH0ADRAQABEBAAGAAYWC/0AAiMAACjloEImADRAQABEBAAGAAYWC/0AAiMAACjloEJYADRAQABEBAAGAAYWC/0AAiMAACjloEKKADRAQABEBAAGAAYWC/0AAiMAACjloEK8ADRAQABEBAAGAAYWC/0AAiMAACjloELuADRAQABEBAAGAAYWC/0AAiMAACjloEMgADRAQABEBAAGAAYWC/0AAiMAACjloENSADRAQABEBAAGAAYWC/0AAiMAACjlYEOEACxAQABEBAUYABhYL/QACIwAKOWgQ7YANEBAAEQEAAYABhYL/QACIwAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=","base64");
   for (const width of [320,360,390,430,768,1440]) {
