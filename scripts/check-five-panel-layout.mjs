@@ -75,8 +75,11 @@ try {
     }
   }
   // Startup list with an authorized, read-only empty fixture; no real project creation.
-  for(const width of [320,360,390,430,768,1440]){
+  for(const width of [320,360,390,430,768,1024,1440]){
     const page=await browser.newPage({viewport:{width,height:900}});
+    const id="00000000-0000-0000-0000-000000000301";
+    const project={projectId:id,organizationId:"fixture-startup",status:"draft",currentVersionNumber:1,createdAtUtc:"2026-12-01T04:30:00Z",versions:[{versionId:"00000000-0000-0000-0000-000000000302",versionNumber:1,title:"طرح آزمایشی ریسپانسیو",description:"شرح آزمایشی",isLocked:false,createdAtUtc:"2026-12-01T04:30:00Z",proposalData:{planSchemaVersion:2,scheduleReferenceDate:"2026-12-01",steps:{"1":{"عنوان پروژه":["طرح آزمایشی ریسپانسیو"],"مسئله مشخص":["شرح آزمایشی"]},"2":{"راهکار اجرایی":["راهکار آزمایشی"],"تاریخ شروع":["0"],"تاریخ پایان":["7"]}}}}]};
+    let writes=0;
     try{
       await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","startup");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-startup-token",expiresAt:Date.now()+600000,roles:["startup"]}));});
       await page.route("**/*",route=>{
@@ -90,6 +93,11 @@ try {
           assert.equal(route.request().headers().authorization,"Bearer fixture-startup-token");
           return route.fulfill({json:[]});
         }
+        if(url.pathname.startsWith("/api/")&&route.request().method()!=="GET"){writes++;return route.fulfill({status:503,body:""});}
+        if(["/api/v1/projects/"+id,"/api/v1/api/v1/projects/"+id].includes(url.pathname)){
+          assert.equal(route.request().headers().authorization,"Bearer fixture-startup-token");
+          return route.fulfill({json:project});
+        }
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
       });
       await page.goto(base+"/panel/startup/projects",{waitUntil:"domcontentloaded"});
@@ -100,6 +108,38 @@ try {
         assert.ok(fields.length===2&&fields.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"startup mobile filters "+width);
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"startup list bounds "+width);
+      // Resume an authorized synthetic draft; exercise all four existing route entry points.
+      for(const [index,suffix] of ["","/step-2","/step-3","/step-4"].entries()){
+        await page.goto(base+"/panel/startup/projects/new"+suffix+"?projectId="+id,{waitUntil:"domcontentloaded"});
+        const editor=page.locator(".startup-editor");
+        await editor.getByRole("heading",{name:"ویرایش پیش‌نویس",exact:true}).waitFor();
+        const stepper=editor.locator(".startup-editor-stepper");
+        assert.equal(await stepper.locator("button[aria-current=step]").count(),1);
+        assert.equal(await stepper.locator("button").nth(index).getAttribute("aria-current"),"step");
+        await editor.locator(".startup-editor-fields").waitFor();
+        if(index===0)assert.equal(await editor.getByLabel("عنوان پروژه",{exact:true}).inputValue(),project.versions[0].title);
+        if(index===1){
+          const trigger=editor.getByRole("button",{name:/^تاریخ شروع،/});
+          await trigger.click();
+          const calendar=editor.locator(".startup-date-calendar");await calendar.waitFor();
+          assert.ok(await calendar.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"startup calendar bounds "+width);
+          await trigger.press("Escape");await calendar.waitFor({state:"hidden"});
+          await editor.getByRole("button",{name:"افزودن مرحله",exact:true}).click();
+          assert.equal(await editor.locator(".startup-editor-rows .startup-editor-row").count(),2);
+          await editor.getByRole("button",{name:"حذف مرحله",exact:true}).last().click();
+          assert.equal(await editor.locator(".startup-editor-rows .startup-editor-row").count(),1);
+        }
+        if(index===3){
+          await editor.getByRole("heading",{name:"پیش‌نمایش اطلاعات عمومی",exact:true}).waitFor();
+          assert.equal(await editor.locator('input[type=file]:visible').count(),1);
+        }
+        if(width<=768){
+          const fields=await editor.locator(".startup-editor-field input:visible,.startup-editor-field textarea:visible,.startup-date-trigger:visible").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right};}));
+          assert.ok(fields.length>0&&fields.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"startup editor fields "+width+" step "+(index+1));
+        }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"startup editor bounds "+width+" step "+(index+1));
+      }
+      assert.equal(writes,0,"startup responsive regression must remain read-only");
     }finally{await page.close();}
   }
   // The Emdad workspace must preserve readable tiles and review tables independently of data state.
