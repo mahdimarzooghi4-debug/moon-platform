@@ -89,6 +89,31 @@ jobs:
           s=s.replace(old,old+'\n    await browser.close();\n    browser=await webkit.launch({headless:true});\n    console.log("Fresh WebKit company receipt fixture:",width);')
           p.write_text(s)
           PY
+          # Direct URL verification is a cold-entry contract, independent of the
+          # already-tested in-app receipt navigation. Reuse the identical fixture
+          # in a fresh page; never swallow a crash or weaken the 403 assertions.
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path("scripts/check-five-panel-layout.mjs")
+          s=p.read_text()
+          start="  // Real browser UI with mocked published catalog and company-scoped receipt API."
+          end="  // Legacy central-admin pages must share the same shell and remain within the viewport."
+          a=s.index(start)
+          b=s.index(end,a)
+          section=s[a:b]
+          def one(old,new):
+              global section
+              assert section.count(old)==1, old
+              section=section.replace(old,new)
+          one("    const page=await browser.newPage({viewport:{width,height:900}});",'    let page=await browser.newPage({viewport:{width,height:900}});')
+          one("      await page.addInitScript(()=>{sessionStorage.setItem(\"moon.auth.dev-panel-preview\",\"company\");sessionStorage.setItem(\"moon.auth.session\",JSON.stringify({accessToken:\"fixture-company-token\",expiresAt:Date.now()+600000,roles:[\"company\"]}));});",'      const installReceiptFixture=async target=>{\n'+"      await page.addInitScript(()=>{sessionStorage.setItem(\"moon.auth.dev-panel-preview\",\"company\");sessionStorage.setItem(\"moon.auth.session\",JSON.stringify({accessToken:\"fixture-company-token\",expiresAt:Date.now()+600000,roles:[\"company\"]}));});")
+          section=section.replace('      await page.addInitScript(', '      await target.addInitScript(',1)
+          one("      await page.route(\"**/*\",route=>{",'      await target.route("**/*",route=>{')
+          one("      });\n      await page.goto(base+\"/panel/company\",{waitUntil:\"domcontentloaded\"});",'      });\n      };\n      await installReceiptFixture(page);\n      await page.goto(base+"/panel/company",{waitUntil:"domcontentloaded"});')
+          one("      await page.goto(base+\"/panel/company/participations/\"+receiptId,{waitUntil:\"domcontentloaded\"});\n      await page.getByRole(\"heading\",{name:\"جزئیات رسید ثبت‌شده\",exact:true}).waitFor();",'      await page.close();\n      page=await browser.newPage({viewport:{width,height:900}});\n      await installReceiptFixture(page);\n      page.on("crash",()=>console.error("Cold receipt WebKit page crashed",width));\n      console.log("Cold direct receipt navigation:",width);\n'+"      await page.goto(base+\"/panel/company/participations/\"+receiptId,{waitUntil:\"domcontentloaded\"});\n      await page.getByRole(\"heading\",{name:\"جزئیات رسید ثبت‌شده\",exact:true}).waitFor();")
+          p.write_text(s[:a]+section+s[b:])
+          PY
+          node --check scripts/check-five-panel-layout.mjs
           git diff --stat
           export MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser"
           export MOON_VISUAL_EVIDENCE_DIR="$RUNNER_TEMP/moon-webkit-evidence"
