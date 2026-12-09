@@ -773,6 +773,31 @@ try {
     }finally{await page.close();}
   }
 
+  // Retired independent fund panel stays unavailable, including unmatched descendants.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      await page.addInitScript(()=>sessionStorage.setItem("moon.auth.dev-panel-preview","internal"));
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      for(const path of ["","/unknown-fixture","/resources","/resources/detail","/investments","/investments/detail","/profit-returns","/profit-returns/detail","/cycle-returns","/cycle-returns/detail","/profit-split","/profit-split/detail","/reports"]){
+        await page.goto(base+"/panel/fund-manager"+path,{waitUntil:"domcontentloaded"});
+        const card=page.locator(".moon-operation-retired .moon-operation-card");
+        await card.getByRole("heading",{name:"مسیر قدیمی صندوق",exact:true}).waitFor();
+        await card.getByText("اطلاعات و عملیات معتبر: ناموجود",{exact:true}).waitFor();
+        assert.equal(await card.locator("form,input,button").count(),0);
+        assert.equal(await page.locator(".moon-operation-retired button").count(),1);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"retired fund document bounds "+path+" "+width);
+        assert.ok(await card.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"retired fund card bounds "+width);
+      }
+      assert.equal(writes,0);
+    }finally{await page.close();}
+  }
+
   // Aineh desktop sidebar must keep identical viewport geometry across short/long pages.
   const ainehPage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
