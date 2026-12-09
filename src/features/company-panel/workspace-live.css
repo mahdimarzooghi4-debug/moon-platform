@@ -205,3 +205,12 @@
 #app .company-project-payment .company-contribution-primary:not(:disabled):hover{background:#07549f;color:white}
 #app .company-project-payment .company-contribution-primary:disabled{background:#e2e8ef;border-color:#d6e0ea;color:#52657a;opacity:1;cursor:not-allowed}
 #app .company-project-payment .company-contribution-refresh{width:auto;min-height:34px;justify-self:center;padding:6px 12px;border:0;background:transparent;color:#075db6;font-size:12px;text-decoration:underline;text-underline-offset:3px}
+
+/* Narrow company catalog, payment and locally scrolling tables. Desktop and print unchanged. */
+@media screen and (max-width:900px){
+ .company-live-shell .company-catalog-toolbar input{min-width:0;max-width:100%;min-height:44px;font-size:16px;box-sizing:border-box;}
+ .company-live-shell .company-payment-table-wrap{min-width:0;max-width:100%;box-sizing:border-box;}
+ .company-live-shell .company-payment-table-wrap :is(.company-payment-detail,button){min-height:44px;box-sizing:border-box;}
+ .company-live-shell .company-payment-table-wrap .company-payment-detail{display:inline-flex;align-items:center;}
+ #app .company-project-payment .company-contribution-refresh{min-height:44px;min-width:44px;max-width:100%;overflow-wrap:anywhere;}
+}
