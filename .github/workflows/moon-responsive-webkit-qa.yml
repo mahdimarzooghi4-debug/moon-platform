@@ -63,6 +63,32 @@ jobs:
           assert s.count('engine:"chromium"')==1
           p.write_text(s.replace('engine:"chromium"','engine:"webkit"'))
           PY
+          # Keep the exact size assertions, but avoid SVG intrinsic-size differences.
+          # Recycle the isolated WebKit process before each company receipt fixture
+          # width to distinguish resource accumulation from a reproducible page crash.
+          python3 - <<'PY'
+          import base64, pathlib, struct, zlib
+          def png(w,h):
+              def chunk(kind,data):
+                  return struct.pack(">I",len(data))+kind+data+struct.pack(">I",zlib.crc32(kind+data)&0xffffffff)
+              raw=(b"\x00"+b"\x00\x00\x80"*w)*h
+              return base64.b64encode(b"\x89PNG\r\n\x1a\n"+chunk(b"IHDR",struct.pack(">IIBBBBB",w,h,8,2,0,0,0))+chunk(b"IDAT",zlib.compress(raw))+chunk(b"IEND",b"")).decode()
+          p=pathlib.Path("scripts/check-public-mobile.mjs")
+          s=p.read_text()
+          old='contentType:"image/svg+xml",body:`<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="${h}"><rect width="100%" height="100%" fill="navy"/></svg>`'
+          new='contentType:"image/png",body:Buffer.from(id===103?"'+png(80,240)+'":"'+png(340,80)+'","base64")'
+          assert s.count(old)==1
+          p.write_text(s.replace(old,new))
+          p=pathlib.Path("scripts/check-five-panel-layout.mjs")
+          s=p.read_text()
+          old='const browser = await webkit.launch({headless:true});'
+          assert s.count(old)==1
+          s=s.replace(old,'let browser = await webkit.launch({headless:true});')
+          old='  // Real browser UI with mocked published catalog and company-scoped receipt API.\n  for(const width of [320,360,390,430,768,1024,1440]){'
+          assert s.count(old)==1
+          s=s.replace(old,old+'\n    await browser.close();\n    browser=await webkit.launch({headless:true});\n    console.log("Fresh WebKit company receipt fixture:",width);')
+          p.write_text(s)
+          PY
           git diff --stat
           export MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser"
           export MOON_VISUAL_EVIDENCE_DIR="$RUNNER_TEMP/moon-webkit-evidence"
