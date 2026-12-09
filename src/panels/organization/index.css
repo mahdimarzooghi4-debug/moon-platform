@@ -797,3 +797,22 @@ body.mah-panel-actions .moon-organization-settings-grid > section > button:only-
  .moon-organization-shell .moon-organization-project-heading-actions{flex-wrap:wrap;}
 }
 @media(max-width:430px){.moon-organization-shell .moon-organization-main > .aineh-page-header{grid-template-columns:minmax(0,1fr);}.moon-organization-shell .moon-organization-funding{grid-template-columns:minmax(0,1fr);}}
+
+/* Narrow project dossiers, certificate controls and bank-entry calendar. */
+@media(max-width:900px){
+ .moon-organization-shell :is(.moon-organization-project-detail,.moon-organization-project-payments,.moon-organization-project-overview,.moon-organization-bank-entry,.moon-organization-bank-entry form,.moon-organization-settings-grid>section){min-width:0;max-width:100%;box-sizing:border-box;}
+ .moon-organization-shell .moon-organization-project-heading{flex-wrap:wrap;}
+ .moon-organization-shell .moon-organization-project-heading>div{min-width:0;max-width:100%;}
+ .moon-organization-shell :is(.moon-organization-project-detail,.moon-organization-settings-layout) :is(h3,p,dd,strong,bdi){overflow-wrap:anywhere;min-width:0;}
+ .moon-organization-shell :is(.moon-organization-bank-entry,.moon-organization-report-filters) .startup-date-calendar{min-width:0;max-width:100%;padding:5px;}
+ .moon-organization-shell :is(.moon-organization-bank-entry,.moon-organization-report-filters) .startup-date-calendar button{min-height:44px;padding-inline:0;}
+ .moon-organization-shell :is(.moon-organization-bank-entry,.moon-organization-settings-layout) :is(button,summary){min-height:44px;max-width:100%;box-sizing:border-box;}
+ .moon-organization-shell :is(.moon-organization-table-wrap,.mah-tax-table){min-width:0;max-width:100%;overflow-x:auto;}
+ .moon-organization-shell .mah-tax-issue :is(input,button){min-height:44px;max-width:100%;box-sizing:border-box;}
+ .moon-organization-shell .mah-tax-issue input{font-size:16px;min-width:0;}
+ #app .moon-organization-shell .moon-organization-table-state button{min-height:44px;}
+}
+@media(max-width:430px){
+ .moon-organization-shell .moon-organization-project-detail,.moon-organization-shell .moon-organization-project-payments{padding:10px;}
+ .moon-organization-shell .moon-organization-bank-entry form{width:100%;}
+}
