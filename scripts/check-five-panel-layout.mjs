@@ -82,7 +82,14 @@ try {
       await page.route("**/*",route=>{
         const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
         if(url.pathname==="/api/v1/me")return route.fulfill({json:{userId:"fixture-startup-user",externalSubject:"fixture",isActive:true,identityRoles:["startup"],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-startup",organizationName:"استارتاپ آزمایشی",organizationType:"startup",roleCode:"startup",roleName:"Startup"}]}});
-        if(url.pathname==="/api/v1/projects/organization/fixture-startup"){assert.equal(route.request().method(),"GET");return route.fulfill({json:[]});}
+        // The shared API client prefixes relative paths with its configured base.
+        // Local preview defaults to /api/v1; deployed builds may use an origin base.
+        // Mock only the exact organization-scoped GET for these two configurations.
+        if(["/api/v1/projects/organization/fixture-startup","/api/v1/api/v1/projects/organization/fixture-startup"].includes(url.pathname)){
+          assert.equal(route.request().method(),"GET");
+          assert.equal(route.request().headers().authorization,"Bearer fixture-startup-token");
+          return route.fulfill({json:[]});
+        }
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
       });
       await page.goto(base+"/panel/startup/projects",{waitUntil:"domcontentloaded"});
