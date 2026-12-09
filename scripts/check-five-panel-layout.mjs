@@ -746,6 +746,23 @@ try {
         assert.ok(actions.every(h=>h>=44),"creative-house header touch targets "+suffix+" "+width);
       }
     }
+    // Legacy routes preserve their existing redirect/list/unavailable contracts.
+    for(const width of [320,360,390,430,768,1024,1440]){
+      await aineh.setViewportSize({width,height:900});
+      await aineh.goto(base+root+"/startup-evaluations/detail",{waitUntil:"domcontentloaded"});
+      await aineh.waitForURL(url=>url.pathname===root+"/startup-evaluations");
+      await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor();
+      await aineh.goto(base+root+"/project-evaluations/detail",{waitUntil:"domcontentloaded"});
+      await aineh.getByRole("heading",{name:"ارزیابی پروژه‌ها",exact:true}).waitFor();
+      for(const suffix of ["/milestone-evaluations/detail","/reports/detail"]){
+        await aineh.goto(base+root+suffix,{waitUntil:"domcontentloaded"});
+        const card=aineh.locator(".moon-operation-card");
+        await card.getByText("اطلاعات و عملیات معتبر: ناموجود",{exact:true}).waitFor();
+        assert.equal(await card.locator("form,input,button").count(),0);
+        assert.ok(await aineh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"legacy Aineh document bounds "+suffix+" "+width);
+        assert.ok(await card.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"legacy Aineh card bounds "+width);
+      }
+    }
     await aineh.setViewportSize({width:1440,height:900});
     await aineh.goto(base+root+"/settings",{waitUntil:"domcontentloaded"});
     await aineh.getByText("شرایط پایه مشاهده اطلاعات پروژه‌ها",{exact:true}).waitFor({state:"visible"});
