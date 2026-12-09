@@ -606,6 +606,62 @@ try {
     }
   }
 
+  // Admin directory and project oversight: mock-only authorized read paths.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const oid="00000000-0000-0000-0000-000000000401",pid="00000000-0000-0000-0000-000000000402";
+    const date="2026-12-01T04:30:00Z";
+    const long="متن‌آزمایشی‌طولانی‌".repeat(12);
+    const orgs=[{organizationId:oid,name:"شرکت آزمایشی",type:"company",status:"active",activeMemberCount:1,createdAtUtc:date},{organizationId:"fixture-startup",name:"استارتاپ آزمایشی",type:"startup",status:"active",activeMemberCount:1,createdAtUtc:date},{organizationId:"fixture-organization",name:"سازمان آزمایشی",type:"supervisor",status:"inactive",activeMemberCount:0,createdAtUtc:date}];
+    const project={projectId:pid,startupId:"fixture-startup",startupName:"استارتاپ آزمایشی",status:"draft",currentVersionNumber:1,versionId:"fixture-version",title:"پروژه آزمایشی",isLocked:false,fundingTargetMinor:"123456789",fundingTargetCurrency:"IRR",createdAtUtc:date,description:long,planSections:[{title:"طرح آزمایشی",fields:[{label:"شرح",value:long}],rows:[]}]};
+    let writes=0,denied=false;
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","internal");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-admin-token",expiresAt:Date.now()+600000,roles:["system_admin"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")&&route.request().method()!=="GET"){writes++;return route.fulfill({status:503,body:""});}
+        if(url.pathname==="/api/v1/me")return route.fulfill({json:{userId:"fixture-admin",externalSubject:"fixture",isActive:true,identityRoles:["system_admin"],memberships:[]}});
+        if(url.pathname==="/api/v1/admin/organization-directory")return route.fulfill({json:orgs});
+        if(url.pathname==="/api/v1/admin/management/projects")return route.fulfill({json:{items:[project],page:1,pageSize:50,total:1}});
+        if(url.pathname==="/api/v1/admin/management/projects/"+pid)return denied?route.fulfill({status:403,body:""}):route.fulfill({json:project});
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      const go=path=>page.goto(base+"/panel/admin"+path,{waitUntil:"domcontentloaded"});
+      const bounds=async(label,selector)=>{
+        if(width>768)return;
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+" document bounds "+width);
+        const nodes=page.locator(selector);assert.ok(await nodes.count()>0,label+" present");
+        assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),label+" viewport bounds "+width);
+      };
+      for(const [suffix,name] of [["/companies","شرکت آزمایشی"],["/startups","استارتاپ آزمایشی"],["/organizations","سازمان آزمایشی"]]){
+        await go(suffix);
+        await page.locator(".moon-directory-table").getByRole("rowheader",{name,exact:true}).waitFor();
+        await bounds("admin directory "+suffix,".moon-directory-filters,.moon-directory-table");
+        const search=page.getByLabel("نام مجموعه",{exact:true});
+        await search.fill("نام ناموجود");
+        await page.getByText("نتیجه‌ای مطابق فیلترها یافت نشد.",{exact:true}).waitFor();
+        await search.fill("");
+        await page.locator(".moon-directory-table").getByRole("rowheader",{name,exact:true}).waitFor();
+        if(width<=768){const fields=await page.locator(".moon-directory-filters input,.moon-directory-filters select").evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;}));assert.ok(fields.length===2&&fields.every(Boolean),"admin directory controls "+width);}
+      }
+      await go("/organizations/"+oid);
+      await page.getByRole("heading",{name:"شرکت آزمایشی",exact:true}).waitFor();
+      await bounds("admin organization detail",".admin-form-grid");
+      for(const suffix of ["/projects","/funding"]){
+        await go(suffix);
+        await page.locator(".moon-directory-table").getByRole("rowheader",{name:project.title,exact:true}).waitFor();
+        await bounds("admin project list "+suffix,".moon-directory-filters,.moon-directory-table");
+        await go(suffix+"/"+pid);
+        await page.getByRole("heading",{name:project.title,exact:true}).waitFor();
+        await bounds("admin project detail "+suffix,".moon-project-facts,.moon-project-description");
+      }
+      denied=true;await go("/projects/"+pid);
+      await page.getByRole("alert").filter({hasText:"دریافت اطلاعات پروژه انجام نشد."}).waitFor();
+      assert.equal(await page.locator(".moon-project-facts").count(),0);
+      assert.equal(writes,0,"admin layout fixtures remain read-only");
+    }finally{await page.close();}
+  }
+
   // Aineh desktop sidebar must keep identical viewport geometry across short/long pages.
   const ainehPage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
