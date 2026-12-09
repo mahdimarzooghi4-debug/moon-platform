@@ -474,6 +474,78 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Tracking is admitted only after the actual UI verifies mobile using synthetic responses.
+  // Intercept every API request locally: no real SMS, identity, or application mutation.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      const mobile="09123456789",code="123456",token="fixture-verification-only";
+      let sends=0,confirms=0,tracks=0,unexpected=0,failSend=true,failCode=true;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        const path=url.pathname.replace(/^\/api\/v1\/api\/v1\//,"/api/v1/");
+        const method=route.request().method();
+        if(path==="/api/v1/public/company-applications/availability"&&method==="GET")return route.fulfill({json:{enabled:true}});
+        if(path==="/api/v1/public/startup-applications/mobile-verification/send"&&method==="POST"){
+          sends++;assert.deepEqual(route.request().postDataJSON(),{mobile});
+          return failSend?route.fulfill({status:503,body:""}):route.fulfill({status:200,body:""});
+        }
+        if(path==="/api/v1/public/startup-applications/mobile-verification/confirm"&&method==="POST"){
+          confirms++;assert.deepEqual(route.request().postDataJSON(),{mobile,code});
+          return failCode?route.fulfill({status:400,body:""}):route.fulfill({json:{token}});
+        }
+        if(["/api/v1/public/startup-applications/track","/api/v1/public/company-applications/track"].includes(path)&&method==="POST"){
+          tracks++;assert.deepEqual(route.request().postDataJSON(),{trackingCode:"۱۲۳۴۵۶۷۸۹۰",mobile,mobileVerification:token});
+          return path.includes("company-applications")?route.fulfill({status:404,body:""}):route.fulfill({json:{status:"approved",submittedAtUtc:"2026-12-01T04:30:00Z"}});
+        }
+        if(path.startsWith("/api/")){if(method!=="GET")unexpected++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      const root=page.locator(".mah-registration-tracking");
+      const bounds=async(label)=>{
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"tracking overflow "+label+" "+width);
+        assert.ok(await root.locator("form input,form select,form button").evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),"tracking control bounds "+label+" "+width);
+        if(width<=768)assert.ok(await root.locator("form input,form select").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44&&parseFloat(getComputedStyle(el).fontSize)>=16)),"tracking mobile fields "+label+" "+width);
+      };
+      for(const kind of ["startup","company"]){
+        await page.goto(base+(kind==="startup"?"/registration/track/states/approved":"/register/company/status"),{waitUntil:"domcontentloaded"});
+        await root.waitFor();
+        assert.equal(await root.getByLabel("نوع درخواست").inputValue(),kind);
+        assert.equal(await root.getByText("تأیید و فعال شده",{exact:true}).count(),0,"URL never proves approval");
+        assert.equal(await root.getByLabel("کد تأیید پیامکی").count(),0);
+        await root.getByLabel("کد پیگیری").fill("1234567890");
+        await root.getByLabel("شماره موبایل").fill(mobile);
+        const priorTracks=tracks;
+        failSend=true;
+        await root.getByRole("button",{name:"دریافت کد تأیید",exact:true}).click();
+        await root.getByRole("alert").filter({hasText:"ارسال پیامک انجام نشد. دوباره تلاش کنید."}).waitFor();
+        assert.equal(await root.getByLabel("کد تأیید پیامکی").count(),0);
+        assert.equal(tracks,priorTracks);
+        await bounds("send error");
+        failSend=false;
+        await root.getByRole("button",{name:"دریافت کد تأیید",exact:true}).click();
+        const otp=root.getByLabel("کد تأیید پیامکی");await otp.waitFor();
+        assert.equal(await root.getByLabel("شماره موبایل").isDisabled(),true);
+        assert.equal(await root.getByLabel("نوع درخواست").isDisabled(),true);
+        await bounds("OTP");
+        await otp.fill(code);
+        failCode=true;
+        await root.getByRole("button",{name:"تأیید و مشاهده وضعیت",exact:true}).click();
+        await root.getByRole("alert").filter({hasText:"کد پیامکی معتبر نیست یا منقضی شده است."}).waitFor();
+        assert.equal(tracks,priorTracks);
+        await bounds("invalid OTP");
+        failCode=false;
+        await root.getByRole("button",{name:"تأیید و مشاهده وضعیت",exact:true}).click();
+        await root.getByRole("status").filter({hasText:kind==="startup"?"تأیید و فعال شده":"درخواستی با این کد و شماره موبایل پیدا نشد."}).waitFor();
+        assert.equal(tracks,priorTracks+1);
+        assert.equal(await otp.count(),0);
+        await bounds("verified result");
+      }
+      assert.equal(sends,4);assert.equal(confirms,4);assert.equal(tracks,2);assert.equal(unexpected,0);
+      console.log("Registration verified tracking layout:",width);
+    }finally{await page.close();}
+  }
+
   // Public checkout and result layouts only. No submit, OTP, payment, or print
   // actions; existing sample result values are NOT transaction evidence.
   const financialPaths = [
