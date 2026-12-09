@@ -662,6 +662,92 @@ try {
     }finally{await page.close();}
   }
 
+  // Admin finance, records, support and company applications: mock-only read paths.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const id="00000000-0000-0000-0000-000000000501",date="2026-12-01T04:30:00Z";
+    const long="شرح‌آزمایشی‌طولانی‌".repeat(12);
+    const entry=category=>({id,submission:{commandId:"fixture-command",category,amount:"123456789",currency:"IRR",occurredOn:"2026-12-01",sourceRef:long,transactionRef:"fixture-transaction",evidenceRef:"fixture-evidence",description:long,projectId:null},recordedAtUtc:date,status:"submitted_unverified"});
+    const record={id,projectId:"fixture-project",projectTitle:"پروژه آزمایشی سوابق",action:"project.submitted",occurredAtUtc:date};
+    const ticket={id,trackingCode:"123456",title:"درخواست آزمایشی پشتیبانی",topic:"general",audience:"company",status:"received",submittedAtUtc:date,name:"نماینده آزمایشی",mobile:"09123456789",email:null,description:long,responseNote:null,assignedToSubject:null,revision:1,updatedAtUtc:date};
+    const company={id,name:"شرکت آزمایشی ثبت‌نام",trackingCode:"123456",status:"pending_review",submittedAtUtc:date,representativeFirstName:"نماینده",representativeLastName:"آزمایشی",mobile:"09123456789",address:long};
+    let writes=0,deny=false;
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","internal");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-admin-token",expiresAt:Date.now()+600000,roles:["system_admin"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")&&route.request().method()!=="GET"){writes++;return route.fulfill({status:503,body:""});}
+        const api=url.pathname;
+        if(api==="/api/v1/me")return route.fulfill({json:{userId:"fixture-admin",externalSubject:"fixture",isActive:true,identityRoles:["system_admin"],memberships:[]}});
+        for(const [domain,category] of [["revenues","MOON_REVENUE_EMDAD"],["fund","FUND_CAPITAL_FROM_MOON"]]){
+          const root="/api/v1/admin-panel/own-finance/"+domain;
+          if(api===root)return route.fulfill({json:{items:[entry(category)],hasNextPage:false,canRecord:true}});
+          if(api===root+"/"+id)return deny?route.fulfill({status:403,body:""}):route.fulfill({json:entry(category)});
+        }
+        if(api==="/api/v1/admin/project-records")return route.fulfill({json:{items:[record],hasNextPage:false}});
+        if(api==="/api/v1/admin/project-records/"+id)return route.fulfill({json:record});
+        if(api==="/api/v1/admin/support-requests")return route.fulfill({json:[ticket]});
+        if(api==="/api/v1/admin/support-requests/"+id)return route.fulfill({json:ticket});
+        if(api==="/api/v1/admin/company-applications")return route.fulfill({json:[company]});
+        if(api==="/api/v1/admin/company-applications/"+id)return route.fulfill({json:company});
+        if(api.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      const go=path=>page.goto(base+"/panel/admin"+path,{waitUntil:"domcontentloaded"});
+      const bounds=async(label,selector)=>{
+        if(width>768)return;
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+" document bounds "+width);
+        const nodes=page.locator(selector);assert.ok(await nodes.count()>0,label+" present");
+        assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),label+" viewport bounds "+width);
+      };
+      const controls=async(label,selector)=>{
+        if(width>768)return;
+        const nodes=page.locator(selector);
+        assert.ok(await nodes.count()>0,label+" present");
+        assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),label+" controls "+width);
+      };
+      for(const suffix of ["/revenues","/fund"]){
+        await go(suffix);
+        await page.getByRole("table",{name:"سوابق مالی"}).waitFor();
+        await controls("admin finance "+suffix,".admin-own-finance fieldset input,.admin-own-finance fieldset select,.admin-own-finance fieldset textarea");
+        await bounds("admin finance "+suffix,".admin-own-finance fieldset,.admin-own-finance .moon-directory-table");
+        const trigger=page.locator(".admin-own-finance .startup-date-trigger");await trigger.click();
+        await page.locator(".startup-date-calendar").waitFor();
+        await bounds("admin finance calendar",".admin-own-finance .startup-date-calendar");
+        await trigger.press("Escape");
+        await page.getByRole("link",{name:"مشاهدهٔ سابقه",exact:true}).click();
+        await page.getByText("مبلغ ثبت‌شده",{exact:true}).waitFor();
+        await bounds("admin finance detail",".admin-own-finance .aineh-review-card");
+      }
+      await go("/reports");
+      await page.getByRole("rowheader",{name:record.projectTitle}).waitFor();
+      await controls("admin report filters",".moon-directory-filters input,.moon-directory-filters select");
+      await bounds("admin records",".moon-directory-table");
+      await page.getByRole("link",{name:"مشاهدهٔ سابقه",exact:true}).click();
+      await page.getByRole("heading",{name:"ارسال پروژه به آینه",exact:true}).waitFor();
+      await bounds("admin record detail",".aineh-review-main .aineh-review-card");
+      await go("/support-requests");
+      await page.getByRole("button",{name:new RegExp(ticket.title)}).click();
+      await page.locator(".admin-support-detail").waitFor();
+      await controls("admin support",".admin-support-detail select,.admin-support-detail textarea");
+      await bounds("admin support",".admin-support-detail");
+      await go("/company-applications");
+      await page.getByRole("rowheader",{name:company.name}).waitFor();
+      await page.getByRole("button",{name:"بررسی و تصمیم",exact:true}).click();
+      const dossier=page.locator('section[aria-label="پروندهٔ ثبت‌نام شرکت"]');
+      await dossier.waitFor();
+      assert.equal(await dossier.getByRole("button",{name:"تأیید و فعال‌سازی حساب",exact:true}).isDisabled(),true);
+      await dossier.getByRole("button",{name:"رد درخواست",exact:true}).click();
+      await controls("admin rejection",".aineh-review-card[aria-label] textarea");
+      assert.equal(await dossier.getByRole("button",{name:"ثبت رد درخواست",exact:true}).isDisabled(),true);
+      await bounds("admin company dossier",'section[aria-label="پروندهٔ ثبت‌نام شرکت"]');
+      await dossier.getByRole("button",{name:"بازگشت",exact:true}).click();
+      deny=true;await go("/fund/"+id);
+      await page.getByRole("alert").filter({hasText:"مجوز عملیات تأیید نشد."}).waitFor();
+      assert.equal(await page.locator(".admin-own-finance .aineh-review-facts").count(),0);
+      assert.equal(writes,0,"admin finance/support responsive fixtures remain read-only");
+    }finally{await page.close();}
+  }
+
   // Aineh desktop sidebar must keep identical viewport geometry across short/long pages.
   const ainehPage=await browser.newPage({viewport:{width:1440,height:900}});
   try{
