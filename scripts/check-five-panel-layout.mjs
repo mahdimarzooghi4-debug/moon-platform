@@ -814,6 +814,22 @@ try {
     await approveButton.waitFor({state:"visible"});
     assert.equal(await approveButton.isDisabled(),true);
     assert.equal(await aineh.locator('input[type="password"]').count(),0);
+    // Populated dossier must fit every supported narrow viewport before any mocked decision.
+    const dossierBounds=async(label,selector,width)=>{
+      assert.ok(await aineh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+" document bounds "+width);
+      const nodes=aineh.locator(selector);assert.ok(await nodes.count()>0,label+" present");
+      assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),label+" viewport bounds "+width);
+    };
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("startup evaluation detail",".aineh-case-hero,.aineh-case-detail-grid,.aineh-case-decision-form,.aineh-case-rejection-form",width);
+      assert.equal(await approveButton.isDisabled(),true);
+      assert.ok(await approveButton.evaluate(el=>el.getBoundingClientRect().height>=44),"startup approval target "+width);
+      const reason=aineh.locator('select[name="rejectionReason"]');
+      assert.ok(await reason.evaluate(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;}),"startup rejection field "+width);
+    }
+    assert.equal(approvalPosts,0);
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.locator('input[name="confirmReview"]').check();
     await approveButton.click();
     await aineh.getByText("حساب استارتاپ تأیید و فعال شده است.",{exact:true}).waitFor({state:"visible"});
@@ -897,6 +913,12 @@ try {
     };
     await aineh.goto(dossier,{waitUntil:"domcontentloaded"});
     await openStop();await fillStop();
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("project lifecycle stop",".aineh-lifecycle-workspace,.aineh-project-stop-action,.aineh-project-stop-action form",width);
+      assert.ok(await aineh.locator(".aineh-project-stop-action textarea").evaluateAll(els=>els.length>0&&els.every(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),"project stop fields "+width);
+    }
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.getByRole("button",{name:"انصراف",exact:true}).click();
     assert.equal(stopPosts,0);
     await openStop();denyStop=true;
