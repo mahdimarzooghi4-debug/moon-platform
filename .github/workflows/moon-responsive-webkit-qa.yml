@@ -1,0 +1,90 @@
+name: Moon responsive WebKit QA (isolated exact candidate)
+on:
+  push:
+    branches: [qa/responsive-webkit]
+permissions:
+  contents: read
+  actions: read
+jobs:
+  webkit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        suite: [public, panels]
+    env:
+      CANDIDATE_SHA: 1e407e70a742e9c211aeaf0be0c7de25c1de854c
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 1e407e70a742e9c211aeaf0be0c7de25c1de854c
+          persist-credentials: false
+      - name: Confirm exact candidate source and green CI
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$CANDIDATE_SHA"
+          for run in 48348294056 48348293916; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.conclusion] | @tsv' |
+              grep -Fxq "$(printf '%s\tpush\tsuccess' "$CANDIDATE_SHA")"
+          done
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: npm ci --no-audit --no-fund
+      - run: bash scripts/install-ci-webp.sh
+      - if: matrix.suite == 'public'
+        run: npm run build
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+      - name: Install pinned WebKit browser
+        run: |
+          npm install --prefix "$RUNNER_TEMP/moon-browser" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/moon-browser/node_modules/.bin/playwright" install --with-deps webkit
+      - name: Execute original fixture assertions using WebKit
+        env:
+          SUITE: ${{ matrix.suite }}
+        run: |
+          set -Eeuo pipefail
+          python3 - <<'PY'
+          import pathlib
+          for name in ("check-public-mobile.mjs", "check-five-panel-layout.mjs"):
+              p=pathlib.Path("scripts")/name
+              s=p.read_text()
+              assert s.count('const { chromium } = require("playwright");')==1
+              assert s.count('chromium.launch(')==1
+              s=s.replace('const { chromium } = require("playwright");','const { webkit } = require("playwright");').replace('chromium.launch(','webkit.launch(')
+              p.write_text(s)
+          p=pathlib.Path("scripts/responsive-evidence.mjs")
+          s=p.read_text()
+          assert s.count('engine:"chromium"')==1
+          p.write_text(s.replace('engine:"chromium"','engine:"webkit"'))
+          PY
+          git diff --stat
+          export MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser"
+          export MOON_VISUAL_EVIDENCE_DIR="$RUNNER_TEMP/moon-webkit-evidence"
+          export GITHUB_SHA="$CANDIDATE_SHA"
+          if [[ "$SUITE" == public ]]; then
+            port=4173
+            npm run preview -- --host 127.0.0.1 --port "$port" --strictPort > "$RUNNER_TEMP/moon-preview.log" 2>&1 &
+            script=check-public-mobile.mjs
+          else
+            port=4174
+            npm run dev -- --host 127.0.0.1 --port "$port" --strictPort > "$RUNNER_TEMP/moon-preview.log" 2>&1 &
+            script=check-five-panel-layout.mjs
+          fi
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 "http://127.0.0.1:$port/" >/dev/null
+          node "scripts/$script"
+      - name: Upload WebKit fixture evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: webkit-${{ matrix.suite }}-1e407e70a742e9c211aeaf0be0c7de25c1de854c
+          path: ${{ runner.temp }}/moon-webkit-evidence
+          if-no-files-found: warn
+          retention-days: 7
