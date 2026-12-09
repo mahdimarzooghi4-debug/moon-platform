@@ -62,3 +62,19 @@
  .admin-shared-workspace .admin-own-finance fieldset{grid-template-columns:minmax(0,1fr);}
  .admin-shared-workspace .admin-settings-main nav .aineh-header-actions button{flex:1 1 100%;white-space:normal;}
 }
+
+/* Mobile content authoring and membership detail; preserve public content styling. */
+@media(max-width:900px){
+ .admin-shared-workspace .moon-settings-content :is(.admin-content-input,.admin-content-file,.admin-news-gallery-slot input){font-size:16px;min-height:44px;min-width:0;max-width:100%;box-sizing:border-box;}
+ .admin-shared-workspace .moon-settings-content :is(.admin-content-tab,.admin-content-action-button,.admin-content-editor-actions button,.admin-content-hero-actions button,.admin-news-image-controls button,.admin-news-gallery-slot button){min-height:44px;height:auto;max-width:100%;white-space:normal;overflow-wrap:anywhere;}
+ .admin-shared-workspace .moon-settings-content .admin-news-image-controls{min-width:0;max-width:100%;flex-wrap:wrap;}
+ .admin-shared-workspace .moon-settings-content .admin-content-file{width:100%;min-width:0;}
+ .admin-shared-workspace .moon-settings-content :is(.admin-content-hero-meta,.admin-content-message,.admin-content-hero-copy,.admin-content-editor,.admin-content-list){overflow-wrap:anywhere;min-width:0;}
+ .admin-shared-workspace .admin-user-workspace .admin-users-table .admin-user-action{min-height:44px;height:auto;}
+ .admin-shared-workspace .admin-user-workspace .admin-form-actions :is(a,button){min-height:44px;height:auto;max-width:100%;white-space:normal;}
+}
+@media(max-width:560px){
+ .admin-shared-workspace .moon-settings-content .admin-content-hero{padding:14px;}
+ .admin-shared-workspace .moon-settings-content .admin-content-video-preview{min-height:0;aspect-ratio:16/9;}
+ .admin-shared-workspace .moon-settings-content .admin-news-image-controls button{flex:1 1 100%;width:100%;}
+}
