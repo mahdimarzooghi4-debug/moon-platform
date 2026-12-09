@@ -37,3 +37,28 @@
  .admin-shared-workspace .aineh-review-main :is(.moon-directory-filters,.moon-directory-register) :is(input,select,label){width:100%;flex:1 1 100%;max-width:100%;}
  .admin-shared-workspace .aineh-review-main .admin-form-grid{grid-template-columns:minmax(0,1fr);}
 }
+
+/* Finance, support and settings controls, confined to the shared Moon admin workspace. */
+@media(max-width:900px){
+ .admin-shared-workspace .admin-own-finance fieldset{max-width:100%;box-sizing:border-box;}
+ .admin-shared-workspace .admin-own-finance fieldset :is(label,.moon-persian-field,.startup-persian-date){min-width:0;max-width:100%;}
+ .admin-shared-workspace .admin-own-finance fieldset :is(input,select,textarea){width:100%;min-width:0;max-width:100%;min-height:44px;font-size:16px;box-sizing:border-box;}
+ .admin-shared-workspace .admin-own-finance .startup-date-calendar{min-width:0;max-width:100%;padding:5px;}
+ .admin-shared-workspace .admin-own-finance .startup-date-calendar button{min-height:44px;padding-inline:0;}
+ .admin-shared-workspace .admin-own-finance .startup-date-calendar-header strong{min-width:0;overflow-wrap:anywhere;text-align:center;}
+ .admin-shared-workspace .admin-own-finance .aineh-review-facts dd,.admin-shared-workspace .admin-own-finance .aineh-review-card p{overflow-wrap:anywhere;min-width:0;}
+ .admin-shared-workspace .admin-support-main :is(.admin-support-list,.admin-support-detail){min-width:0;max-width:100%;}
+ .admin-shared-workspace .admin-support-main :is(button,select,textarea){min-height:44px;max-width:100%;box-sizing:border-box;}
+ .admin-shared-workspace .admin-support-detail :is(select,textarea){width:100%;min-width:0;font-size:16px;}
+ .admin-shared-workspace .admin-support-main :is(p,strong,bdi,a){overflow-wrap:anywhere;min-width:0;}
+ .admin-shared-workspace .aineh-review-main .aineh-header-actions{flex-wrap:wrap;min-width:0;max-width:100%;}
+ .admin-shared-workspace .aineh-review-main .aineh-header-actions button,.admin-shared-workspace .aineh-review-main .aineh-table-wrap button{min-height:44px;max-width:100%;box-sizing:border-box;}
+ .admin-shared-workspace .aineh-review-main .aineh-table-wrap td>a:not(.aineh-action){display:inline-flex;align-items:center;min-height:44px;}
+ .admin-shared-workspace .aineh-review-main .aineh-review-card[aria-label="پروندهٔ ثبت‌نام شرکت"]>div:first-child{flex-wrap:wrap;gap:8px;}
+ .admin-shared-workspace .admin-settings-main .footer-contact-editor :is(input,textarea){font-size:16px;min-height:44px;}
+ .admin-shared-workspace .admin-settings-main .footer-contact-editor button{min-height:44px;}
+}
+@media(max-width:430px){
+ .admin-shared-workspace .admin-own-finance fieldset{grid-template-columns:minmax(0,1fr);}
+ .admin-shared-workspace .admin-settings-main nav .aineh-header-actions button{flex:1 1 100%;white-space:normal;}
+}
