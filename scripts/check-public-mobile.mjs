@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { captureResponsiveEvidence } from "./responsive-evidence.mjs";
 
 const require = createRequire(resolve(process.env.MOON_BROWSER_TOOLS, "package.json"));
 const { chromium } = require("playwright");
@@ -200,6 +201,7 @@ try {
             }));
           assert.deepEqual(clipped, [], "KPI text clipped at " + width);
         }
+        await captureResponsiveEvidence(page,"public","layout",path);
         console.log("Public layout smoke:", path, width);
       } finally { await page.close(); }
     }
@@ -274,6 +276,7 @@ try {
           assert.ok(await root.locator("main").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+2;}),"sample report content "+path+" "+width);
           if(width<=768)assert.ok(await root.locator("main button").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44)),"sample report actions "+path+" "+width);
         }
+        await captureResponsiveEvidence(page,"public","legacy-sample",path);
         console.log("Public sample state:",path,width);
       }
       assert.equal(writes,0);
@@ -305,6 +308,7 @@ try {
       const back=root.getByRole("link",{name:"بازگشت به گزارش نهایی"});
       assert.equal(await back.getAttribute("href"),"/projects/impact-report/states/final"+query);
       assert.ok((await back.boundingBox()).height>=44);
+      await captureResponsiveEvidence(page,"public","legacy-documents-preview","/projects/impact-report/documents");
       await back.click();
       await page.waitForURL(url=>url.pathname==="/projects/impact-report/states/final"&&url.search===query);
       await page.getByRole("heading",{name:"گزارش نهایی عملکرد پروژه اشتغال زنان روستایی"}).waitFor();
@@ -617,6 +621,7 @@ try {
             assert.ok(inside,"share sheet content clipping "+width);
           }
         }
+        await captureResponsiveEvidence(page,"public","company-startup",path);
         console.log("Company/startup responsive:",path,width);
       }
     }finally{await page.close();}
@@ -660,6 +665,7 @@ try {
           if(width<=768){const fields=await root.locator("input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().width>0).map(el=>parseFloat(getComputedStyle(el).fontSize)));assert.ok(fields.every(n=>n>=16),path+" mobile input font "+width);}
 
         }
+        await captureResponsiveEvidence(page,"public","registration-layout",path);
         console.log("Registration layout:",path,width);
       } finally { await page.close(); }
     }
@@ -682,6 +688,7 @@ try {
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"team member document "+width);
       assert.ok(await root.locator("header,main,section,form,input,button,.mah-team-stepper>div").evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),"team member content bounds "+width);
       if(width<=768)assert.ok(await root.locator("form input:not([type=radio]),form button,header button").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44&&(el.tagName!=="INPUT"||parseFloat(getComputedStyle(el).fontSize)>=16))),"team member touch/font "+width);
+      await captureResponsiveEvidence(page,"public","team-member-form",path);
       await root.getByRole("button",{name:"افزودن عضو به تیم",exact:true}).click();
       assert.equal(new URL(page.url()).pathname,path,"required fields block navigation");
       await root.getByPlaceholder("مثلاً مریم احمدی").fill("عضو آزمایشی");
@@ -751,6 +758,7 @@ try {
         assert.equal(await root.getByLabel("شماره موبایل").isDisabled(),true);
         assert.equal(await root.getByLabel("نوع درخواست").isDisabled(),true);
         await bounds("OTP");
+        await captureResponsiveEvidence(page,"public","tracking-"+kind+"-otp",new URL(page.url()).pathname);
         await otp.fill(code);
         failCode=true;
         await root.getByRole("button",{name:"تأیید و مشاهده وضعیت",exact:true}).click();
@@ -763,6 +771,7 @@ try {
         assert.equal(tracks,priorTracks+1);
         assert.equal(await otp.count(),0);
         await bounds("verified result");
+        await captureResponsiveEvidence(page,"public","tracking-"+kind+"-fixture-result",new URL(page.url()).pathname);
       }
       assert.equal(sends,4);assert.equal(confirms,4);assert.equal(tracks,2);assert.equal(unexpected,0);
       console.log("Registration verified tracking layout:",width);
@@ -806,6 +815,7 @@ try {
           await page.getByRole("link",{name:"ثبت‌نام استارتاپ",exact:true}).waitFor();
           assert.equal(await page.getByRole("button",{name:"ادامه و دریافت کد تأیید",exact:true}).isEnabled(),false);
         }
+        await captureResponsiveEvidence(page,"public","financial-layout-fixture",path);
         console.log("Public financial layout:",path,width);
       } finally { await page.close(); }
     }
@@ -914,6 +924,7 @@ try {
         const copy=page.getByRole("button",{name:"کپی کد پیگیری",exact:true});
         const back=page.getByRole("link",{name:"بازگشت به صفحه اصلی",exact:true});
         for(const target of [copy,back])assert.ok(await target.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;}),"registration receipt action bounds "+kind+" "+width);
+        await captureResponsiveEvidence(page,"public","registration-receipt-"+kind,new URL(page.url()).pathname);
         console.log("Registration receipt smoke:", kind, width);
       } finally { await page.close(); }
     }

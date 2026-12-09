@@ -98,11 +98,21 @@ def check_branded_login(page, otp_step):
         assert field.get_attribute("autocomplete") == "one-time-code"
         assert page.locator("button[value=resend]").is_visible()
         assert page.locator("button[value=edit]").is_visible()
-    for width, height in ((320, 700), (390, 844), (1280, 800)):
+    for width, height in ((320, 700), (360, 800), (390, 844), (430, 900), (768, 900), (1024, 900), (1440, 900)):
         page.set_viewport_size({"width": width, "height": height})
-        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth")
+        assert page.evaluate("document.documentElement.scrollWidth <= window.innerWidth"), f"document overflow {width}"
+        for control in page.locator(".moon-card input:visible, .moon-card button:visible, .moon-header a:visible, .moon-card a:visible").all():
+            box = control.bounding_box()
+            assert box and box["width"] > 0 and box["x"] >= -1 and box["x"] + box["width"] <= width + 1, f"login control bounds {width}"
         box = field.bounding_box()
-        assert box and box["x"] >= 0 and box["x"] + box["width"] <= width + 1
+        assert box and box["height"] >= 44
+        assert page.locator(".moon-primary").bounding_box()["height"] >= 44
+        if width <= 768:
+            assert field.evaluate("(el) => parseFloat(getComputedStyle(el).fontSize)") >= 16
+        # Observe secondary targets without concealing known legacy size gaps.
+        # The web-only release must not silently replace the deployed identity theme.
+        targets = page.locator(".moon-link:visible, .moon-back:visible").evaluate_all("(els) => els.map(el => ({width: Math.round(el.getBoundingClientRect().width), height: Math.round(el.getBoundingClientRect().height)}))")
+        print(json.dumps({"responsiveIdentity": "otp" if otp_step else "mobile", "width": width, "secondaryTargetSizes": targets}), flush=True)
     page.set_viewport_size({"width": 1280, "height": 800})
 
 def await_condition(predicate, label):

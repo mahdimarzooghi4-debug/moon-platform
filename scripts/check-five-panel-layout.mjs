@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { createRequire } from "node:module";
 import { resolve } from "node:path";
+import { captureResponsiveEvidence } from "./responsive-evidence.mjs";
 
 const require = createRequire(resolve(process.env.MOON_BROWSER_TOOLS, "package.json"));
 const { chromium } = require("playwright");
@@ -69,6 +70,7 @@ try {
             assert.ok(icons.every(Boolean), path + " all navigation icons load");
             assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 2), path + " no horizontal overflow");
           }
+          await captureResponsiveEvidence(page,"panels","shell-preview",path);
           console.log("Panel layout:",path,width);
         } finally {await page.close();}
       }
@@ -119,6 +121,7 @@ try {
         assert.ok(fields.length===2&&fields.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"startup mobile filters "+width);
       }
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"startup list bounds "+width);
+      await captureResponsiveEvidence(page,"panels","startup-list",new URL(page.url()).pathname);
       // Resume an authorized synthetic draft; exercise all four existing route entry points.
       for(const [index,suffix] of ["","/step-2","/step-3","/step-4"].entries()){
         await page.goto(base+"/panel/startup/projects/new"+suffix+"?projectId="+id,{waitUntil:"domcontentloaded"});
@@ -149,6 +152,7 @@ try {
           assert.ok(fields.length>0&&fields.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"startup editor fields "+width+" step "+(index+1));
         }
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"startup editor bounds "+width+" step "+(index+1));
+        await captureResponsiveEvidence(page,"panels","startup-editor-step-"+(index+1),new URL(page.url()).pathname);
       }
       populated=true;
       version.description=longText;
@@ -472,6 +476,7 @@ try {
         await page.getByRole("heading",{name:title,exact:true,level:1}).waitFor();
         assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"organization section alias "+alias+" "+width);
       }
+      await captureResponsiveEvidence(page,"panels","organization-settings-alias",new URL(page.url()).pathname);
       console.log("Emdad organization review tables:", width);
     } finally { await page.close(); }
   }
@@ -583,6 +588,7 @@ try {
       await company.locator(".mah-tax-letter").getByText(letter,{exact:true}).waitFor();
       assert.equal(await company.locator(".mah-tax-signature-image").count(),1);
       assert.ok(await company.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"issued certificate document bounds "+width);
+      await captureResponsiveEvidence(company,"panels","synthetic-certificate-preview",new URL(company.url()).pathname);
       await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
       await company.waitForFunction(() => window.__certificatePrintCount === 1);
       assert.equal(companyPosts, 1);
@@ -645,6 +651,7 @@ try {
       const card=page.locator(".company-project-grid .mah-project-list-card");await card.waitFor();
       assert.equal(await card.count(),1);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company catalog bounds "+width);
+      await captureResponsiveEvidence(page,"panels","company-catalog",new URL(page.url()).pathname);
       if(width<=768){
         const search=page.locator(".company-catalog-toolbar input");
         assert.equal(await search.count(),1);
@@ -821,6 +828,7 @@ try {
           assert.equal(await page.getByRole("button",{name:"ثبت و تأیید دسترسی",exact:true}).isDisabled(),true);
           assert.equal(await page.getByLabel("سازمان / مجموعه",{exact:true}).isDisabled(),true);
         }
+        await captureResponsiveEvidence(page,"panels","admin-workspace",path);
         console.log("Admin shared workspace:", path, width);
       } finally { await page.close(); }
     }
@@ -1356,6 +1364,7 @@ try {
         await dossier.getByRole("heading",{name:title}).waitFor();
         await dossier.getByRole("heading",{name:"برنامه آزمایشی اجرا"}).waitFor();
         await dossierBounds("initial review dossier",".aineh-review-dossier,.aineh-plan,.aineh-plan-section,.aineh-plan-fields,.aineh-plan-row,.aineh-review-decision",width);
+        await captureResponsiveEvidence(aineh,"panels","aineh-initial-dossier",new URL(aineh.url()).pathname);
         await dossier.getByRole("button",{name:"تأیید پروژه",exact:true}).click();
         const select=dossier.getByLabel("سازمان دریافت‌کننده");
         const submit=dossier.getByRole("button",{name:"ثبت تأیید و ارسال برای انتشار"});
@@ -1363,6 +1372,7 @@ try {
         await select.selectOption(orgId);
         assert.equal(await submit.isEnabled(),true);
         await dossierBounds("initial approval form",".aineh-review-decision-fields,.aineh-review-decision-actions,.aineh-review-decision select",width);
+        await captureResponsiveEvidence(aineh,"panels","aineh-approval-form",new URL(aineh.url()).pathname);
         if(width<=768)assert.ok(await select.evaluate(el=>el.getBoundingClientRect().height>=44&&parseFloat(getComputedStyle(el).fontSize)>=16));
         await dossier.getByRole("button",{name:"بازگشت",exact:true}).click();
         await dossier.getByRole("button",{name:"رد پروژه",exact:true}).click();
