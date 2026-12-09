@@ -308,7 +308,7 @@ try {
 
   // Connected company-to-Emdad certificate browser regression with shared mock API state.
   // This is a UI contract test, not real bank settlement or official issuance evidence.
-  for (const width of [1440, 390]) {
+  for (const width of [320,360,390,430,768,1024,1440]) {
     const company = await browser.newPage({ viewport: { width, height: 900 } });
     const emdad = await browser.newPage({ viewport: { width, height: 900 } });
     const receiptId = "00000000-0000-0000-0000-000000000101";
@@ -408,6 +408,10 @@ try {
       await company.locator(".mah-tax-letter").getByText(/شمال تهران.*۴۰۰۵/).waitFor();
       await company.locator(".mah-tax-letter").getByText("مسئول آزمایشی",{exact:true}).waitFor();
       assert.equal(await company.locator(".mah-tax-signature-image").count(),1);
+      await company.goto(base+root+"/"+receiptId+"/issued",{waitUntil:"domcontentloaded"});
+      await company.locator(".mah-tax-letter").getByText(letter,{exact:true}).waitFor();
+      assert.equal(await company.locator(".mah-tax-signature-image").count(),1);
+      assert.ok(await company.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"issued certificate document bounds "+width);
       await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
       await company.waitForFunction(() => window.__certificatePrintCount === 1);
       assert.equal(companyPosts, 1);
@@ -448,6 +452,7 @@ try {
         if(url.pathname==="/api/v1/company-panel/certificates"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return certificateDenied?route.fulfill({status:403,body:""}):route.fulfill({json:dashboardEmpty?[]:[{receiptId,letterNumber:"FIXTURE-1",issuedAtUtc:project.publishedAtUtc,receiptUnderCorrection:false}]});}
         if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(reportDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:dashboardEmpty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
         if(url.pathname==="/api/v1/company-panel/access-status")return route.fulfill({json:{code:"company_token_role_missing"}});
+        if(url.pathname==="/api/v1/company-panel/receipts/"+receiptId){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return receiptDenied?route.fulfill({status:403,body:""}):route.fulfill({json:{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}});}
         if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(receiptDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
       });
@@ -553,6 +558,22 @@ try {
       assert.equal(await page.getByRole("button",{name:"درخواست تغییر نماینده شرکت"}).count(),0);
       assert.equal(await page.locator(".company-settings").getByText("fixture-company",{exact:true}).count(),0);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      await page.goto(base+"/panel/company/participations/"+receiptId,{waitUntil:"domcontentloaded"});
+      await page.getByRole("heading",{name:"جزئیات رسید ثبت‌شده",exact:true}).waitFor();
+      await page.getByRole("table",{name:"پرداخت‌های شرکت"}).getByText(project.title,{exact:true}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company receipt detail "+width);
+      receiptDenied=true;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.getByRole("table",{name:"پرداخت‌های شرکت"}).getByRole("alert").waitFor();
+      assert.equal(await page.getByRole("table",{name:"پرداخت‌های شرکت"}).getByText(project.title,{exact:true}).count(),0);
+      for(const path of ["/projects/"+id+"/participate","/projects/"+id+"/participate/success","/projects/"+id+"/participate/success/receipt","/reports/"+receiptId,"/account/edit/organization","/account/edit/representative","/account/edit/tax-documents"]){
+        await page.goto(base+"/panel/company"+path,{waitUntil:"domcontentloaded"});
+        const unavailable=page.locator(".company-live-card").filter({has:page.getByRole("heading",{name:"این عملیات هنوز فعال نیست",exact:true})});
+        await unavailable.waitFor();
+        assert.equal(await unavailable.locator("form,input,button").count(),0);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company unavailable "+path+" "+width);
+      }
+      assert.equal(posts,0);
       console.log("Company cards, payment history and read-only settings:",width);
     }finally{await page.close();}
   }
