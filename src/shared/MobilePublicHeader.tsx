@@ -13,13 +13,18 @@ const supported = new Set(["/", "/startups", "/for-startups", "/companies", "/fo
 const isCatalogLayout = (path: string) => /^(\/search(?:\/states\/(?:initial|loading|error|empty))?|\/startups-directory(?:\/[^/]+)?|\/startups\/directory|\/startups\/profile\/states\/(?:no-projects|unavailable)|\/404)$/.test(path) || /^\/startups\/[^/]+$/.test(path);
 const isLiveDetail = (path: string) => /^\/(projects|news)\/[^/]+$/.test(path) || /^\/projects\/[^/]+\/impact-report$/.test(path);
 
+export function hasMobilePublicHeader(pathname: string) {
+  const path = pathname.replace(/\/+$/, "") || "/";
+  return supported.has(path) || isLiveDetail(path) || isCatalogLayout(path);
+}
+
 export default function MobilePublicHeader({ pathname }: { pathname: string }) {
   const details = useRef<HTMLDetailsElement>(null);
   const path = pathname.replace(/\/+$/, "") || "/";
   useEffect(() => {
     if (details.current) details.current.open = false;
   }, [path]);
-  if (!supported.has(path) && !isLiveDetail(path) && !isCatalogLayout(path)) return null;
+  if (!hasMobilePublicHeader(path)) return null;
   const active = path === "/contact-support" ? "/contact" : path.startsWith("/projects/") ? "/projects" : path.replace(/^\/for-/, "/");
   return (
     <header className="mah-mobile-public-header" data-catalog-layout={isCatalogLayout(path) ? (path.startsWith("/search") ? "search" : "catalog") : undefined} dir="rtl" aria-label="سربرگ موبایل ماه">
