@@ -474,6 +474,39 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Standalone team member form, dispatched by AppShell outside the React route inventory.
+  // Local draft only: no registration submission or SMS.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      const path="/register/startup/states/step2/team-member/new";
+      await page.goto(base+path,{waitUntil:"domcontentloaded"});
+      const root=page.locator(".mah-startup-team-member");
+      await root.getByRole("heading",{name:"افزودن عضو جدید به تیم"}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"team member document "+width);
+      assert.ok(await root.locator("header,main,section,form,input,button,.mah-team-stepper>div").evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),"team member content bounds "+width);
+      if(width<=768)assert.ok(await root.locator("form input:not([type=radio]),form button,header button").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44&&(el.tagName!=="INPUT"||parseFloat(getComputedStyle(el).fontSize)>=16))),"team member touch/font "+width);
+      await root.getByRole("button",{name:"افزودن عضو به تیم",exact:true}).click();
+      assert.equal(new URL(page.url()).pathname,path,"required fields block navigation");
+      await root.getByPlaceholder("مثلاً مریم احمدی").fill("عضو آزمایشی");
+      await root.getByPlaceholder("مثلاً مدیر محصول").fill("نقش آزمایشی");
+      await root.getByRole("radio",{name:"پاره‌وقت"}).check();
+      await root.getByRole("button",{name:"افزودن عضو به تیم",exact:true}).click();
+      await page.waitForURL(url=>url.pathname==="/register/startup/states/step2");
+      const team=page.getByLabel("اعضای اصلی تیم و مسئولیت‌ها");
+      await team.waitFor();
+      assert.equal(await team.inputValue(),"عضو آزمایشی | نقش آزمایشی | پاره‌وقت");
+      assert.equal(writes,0);
+      console.log("Standalone team member:",width);
+    }finally{await page.close();}
+  }
+
   // Tracking is admitted only after the actual UI verifies mobile using synthetic responses.
   // Intercept every API request locally: no real SMS, identity, or application mutation.
   for(const width of [320,360,390,430,768,1024,1440]){
