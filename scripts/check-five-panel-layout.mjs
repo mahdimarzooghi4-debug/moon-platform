@@ -75,7 +75,7 @@ try {
     }
   }
   // The Emdad workspace must preserve readable tiles and review tables independently of data state.
-  for (const width of [1440, 390]) {
+  for (const width of [1440, 1024, 768, 430, 390, 360, 320]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
     try {
       await page.addInitScript(() => {
@@ -184,6 +184,18 @@ try {
       assert.equal(await projectPayments.getByRole("columnheader").count(), 5);
       assert.equal(await page.getByText("ثبت پرداخت انجام‌شده", { exact: true }).count(), 0);
       assert.equal(await page.getByText("ثبت پرداخت آزادسازی", { exact: true }).count(), 0);
+      if(width<=768){
+        await page.getByText("ثبت دریافت مشارکت",{exact:true}).click();
+        const form=page.locator(".moon-organization-bank-entry");
+        await form.locator("form").waitFor();
+        assert.ok(await form.locator("input:not([type=checkbox]),select").evaluateAll(els=>els.length>0&&els.every(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),"organization bank controls "+width);
+        const trigger=form.getByRole("button",{name:"تاریخ بانکی، انتخاب تاریخ",exact:true});
+        await trigger.click();
+        await form.locator(".startup-date-calendar").waitFor();
+        assert.ok(await form.locator(".startup-date-calendar").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"organization calendar bounds "+width);
+        await trigger.press("Escape");
+        await form.locator("summary").click();
+      }
       if (width === 1440) {
         await page.getByText("ثبت دریافت مشارکت", { exact: true }).click();
         const form = page.locator(".moon-organization-bank-entry");
@@ -239,8 +251,13 @@ try {
       await page.getByRole("button", { name: "به‌روزرسانی" }).click();
       await queue.getByText("ثبت‌شده", { exact: true }).waitFor();
       assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth + 2));
+      await sidebar.getByRole("link",{name:"گواهی مالیاتی",exact:true}).click();
+      await page.getByText("شمارهٔ نامه هنگام صدور در ماه تولید می‌شود.").waitFor();
+      if(width<=768){
+        assert.ok(await page.locator(".mah-tax-table").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"organization certificate table "+width);
+        assert.ok(await page.getByRole("button",{name:"صدور گواهی"}).evaluate(el=>el.getBoundingClientRect().height>=44),"organization certificate control "+width);
+      }
       if (width === 1440) {
-        await sidebar.getByRole("link", { name: "گواهی مالیاتی", exact: true }).click();
         assert.equal(await page.getByLabel("شمارهٔ نامهٔ بیرونی").count(), 0);
         await page.getByText("شمارهٔ نامه هنگام صدور در ماه تولید می‌شود.").waitFor();
         await page.getByRole("button", { name: "صدور گواهی" }).click();
@@ -286,7 +303,7 @@ try {
         };
       });
       assert.ok(geometry.cardsInside, "settings card content inside its layout");
-      assert.equal(geometry.columns, width === 390 ? 1 : 3);
+      if(width<=430||width===1440)assert.equal(geometry.columns, width <= 430 ? 1 : 3);
       if (width === 1440) {
 
         await page.getByLabel("نام سازمان", { exact: true }).fill("امداد آزمایشی");
@@ -300,6 +317,27 @@ try {
         await page.getByText("در انتظار تأیید مدیر ماه", { exact: true }).waitFor();
         assert.equal(await page.getByText("۱۰۰۱", { exact: true }).count(), 1);
 
+      }
+      await sidebar.getByRole("link",{name:"گزارش‌ها",exact:true}).click();
+      const filters=page.locator(".moon-organization-report-filters");
+      await filters.waitFor({state:"visible"});
+      if(width<=768){
+        const fields=await filters.locator("select").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {h:r.height,w:r.width,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+        assert.ok(fields.length===3&&fields.every(r=>r.h>=44&&r.w>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"organization mobile report filters "+width);
+      }
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"organization report document bounds "+width);
+      const aliases=[["",""],["/release-requests","/release-requests"],["/release-requests/detail","/release-requests"],["/release-requests/success","/release-requests"],["/article172-approvals","/certificates"],["/article172-approvals/detail","/certificates"],["/article172-approvals/success","/certificates"],["/payment-history","/transactions"],["/payment-history/detail","/transactions"],["/financial-reports","/reports"],["/fund-payments","/retired-fund"],["/fund-synergy","/retired-fund"],["/fund-synergy/allocation","/retired-fund"],["/fund-synergy/success","/retired-fund"],["/fund-synergy/history","/retired-fund"],["/fund-returns","/retired-fund"],["/unknown-fixture","/unavailable"]];
+      for(const [old,target] of aliases){
+        await page.goto(base+"/panel/emdad"+old,{waitUntil:"domcontentloaded"});
+        await page.waitForURL(url=>url.pathname==="/panel/organization"+target);
+        await page.locator(".moon-organization-main .aineh-page-header h1").waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"organization alias "+old+" "+width);
+        if(target==="/retired-fund"||target==="/unavailable")assert.equal(await page.locator(".moon-organization-section-card form").count(),0);
+      }
+      for(const [alias,title] of [["payouts","درخواست آزادسازی"],["receipts","سوابق دریافت و پرداخت"],["profile","تنظیمات"],["access","تنظیمات"]]){
+        await page.goto(base+"/panel/organization/"+alias,{waitUntil:"domcontentloaded"});
+        await page.getByRole("heading",{name:title,exact:true,level:1}).waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"organization section alias "+alias+" "+width);
       }
       console.log("Emdad organization review tables:", width);
     } finally { await page.close(); }
