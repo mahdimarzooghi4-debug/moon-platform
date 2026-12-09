@@ -1,0 +1,67 @@
+name: Moon responsive web release read-only preflight
+on:
+  push:
+    branches: [release/responsive-web-preflight]
+permissions:
+  contents: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Verify live baseline without changing server state
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15)
+          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
+          set -Eeuo pipefail
+          prod=/opt/moon/app/deploy/production
+          web=c4d101463931d5cb49c6152d70955d111170b7d7
+          api=04c220e04dc8c7c2a2fe707476645f6e2894905d
+          unset MOON_IMAGE_TAG MOON_API_IMAGE_TAG COMPOSE_FILE COMPOSE_PROJECT_NAME
+          base=(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml")
+          for s in web api keycloak gateway moon-db keycloak-db moon-login-otp-db; do
+            if [[ "$s" == moon-login-otp-db ]]; then id=$(docker inspect -f '{{.Id}}' moon-platform-moon-login-otp-db-1); else id=$("${base[@]}" ps -q "$s"); fi
+            [[ "$id" =~ ^[a-f0-9]{64}$ ]]
+            test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+            if [[ "$s" == web || "$s" == api ]]; then
+              tag="$web"; [[ "$s" != api ]] || tag="$api"
+              test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$s:$tag"
+              test "$(docker inspect -f '{{.Image}}' "$id")" = "$(docker image inspect -f '{{.Id}}' "moon-platform/$s:$tag")"
+            fi
+            if [[ "$s" == moon-db ]]; then
+              count=$(docker exec -e 'PGOPTIONS=-c default_transaction_read_only=on -c statement_timeout=15000' "$id" psql -X -qAt -v ON_ERROR_STOP=1 -U moon -d moon -c 'SELECT count(*) FROM public."__EFMigrationsHistory"')
+              test "$count" = 49
+              echo SCHEMA_HISTORY_COUNT_49
+            fi
+            echo "RUNNING_BASELINE_VERIFIED $s"
+          done
+          test ! -L /opt/moon/backups && test -d /opt/moon/backups && test -w /opt/moon/backups
+          echo BACKUP_DIRECTORY_AVAILABLE
+          root=$(docker info --format '{{.DockerRootDir}}')
+          free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
+          [[ "$free" =~ ^[0-9]+$ ]]
+          test "$free" -ge $((3*1024*1024*1024))
+          echo "DOCKER_FREE_BYTES $free"
+          echo FINAL_CAPACITY_RECHECK_REQUIRED_WITH_CANDIDATE_IMAGE_SIZE
+          for path in /health/live /health/ready / /projects/ /panel/admin /identity/realms/moon/.well-known/openid-configuration; do
+            curl -fsS --max-time 10 "https://mahcsr.ir$path" -o /dev/null
+          done
+          test "$(curl -sS --max-time 10 -o /dev/null -w '%{http_code}' https://mahcsr.ir/api/v1/me)" = 401
+          echo LIVE_HEALTH_AND_UNAUTHENTICATED_BOUNDARY_VERIFIED
+          echo READ_ONLY_PREFLIGHT_COMPLETE_NO_RELEASE
+          REMOTE
