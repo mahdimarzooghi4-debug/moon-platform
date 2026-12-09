@@ -190,6 +190,16 @@ try {
       await sheba.waitFor();
       if(width<=768)assert.ok(await sheba.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1;}),"startup sheba field "+width);
       await page.getByRole("button",{name:"لغو",exact:true}).click();
+      // Retired/unavailable detail routes must stay unavailable, never expose mutation controls.
+      const legacy="/projects/"+id+"/stages/00000000-0000-0000-0000-000000000303";
+      for(const path of ["/reports/00000000-0000-0000-0000-000000000304",legacy,legacy+"/in-progress",legacy+"/report",legacy+"/report/submitted",legacy+"/report/evaluation/approved",legacy+"/report/fund-released"]){
+        await go(path);
+        const card=page.locator(".moon-operation-card");
+        await card.getByText("اطلاعات و عملیات معتبر: ناموجود",{exact:true}).waitFor();
+        assert.equal(await card.locator("form,input,button").count(),0);
+        assert.equal(await page.locator(".startup-shared-workspace").count(),1);
+        await bounds("startup unavailable "+path,".moon-operation-card");
+      }
       denied=true;
       await go("/projects/"+id);
       await page.getByRole("alert").filter({hasText:"جزئیات پروژه دریافت نشد. دسترسی حساب استارتاپ را بررسی کنید."}).waitFor();
