@@ -1,8 +1,14 @@
 import React from "react";
 import "./index.css";
+import { useLocation } from "react-router-dom";
+import MobilePublicHeader, { hasMobilePublicHeader } from "../shared/MobilePublicHeader";
 
 export default function Main() {
+  const { pathname } = useLocation();
+  const fallbackHeader = !pathname.startsWith("/panel/") && !hasMobilePublicHeader(pathname);
   return (
+    <>
+    {fallbackHeader && <MobilePublicHeader pathname="/404" />}
     <div className="main-container flex w-[1440px] flex-col items-start flex-nowrap bg-[#f7fafc] relative mx-auto my-0">
       <div className="flex pt-[16px] pr-[120px] pb-[16px] pl-[120px] justify-between items-center self-stretch shrink-0 flex-nowrap bg-[#fff] border-solid border-t border-t-[#e4ebf1] relative">
         <div className="flex w-[384px] gap-[12px] items-center shrink-0 flex-nowrap relative z-[1]">
@@ -296,5 +302,6 @@ export default function Main() {
         </div>
       </div>
     </div>
+    </>
   );
 }
