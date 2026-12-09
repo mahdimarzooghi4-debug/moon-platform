@@ -731,6 +731,40 @@ try {
       assert.equal(await aineh.locator(".aineh-sidebar nav a[aria-current=page]").getAttribute("href"),root+suffix);
       console.log("Aineh workspace:",suffix||"/");
     }
+    // Check each existing authorized workspace, not only the dashboard, on narrow screens.
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      for(const [suffix,heading] of cases){
+        await aineh.goto(base+root+suffix,{waitUntil:"domcontentloaded"});
+        await aineh.getByRole("heading",{name:heading,exact:true}).waitFor({state:"visible"});
+        const scope=aineh.locator(".moon-creative-house-mobile-scope");
+        await scope.waitFor({state:"visible"});
+        const box=await scope.locator('[data-name="Main Content"]').boundingBox();
+        assert.ok(box&&box.width>0&&box.x>=-1&&box.x+box.width<=width+1,"creative-house main bounds "+suffix+" "+width);
+        assert.ok(await aineh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"creative-house document bounds "+suffix+" "+width);
+        const actions=await scope.locator(".aineh-header-actions button,.aineh-header-actions .aineh-action").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().width>0).map(el=>el.getBoundingClientRect().height));
+        assert.ok(actions.every(h=>h>=44),"creative-house header touch targets "+suffix+" "+width);
+      }
+    }
+    // Legacy routes preserve their existing redirect/list/unavailable contracts.
+    for(const width of [320,360,390,430,768,1024,1440]){
+      await aineh.setViewportSize({width,height:900});
+      await aineh.goto(base+root+"/startup-evaluations/detail",{waitUntil:"domcontentloaded"});
+      await aineh.waitForURL(url=>url.pathname===root+"/startup-evaluations");
+      await aineh.getByRole("heading",{name:"ارزیابی استارتاپ‌ها",exact:true}).waitFor();
+      await aineh.goto(base+root+"/project-evaluations/detail",{waitUntil:"domcontentloaded"});
+      await aineh.getByRole("heading",{name:"ارزیابی پروژه‌ها",exact:true}).waitFor();
+      for(const suffix of ["/milestone-evaluations/detail","/reports/detail"]){
+        await aineh.goto(base+root+suffix,{waitUntil:"domcontentloaded"});
+        const card=aineh.locator(".moon-operation-card");
+        await card.getByText("اطلاعات و عملیات معتبر: ناموجود",{exact:true}).waitFor();
+        assert.equal(await card.locator("form,input,button").count(),0);
+        assert.ok(await aineh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"legacy Aineh document bounds "+suffix+" "+width);
+        assert.ok(await card.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"legacy Aineh card bounds "+width);
+      }
+    }
+    await aineh.setViewportSize({width:1440,height:900});
+    await aineh.goto(base+root+"/settings",{waitUntil:"domcontentloaded"});
     await aineh.getByText("شرایط پایه مشاهده اطلاعات پروژه‌ها",{exact:true}).waitFor({state:"visible"});
     await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").last().waitFor({state:"visible"});
     assert.equal(await aineh.locator(".aineh-access-checks .aineh-setting-flag.yes").count(),3);
@@ -797,6 +831,22 @@ try {
     await approveButton.waitFor({state:"visible"});
     assert.equal(await approveButton.isDisabled(),true);
     assert.equal(await aineh.locator('input[type="password"]').count(),0);
+    // Populated dossier must fit every supported narrow viewport before any mocked decision.
+    const dossierBounds=async(label,selector,width)=>{
+      assert.ok(await aineh.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+" document bounds "+width);
+      const nodes=aineh.locator(selector);assert.ok(await nodes.count()>0,label+" present");
+      assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),label+" viewport bounds "+width);
+    };
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("startup evaluation detail",".aineh-case-hero,.aineh-case-detail-grid,.aineh-case-decision-form,.aineh-case-rejection-form",width);
+      assert.equal(await approveButton.isDisabled(),true);
+      assert.ok(await approveButton.evaluate(el=>el.getBoundingClientRect().height>=44),"startup approval target "+width);
+      const reason=aineh.locator('select[name="rejectionReason"]');
+      assert.ok(await reason.evaluate(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;}),"startup rejection field "+width);
+    }
+    assert.equal(approvalPosts,0);
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.locator('input[name="confirmReview"]').check();
     await approveButton.click();
     await aineh.getByText("حساب استارتاپ تأیید و فعال شده است.",{exact:true}).waitFor({state:"visible"});
@@ -847,6 +897,79 @@ try {
     await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
     assert.equal(await aineh.getByRole("button",{name:"رد درخواست استارتاپ",exact:true}).count(),0);
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
+    // Initial review is distinct from follow-up. Read-only synthetic dossier; never post a decision.
+    {
+      const versionId="00000000-0000-4000-8000-000000000323";
+      const startupId="00000000-0000-4000-8000-000000000324";
+      const orgId="00000000-0000-4000-8000-000000000325";
+      const title="پرونده آزمایشی ارزیابی اولیه";
+      const row={projectId,versionId,versionNumber:2,title,description:"شرح آزمایشی ".repeat(24),startupId,startupName:"استارتاپ آزمایشی",submittedAtUtc:"2026-12-01T04:30:00Z",fundingTargetMinor:10000000,fundingTargetCurrency:"IRR",status:"submitted"};
+      const review={projectId,startupOrganizationId:startupId,projectStatus:"submitted",actions:{canApprove:true,canReject:true},candidates:[{organizationId:orgId,name:"سازمان دریافت‌کننده آزمایشی"}],legacyEvidence:{hasCommitments:false,hasPaymentRecords:false,hasVerifiedStateOrTimestamp:false,hasReconciledStateOrTimestamp:false},assignmentEnabled:false,recordedAssociation:null,currentVersion:{versionId,versionNumber:2,isLocked:true},assignmentBlockers:[],submittedPlan:{versionId,versionNumber:2,structurallyComplete:true,validationMessage:null,planDigest:"c".repeat(64),sections:[{title:"برنامه آزمایشی اجرا",fields:[{label:"شرح فعالیت",value:"شرح بلند آزمایشی ".repeat(24)},{label:"مبلغ پیشنهادی",value:"10000000"}],rows:[{number:1,fields:[{label:"شاخص آزمایشی",value:"نمونه".repeat(40)},{label:"روش اندازه‌گیری",value:"روش آزمایشی"}]}]}]},decisionAdmission:{approvalEnabled:false,publicationEnabled:false,associationMatchesVersion:false,blockers:[]}};
+      let mode="normal",writes=0;
+      const queue="/api/v1/creative-house/project-review-queue";
+      const detail="/api/v1/creative-house/project-organization-review/"+projectId;
+      await aineh.route("**"+queue+"**",route=>{
+        assert.equal(route.request().method(),"GET");
+        assert.equal(route.request().headers().authorization,"Bearer fixture-token");
+        const query=new URL(route.request().url()).searchParams;
+        const items=query.get("q")==="بدون نتیجه"?[]:[row];
+        return route.fulfill({json:{items,total:items.length,page:1,pageSize:30}});
+      });
+      await aineh.route("**"+detail+"**",route=>{
+        if(route.request().method()!=="GET"){writes++;return route.fulfill({status:403,body:""});}
+        assert.equal(route.request().headers().authorization,"Bearer fixture-token");
+        if(mode==="denied")return route.fulfill({status:403,body:""});
+        if(mode==="stale")return route.fulfill({json:{...review,currentVersion:{...review.currentVersion,isLocked:false}}});
+        return route.fulfill({json:review});
+      });
+      for(const width of [320,360,390,430,768,1024,1440]){
+        await aineh.setViewportSize({width,height:900});
+        mode="normal";
+        await aineh.goto(base+root+"/project-evaluations",{waitUntil:"domcontentloaded"});
+        const table=aineh.locator(".aineh-project-table");
+        await table.getByText(title,{exact:true}).waitFor();
+        await dossierBounds("initial review queue",".aineh-project-table,.aineh-review-search",width);
+        assert.ok(await table.evaluate(el=>el.scrollWidth>=el.clientWidth),"table owns any horizontal overflow");
+        if(width<=768)assert.ok(await aineh.getByPlaceholder("نام پروژه یا استارتاپ").evaluate(el=>el.getBoundingClientRect().height>=44&&parseFloat(getComputedStyle(el).fontSize)>=16));
+        await aineh.getByPlaceholder("نام پروژه یا استارتاپ").fill("بدون نتیجه");
+        await aineh.getByRole("button",{name:"جست‌وجو",exact:true}).click();
+        await aineh.getByText("پرونده‌ای در این فهرست یافت نشد.",{exact:true}).waitFor();
+        await aineh.getByRole("button",{name:"پاک کردن",exact:true}).click();
+        await table.getByRole("link",{name:"مشاهده پرونده"}).click();
+        const dossier=aineh.locator(".aineh-review-dossier");
+        await dossier.getByRole("heading",{name:title}).waitFor();
+        await dossier.getByRole("heading",{name:"برنامه آزمایشی اجرا"}).waitFor();
+        await dossierBounds("initial review dossier",".aineh-review-dossier,.aineh-plan,.aineh-plan-section,.aineh-plan-fields,.aineh-plan-row,.aineh-review-decision",width);
+        await dossier.getByRole("button",{name:"تأیید پروژه",exact:true}).click();
+        const select=dossier.getByLabel("سازمان دریافت‌کننده");
+        const submit=dossier.getByRole("button",{name:"ثبت تأیید و ارسال برای انتشار"});
+        assert.equal(await submit.isDisabled(),true);
+        await select.selectOption(orgId);
+        assert.equal(await submit.isEnabled(),true);
+        await dossierBounds("initial approval form",".aineh-review-decision-fields,.aineh-review-decision-actions,.aineh-review-decision select",width);
+        if(width<=768)assert.ok(await select.evaluate(el=>el.getBoundingClientRect().height>=44&&parseFloat(getComputedStyle(el).fontSize)>=16));
+        await dossier.getByRole("button",{name:"بازگشت",exact:true}).click();
+        await dossier.getByRole("button",{name:"رد پروژه",exact:true}).click();
+        const reason=dossier.getByLabel("دلیل رد پروژه");
+        assert.equal(await dossier.getByRole("button",{name:"ثبت رد پروژه",exact:true}).isDisabled(),true);
+        await reason.fill("دلیل آزمایشی بدون ثبت تصمیم");
+        await dossierBounds("initial rejection form",".aineh-review-decision-fields,.aineh-review-decision-actions,.aineh-review-decision textarea",width);
+        if(width<=768)assert.ok(await reason.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
+        await dossier.getByRole("button",{name:"بازگشت",exact:true}).click();
+        assert.equal(writes,0);
+        mode="stale";await aineh.reload({waitUntil:"domcontentloaded"});
+        await dossier.getByText("پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود.",{exact:true}).waitFor();
+        assert.equal(await dossier.locator("form").count(),0);
+        mode="denied";await aineh.reload({waitUntil:"domcontentloaded"});
+        await dossier.getByRole("heading",{name:"دسترسی به اطلاعات پروژه تأیید نشده است"}).waitFor();
+        assert.equal(await dossier.locator("form").count(),0);
+        await dossierBounds("denied initial dossier",".aineh-review-dossier,.aineh-workspace-state",width);
+      }
+      assert.equal(writes,0);
+      await aineh.unroute("**"+queue+"**");
+      await aineh.unroute("**"+detail+"**");
+      await aineh.setViewportSize({width:1440,height:900});
+    }
     // Independent stop action in the project dossier: mock transport, no real project mutation.
     const lifecyclePath="/api/v1/creative-house/project-followup/"+projectId;
     const lineage={versionId:"00000000-0000-4000-8000-000000000321",planDigest:"a".repeat(64),associationId:"00000000-0000-4000-8000-000000000654"};
@@ -880,6 +1003,12 @@ try {
     };
     await aineh.goto(dossier,{waitUntil:"domcontentloaded"});
     await openStop();await fillStop();
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("project lifecycle stop",".aineh-lifecycle-workspace,.aineh-project-stop-action,.aineh-project-stop-action form",width);
+      assert.ok(await aineh.locator(".aineh-project-stop-action textarea").evaluateAll(els=>els.length>0&&els.every(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),"project stop fields "+width);
+    }
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.getByRole("button",{name:"انصراف",exact:true}).click();
     assert.equal(stopPosts,0);
     await openStop();denyStop=true;
@@ -924,6 +1053,19 @@ try {
     await operations.getByRole("button",{name:"دریافت فایل خصوصی گزارش",exact:true}).waitFor();
     await operations.getByRole("button",{name:"ثبت نتیجهٔ بررسی",exact:true}).waitFor();
     assert.equal(await operations.getByRole("button",{name:"بررسی و ارزیابی مرحله",exact:true}).count(),0);
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("stage evaluation",".aineh-lifecycle-workspace,.aineh-stage-actions,.aineh-stage-actions form",width);
+      assert.ok(await operations.getByRole("button",{name:"دریافت فایل خصوصی گزارش",exact:true}).evaluate(el=>el.getBoundingClientRect().height>=44),"stage download target "+width);
+    }
+    await aineh.goto(base+root+"/reports?project="+projectId,{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("heading",{name:"گزارش‌ها",exact:true}).waitFor();
+    await aineh.getByText("Fixture deliverable",{exact:true}).waitFor();
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("report dossier",".aineh-lifecycle-workspace",width);
+    }
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.unroute("**"+lifecyclePath);
     // History filters use server query parameters; denied access remains distinct from empty data.
     await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
@@ -932,6 +1074,12 @@ try {
     });
     await aineh.goto(base+root+"/evaluation-history",{waitUntil:"domcontentloaded"});
     await aineh.getByRole("table").getByText("Locked title",{exact:true}).waitFor({state:"visible"});
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("evaluation history",".aineh-workspace-toolbar,.aineh-workspace-table",width);
+      assert.ok(await aineh.locator(".aineh-workspace-toolbar select").evaluateAll(els=>els.length===2&&els.every(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),"history filters "+width);
+    }
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.getByLabel("نوع ارزیابی").selectOption("FINAL");
     await aineh.getByText("تصمیم اولیه‌ای در این فهرست ثبت نشده است.",{exact:true}).waitFor({state:"visible"});
     await aineh.unroute("**/api/v1/creative-house/evaluation-history**");
@@ -1148,6 +1296,13 @@ try {
         await primary.waitFor({state:"visible"});
         assert.equal(await primary.evaluate(el=>getComputedStyle(el).color),"rgb(255, 255, 255)");
         assert.match(await primary.evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
+        for(const width of [320,360,390,430,768]){
+          await page.setViewportSize({width,height:900});
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"delegation document bounds "+width);
+          assert.ok(await users.locator(".aineh-user-fields input").evaluateAll(els=>els.length===3&&els.every(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),"delegation fields "+width);
+          assert.ok(await primary.evaluate(el=>el.getBoundingClientRect().height>=44),"delegation action "+width);
+        }
+        await page.setViewportSize({width:390,height:900});
         await users.getByLabel("نام",{exact:true}).fill("نام");
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
         await users.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
@@ -1164,6 +1319,13 @@ try {
         const stop=editor.getByRole("checkbox",{name:"توقف پروژه",exact:true});
         await stop.waitFor({state:"visible"});
         assert.equal(await stop.isChecked(),true);
+        for(const width of [320,360,390,430,768]){
+          await page.setViewportSize({width,height:900});
+          assert.ok(await editor.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"delegation permission editor "+width);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"delegation editor document bounds "+width);
+        }
+        assert.equal(recordedGrant,true);assert.equal(revision,1);
+        await page.setViewportSize({width:390,height:900});
         await stop.click();
         await users.getByText("اختیار به‌روزرسانی شد.",{exact:true}).waitFor({state:"visible"});
         await editor.getByRole("checkbox",{name:"توقف پروژه",exact:true,checked:false}).waitFor({state:"visible"});
