@@ -15,3 +15,25 @@
 .admin-user-workspace .admin-users-kpis { grid-template-columns:repeat(auto-fit,minmax(min(100%,12rem),1fr)); }
 .admin-user-workspace .admin-users-table { overflow-x:auto; }
 .admin-user-workspace .admin-users-table .admin-users-row { min-width:42rem; }
+
+/* Mobile admin directory, project oversight and company application controls. */
+@media(max-width:900px){
+ .admin-shared-workspace .aineh-review-main .aineh-page-header{flex-wrap:wrap;min-width:0;}
+ .admin-shared-workspace .aineh-review-main .aineh-page-header > div{min-width:0;max-width:100%;overflow-wrap:anywhere;}
+ .admin-shared-workspace .aineh-review-main :is(.moon-directory-filters,.moon-directory-register){max-width:100%;min-width:0;}
+ .admin-shared-workspace .aineh-review-main :is(.moon-directory-filters,.moon-directory-register) :is(input,select){min-width:0;max-width:100%;min-height:44px;height:auto;font-size:16px;box-sizing:border-box;}
+ .admin-shared-workspace .aineh-review-main :is(.aineh-table-wrap,.moon-directory-table,.aineh-project-table){min-width:0;max-width:100%;overflow-x:auto;}
+ .admin-shared-workspace .aineh-review-main :is(.aineh-action,.admin-users-button,.aineh-pager button){min-height:44px;height:auto;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;}
+ .admin-shared-workspace .moon-directory-table .aineh-action{display:inline-flex;align-items:center;}
+ .admin-shared-workspace .aineh-review-main .aineh-section-title{flex-wrap:wrap;}
+ .admin-shared-workspace .aineh-review-main .admin-form-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));width:100%;max-width:100%;height:auto;}
+ .admin-shared-workspace .aineh-review-main .admin-form-field{min-width:0;max-width:100%;width:100%;height:auto;}
+ .admin-shared-workspace .aineh-review-main :is(.admin-detail-value,.moon-project-plan,.moon-project-facts dd){min-width:0;max-width:100%;height:auto;white-space:normal;overflow-wrap:anywhere;}
+ .admin-shared-workspace .aineh-review-main .aineh-review-card[aria-label="پروندهٔ ثبت‌نام شرکت"] :is(button,textarea){min-height:44px;max-width:100%;box-sizing:border-box;}
+ .admin-shared-workspace .aineh-review-main .aineh-review-card[aria-label="پروندهٔ ثبت‌نام شرکت"] :is(dd,h2,p){overflow-wrap:anywhere;min-width:0;}
+ .admin-shared-workspace .aineh-review-main .aineh-review-card form input:not([type=checkbox]):not([type=radio]):not([type=file]),.admin-shared-workspace .aineh-review-main .aineh-review-card form textarea{min-width:0;max-width:100%;font-size:16px;min-height:44px;box-sizing:border-box;}
+}
+@media(max-width:560px){
+ .admin-shared-workspace .aineh-review-main :is(.moon-directory-filters,.moon-directory-register) :is(input,select,label){width:100%;flex:1 1 100%;max-width:100%;}
+ .admin-shared-workspace .aineh-review-main .admin-form-grid{grid-template-columns:minmax(0,1fr);}
+}
