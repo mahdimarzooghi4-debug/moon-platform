@@ -238,6 +238,48 @@ try {
     }finally{await page.close();}
   }
 
+  // Explicit legacy list/report states: layout only, not verified business facts.
+  const sampleStates=[
+    ["/projects/states/loading","پروژه‌های دارای اثر اجتماعی"],
+    ["/projects/states/empty","پروژه‌ای با این مشخصات پیدا نشد"],
+    ["/projects/states/error","دریافت پروژه‌ها انجام نشد"],
+    ["/impact-reports/states/loading","صفحه اصلی / گزارش‌های اثر اجتماعی"],
+    ["/impact-reports/states/empty","هنوز گزارش عمومی منتشر نشده است"],
+    ["/impact-reports/states/no-results","گزارشی با این مشخصات پیدا نشد"],
+    ["/impact-reports/states/error","دریافت گزارش‌های اثر با مشکل مواجه شد"],
+    ["/projects/impact-report/states/final","گزارش نهایی عملکرد پروژه اشتغال زنان روستایی"],
+    ["/projects/impact-report/states/pending","این گزارش هنوز برای انتشار عمومی تأیید نشده است."]
+  ];
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      for(const [path,message] of sampleStates){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const root=page.locator(".main-container").first();
+        const state=root.getByText(message,{exact:true}).first();
+        await state.waitFor({state:"visible"});
+        await page.locator("body.mah-public-rtl").waitFor({state:"attached"});
+        assert.equal(await page.locator(".mah-mobile-public-header").count(),1,"one responsive header "+path);
+        assert.equal(await page.locator(".mah-mobile-public-header").isVisible(),width<=1024,"header breakpoint "+path+" "+width);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"sample document bounds "+path+" "+width);
+        assert.ok(await root.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;}),"sample root bounds "+path+" "+width);
+        assert.ok(await state.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1;}),"sample state message bounds "+path+" "+width);
+        if(path.includes("/impact-report/states/")){
+          assert.ok(await root.locator("main").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+2;}),"sample report content "+path+" "+width);
+          if(width<=768)assert.ok(await root.locator("main button").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44)),"sample report actions "+path+" "+width);
+        }
+        console.log("Public sample state:",path,width);
+      }
+      assert.equal(writes,0);
+    }finally{await page.close();}
+  }
+
   // Public empty/error states on live components, never sample production records.
   for(const width of [320,360,390,430,768,1440]){
     const page=await browser.newPage({viewport:{width,height:900}});
