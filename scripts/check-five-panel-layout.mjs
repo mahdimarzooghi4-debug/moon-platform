@@ -897,6 +897,79 @@ try {
     await aineh.getByRole("heading",{name:"بررسی پرونده استارتاپ",exact:true}).waitFor({state:"visible"});
     assert.equal(await aineh.getByRole("button",{name:"رد درخواست استارتاپ",exact:true}).count(),0);
     await aineh.unroute("**/api/v1/creative-house/startup-applications**");
+    // Initial review is distinct from follow-up. Read-only synthetic dossier; never post a decision.
+    {
+      const versionId="00000000-0000-4000-8000-000000000323";
+      const startupId="00000000-0000-4000-8000-000000000324";
+      const orgId="00000000-0000-4000-8000-000000000325";
+      const title="پرونده آزمایشی ارزیابی اولیه";
+      const row={projectId,versionId,versionNumber:2,title,description:"شرح آزمایشی ".repeat(24),startupId,startupName:"استارتاپ آزمایشی",submittedAtUtc:"2026-12-01T04:30:00Z",fundingTargetMinor:10000000,fundingTargetCurrency:"IRR",status:"submitted"};
+      const review={projectId,startupOrganizationId:startupId,projectStatus:"submitted",actions:{canApprove:true,canReject:true},candidates:[{organizationId:orgId,name:"سازمان دریافت‌کننده آزمایشی"}],legacyEvidence:{hasCommitments:false,hasPaymentRecords:false,hasVerifiedStateOrTimestamp:false,hasReconciledStateOrTimestamp:false},assignmentEnabled:false,recordedAssociation:null,currentVersion:{versionId,versionNumber:2,isLocked:true},assignmentBlockers:[],submittedPlan:{versionId,versionNumber:2,structurallyComplete:true,validationMessage:null,planDigest:"c".repeat(64),sections:[{title:"برنامه آزمایشی اجرا",fields:[{label:"شرح فعالیت",value:"شرح بلند آزمایشی ".repeat(24)},{label:"مبلغ پیشنهادی",value:"10000000"}],rows:[{number:1,fields:[{label:"شاخص آزمایشی",value:"نمونه".repeat(40)},{label:"روش اندازه‌گیری",value:"روش آزمایشی"}]}]}]},decisionAdmission:{approvalEnabled:false,publicationEnabled:false,associationMatchesVersion:false,blockers:[]}};
+      let mode="normal",writes=0;
+      const queue="/api/v1/creative-house/project-review-queue";
+      const detail="/api/v1/creative-house/project-organization-review/"+projectId;
+      await aineh.route("**"+queue+"**",route=>{
+        assert.equal(route.request().method(),"GET");
+        assert.equal(route.request().headers().authorization,"Bearer fixture-token");
+        const query=new URL(route.request().url()).searchParams;
+        const items=query.get("q")==="بدون نتیجه"?[]:[row];
+        return route.fulfill({json:{items,total:items.length,page:1,pageSize:30}});
+      });
+      await aineh.route("**"+detail+"**",route=>{
+        if(route.request().method()!=="GET"){writes++;return route.fulfill({status:403,body:""});}
+        assert.equal(route.request().headers().authorization,"Bearer fixture-token");
+        if(mode==="denied")return route.fulfill({status:403,body:""});
+        if(mode==="stale")return route.fulfill({json:{...review,currentVersion:{...review.currentVersion,isLocked:false}}});
+        return route.fulfill({json:review});
+      });
+      for(const width of [320,360,390,430,768,1024,1440]){
+        await aineh.setViewportSize({width,height:900});
+        mode="normal";
+        await aineh.goto(base+root+"/project-evaluations",{waitUntil:"domcontentloaded"});
+        const table=aineh.locator(".aineh-project-table");
+        await table.getByText(title,{exact:true}).waitFor();
+        await dossierBounds("initial review queue",".aineh-project-table,.aineh-review-search",width);
+        assert.ok(await table.evaluate(el=>el.scrollWidth>=el.clientWidth),"table owns any horizontal overflow");
+        if(width<=768)assert.ok(await aineh.getByPlaceholder("نام پروژه یا استارتاپ").evaluate(el=>el.getBoundingClientRect().height>=44&&parseFloat(getComputedStyle(el).fontSize)>=16));
+        await aineh.getByPlaceholder("نام پروژه یا استارتاپ").fill("بدون نتیجه");
+        await aineh.getByRole("button",{name:"جست‌وجو",exact:true}).click();
+        await aineh.getByText("پرونده‌ای در این فهرست یافت نشد.",{exact:true}).waitFor();
+        await aineh.getByRole("button",{name:"پاک کردن",exact:true}).click();
+        await table.getByRole("link",{name:"مشاهده پرونده"}).click();
+        const dossier=aineh.locator(".aineh-review-dossier");
+        await dossier.getByRole("heading",{name:title}).waitFor();
+        await dossier.getByRole("heading",{name:"برنامه آزمایشی اجرا"}).waitFor();
+        await dossierBounds("initial review dossier",".aineh-review-dossier,.aineh-plan,.aineh-plan-section,.aineh-plan-fields,.aineh-plan-row,.aineh-review-decision",width);
+        await dossier.getByRole("button",{name:"تأیید پروژه",exact:true}).click();
+        const select=dossier.getByLabel("سازمان دریافت‌کننده");
+        const submit=dossier.getByRole("button",{name:"ثبت تأیید و ارسال برای انتشار"});
+        assert.equal(await submit.isDisabled(),true);
+        await select.selectOption(orgId);
+        assert.equal(await submit.isEnabled(),true);
+        await dossierBounds("initial approval form",".aineh-review-decision-fields,.aineh-review-decision-actions,.aineh-review-decision select",width);
+        if(width<=768)assert.ok(await select.evaluate(el=>el.getBoundingClientRect().height>=44&&parseFloat(getComputedStyle(el).fontSize)>=16));
+        await dossier.getByRole("button",{name:"بازگشت",exact:true}).click();
+        await dossier.getByRole("button",{name:"رد پروژه",exact:true}).click();
+        const reason=dossier.getByLabel("دلیل رد پروژه");
+        assert.equal(await dossier.getByRole("button",{name:"ثبت رد پروژه",exact:true}).isDisabled(),true);
+        await reason.fill("دلیل آزمایشی بدون ثبت تصمیم");
+        await dossierBounds("initial rejection form",".aineh-review-decision-fields,.aineh-review-decision-actions,.aineh-review-decision textarea",width);
+        if(width<=768)assert.ok(await reason.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16));
+        await dossier.getByRole("button",{name:"بازگشت",exact:true}).click();
+        assert.equal(writes,0);
+        mode="stale";await aineh.reload({waitUntil:"domcontentloaded"});
+        await dossier.getByText("پرونده در صف بررسی یافت نشد یا دریافت اطلاعات ناموفق بود.",{exact:true}).waitFor();
+        assert.equal(await dossier.locator("form").count(),0);
+        mode="denied";await aineh.reload({waitUntil:"domcontentloaded"});
+        await dossier.getByRole("heading",{name:"دسترسی به اطلاعات پروژه تأیید نشده است"}).waitFor();
+        assert.equal(await dossier.locator("form").count(),0);
+        await dossierBounds("denied initial dossier",".aineh-review-dossier,.aineh-workspace-state",width);
+      }
+      assert.equal(writes,0);
+      await aineh.unroute("**"+queue+"**");
+      await aineh.unroute("**"+detail+"**");
+      await aineh.setViewportSize({width:1440,height:900});
+    }
     // Independent stop action in the project dossier: mock transport, no real project mutation.
     const lifecyclePath="/api/v1/creative-house/project-followup/"+projectId;
     const lineage={versionId:"00000000-0000-4000-8000-000000000321",planDigest:"a".repeat(64),associationId:"00000000-0000-4000-8000-000000000654"};
