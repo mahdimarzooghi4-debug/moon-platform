@@ -963,6 +963,19 @@ try {
     await operations.getByRole("button",{name:"دریافت فایل خصوصی گزارش",exact:true}).waitFor();
     await operations.getByRole("button",{name:"ثبت نتیجهٔ بررسی",exact:true}).waitFor();
     assert.equal(await operations.getByRole("button",{name:"بررسی و ارزیابی مرحله",exact:true}).count(),0);
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("stage evaluation",".aineh-lifecycle-workspace,.aineh-stage-actions,.aineh-stage-actions form",width);
+      assert.ok(await operations.getByRole("button",{name:"دریافت فایل خصوصی گزارش",exact:true}).evaluate(el=>el.getBoundingClientRect().height>=44),"stage download target "+width);
+    }
+    await aineh.goto(base+root+"/reports?project="+projectId,{waitUntil:"domcontentloaded"});
+    await aineh.getByRole("heading",{name:"گزارش‌ها",exact:true}).waitFor();
+    await aineh.getByText("Fixture deliverable",{exact:true}).waitFor();
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("report dossier",".aineh-lifecycle-workspace",width);
+    }
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.unroute("**"+lifecyclePath);
     // History filters use server query parameters; denied access remains distinct from empty data.
     await aineh.route("**/api/v1/creative-house/evaluation-history**",route=>{
@@ -971,6 +984,12 @@ try {
     });
     await aineh.goto(base+root+"/evaluation-history",{waitUntil:"domcontentloaded"});
     await aineh.getByRole("table").getByText("Locked title",{exact:true}).waitFor({state:"visible"});
+    for(const width of [320,360,390,430,768]){
+      await aineh.setViewportSize({width,height:900});
+      await dossierBounds("evaluation history",".aineh-workspace-toolbar,.aineh-workspace-table",width);
+      assert.ok(await aineh.locator(".aineh-workspace-toolbar select").evaluateAll(els=>els.length===2&&els.every(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),"history filters "+width);
+    }
+    await aineh.setViewportSize({width:1440,height:900});
     await aineh.getByLabel("نوع ارزیابی").selectOption("FINAL");
     await aineh.getByText("تصمیم اولیه‌ای در این فهرست ثبت نشده است.",{exact:true}).waitFor({state:"visible"});
     await aineh.unroute("**/api/v1/creative-house/evaluation-history**");
@@ -1187,6 +1206,13 @@ try {
         await primary.waitFor({state:"visible"});
         assert.equal(await primary.evaluate(el=>getComputedStyle(el).color),"rgb(255, 255, 255)");
         assert.match(await primary.evaluate(el=>getComputedStyle(el).backgroundImage),/linear-gradient/);
+        for(const width of [320,360,390,430,768]){
+          await page.setViewportSize({width,height:900});
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"delegation document bounds "+width);
+          assert.ok(await users.locator(".aineh-user-fields input").evaluateAll(els=>els.length===3&&els.every(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),"delegation fields "+width);
+          assert.ok(await primary.evaluate(el=>el.getBoundingClientRect().height>=44),"delegation action "+width);
+        }
+        await page.setViewportSize({width:390,height:900});
         await users.getByLabel("نام",{exact:true}).fill("نام");
         await users.getByLabel("نام خانوادگی",{exact:true}).fill("خانوادگی");
         await users.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
@@ -1203,6 +1229,13 @@ try {
         const stop=editor.getByRole("checkbox",{name:"توقف پروژه",exact:true});
         await stop.waitFor({state:"visible"});
         assert.equal(await stop.isChecked(),true);
+        for(const width of [320,360,390,430,768]){
+          await page.setViewportSize({width,height:900});
+          assert.ok(await editor.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"delegation permission editor "+width);
+          assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"delegation editor document bounds "+width);
+        }
+        assert.equal(recordedGrant,true);assert.equal(revision,1);
+        await page.setViewportSize({width:390,height:900});
         await stop.click();
         await users.getByText("اختیار به‌روزرسانی شد.",{exact:true}).waitFor({state:"visible"});
         await editor.getByRole("checkbox",{name:"توقف پروژه",exact:true,checked:false}).waitFor({state:"visible"});
