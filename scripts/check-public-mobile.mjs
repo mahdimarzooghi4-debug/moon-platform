@@ -201,6 +201,27 @@ try {
             }));
           assert.deepEqual(clipped, [], "KPI text clipped at " + width);
         }
+        // Visual review found clipped text/actions inside otherwise viewport-sized roots.
+        if(width<=600){
+          const targets={
+            "/about":'.mah-mobile-hero-copy [class~="z-[37]"],.mah-mobile-hero-copy [class~="z-[38]"],.mah-mobile-hero-copy [class~="z-[39]"],.mah-mobile-hero-copy [class~="z-[45]"] > span',
+            "/how-it-works":'.mah-how-it-works-page [class~="z-20"] :is([class~="z-[23]"],[class~="z-[31]"],[class~="z-[41]"]) > div > span',
+            "/article-172-guide":'.article-172-page [class~="z-20"] :is([class~="z-[26]"],[class~="z-[37]"]) > div > span,.article-172-page [class~="z-20"] [class~="z-[43]"]',
+            "/startups-directory":'.mah-directory-intro > div:first-child > div > a,.mah-directory-kpis > div > div.flex-col > span',
+            "/startups/layout-fixture":'.mah-legacy-startup-profile [class~="z-[28]"] > div > span,.mah-legacy-startup-profile :is([class~="z-[41]"],[class~="z-[42]"],[class~="z-[43]"],[class~="z-[44]"])'
+          }[path];
+          if(targets){
+            const nodes=page.locator(targets);
+            assert.ok(await nodes.count()>0,path+" visual target present");
+            const problems=await nodes.evaluateAll(els=>els.flatMap(el=>{
+              const box=el.getBoundingClientRect();
+              const range=document.createRange();range.selectNodeContents(el);
+              const rects=[box,...range.getClientRects()];
+              return rects.some(r=>r.width>0&&(r.left<-1||r.right>innerWidth+1))?[el.textContent.trim().slice(0,70)]:[];
+            }));
+            assert.deepEqual(problems,[],path+" clipped visual targets "+width);
+          }
+        }
         await captureResponsiveEvidence(page,"public","layout",path);
         console.log("Public layout smoke:", path, width);
       } finally { await page.close(); }
