@@ -280,6 +280,39 @@ try {
     }finally{await page.close();}
   }
 
+  // Standalone documents preview, outside Router. Static sample assets are not verified evidence.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      const query="?source=company";
+      await page.goto(base+"/projects/impact-report/documents"+query,{waitUntil:"domcontentloaded"});
+      const root=page.locator(".mah-impact-documents");
+      await root.getByRole("heading",{name:"مستندات و شواهد نهایی پروژه"}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"documents viewport "+width);
+      assert.ok(await root.locator("header,main,section,article,img,a").evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),"documents content bounds "+width);
+      assert.equal(await root.locator("article").count(),3);
+      assert.deepEqual(await root.locator("article a").evaluateAll(els=>els.map(el=>({href:el.getAttribute("href"),target:el.target,rel:el.rel}))),[
+        {href:"/assets/codia/qN8rNm5ete.webp",target:"_blank",rel:"noreferrer"},
+        {href:"/assets/codia/xkhGZiM7zx.webp",target:"_blank",rel:"noreferrer"},
+        {href:"/assets/codia/RR9PzHGgQe.webp",target:"_blank",rel:"noreferrer"}
+      ]);
+      const back=root.getByRole("link",{name:"بازگشت به گزارش نهایی"});
+      assert.equal(await back.getAttribute("href"),"/projects/impact-report/states/final"+query);
+      assert.ok((await back.boundingBox()).height>=44);
+      await back.click();
+      await page.waitForURL(url=>url.pathname==="/projects/impact-report/states/final"&&url.search===query);
+      await page.getByRole("heading",{name:"گزارش نهایی عملکرد پروژه اشتغال زنان روستایی"}).waitFor();
+      assert.equal(writes,0);
+      console.log("Standalone report documents:",width);
+    }finally{await page.close();}
+  }
+
   // Public empty/error states on live components, never sample production records.
   for(const width of [320,360,390,430,768,1440]){
     const page=await browser.newPage({viewport:{width,height:900}});
