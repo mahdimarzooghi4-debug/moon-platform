@@ -74,6 +74,139 @@ try {
       }
     }
   }
+  // Startup list with an authorized, read-only empty fixture; no real project creation.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const id="00000000-0000-0000-0000-000000000301";
+    const project={projectId:id,organizationId:"fixture-startup",status:"draft",currentVersionNumber:1,createdAtUtc:"2026-12-01T04:30:00Z",versions:[{versionId:"00000000-0000-0000-0000-000000000302",versionNumber:1,title:"طرح آزمایشی ریسپانسیو",description:"شرح آزمایشی",isLocked:false,createdAtUtc:"2026-12-01T04:30:00Z",proposalData:{planSchemaVersion:2,scheduleReferenceDate:"2026-12-01",steps:{"1":{"عنوان پروژه":["طرح آزمایشی ریسپانسیو"],"مسئله مشخص":["شرح آزمایشی"]},"2":{"راهکار اجرایی":["راهکار آزمایشی"],"تاریخ شروع":["0"],"تاریخ پایان":["7"]}}}}]};
+    let writes=0,populated=false,denied=false;
+    const longText="شرح آزمایشی "+"متن‌بلندبدون‌فاصله".repeat(16);
+    const version=project.versions[0];
+    const lifecycle={projectId:id,title:version.title,status:"draft",fundingStatus:"not_closed",receivingOrganization:null,startedAtUtc:null,stoppedAtUtc:null,completedAtUtc:null,publicationStatus:"not_queued",reports:[{stage:1,status:"SUBMITTED",revision:1,reportId:"fixture-report",canSubmit:false,canApprove:false,canReject:false,stageTerms:{deliverable:longText,indicator:"شاخص آزمایشی",targetAndUnit:"۱۰ نفر",measurementMethod:"شمارش"},history:[{revision:1,status:"SUBMITTED"}]}]};
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","startup");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-startup-token",expiresAt:Date.now()+600000,roles:["startup"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname==="/api/v1/me")return route.fulfill({json:{userId:"fixture-startup-user",externalSubject:"fixture",isActive:true,identityRoles:["startup"],memberships:[{membershipId:"fixture-membership",organizationId:"fixture-startup",organizationName:"استارتاپ آزمایشی",organizationType:"startup",roleCode:"startup",roleName:"Startup"}]}});
+        // The shared API client prefixes relative paths with its configured base.
+        // Local preview defaults to /api/v1; deployed builds may use an origin base.
+        // Mock only the exact organization-scoped GET for these two configurations.
+        if(["/api/v1/projects/organization/fixture-startup","/api/v1/api/v1/projects/organization/fixture-startup"].includes(url.pathname)){
+          assert.equal(route.request().method(),"GET");
+          assert.equal(route.request().headers().authorization,"Bearer fixture-startup-token");
+          return route.fulfill({json:populated?[project]:[]});
+        }
+        if(url.pathname.startsWith("/api/")&&route.request().method()!=="GET"){writes++;return route.fulfill({status:503,body:""});}
+        if(["/api/v1/projects/"+id,"/api/v1/api/v1/projects/"+id].includes(url.pathname)){
+          assert.equal(route.request().headers().authorization,"Bearer fixture-startup-token");
+          return denied?route.fulfill({status:403,body:""}):route.fulfill({json:project});
+        }
+        const api=url.pathname.replace(/^\/api\/v1\/api\/v1\//,"/api/v1/");
+        const mocks={
+          ["/api/v1/startup-panel/projects/"+id+"/lifecycle"]:lifecycle,
+          ["/api/v1/startup-panel/projects/"+id+"/finance"]:{status:"recorded",organizationName:"سازمان آزمایشی",feeToman:"123456789",receiptsRial:"1234567890",payoutsRial:"123456789",corrections:[{kind:"RECEIPT",originalRial:"1234567890",correctedRial:"1234567899"}]},
+          "/api/v1/startup-panel/profile":{name:"استارتاپ آزمایشی",contactName:"نماینده آزمایشی",email:"fixture@example.invalid",description:longText,product:"محصول آزمایشی",hasPitchDeck:false,hasLegalDocument:false,hasIdentityDocument:false},
+          "/api/v1/startup-panel/organizations/fixture-startup/sheba":{lastFour:"1234"}
+        };
+        if(Object.hasOwn(mocks,api)){assert.equal(route.request().headers().authorization,"Bearer fixture-startup-token");return route.fulfill({json:mocks[api]});}
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      await page.goto(base+"/panel/startup/projects",{waitUntil:"domcontentloaded"});
+      await page.getByText("هنوز پروژه‌ای ثبت نکرده‌اید",{exact:true}).waitFor();
+      const filters=page.locator(".startup-filters");
+      if(width<=768){
+        const fields=await filters.locator("input,select").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+        assert.ok(fields.length===2&&fields.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"startup mobile filters "+width);
+      }
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"startup list bounds "+width);
+      // Resume an authorized synthetic draft; exercise all four existing route entry points.
+      for(const [index,suffix] of ["","/step-2","/step-3","/step-4"].entries()){
+        await page.goto(base+"/panel/startup/projects/new"+suffix+"?projectId="+id,{waitUntil:"domcontentloaded"});
+        const editor=page.locator(".startup-editor");
+        await editor.getByRole("heading",{name:"ویرایش پیش‌نویس",exact:true}).waitFor();
+        const stepper=editor.locator(".startup-editor-stepper");
+        assert.equal(await stepper.locator("button[aria-current=step]").count(),1);
+        assert.equal(await stepper.locator("button").nth(index).getAttribute("aria-current"),"step");
+        await editor.locator(".startup-editor-fields").waitFor();
+        if(index===0)assert.equal(await editor.getByLabel("عنوان پروژه",{exact:true}).inputValue(),project.versions[0].title);
+        if(index===1){
+          const trigger=editor.getByRole("button",{name:/^تاریخ شروع،/});
+          await trigger.click();
+          const calendar=editor.locator(".startup-date-calendar");await calendar.waitFor();
+          assert.ok(await calendar.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"startup calendar bounds "+width);
+          await trigger.press("Escape");await calendar.waitFor({state:"hidden"});
+          await editor.getByRole("button",{name:"افزودن مرحله",exact:true}).click();
+          assert.equal(await editor.locator(".startup-editor-rows .startup-editor-row").count(),2);
+          await editor.getByRole("button",{name:"حذف مرحله",exact:true}).last().click();
+          assert.equal(await editor.locator(".startup-editor-rows .startup-editor-row").count(),1);
+        }
+        if(index===3){
+          await editor.getByRole("heading",{name:"پیش‌نمایش اطلاعات عمومی",exact:true}).waitFor();
+          assert.equal(await editor.locator('input[type=file]:visible').count(),1);
+        }
+        if(width<=768){
+          const fields=await editor.locator(".startup-editor-field input:visible,.startup-editor-field textarea:visible,.startup-date-trigger:visible").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right};}));
+          assert.ok(fields.length>0&&fields.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"startup editor fields "+width+" step "+(index+1));
+        }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"startup editor bounds "+width+" step "+(index+1));
+      }
+      populated=true;
+      version.description=longText;
+      version.proposalData.steps["2"]["عنوان فاز"]=[longText];
+      version.proposalData.steps["3"]={"عنوان شاخص":[longText],"مقدار هدف":["10"],"واحد سنجش":["نفر"],"روش سنجش":[longText]};
+      const root="/panel/startup";
+      const go=path=>page.goto(base+root+path,{waitUntil:"domcontentloaded"});
+      const bounds=async(label,selector)=>{
+        if(width>768)return;
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+" document bounds "+width);
+        if(selector){const nodes=page.locator(selector);assert.ok(await nodes.count()>0,label+" has content");assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),label+" content bounds "+width);}
+      };
+      await go("");
+      await page.getByRole("link",{name:/مشاهده پرونده/}).waitFor();
+      await bounds("startup dashboard",".startup-dashboard-metric");
+      await go("/projects/submitted");
+      await page.waitForURL("**/panel/startup/projects");
+      await page.locator(".startup-table").getByText(version.title,{exact:true}).waitFor();
+      await bounds("startup populated list",".startup-view .aineh-table-wrap");
+      await go("/projects/"+id);
+      await page.locator(".startup-project-detail-summary").getByRole("heading",{name:version.title,exact:true}).waitFor();
+      await page.locator(".startup-project-detail-evaluation").getByText("سازمان دریافت‌کننده",{exact:true}).waitFor();
+      await bounds("startup detail",".startup-project-detail-summary,.startup-project-detail-row,.startup-project-detail-problem,.startup-project-detail-execution");
+      for(const path of ["/stages","/projects/"+id+"/stages","/reports?projectId="+id]){
+        await go(path);
+        await page.locator(".startup-lifecycle-view").getByText("شاخص آزمایشی · ۱۰ نفر",{exact:true}).waitFor();
+        await bounds("startup lifecycle "+path,".startup-lifecycle-view");
+      }
+      await go("/financing-fee?projectId="+id);
+      await page.getByRole("heading",{name:"سوابق اصلاح مالی",exact:true}).waitFor();
+      await bounds("startup finance",".startup-view .aineh-project-table");
+      for(const path of ["/profile","/profile/edit","/profile/edit/product-team","/profile/edit/impact-documents"]){
+        await go(path);await page.waitForURL("**/panel/startup/settings");
+        await page.getByRole("button",{name:"تغییر شماره شبا",exact:true}).waitFor();
+        await bounds("startup settings",".startup-settings-card");
+      }
+      await page.getByRole("button",{name:"تغییر شماره شبا",exact:true}).click();
+      const sheba=page.getByLabel("شماره شبا",{exact:true});
+      await sheba.waitFor();
+      if(width<=768)assert.ok(await sheba.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>=44&&r.height>=44&&r.left>=-1&&r.right<=innerWidth+1;}),"startup sheba field "+width);
+      await page.getByRole("button",{name:"لغو",exact:true}).click();
+      // Retired/unavailable detail routes must stay unavailable, never expose mutation controls.
+      const legacy="/projects/"+id+"/stages/00000000-0000-0000-0000-000000000303";
+      for(const path of ["/reports/00000000-0000-0000-0000-000000000304",legacy,legacy+"/in-progress",legacy+"/report",legacy+"/report/submitted",legacy+"/report/evaluation/approved",legacy+"/report/fund-released"]){
+        await go(path);
+        const card=page.locator(".moon-operation-card");
+        await card.getByText("اطلاعات و عملیات معتبر: ناموجود",{exact:true}).waitFor();
+        assert.equal(await card.locator("form,input,button").count(),0);
+        assert.equal(await page.locator(".startup-shared-workspace").count(),1);
+        await bounds("startup unavailable "+path,".moon-operation-card");
+      }
+      denied=true;
+      await go("/projects/"+id);
+      await page.getByRole("alert").filter({hasText:"جزئیات پروژه دریافت نشد. دسترسی حساب استارتاپ را بررسی کنید."}).waitFor();
+      assert.equal(await page.locator(".startup-project-detail-summary").count(),0);
+      assert.equal(writes,0,"startup responsive regression must remain read-only");
+    }finally{await page.close();}
+  }
   // The Emdad workspace must preserve readable tiles and review tables independently of data state.
   for (const width of [1440, 390]) {
     const page = await browser.newPage({ viewport: { width, height: 900 } });
