@@ -204,6 +204,40 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Explicit public aliases, unmatched fallback, and legacy print preview.
+  // These are layout samples, not verified report or transaction evidence.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.addInitScript(()=>{window.print=()=>{throw Error("Print is not authorized in this layout test");};});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){
+          if(route.request().method()!=="GET")writes++;
+          if(url.pathname==="/api/v1/public/impact-overview")return route.fulfill({json:{projectCount:0,reportCount:0,lastPublishedAtUtc:null,metrics:[]}});
+          return route.fulfill({status:503,body:""});
+        }
+        return route.continue();
+      });
+      for(const [path,selector] of [["/impact-overview",".mah-live-impact-page"],["/contact-support",".mah-contact-page"],["/unmatched-public-qa-fixture",".main-container"],["/participation/track/legacy-fixture",".mah-contact-page"],["/projects/impact-report/print",".print-page"],["/projects/impact-report/print?source=company",".print-page"]]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const root=page.locator(selector).first();
+        await root.waitFor({state:"visible"});
+        if(path.startsWith("/participation/track"))assert.equal(new URL(page.url()).pathname,"/contact");
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"public legacy route bounds "+path+" "+width);
+        assert.ok(await root.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;}),"public root bounds "+path+" "+width);
+        if(path.startsWith("/projects/impact-report/print")){
+          assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+2),"report preview does not clip content "+width);
+          await page.emulateMedia({media:"print"});
+          assert.ok(Math.abs((await root.boundingBox()).width-210*96/25.4)<2,"preserve A4 print width");
+          await page.emulateMedia({media:"screen"});
+        }
+      }
+      assert.equal(writes,0);
+    }finally{await page.close();}
+  }
+
   // Public empty/error states on live components, never sample production records.
   for(const width of [320,360,390,430,768,1440]){
     const page=await browser.newPage({viewport:{width,height:900}});
