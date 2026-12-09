@@ -308,7 +308,7 @@ try {
 
   // Connected company-to-Emdad certificate browser regression with shared mock API state.
   // This is a UI contract test, not real bank settlement or official issuance evidence.
-  for (const width of [1440, 390]) {
+  for (const width of [320,360,390,430,768,1024,1440]) {
     const company = await browser.newPage({ viewport: { width, height: 900 } });
     const emdad = await browser.newPage({ viewport: { width, height: 900 } });
     const receiptId = "00000000-0000-0000-0000-000000000101";
@@ -408,6 +408,10 @@ try {
       await company.locator(".mah-tax-letter").getByText(/شمال تهران.*۴۰۰۵/).waitFor();
       await company.locator(".mah-tax-letter").getByText("مسئول آزمایشی",{exact:true}).waitFor();
       assert.equal(await company.locator(".mah-tax-signature-image").count(),1);
+      await company.goto(base+root+"/"+receiptId+"/issued",{waitUntil:"domcontentloaded"});
+      await company.locator(".mah-tax-letter").getByText(letter,{exact:true}).waitFor();
+      assert.equal(await company.locator(".mah-tax-signature-image").count(),1);
+      assert.ok(await company.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"issued certificate document bounds "+width);
       await company.getByRole("button", { name: "چاپ / ذخیره گواهی به صورت PDF" }).click();
       await company.waitForFunction(() => window.__certificatePrintCount === 1);
       assert.equal(companyPosts, 1);
@@ -431,7 +435,7 @@ try {
 
 
   // Real browser UI with mocked published catalog and company-scoped receipt API.
-  for(const width of [1440,390]){
+  for(const width of [320,360,390,430,768,1024,1440]){
     const page=await browser.newPage({viewport:{width,height:900}});
     const id="00000000-0000-0000-0000-000000000201",receiptId="00000000-0000-0000-0000-000000000202";
     const project={projectId:id,title:"پروژه کارت آزمایشی",description:"شرح پروژه",startup:"استارتاپ آزمایشی",receivingOrganization:"کمیته امداد",impactArea:"آموزش",region:"تهران",targetGroup:"خانواده",publishedAtUtc:"2026-12-01T04:30:00Z",isClosed:false,fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:"2500000",fundingPercent:25,hasCoverImage:false};
@@ -448,6 +452,7 @@ try {
         if(url.pathname==="/api/v1/company-panel/certificates"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return certificateDenied?route.fulfill({status:403,body:""}):route.fulfill({json:dashboardEmpty?[]:[{receiptId,letterNumber:"FIXTURE-1",issuedAtUtc:project.publishedAtUtc,receiptUnderCorrection:false}]});}
         if(url.pathname==="/api/v1/company-panel/financial-report"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(reportDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{snapshotAtUtc:project.publishedAtUtc,items:dashboardEmpty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"},{receiptId:"00000000-0000-0000-0000-000000000203",projectId:"other",projectTitle:"پروژه دیگر",organizationName:"سازمان دیگر",amountRial:"1000000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"pending"}]}});}
         if(url.pathname==="/api/v1/company-panel/access-status")return route.fulfill({json:{code:"company_token_role_missing"}});
+        if(url.pathname==="/api/v1/company-panel/receipts/"+receiptId){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");return receiptDenied?route.fulfill({status:403,body:""}):route.fulfill({json:{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}});}
         if(url.pathname==="/api/v1/company-panel/receipts"){assert.equal(route.request().headers().authorization,"Bearer fixture-company-token");if(receiptDenied)return route.fulfill({status:403,body:""});return route.fulfill({json:{items:empty?[]:[{receiptId,projectId:id,projectTitle:project.title,organizationName:project.receivingOrganization,amountRial:"2500000",receivedAtUtc:project.publishedAtUtc,correctionStatus:"none"}],hasNextPage:false}});}
         if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
       });
@@ -468,6 +473,12 @@ try {
       await page.locator(".company-quick-card").first().click();
       const card=page.locator(".company-project-grid .mah-project-list-card");await card.waitFor();
       assert.equal(await card.count(),1);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company catalog bounds "+width);
+      if(width<=768){
+        const search=page.locator(".company-catalog-toolbar input");
+        assert.equal(await search.count(),1);
+        assert.ok(await search.evaluate(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.width>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;}),"company catalog search touch target "+width);
+      }
       await card.getByRole("link",{name:"مشاهده پروژه و انتخاب مبلغ"}).click();
       await page.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
       const payment=page.locator(".company-project-payment");
@@ -476,6 +487,7 @@ try {
       assert.equal(await payment.locator(".company-contribution-facts>div").count(),4);
       assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
       assert.equal(await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).isEnabled(),true);
+      if(width<=768)assert.ok(await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).evaluate(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.width>=44;}),"company payment retry touch target "+width);
       await payment.getByRole("button",{name:"بررسی مجدد",exact:true}).click();
       await payment.getByText("منبع معتبر پرداخت هنوز فعال نیست.").waitFor();
       assert.equal(await payment.getByRole("button",{name:"مشارکت در پروژه",exact:true}).isDisabled(),true);
@@ -506,6 +518,12 @@ try {
       reportDenied=false;
       await table.getByRole("button",{name:"تلاش مجدد"}).click();
       await table.getByText(project.title,{exact:true}).waitFor();
+      if(width<=768){
+        const fields=await page.locator(".company-report-filter-grid select").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {h:r.height,w:r.width,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+        assert.ok(fields.length===3&&fields.every(r=>r.h>=44&&r.w>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"company mobile report fields "+width);
+        const actions=await page.locator(".company-report-export button").evaluateAll(nodes=>nodes.map(el=>el.getBoundingClientRect().height));
+        assert.ok(actions.length===2&&actions.every(h=>h>=44),"company report export touch targets "+width);
+      }
       await page.getByLabel("وضعیت پرداخت").selectOption("none");
       await table.getByText("تطبیق‌شده",{exact:true}).waitFor();
       assert.equal(await table.getByText("پروژه دیگر",{exact:true}).count(),0);
@@ -513,6 +531,11 @@ try {
       await page.getByRole("button",{name:"پاک کردن فیلترها"}).click();
       await table.getByText("پروژه دیگر",{exact:true}).waitFor();
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      if(width<=768){
+        const wrapper=page.locator(".company-financial-report .company-payment-table-wrap").first();
+        assert.ok(await wrapper.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&["auto","scroll"].includes(getComputedStyle(el).overflowX);}),"company financial table scroll stays local "+width);
+        assert.ok(await table.getByRole("link",{name:"مشاهده رسید"}).first().evaluate(el=>el.getBoundingClientRect().height>=44),"receipt touch target "+width);
+      }
       await page.locator(".company-nav a[href='/panel/company/account']").click();
       const settings=page.locator(".company-settings");
       await settings.getByRole("alert").waitFor();
@@ -535,6 +558,22 @@ try {
       assert.equal(await page.getByRole("button",{name:"درخواست تغییر نماینده شرکت"}).count(),0);
       assert.equal(await page.locator(".company-settings").getByText("fixture-company",{exact:true}).count(),0);
       assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2));
+      await page.goto(base+"/panel/company/participations/"+receiptId,{waitUntil:"domcontentloaded"});
+      await page.getByRole("heading",{name:"جزئیات رسید ثبت‌شده",exact:true}).waitFor();
+      await page.getByRole("table",{name:"پرداخت‌های شرکت"}).getByText(project.title,{exact:true}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company receipt detail "+width);
+      receiptDenied=true;
+      await page.reload({waitUntil:"domcontentloaded"});
+      await page.getByRole("table",{name:"پرداخت‌های شرکت"}).getByRole("alert").waitFor();
+      assert.equal(await page.getByRole("table",{name:"پرداخت‌های شرکت"}).getByText(project.title,{exact:true}).count(),0);
+      for(const path of ["/projects/"+id+"/participate","/projects/"+id+"/participate/success","/projects/"+id+"/participate/success/receipt","/reports/"+receiptId,"/account/edit/organization","/account/edit/representative","/account/edit/tax-documents"]){
+        await page.goto(base+"/panel/company"+path,{waitUntil:"domcontentloaded"});
+        const unavailable=page.locator(".company-live-card").filter({has:page.getByRole("heading",{name:"این عملیات هنوز فعال نیست",exact:true})});
+        await unavailable.waitFor();
+        assert.equal(await unavailable.locator("form,input,button").count(),0);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"company unavailable "+path+" "+width);
+      }
+      assert.equal(posts,0);
       console.log("Company cards, payment history and read-only settings:",width);
     }finally{await page.close();}
   }
