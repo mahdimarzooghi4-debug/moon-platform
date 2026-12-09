@@ -549,7 +549,7 @@ try {
     ["/panel/admin/users", "کاربران و نقش‌ها", "users"],
     ["/panel/admin/users/new", "تعریف کاربر", "users"],
   ];
-  for (const width of [1440, 1024, 390]) {
+  for (const width of [1440, 1024, 768, 430, 390, 360, 320]) {
     for (const [path, heading, active] of adminPages) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
@@ -589,6 +589,10 @@ try {
           await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).waitFor();
           assert.deepEqual(await page.getByRole("table",{name:"فهرست کاربران سامانه",exact:true}).locator("thead th").allTextContents(),["کاربر / سازمان","نقش","وضعیت","شماره موبایل","دسترسی","اقدام"]);
         }
+        if(width<=768&&(path==="/panel/admin/users"||path==="/panel/admin/users/new")){
+          const fields=await main.locator(".moon-users-filters input,.moon-users-filters select,.moon-user-form-step .admin-form-input").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().width>0).map(el=>{const r=el.getBoundingClientRect();return {h:r.height,w:r.width,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+          assert.ok(fields.length>0&&fields.every(r=>r.h>=44&&r.w>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"admin mobile form geometry "+path+" "+width);
+        }
         if(path==="/panel/admin/users/new") {
           assert.equal(await page.locator(".moon-user-form-step").count(),3);
           await page.getByLabel("نام و نام خانوادگی",{exact:true}).fill("کاربر آزمایشی");
@@ -600,6 +604,198 @@ try {
         console.log("Admin shared workspace:", path, width);
       } finally { await page.close(); }
     }
+  }
+
+  // Admin directory and project oversight: mock-only authorized read paths.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const oid="00000000-0000-0000-0000-000000000401",pid="00000000-0000-0000-0000-000000000402";
+    const date="2026-12-01T04:30:00Z";
+    const long="متن‌آزمایشی‌طولانی‌".repeat(12);
+    const orgs=[{organizationId:oid,name:"شرکت آزمایشی",type:"company",status:"active",activeMemberCount:1,createdAtUtc:date},{organizationId:"fixture-startup",name:"استارتاپ آزمایشی",type:"startup",status:"active",activeMemberCount:1,createdAtUtc:date},{organizationId:"fixture-organization",name:"سازمان آزمایشی",type:"supervisor",status:"inactive",activeMemberCount:0,createdAtUtc:date}];
+    const project={projectId:pid,startupId:"fixture-startup",startupName:"استارتاپ آزمایشی",status:"draft",currentVersionNumber:1,versionId:"fixture-version",title:"پروژه آزمایشی",isLocked:false,fundingTargetMinor:"123456789",fundingTargetCurrency:"IRR",createdAtUtc:date,description:long,planSections:[{title:"طرح آزمایشی",fields:[{label:"شرح",value:long}],rows:[]}]};
+    let writes=0,denied=false;
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","internal");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-admin-token",expiresAt:Date.now()+600000,roles:["system_admin"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")&&route.request().method()!=="GET"){writes++;return route.fulfill({status:503,body:""});}
+        if(url.pathname==="/api/v1/me")return route.fulfill({json:{userId:"fixture-admin",externalSubject:"fixture",isActive:true,identityRoles:["system_admin"],memberships:[]}});
+        if(url.pathname==="/api/v1/admin/organization-directory")return route.fulfill({json:orgs});
+        if(url.pathname==="/api/v1/admin/management/projects")return route.fulfill({json:{items:[project],page:1,pageSize:50,total:1}});
+        if(url.pathname==="/api/v1/admin/management/projects/"+pid)return denied?route.fulfill({status:403,body:""}):route.fulfill({json:project});
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      const go=path=>page.goto(base+"/panel/admin"+path,{waitUntil:"domcontentloaded"});
+      const bounds=async(label,selector)=>{
+        if(width>768)return;
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+" document bounds "+width);
+        const nodes=page.locator(selector);assert.ok(await nodes.count()>0,label+" present");
+        assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),label+" viewport bounds "+width);
+      };
+      for(const [suffix,name] of [["/companies","شرکت آزمایشی"],["/startups","استارتاپ آزمایشی"],["/organizations","سازمان آزمایشی"]]){
+        await go(suffix);
+        await page.locator(".moon-directory-table").getByRole("rowheader",{name,exact:true}).waitFor();
+        await bounds("admin directory "+suffix,".moon-directory-filters,.moon-directory-table");
+        const search=page.getByLabel("نام مجموعه",{exact:true});
+        await search.fill("نام ناموجود");
+        await page.getByText("نتیجه‌ای مطابق فیلترها یافت نشد.",{exact:true}).waitFor();
+        await search.fill("");
+        await page.locator(".moon-directory-table").getByRole("rowheader",{name,exact:true}).waitFor();
+        if(width<=768){const fields=await page.locator(".moon-directory-filters input,.moon-directory-filters select").evaluateAll(els=>els.map(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;}));assert.ok(fields.length===2&&fields.every(Boolean),"admin directory controls "+width);}
+      }
+      await go("/organizations/"+oid);
+      await page.getByRole("heading",{name:"شرکت آزمایشی",exact:true}).waitFor();
+      await bounds("admin organization detail",".admin-form-grid");
+      for(const suffix of ["/projects","/funding"]){
+        await go(suffix);
+        await page.locator(".moon-directory-table").getByRole("rowheader",{name:project.title,exact:true}).waitFor();
+        await bounds("admin project list "+suffix,".moon-directory-filters,.moon-directory-table");
+        await go(suffix+"/"+pid);
+        await page.getByRole("heading",{name:project.title,exact:true}).waitFor();
+        await bounds("admin project detail "+suffix,".moon-project-facts,.moon-project-description");
+      }
+      denied=true;await go("/projects/"+pid);
+      await page.getByRole("alert").filter({hasText:"دریافت اطلاعات پروژه انجام نشد."}).waitFor();
+      assert.equal(await page.locator(".moon-project-facts").count(),0);
+      assert.equal(writes,0,"admin layout fixtures remain read-only");
+    }finally{await page.close();}
+  }
+
+  // Admin finance, records, support and company applications: mock-only read paths.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    const id="00000000-0000-0000-0000-000000000501",date="2026-12-01T04:30:00Z";
+    const long="شرح‌آزمایشی‌طولانی‌".repeat(12);
+    const entry=category=>({id,submission:{commandId:"fixture-command",category,amount:"123456789",currency:"IRR",occurredOn:"2026-12-01",sourceRef:long,transactionRef:"fixture-transaction",evidenceRef:"fixture-evidence",description:long,projectId:null},recordedAtUtc:date,status:"submitted_unverified"});
+    const record={id,projectId:"fixture-project",projectTitle:"پروژه آزمایشی سوابق",action:"project.submitted",occurredAtUtc:date};
+    const ticket={id,trackingCode:"123456",title:"درخواست آزمایشی پشتیبانی",topic:"general",audience:"company",status:"received",submittedAtUtc:date,name:"نماینده آزمایشی",mobile:"09123456789",email:null,description:long,responseNote:null,assignedToSubject:null,revision:1,updatedAtUtc:date};
+    const company={id,name:"شرکت آزمایشی ثبت‌نام",trackingCode:"123456",status:"pending_review",submittedAtUtc:date,representativeFirstName:"نماینده",representativeLastName:"آزمایشی",mobile:"09123456789",address:long};
+    let writes=0,deny=false;
+    try{
+      await page.addInitScript(()=>{sessionStorage.setItem("moon.auth.dev-panel-preview","internal");sessionStorage.setItem("moon.auth.session",JSON.stringify({accessToken:"fixture-admin-token",expiresAt:Date.now()+600000,roles:["system_admin"]}));});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")&&route.request().method()!=="GET"){writes++;return route.fulfill({status:503,body:""});}
+        const api=url.pathname;
+        if(api==="/api/v1/me")return route.fulfill({json:{userId:"fixture-admin",externalSubject:"fixture",isActive:true,identityRoles:["system_admin"],memberships:[]}});
+        for(const [domain,category] of [["revenues","MOON_REVENUE_EMDAD"],["fund","FUND_CAPITAL_FROM_MOON"]]){
+          const root="/api/v1/admin-panel/own-finance/"+domain;
+          if(api===root)return route.fulfill({json:{items:[entry(category)],hasNextPage:false,canRecord:true}});
+          if(api===root+"/"+id)return deny?route.fulfill({status:403,body:""}):route.fulfill({json:entry(category)});
+        }
+        if(api==="/api/v1/admin/project-records")return route.fulfill({json:{items:[record],hasNextPage:false}});
+        if(api==="/api/v1/admin/project-records/"+id)return route.fulfill({json:record});
+        if(api==="/api/v1/admin/support-requests")return route.fulfill({json:[ticket]});
+        if(api==="/api/v1/admin/support-requests/"+id)return route.fulfill({json:ticket});
+        if(api==="/api/v1/admin/company-applications")return route.fulfill({json:[company]});
+        if(api==="/api/v1/admin/company-applications/"+id)return route.fulfill({json:company});
+        if(api==="/api/v1/admin/settings/footer-contact")return route.fulfill({json:{revision:1,phone:"",email:"fixture@example.invalid",address:long,instagramUrl:null,linkedInUrl:null,telegramUrl:null,baleUrl:null,updatedAtUtc:date}});
+        if(api==="/api/v1/admin/management/content/news"||api==="/api/v1/admin/management/content/trusted-companies")return route.fulfill({json:[]});
+        if(api==="/api/v1/admin/management/content/hero/meta")return route.fulfill({json:null});
+        if(api==="/api/v1/admin/users/"+id)return route.fulfill({json:{userId:id,externalSubject:"fixture",displayName:long,mobile:"09123456789",isActive:true,isSystemAdmin:false,createdAtUtc:date,memberships:[{membershipId:id,organizationId:"fixture-company",organizationName:"شرکت آزمایشی",organizationType:"company",roleId:"fixture-role",roleCode:"company",roleName:"Company",isActive:true}]}});
+        if(api.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      const go=path=>page.goto(base+"/panel/admin"+path,{waitUntil:"domcontentloaded"});
+      const bounds=async(label,selector)=>{
+        if(width>768)return;
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),label+" document bounds "+width);
+        const nodes=page.locator(selector);assert.ok(await nodes.count()>0,label+" present");
+        assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),label+" viewport bounds "+width);
+      };
+      const controls=async(label,selector)=>{
+        if(width>768)return;
+        const nodes=page.locator(selector);
+        assert.ok(await nodes.count()>0,label+" present");
+        assert.ok(await nodes.evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.height>=44&&r.left>=-1&&r.right<=innerWidth+1&&parseFloat(getComputedStyle(el).fontSize)>=16;})),label+" controls "+width);
+      };
+      for(const suffix of ["/revenues","/fund"]){
+        await go(suffix);
+        await page.getByRole("table",{name:"سوابق مالی"}).waitFor();
+        await controls("admin finance "+suffix,".admin-own-finance fieldset input,.admin-own-finance fieldset select,.admin-own-finance fieldset textarea");
+        await bounds("admin finance "+suffix,".admin-own-finance fieldset,.admin-own-finance .moon-directory-table");
+        const trigger=page.locator(".admin-own-finance .startup-date-trigger");await trigger.click();
+        await page.locator(".startup-date-calendar").waitFor();
+        await bounds("admin finance calendar",".admin-own-finance .startup-date-calendar");
+        await trigger.press("Escape");
+        await page.getByRole("link",{name:"مشاهدهٔ سابقه",exact:true}).click();
+        await page.getByText("مبلغ ثبت‌شده",{exact:true}).waitFor();
+        await bounds("admin finance detail",".admin-own-finance .aineh-review-card");
+      }
+      await go("/reports");
+      await page.getByRole("rowheader",{name:record.projectTitle}).waitFor();
+      await controls("admin report filters",".moon-directory-filters input,.moon-directory-filters select");
+      await bounds("admin records",".moon-directory-table");
+      await page.getByRole("link",{name:"مشاهدهٔ سابقه",exact:true}).click();
+      await page.getByRole("heading",{name:"ارسال پروژه به آینه",exact:true}).waitFor();
+      await bounds("admin record detail",".aineh-review-main .aineh-review-card");
+      await go("/support-requests");
+      await page.getByRole("button",{name:new RegExp(ticket.title)}).click();
+      await page.locator(".admin-support-detail").waitFor();
+      await controls("admin support",".admin-support-detail select,.admin-support-detail textarea");
+      await bounds("admin support",".admin-support-detail");
+      await go("/company-applications");
+      await page.getByRole("rowheader",{name:company.name}).waitFor();
+      await page.getByRole("button",{name:"بررسی و تصمیم",exact:true}).click();
+      const dossier=page.locator('section[aria-label="پروندهٔ ثبت‌نام شرکت"]');
+      await dossier.waitFor();
+      assert.equal(await dossier.getByRole("button",{name:"تأیید و فعال‌سازی حساب",exact:true}).isDisabled(),true);
+      await dossier.getByRole("button",{name:"رد درخواست",exact:true}).click();
+      await controls("admin rejection",".aineh-review-card[aria-label] textarea");
+      assert.equal(await dossier.getByRole("button",{name:"ثبت رد درخواست",exact:true}).isDisabled(),true);
+      await bounds("admin company dossier",'section[aria-label="پروندهٔ ثبت‌نام شرکت"]');
+      await dossier.getByRole("button",{name:"بازگشت",exact:true}).click();
+      await go("/settings");
+      await page.locator(".admin-content-editor").waitFor();
+      await controls("admin news editor",".admin-content-editor .admin-content-input");
+      await bounds("admin news editor",".admin-content-row,.admin-content-editor,.admin-content-list");
+      await page.getByRole("button",{name:"ویدئوی هیرو",exact:true}).click();
+      await page.locator(".admin-content-video-preview").waitFor();
+      await bounds("admin hero",".admin-content-hero,.admin-content-video-preview");
+      await page.getByRole("button",{name:"شرکت‌های همراه",exact:true}).click();
+      await page.locator(".moon-settings-content .admin-content-row").waitFor();
+      await bounds("admin trusted companies",".moon-settings-content .admin-content-row");
+      await page.getByRole("button",{name:"اطلاعات تماس فوتر",exact:true}).click();
+      await page.locator(".footer-contact-editor form").waitFor();
+      await controls("admin footer",".footer-contact-editor input,.footer-contact-editor textarea");
+      await bounds("admin footer",".footer-contact-editor");
+      await page.getByRole("button",{name:"کاربران داخلی",exact:true}).click();
+      assert.equal(await page.getByRole("button",{name:"کاربران داخلی",exact:true}).getAttribute("aria-pressed"),"true");
+      await go("/users/"+id);
+      await page.getByRole("heading",{name:"عضویت‌ها و نقش‌ها",exact:true}).waitFor();
+      await bounds("admin user detail",".admin-form-grid,.admin-users-table");
+      await go("/roles");await page.waitForURL("**/panel/admin/users");
+      await go("/settings/principal-appointments");await page.waitForURL("**/panel/admin/users#manager-appointments");
+      deny=true;await go("/fund/"+id);
+      await page.getByRole("alert").filter({hasText:"مجوز عملیات تأیید نشد."}).waitFor();
+      assert.equal(await page.locator(".admin-own-finance .aineh-review-facts").count(),0);
+      assert.equal(writes,0,"admin finance/support responsive fixtures remain read-only");
+    }finally{await page.close();}
+  }
+
+  // Retired independent fund panel stays unavailable, including unmatched descendants.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      await page.addInitScript(()=>sessionStorage.setItem("moon.auth.dev-panel-preview","internal"));
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      for(const path of ["","/unknown-fixture","/resources","/resources/detail","/investments","/investments/detail","/profit-returns","/profit-returns/detail","/cycle-returns","/cycle-returns/detail","/profit-split","/profit-split/detail","/reports"]){
+        await page.goto(base+"/panel/fund-manager"+path,{waitUntil:"domcontentloaded"});
+        const card=page.locator(".moon-operation-retired .moon-operation-card");
+        await card.getByRole("heading",{name:"مسیر قدیمی صندوق",exact:true}).waitFor();
+        await card.getByText("اطلاعات و عملیات معتبر: ناموجود",{exact:true}).waitFor();
+        assert.equal(await card.locator("form,input,button").count(),0);
+        assert.equal(await page.locator(".moon-operation-retired button").count(),1);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"retired fund document bounds "+path+" "+width);
+        assert.ok(await card.evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1;}),"retired fund card bounds "+width);
+      }
+      assert.equal(writes,0);
+    }finally{await page.close();}
   }
 
   // Aineh desktop sidebar must keep identical viewport geometry across short/long pages.
