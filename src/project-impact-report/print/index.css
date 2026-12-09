@@ -98,3 +98,17 @@ button {
   font: inherit;
   outline: 0;
 }
+
+/* Screen-only preview reflow. Preserve the A4 print dimensions and content. */
+@media screen and (max-width:900px){
+ .print-toolbar{width:calc(100% - 24px);max-width:794px;flex-wrap:wrap;}
+ .print-toolbar :is(a,button){min-height:44px;height:auto;line-height:1.6;display:inline-flex;align-items:center;justify-content:center;max-width:100%;white-space:normal;}
+ #app .print-page{width:calc(100% - 24px);max-width:794px;height:auto;min-height:0;padding:clamp(12px,4vw,40px);overflow-wrap:anywhere;}
+ .print-page :is(header,section,footer){min-width:0;max-width:100%;}
+ .print-page table{table-layout:fixed;overflow-wrap:anywhere;}
+ .print-page :is(th,td){min-width:0;white-space:normal;}
+}
+@media screen and (max-width:430px){
+ .print-page header{flex-wrap:wrap;gap:8px;}
+ .print-page :is(th,td){padding:4px;}
+}

@@ -118,6 +118,16 @@ try {
         if (path === "/news") {
           await root.locator(".mah-live-news-card").first().waitFor();
           assert.equal(await root.getByText("شرح کامل مستقل خبر",{exact:false}).count(),0);
+          if(width<=768){
+            const filter=root.locator(".mah-live-news-filter");
+            const controls=await filter.locator("input,select,button").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize),tag:el.tagName};}));
+            assert.ok(controls.length===4&&controls.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"news filter geometry "+width);
+            assert.ok(controls.filter(r=>r.tag!=="BUTTON").every(r=>r.font>=16),"news mobile input font "+width);
+            await filter.getByRole("searchbox").fill("no-match-qa-98765");
+            await root.getByText("خبری مطابق فیلترها پیدا نشد.",{exact:true}).waitFor();
+            await filter.getByRole("button",{name:"پاک کردن فیلترها",exact:true}).click();
+            await root.locator(".mah-live-news-card").first().waitFor();
+          }
         }
         const header = page.locator(".mah-mobile-public-header");
         assert.equal(await header.isVisible(), width <= 1024, path + " header " + width);
@@ -194,6 +204,150 @@ try {
       } finally { await page.close(); }
     }
   }
+  // Explicit public aliases, unmatched fallback, and legacy print preview.
+  // These are layout samples, not verified report or transaction evidence.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.addInitScript(()=>{window.print=()=>{throw Error("Print is not authorized in this layout test");};});
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){
+          if(route.request().method()!=="GET")writes++;
+          if(url.pathname==="/api/v1/public/impact-overview")return route.fulfill({json:{projectCount:0,reportCount:0,lastPublishedAtUtc:null,metrics:[]}});
+          return route.fulfill({status:503,body:""});
+        }
+        return route.continue();
+      });
+      for(const [path,selector] of [["/impact-overview",".mah-live-impact-page"],["/contact-support",".mah-contact-page"],["/unmatched-public-qa-fixture",".main-container"],["/participation/track/legacy-fixture",".mah-contact-page"],["/projects/impact-report/print",".print-page"],["/projects/impact-report/print?source=company",".print-page"]]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const root=page.locator(selector).first();
+        await root.waitFor({state:"visible"});
+        if(path.startsWith("/participation/track"))assert.equal(new URL(page.url()).pathname,"/contact");
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"public legacy route bounds "+path+" "+width);
+        assert.ok(await root.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;}),"public root bounds "+path+" "+width);
+        if(path.startsWith("/projects/impact-report/print")){
+          assert.ok(await root.evaluate(el=>el.scrollWidth<=el.clientWidth+2),"report preview does not clip content "+width);
+          await page.emulateMedia({media:"print"});
+          assert.ok(Math.abs((await root.boundingBox()).width-210*96/25.4)<2,"preserve A4 print width");
+          await page.emulateMedia({media:"screen"});
+        }
+      }
+      assert.equal(writes,0);
+    }finally{await page.close();}
+  }
+
+  // Explicit legacy list/report states: layout only, not verified business facts.
+  const sampleStates=[
+    ["/projects/states/loading","پروژه‌های دارای اثر اجتماعی"],
+    ["/projects/states/empty","پروژه‌ای با این مشخصات پیدا نشد"],
+    ["/projects/states/error","دریافت پروژه‌ها انجام نشد"],
+    ["/impact-reports/states/loading","صفحه اصلی / گزارش‌های اثر اجتماعی"],
+    ["/impact-reports/states/empty","هنوز گزارش عمومی منتشر نشده است"],
+    ["/impact-reports/states/no-results","گزارشی با این مشخصات پیدا نشد"],
+    ["/impact-reports/states/error","دریافت گزارش‌های اثر با مشکل مواجه شد"],
+    ["/projects/impact-report/states/final","گزارش نهایی عملکرد پروژه اشتغال زنان روستایی"],
+    ["/projects/impact-report/states/pending","این گزارش هنوز برای انتشار عمومی تأیید نشده است."]
+  ];
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      for(const [path,message] of sampleStates){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const root=page.locator(".main-container").first();
+        const state=root.getByText(message,{exact:true}).first();
+        await state.waitFor({state:"visible"});
+        await page.locator("body.mah-public-rtl").waitFor({state:"attached"});
+        assert.equal(await page.locator(".mah-mobile-public-header").count(),1,"one responsive header "+path);
+        assert.equal(await page.locator(".mah-mobile-public-header").isVisible(),width<=1024,"header breakpoint "+path+" "+width);
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"sample document bounds "+path+" "+width);
+        assert.ok(await root.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;}),"sample root bounds "+path+" "+width);
+        assert.ok(await state.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.height>0&&r.left>=-1&&r.right<=innerWidth+1;}),"sample state message bounds "+path+" "+width);
+        if(path.includes("/impact-report/states/")){
+          assert.ok(await root.locator("main").evaluate(el=>{const r=el.getBoundingClientRect();return r.left>=-1&&r.right<=innerWidth+1&&el.scrollWidth<=el.clientWidth+2;}),"sample report content "+path+" "+width);
+          if(width<=768)assert.ok(await root.locator("main button").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44)),"sample report actions "+path+" "+width);
+        }
+        console.log("Public sample state:",path,width);
+      }
+      assert.equal(writes,0);
+    }finally{await page.close();}
+  }
+
+  // Standalone documents preview, outside Router. Static sample assets are not verified evidence.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      const query="?source=company";
+      await page.goto(base+"/projects/impact-report/documents"+query,{waitUntil:"domcontentloaded"});
+      const root=page.locator(".mah-impact-documents");
+      await root.getByRole("heading",{name:"مستندات و شواهد نهایی پروژه"}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"documents viewport "+width);
+      assert.ok(await root.locator("header,main,section,article,img,a").evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),"documents content bounds "+width);
+      assert.equal(await root.locator("article").count(),3);
+      assert.deepEqual(await root.locator("article a").evaluateAll(els=>els.map(el=>({href:el.getAttribute("href"),target:el.target,rel:el.rel}))),[
+        {href:"/assets/codia/qN8rNm5ete.webp",target:"_blank",rel:"noreferrer"},
+        {href:"/assets/codia/xkhGZiM7zx.webp",target:"_blank",rel:"noreferrer"},
+        {href:"/assets/codia/RR9PzHGgQe.webp",target:"_blank",rel:"noreferrer"}
+      ]);
+      const back=root.getByRole("link",{name:"بازگشت به گزارش نهایی"});
+      assert.equal(await back.getAttribute("href"),"/projects/impact-report/states/final"+query);
+      assert.ok((await back.boundingBox()).height>=44);
+      await back.click();
+      await page.waitForURL(url=>url.pathname==="/projects/impact-report/states/final"&&url.search===query);
+      await page.getByRole("heading",{name:"گزارش نهایی عملکرد پروژه اشتغال زنان روستایی"}).waitFor();
+      assert.equal(writes,0);
+      console.log("Standalone report documents:",width);
+    }finally{await page.close();}
+  }
+
+  // Public empty/error states on live components, never sample production records.
+  for(const width of [320,360,390,430,768,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    let failed=false;
+    const code="0123456789abcdef0123456789abcdef";
+    const projectId="12345678-1234-4234-8234-123456789012";
+    try{
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname==="/api/v1/public/projects")return failed?route.fulfill({status:503,body:""}):route.fulfill({json:[]});
+        if(url.pathname==="/api/v1/public/impact-reports")return route.fulfill({json:[]});
+        if(url.pathname==="/api/v1/public/reports/"+code)return failed?route.fulfill({status:404,body:""}):route.fulfill({json:{projectId,projectTitle:"گزارش پیوندی آزمایشی",report:{reportId:"fixture",stage:1,text:"شرح آزمایشی",publishedAtUtc:"2026-01-01T00:00:00Z"}}});
+        if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});return route.continue();
+      });
+      const cases=[
+        ["/projects/variants/rural-women","هنوز پروژه‌ای برای نمایش منتشر نشده است."],
+        ["/impact-reports","هنوز گزارش عمومی منتشر نشده است"],
+        ["/projects/"+projectId+"/impact-report","گزارش عمومی قابل نمایش نیست"],
+        ["/r/"+code,"گزارش پیوندی آزمایشی"]
+      ];
+      for(const [path,message] of cases){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        await page.getByText(message,{exact:true}).first().waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),path+" document bounds "+width);
+      }
+      failed=true;
+      for(const [path,message] of [["/projects","دریافت پروژه‌ها از سرور انجام نشد."],["/r/"+code,"گزارش موردنظر منتشر نشده یا در دسترس نیست."]]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        await page.getByText(message,{exact:true}).first().waitFor();
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),path+" error bounds "+width);
+      }
+      console.log("Public state QA:",width);
+    }finally{await page.close();}
+  }
+
   // Actual four-second synthetic VP8 WebM, no real production media or autoplay.
   const heroFixture=Buffer.from("GkXfo59ChoEBQveBAULygQRC84EIQoKEd2VibUKHgQJChYECGFOAZwEAAAAAAAPLEU2bdLpNu4tTq4QVSalmU6yBoU27i1OrhBZUrmtTrIHWTbuMU6uEElTDZ1OsggEjTbuMU6uEHFO7a1OsggO17AEAAAAAAABZAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAVSalmsCrXsYMPQkBNgIxMYXZmNjEuNy4xMDNXQYxMYXZmNjEuNy4xMDNEiYhAr0AAAAAAABZUrmvIrgEAAAAAAAA/14EBc8WIDxzyGU5buEucgQAitZyDdW5kiIEAhoVWX1ZQOIOBASPjg4QL68IA4JCwgUC6gSSagQJVsIRVuYEBElTDZ/tzc59jwIBnyJlFo4dFTkNPREVSRIeMTGF2ZjYxLjcuMTAzc3PWY8CLY8WIDxzyGU5buEtnyKFFo4dFTkNPREVSRIeUTGF2YzYxLjE5LjEwMSBsaWJ2cHhnyKFFo4hEVVJBVElPTkSHkzAwOjAwOjA0LjAwMDAwMDAwMAAfQ7Z1QgzngQCjwYEAAIBQAwCdASpAACQAAEcIhYWIhYSIAgICdaoD+AIHCNVnmY830gD+/00S//xYV/FhX8WFf/FhX/z8zu3F/OYAo5aBAMgA0QEAARAQABgAGFgv9AAIjAAAo5aBAZAA0QEAARAQABgAGFgv9AAIjAAAo5aBAlgA0QEAARAQABgAGFgv9AAIjAAAo5aBAyAA0QEAARAQABgAGFgv9AAIjAAAo5aBA+gA0QEAARAQABgAGFgv9AAIjAAAo5aBBLAA0QEAARAQABgAGFgv9AAIjAAAo5WBBXgAsQEAARAQFGAAYWC/0AAiMACjloEGQADRAQABEBAAGAAYWC/0AAiMAACjloEHCADRAQABEBAAGAAYWC/0AAiMAACjloEH0ADRAQABEBAAGAAYWC/0AAiMAACjloEImADRAQABEBAAGAAYWC/0AAiMAACjloEJYADRAQABEBAAGAAYWC/0AAiMAACjloEKKADRAQABEBAAGAAYWC/0AAiMAACjloEK8ADRAQABEBAAGAAYWC/0AAiMAACjloELuADRAQABEBAAGAAYWC/0AAiMAACjloEMgADRAQABEBAAGAAYWC/0AAiMAACjloENSADRAQABEBAAGAAYWC/0AAiMAACjlYEOEACxAQABEBAUYABhYL/QACIwAKOWgQ7YANEBAAEQEAAYABhYL/QACIwAABxTu2uRu4+zgQC3iveBAfGCAaPwgQM=","base64");
   for (const width of [320,360,390,430,768,1440]) {
@@ -432,15 +586,61 @@ try {
     } finally { await page.close(); }
   }
 
+  // Independent public company/startup responsive QA; no production API calls.
+  for(const width of [320,360,390,430,768,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("https://mahcsr.ir/**",route=>route.abort());
+      for(const path of ["/companies","/for-companies","/startups","/for-startups","/startups-directory","/startups/directory","/startups/profile/share"]){
+        await page.goto(base+path,{waitUntil:"domcontentloaded"});
+        const directory=path==="/startups-directory"||path==="/startups/directory";
+        const share=path==="/startups/profile/share";
+        const root=page.locator(directory?".mah-startups-directory-page":share?".mah-startup-share-sheet":".mah-mobile-hero-row");
+        await root.waitFor({state:"visible"});
+        if(width<=768){
+          const box=await root.boundingBox();
+          assert.ok(box&&box.x>=-1&&box.x+box.width<=width+1,path+" viewport "+width);
+          if(directory){
+            const form=root.getByRole("form",{name:"جست‌وجو و فیلتر استارتاپ‌ها"});
+            const controls=await form.locator("input,select,button").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize),tag:el.tagName};}));
+            assert.ok(controls.length>=7&&controls.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),path+" touch controls "+width);
+            assert.ok(controls.filter(r=>r.tag!=="BUTTON").every(r=>r.font>=16),path+" field font "+width);
+            await form.getByRole("searchbox").fill("no-match-qa-98765");
+            await form.getByRole("button",{name:"اعمال فیلتر",exact:true}).click();
+            await form.getByRole("status").filter({hasText:"موردی مطابق فیلترها پیدا نشد"}).waitFor();
+            await form.getByRole("button",{name:"پاک کردن فیلترها",exact:true}).click();
+            await form.getByRole("status").filter({hasText:"همه فیلترها پاک شدند"}).waitFor();
+          }
+          if(share){
+            const inside=await root.evaluate(el=>{const b=el.getBoundingClientRect();return [...el.children].every(n=>{const r=n.getBoundingClientRect();return r.left>=b.left-1&&r.right<=b.right+1&&r.top>=b.top-1&&r.bottom<=b.bottom+1;});});
+            assert.ok(inside,"share sheet content clipping "+width);
+          }
+        }
+        console.log("Company/startup responsive:",path,width);
+      }
+    }finally{await page.close();}
+  }
+
   // Layout-only registration checks. No actual application or SMS requests.
-  for (const width of [320, 390, 768, 1024, 1440]) {
+  for (const width of [320, 360, 390, 430, 768, 1024, 1440]) {
     for (const [path, selector] of [
       ["/register/startup", ".mah-startup-step1"],
       ["/register/startup/states/step2", ".mah-startup-step2"],
       ["/register/startup/states/step3", ".mah-startup-step3"],
       ["/register/startup/states/step4", ".mah-startup-step4"],
       ["/register/company", ".mah-company-registration"],
-      ["/registration/track", "main"],
+      ["/register/company/states/step2", ".mah-company-registration"],
+      ["/register/company/states/step3", ".mah-company-registration"],
+      ["/register/company/states/step4", ".mah-company-registration"],
+      ["/registration/track", ".mah-registration-tracking"],
+      ["/registration/track/states/approved", ".mah-registration-tracking"],
+      ["/registration/track/states/not-found", ".mah-registration-tracking"],
+      ["/registration/track/states/error", ".mah-registration-tracking"],
+      ["/registration/track/states/needs-edit", ".mah-registration-tracking"],
+      ["/registration/track/states/rejected", ".mah-registration-tracking"],
+      ["/register/company/status", ".mah-registration-tracking"],
+      ["/auth", ".mah-auth-entry"],
     ]) {
       const page=await browser.newPage({viewport:{width,height:900}});
       try {
@@ -450,17 +650,125 @@ try {
         await page.goto(base+path,{waitUntil:"domcontentloaded"});
         const root=page.locator(selector);
         await root.waitFor({state:"visible"});
+        if(path.startsWith("/register/company/states/step"))await page.waitForURL(url=>url.pathname==="/register/company");
         if(width<=1024){
           const bad=await root.evaluate(el=>[el,...el.querySelectorAll("input:not([type=file]),select,textarea,form,.mah-startup-progress,.mah-startup-review")].flatMap(n=>{
             const r=n.getBoundingClientRect();
             return r.width>0&&(r.left < -1||r.right>innerWidth+1)?[{tag:n.tagName,class:n.className,left:r.left,right:r.right}]:[];
           }));
           assert.deepEqual(bad,[],path+" registration bounds "+width);
+          if(width<=768){const fields=await root.locator("input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea").evaluateAll(nodes=>nodes.filter(el=>el.getBoundingClientRect().width>0).map(el=>parseFloat(getComputedStyle(el).fontSize)));assert.ok(fields.every(n=>n>=16),path+" mobile input font "+width);}
+
         }
         console.log("Registration layout:",path,width);
       } finally { await page.close(); }
     }
   }
+  // Standalone team member form, dispatched by AppShell outside the React route inventory.
+  // Local draft only: no registration submission or SMS.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      let writes=0;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        if(url.pathname.startsWith("/api/")){if(route.request().method()!=="GET")writes++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      const path="/register/startup/states/step2/team-member/new";
+      await page.goto(base+path,{waitUntil:"domcontentloaded"});
+      const root=page.locator(".mah-startup-team-member");
+      await root.getByRole("heading",{name:"افزودن عضو جدید به تیم"}).waitFor();
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"team member document "+width);
+      assert.ok(await root.locator("header,main,section,form,input,button,.mah-team-stepper>div").evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),"team member content bounds "+width);
+      if(width<=768)assert.ok(await root.locator("form input:not([type=radio]),form button,header button").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44&&(el.tagName!=="INPUT"||parseFloat(getComputedStyle(el).fontSize)>=16))),"team member touch/font "+width);
+      await root.getByRole("button",{name:"افزودن عضو به تیم",exact:true}).click();
+      assert.equal(new URL(page.url()).pathname,path,"required fields block navigation");
+      await root.getByPlaceholder("مثلاً مریم احمدی").fill("عضو آزمایشی");
+      await root.getByPlaceholder("مثلاً مدیر محصول").fill("نقش آزمایشی");
+      await root.getByRole("radio",{name:"پاره‌وقت"}).check();
+      await root.getByRole("button",{name:"افزودن عضو به تیم",exact:true}).click();
+      await page.waitForURL(url=>url.pathname==="/register/startup/states/step2");
+      const team=page.getByLabel("اعضای اصلی تیم و مسئولیت‌ها");
+      await team.waitFor();
+      assert.equal(await team.inputValue(),"عضو آزمایشی | نقش آزمایشی | پاره‌وقت");
+      assert.equal(writes,0);
+      console.log("Standalone team member:",width);
+    }finally{await page.close();}
+  }
+
+  // Tracking is admitted only after the actual UI verifies mobile using synthetic responses.
+  // Intercept every API request locally: no real SMS, identity, or application mutation.
+  for(const width of [320,360,390,430,768,1024,1440]){
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      const mobile="09123456789",code="123456",token="fixture-verification-only";
+      let sends=0,confirms=0,tracks=0,unexpected=0,failSend=true,failCode=true;
+      await page.route("**/*",route=>{
+        const url=new URL(route.request().url());if(url.origin!==base)return route.abort();
+        const path=url.pathname.replace(/^\/api\/v1\/api\/v1\//,"/api/v1/");
+        const method=route.request().method();
+        if(path==="/api/v1/public/company-applications/availability"&&method==="GET")return route.fulfill({json:{enabled:true}});
+        if(path==="/api/v1/public/startup-applications/mobile-verification/send"&&method==="POST"){
+          sends++;assert.deepEqual(route.request().postDataJSON(),{mobile});
+          return failSend?route.fulfill({status:503,body:""}):route.fulfill({status:200,body:""});
+        }
+        if(path==="/api/v1/public/startup-applications/mobile-verification/confirm"&&method==="POST"){
+          confirms++;assert.deepEqual(route.request().postDataJSON(),{mobile,code});
+          return failCode?route.fulfill({status:400,body:""}):route.fulfill({json:{token}});
+        }
+        if(["/api/v1/public/startup-applications/track","/api/v1/public/company-applications/track"].includes(path)&&method==="POST"){
+          tracks++;assert.deepEqual(route.request().postDataJSON(),{trackingCode:"۱۲۳۴۵۶۷۸۹۰",mobile,mobileVerification:token});
+          return path.includes("company-applications")?route.fulfill({status:404,body:""}):route.fulfill({json:{status:"approved",submittedAtUtc:"2026-12-01T04:30:00Z"}});
+        }
+        if(path.startsWith("/api/")){if(method!=="GET")unexpected++;return route.fulfill({status:503,body:""});}
+        return route.continue();
+      });
+      const root=page.locator(".mah-registration-tracking");
+      const bounds=async(label)=>{
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"tracking overflow "+label+" "+width);
+        assert.ok(await root.locator("form input,form select,form button").evaluateAll(els=>els.every(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;})),"tracking control bounds "+label+" "+width);
+        if(width<=768)assert.ok(await root.locator("form input,form select").evaluateAll(els=>els.every(el=>el.getBoundingClientRect().height>=44&&parseFloat(getComputedStyle(el).fontSize)>=16)),"tracking mobile fields "+label+" "+width);
+      };
+      for(const kind of ["startup","company"]){
+        await page.goto(base+(kind==="startup"?"/registration/track/states/approved":"/register/company/status"),{waitUntil:"domcontentloaded"});
+        await root.waitFor();
+        assert.equal(await root.getByLabel("نوع درخواست").inputValue(),kind);
+        assert.equal(await root.getByText("تأیید و فعال شده",{exact:true}).count(),0,"URL never proves approval");
+        assert.equal(await root.getByLabel("کد تأیید پیامکی").count(),0);
+        await root.getByLabel("کد پیگیری").fill("1234567890");
+        await root.getByLabel("شماره موبایل").fill(mobile);
+        const priorTracks=tracks;
+        failSend=true;
+        await root.getByRole("button",{name:"دریافت کد تأیید",exact:true}).click();
+        await root.getByRole("alert").filter({hasText:"ارسال پیامک انجام نشد. دوباره تلاش کنید."}).waitFor();
+        assert.equal(await root.getByLabel("کد تأیید پیامکی").count(),0);
+        assert.equal(tracks,priorTracks);
+        await bounds("send error");
+        failSend=false;
+        await root.getByRole("button",{name:"دریافت کد تأیید",exact:true}).click();
+        const otp=root.getByLabel("کد تأیید پیامکی");await otp.waitFor();
+        assert.equal(await root.getByLabel("شماره موبایل").isDisabled(),true);
+        assert.equal(await root.getByLabel("نوع درخواست").isDisabled(),true);
+        await bounds("OTP");
+        await otp.fill(code);
+        failCode=true;
+        await root.getByRole("button",{name:"تأیید و مشاهده وضعیت",exact:true}).click();
+        await root.getByRole("alert").filter({hasText:"کد پیامکی معتبر نیست یا منقضی شده است."}).waitFor();
+        assert.equal(tracks,priorTracks);
+        await bounds("invalid OTP");
+        failCode=false;
+        await root.getByRole("button",{name:"تأیید و مشاهده وضعیت",exact:true}).click();
+        await root.getByRole("status").filter({hasText:kind==="startup"?"تأیید و فعال شده":"درخواستی با این کد و شماره موبایل پیدا نشد."}).waitFor();
+        assert.equal(tracks,priorTracks+1);
+        assert.equal(await otp.count(),0);
+        await bounds("verified result");
+      }
+      assert.equal(sends,4);assert.equal(confirms,4);assert.equal(tracks,2);assert.equal(unexpected,0);
+      console.log("Registration verified tracking layout:",width);
+    }finally{await page.close();}
+  }
+
   // Public checkout and result layouts only. No submit, OTP, payment, or print
   // actions; existing sample result values are NOT transaction evidence.
   const financialPaths = [
@@ -472,9 +780,11 @@ try {
       ["/projects/layout-fixture/participate/"+state, ".main-container"],
     ]),
     ["/participation/modal", ".main-container"],
+    ["/projects/00000000-0000-4000-8000-000000000777/residual-choice", ".mah-live-project-detail"],
+    ["/projects/00000000-0000-4000-8000-000000000777/payment-status/00000000-0000-4000-8000-000000000778", ".mah-live-project-detail"],
     ...["success","failed","pending","canceled","errors","receipt"].map(state=>["/payment/result/"+state,".main-container"]),
   ];
-  for (const width of [320,390,768,1024,1440]) {
+  for (const width of [320,360,390,430,768,1024,1440]) {
     for (const [path,selector] of financialPaths) {
       const page = await browser.newPage({viewport:{width,height:900}});
       try {
@@ -501,7 +811,7 @@ try {
     }
   }
   // Populated individual checkout: verify dynamic organization badge and fail-closed controls.
-  for (const width of [390,1440]) {
+  for (const width of [320,360,390,430,768,1440]) {
     const page=await browser.newPage({viewport:{width,height:900}});
     try {
       await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
@@ -524,6 +834,12 @@ try {
           await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).waitFor();
           assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).isEnabled(),false);
           assert.equal(await page.getByLabel("کد تأیید شش‌رقمی",{exact:true}).count(),0);
+          if(width<=768){
+            const inputs=await page.locator(".mah-checkout-contact-fields input").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
+            assert.ok(inputs.length>=2&&inputs.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"mobile checkout fields "+width);
+            const toggles=await page.locator(".mah-checkout-confirm-card button[aria-pressed]").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right};}));
+            assert.ok(toggles.length===2&&toggles.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"mobile consent touch targets "+width);
+          }
           await page.getByRole("button",{name:"پذیرش شرایط و قوانین مشارکت"}).click();
           await page.getByRole("button",{name:"تأیید انتقال منابع از مسیر رسمی"}).click();
           assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
@@ -536,8 +852,8 @@ try {
     } finally { await page.close(); }
   }
   // Guest mobile OTP: provider acceptance controls OTP visibility; never enable payment.
-  {
-    const page=await browser.newPage({viewport:{width:390,height:900}});
+  for(const width of [320,360,390,430,768]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
     try{
       const id="00000000-0000-4000-8000-000000000777";
       const challengeId="00000000-0000-4000-8000-000000000778";
@@ -562,6 +878,9 @@ try {
       assert.equal(await page.getByLabel("کد تأیید شش‌رقمی").count(),0);
       accept=true;await send.click();
       const code=page.getByLabel("کد تأیید شش‌رقمی");await code.fill("۰۰۰۰۰۰");
+      const codeBounds=await code.boundingBox();
+      assert.ok(codeBounds && codeBounds.height>=44 && codeBounds.x>=-1 && codeBounds.x+codeBounds.width<=width+1,"OTP bounds "+width);
+      assert.ok(await code.evaluate(el=>parseFloat(getComputedStyle(el).fontSize)>=16),"OTP font "+width);
       const verify=page.getByRole("button",{name:"تأیید شماره موبایل",exact:true});
       await verify.click();await page.getByText("کد تأیید معتبر نیست یا منقضی شده است.",{exact:true}).waitFor();
       await code.fill("۱۲۳۴۵۶");await verify.click();
@@ -575,7 +894,7 @@ try {
   // Receipt UX: keep the actual tracking code and copy action, but do not
   // offer a tracking-navigation button on either registration success page.
   // Synthetic session receipts only; no registration or SMS requests.
-  for (const width of [390, 1440]) {
+  for (const width of [320,360,390,430,768,1024,1440]) {
     for (const kind of ["company", "startup"]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
@@ -591,6 +910,10 @@ try {
         for (const role of ["button", "link"]) {
           assert.equal(await page.getByRole(role, {name:/^پیگیری (درخواست|ثبت[‌ ]نام)$/}).count(), 0);
         }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"registration receipt document bounds "+kind+" "+width);
+        const copy=page.getByRole("button",{name:"کپی کد پیگیری",exact:true});
+        const back=page.getByRole("link",{name:"بازگشت به صفحه اصلی",exact:true});
+        for(const target of [copy,back])assert.ok(await target.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;}),"registration receipt action bounds "+kind+" "+width);
         console.log("Registration receipt smoke:", kind, width);
       } finally { await page.close(); }
     }

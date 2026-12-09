@@ -78,3 +78,32 @@
   border-radius: 12px;
   background: #f2f5f8;
 }
+
+@media(max-width:900px){
+ .startup-editor-field :is(input:not([type=file]),textarea,select){font-size:16px;min-width:0;max-width:100%;box-sizing:border-box;}
+ .startup-editor-stepper button,.startup-editor-actions button{min-height:44px;overflow-wrap:anywhere;}
+ .startup-editor-row,.startup-editor-preview,.startup-date-calendar{min-width:0;max-width:100%;box-sizing:border-box;}
+}
+@media(max-width:430px){
+ .startup-editor-stepper{grid-template-columns:minmax(0,1fr);}
+ .startup-editor-actions > *{flex:1 1 100%;max-width:100%;}
+ .startup-editor-preview dl{grid-template-columns:minmax(0,1fr);}
+}
+
+/* Mobile editor controls, including dynamically added rows and private file inputs. */
+@media(max-width:900px){
+ .startup-editor .startup-editor-fields,.startup-editor .startup-editor-rows,.startup-editor .startup-editor-grid,.startup-editor .startup-persian-date{min-width:0;max-width:100%;box-sizing:border-box;}
+ .startup-editor .startup-editor-field input[type=file]:not([hidden]){min-width:0;width:100%;max-width:100%;box-sizing:border-box;font-size:16px;min-height:44px;}
+ .startup-editor .startup-editor-field input[type=file]::file-selector-button{max-width:100%;white-space:normal;}
+ .startup-editor .aineh-action,.startup-editor .startup-date-trigger{min-height:44px;min-width:0;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;white-space:normal;}
+ .startup-editor .startup-editor-row p,.startup-editor .startup-editor-row li,.startup-editor .startup-editor-field span,.startup-editor .startup-editor-field small{overflow-wrap:anywhere;}
+ .startup-editor .startup-date-calendar-header strong{min-width:0;text-align:center;overflow-wrap:anywhere;}
+ .startup-editor .startup-date-calendar-header button{min-height:44px;flex-shrink:0;}
+ .startup-editor .startup-date-calendar-grid button{min-height:44px;}
+}
+@media(max-width:430px){
+ .startup-editor .startup-editor-row{padding:10px;}
+ .startup-editor .startup-date-calendar{padding:4px;}
+ .startup-editor .startup-date-calendar-grid{gap:2px;}
+ .startup-editor .startup-date-calendar-grid button{padding-inline:0;}
+}

@@ -52,3 +52,16 @@ button {
   font: inherit;
   outline: 0;
 }
+
+/* Published impact report: keep long identifiers and measured values readable on phones. */
+@media screen and (max-width:900px){
+ .mah-live-impact-page :is(nav,header,article,section,dl,dd){min-width:0;max-width:100%;}
+ .mah-live-impact-page :is(nav,header,article,section) :is(span,p,h1,h2,h3,dd,time){overflow-wrap:anywhere;}
+ .mah-live-impact-page nav > span{min-width:0;max-width:100%;}
+ .mah-live-impact-page article > div > div{min-width:0;}
+ .mah-live-impact-page nav > a{display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere;}
+}
+@media screen and (max-width:430px){
+ .mah-live-impact-page article dl > div{flex-wrap:wrap;gap:6px;}
+ .mah-live-impact-page article dl dd{max-width:100%;}
+}

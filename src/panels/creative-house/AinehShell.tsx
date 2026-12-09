@@ -47,7 +47,7 @@ export function AinehLayout(){
  const {pathname}=useLocation();
  const main=useRef<HTMLElement>(null);
  useLayoutEffect(()=>{if(main.current)main.current.scrollTop=0;},[pathname]);
- return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace">
+ return <div dir="rtl" className="creative-house-dashboard aineh-live-review aineh-workspace moon-creative-house-mobile-scope">
   <main ref={main} data-name="Main Content" className="aineh-review-main" aria-busy={!admitted}>
    {admitted?<Outlet/>:<p role="status" className="aineh-route-loading">در حال بررسی دسترسی امن این بخش…</p>}
   </main>
