@@ -107,7 +107,7 @@ export default function MahHowItWorks() {
               </div>
             </div>
             <div className="flex pt-[16px] pr-[16px] pb-[16px] pl-[16px] gap-[10px] justify-end items-start self-stretch shrink-0 flex-nowrap bg-[#eaf5fd] rounded-[12px] relative z-[46]">
-              <div className="h-[40px] grow shrink-0 basis-0 font-['Vazirmatn'] text-[13px] font-normal bg-[url(/assets/codia/4PxrAosvQW.png)] bg-cover bg-no-repeat leading-[20.313px] relative z-[47]" />
+              <div className="mah-how-payment-notice h-[40px] grow shrink-0 basis-0 font-['Vazirmatn'] text-[13px] font-normal bg-[url(/assets/codia/4PxrAosvQW.png)] bg-cover bg-no-repeat leading-[20.313px] relative z-[47]"><span className="mah-how-payment-notice-text">تمام پرداخت‌ها به حساب رسمی کمیته امداد انجام می‌شوند و پرداخت منابع به استارتاپ‌ها مرحله‌ای و پس از تأیید KPI است.</span></div>
             </div>
           </div>
         </div>

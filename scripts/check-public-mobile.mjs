@@ -222,6 +222,14 @@ try {
             assert.deepEqual(problems,[],path+" clipped visual targets "+width);
           }
         }
+        if(path==="/how-it-works"&&width<=1024){
+          const notice=page.locator(".mah-how-payment-notice-text");
+          assert.equal(await notice.textContent(),"تمام پرداخت‌ها به حساب رسمی کمیته امداد انجام می‌شوند و پرداخت منابع به استارتاپ‌ها مرحله‌ای و پس از تأیید KPI است.");
+          assert.ok(await notice.evaluate(el=>{
+            const b=el.getBoundingClientRect(),p=el.parentElement.getBoundingClientRect(),r=document.createRange();r.selectNodeContents(el);
+            return b.width>0&&b.height>1&&getComputedStyle(el.parentElement).backgroundImage==="none"&&[...r.getClientRects()].every(x=>x.left>=p.left-1&&x.right<=p.right+1&&x.top>=p.top-1&&x.bottom<=p.bottom+1);
+          }),"readable complete mobile payment notice "+width);
+        }
         await captureResponsiveEvidence(page,"public","layout",path);
         console.log("Public layout smoke:", path, width);
       } finally { await page.close(); }

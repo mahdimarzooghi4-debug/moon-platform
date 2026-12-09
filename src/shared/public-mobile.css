@@ -584,3 +584,10 @@
  body.mah-public-rtl #app .mah-legacy-startup-profile [class~="z-[28]"] > div:not(:first-child){flex:1 1 100%!important;width:100%!important;min-height:44px;justify-content:center;}
  body.mah-public-rtl #app .mah-legacy-startup-profile :is([class~="z-[36]"],[class~="z-[43]"],[class~="z-[44]"]){display:block;width:100%!important;max-width:100%;white-space:normal!important;}
 }
+
+/* Same existing notice, rendered as wrapping text rather than a cropped bitmap on mobile. */
+.mah-how-it-works-page .mah-how-payment-notice-text{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+@media screen and (max-width:1024px){
+ body.mah-public-rtl #app .mah-how-it-works-page .mah-how-payment-notice{background-image:none!important;min-width:0;width:100%;height:auto!important;flex:1 1 auto;}
+ body.mah-public-rtl #app .mah-how-it-works-page .mah-how-payment-notice-text{position:static;display:block;width:100%;height:auto!important;margin:0;overflow:visible;clip-path:none;white-space:normal!important;overflow-wrap:anywhere;direction:rtl;text-align:right;color:#1476b9;line-height:1.9;}
+}
