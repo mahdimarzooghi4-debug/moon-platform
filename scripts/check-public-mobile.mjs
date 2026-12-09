@@ -440,6 +440,9 @@ try {
       ["/register/startup/states/step3", ".mah-startup-step3"],
       ["/register/startup/states/step4", ".mah-startup-step4"],
       ["/register/company", ".mah-company-registration"],
+      ["/register/company/states/step2", ".mah-company-registration"],
+      ["/register/company/states/step3", ".mah-company-registration"],
+      ["/register/company/states/step4", ".mah-company-registration"],
       ["/registration/track", ".mah-registration-tracking"],
       ["/registration/track/states/approved", ".mah-registration-tracking"],
       ["/registration/track/states/not-found", ".mah-registration-tracking"],
@@ -457,6 +460,7 @@ try {
         await page.goto(base+path,{waitUntil:"domcontentloaded"});
         const root=page.locator(selector);
         await root.waitFor({state:"visible"});
+        if(path.startsWith("/register/company/states/step"))await page.waitForURL(url=>url.pathname==="/register/company");
         if(width<=1024){
           const bad=await root.evaluate(el=>[el,...el.querySelectorAll("input:not([type=file]),select,textarea,form,.mah-startup-progress,.mah-startup-review")].flatMap(n=>{
             const r=n.getBoundingClientRect();
@@ -584,7 +588,7 @@ try {
   // Receipt UX: keep the actual tracking code and copy action, but do not
   // offer a tracking-navigation button on either registration success page.
   // Synthetic session receipts only; no registration or SMS requests.
-  for (const width of [390, 1440]) {
+  for (const width of [320,360,390,430,768,1024,1440]) {
     for (const kind of ["company", "startup"]) {
       const page = await browser.newPage({ viewport: { width, height: 900 } });
       try {
@@ -600,6 +604,10 @@ try {
         for (const role of ["button", "link"]) {
           assert.equal(await page.getByRole(role, {name:/^پیگیری (درخواست|ثبت[‌ ]نام)$/}).count(), 0);
         }
+        assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+2),"registration receipt document bounds "+kind+" "+width);
+        const copy=page.getByRole("button",{name:"کپی کد پیگیری",exact:true});
+        const back=page.getByRole("link",{name:"بازگشت به صفحه اصلی",exact:true});
+        for(const target of [copy,back])assert.ok(await target.evaluate(el=>{const r=el.getBoundingClientRect();return r.width>0&&r.left>=-1&&r.right<=innerWidth+1;}),"registration receipt action bounds "+kind+" "+width);
         console.log("Registration receipt smoke:", kind, width);
       } finally { await page.close(); }
     }
