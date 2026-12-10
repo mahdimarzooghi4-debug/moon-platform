@@ -79,6 +79,57 @@ public sealed class MehradSsoTests
                 Exchange(CreateJwt(rsa)) with { Scope = "profile" }, MerchantId, MehradProviderEndpoints.Production));
     }
 
+    [Theory]
+    [InlineData(null)]
+    [InlineData("")]
+    [InlineData(" ")]
+    public async Task Empty_or_missing_scope_fails_closed_before_jwks_lookup(string? scope)
+    {
+        using var http = new HttpClient(new StubHttpHandler(_ =>
+            throw new InvalidOperationException("JWKS must not be fetched without openid scope.")));
+        await Assert.ThrowsAnyAsync<SecurityTokenException>(() =>
+            new MehradIdTokenValidator(http).ValidateAsync(
+                Exchange("unused") with { Scope = scope! }, MerchantId, MehradProviderEndpoints.Production));
+    }
+
+    [Fact]
+    public async Task Expired_token_inside_framework_clock_skew_is_rejected()
+    {
+        using var rsa = RSA.Create(2048);
+        using var http = JwksClient(rsa);
+        await Assert.ThrowsAnyAsync<SecurityTokenException>(() =>
+            new MehradIdTokenValidator(http).ValidateAsync(
+                Exchange(CreateJwt(rsa, expires: DateTime.UtcNow.AddSeconds(-10))),
+                MerchantId, MehradProviderEndpoints.Production));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Non_exact_merchant_audience_is_rejected(bool extraAudience)
+    {
+        using var rsa = RSA.Create(2048);
+        using var http = JwksClient(rsa);
+        var now = DateTime.UtcNow;
+        var payload = new JwtPayload
+        {
+            ["iss"] = "https://api.mehrad.app",
+            ["sub"] = UserId.ToString("D"),
+            ["aud"] = extraAudience
+                ? new[] { MerchantId.ToString("D"), Guid.NewGuid().ToString("D") }
+                : (object)(MerchantId.ToString("D") + "/"),
+            ["token_type"] = "sso_id",
+            ["iat"] = new DateTimeOffset(now.AddMinutes(-1)).ToUnixTimeSeconds(),
+            ["exp"] = new DateTimeOffset(now.AddMinutes(5)).ToUnixTimeSeconds()
+        };
+        var jwt = new JwtSecurityToken(new JwtHeader(new SigningCredentials(
+            new RsaSecurityKey(rsa) { KeyId = "test-key" }, SecurityAlgorithms.RsaSha256)), payload);
+        await Assert.ThrowsAnyAsync<SecurityTokenException>(() =>
+            new MehradIdTokenValidator(http).ValidateAsync(
+                Exchange(new JwtSecurityTokenHandler().WriteToken(jwt)),
+                MerchantId, MehradProviderEndpoints.Production));
+    }
+
     [Fact]
     public async Task Different_merchant_audience_is_rejected()
     {

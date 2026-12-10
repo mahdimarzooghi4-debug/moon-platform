@@ -24,6 +24,7 @@ public sealed class MehradIdTokenValidator(HttpClient httpClient)
 
         // Access tokens do not establish identity. Require the explicitly granted openid scope.
         if (string.IsNullOrWhiteSpace(exchange.IdToken) ||
+            string.IsNullOrWhiteSpace(exchange.Scope) ||
             !exchange.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Contains("openid", StringComparer.Ordinal))
             throw new SecurityTokenException("Mehrad openid scope and ID Token are required.");
@@ -57,7 +58,16 @@ public sealed class MehradIdTokenValidator(HttpClient httpClient)
             jwt.Header.Alg != SecurityAlgorithms.RsaSha256)
             throw new SecurityTokenException("Mehrad ID Token must be signed with RS256.");
 
+        // The documented audience is the exact merchant ID, not a set of
+        // alternative recipients or a URI with a normalized trailing slash.
+        if (!jwt.Audiences.SequenceEqual([merchantId.ToString("D")], StringComparer.Ordinal))
+            throw new SecurityTokenException("Mehrad ID Token has invalid audience.");
+
         var now = DateTime.UtcNow;
+        // An expired provider identity must not be used, even within the
+        // framework's clock-skew allowance for JWT processing.
+        if (jwt.ValidTo <= now)
+            throw new SecurityTokenExpiredException("Mehrad ID Token is expired.");
         if (jwt.IssuedAt == DateTime.MinValue ||
             jwt.IssuedAt > now.AddMinutes(1) ||
             jwt.IssuedAt >= jwt.ValidTo)

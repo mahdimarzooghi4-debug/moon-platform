@@ -22,7 +22,7 @@ not establish support for Keycloak's standard interactive OIDC identity broker.
 Do not assume such endpoints or issue a fabricated Keycloak JWT.
 
 Current authoritative verification entry points:
-- https://mehrad.app/integrations/
+- https://docs.mehrad.app/docs/sso
 - https://www.keycloak.org/docs/latest/server_admin/
 - https://www.keycloak.org/docs/latest/server_development/
 - https://www.keycloak.org/securing-apps/token-exchange
@@ -148,3 +148,38 @@ Release Approval → Production → Monitoring → Improvement.
 
 PR #279 remains Draft/Open; all activation and merge decisions are reserved
 for explicit owner approval and independent security assessment.
+
+
+## Official provider contract re-verification — 2026-12-10, PR #457
+
+Authoritative source: https://docs.mehrad.app/docs/sso (sections flow,
+token exchange, ID Token validation and discovery); introduction:
+https://docs.mehrad.app/docs. The public website links to docs.mehrad.app.
+The old /integrations/ URL is not the current documentation entry point.
+
+The published provider protocol starts in Mehrad and explicitly has no state
+parameter. It delivers a temporary code with a five-minute lifetime, exchanges
+it server-side using the merchant HMAC signature, and supplies RS256 identity
+tokens for the merchant audience when openid is granted. There is no documented
+broker-initiated authorization endpoint or provider-side browser/session binding.
+The existing Moon implementation matches the basic exchange shape; real signed
+Staging responses and key rotation have not yet been verified.
+
+**Activation blocker:** a valid provider code proves an identity after exchange,
+but does not by itself prove the receiving browser intended to sign in as that
+identity. A one-use Moon challenge issued *after* an unsolicited callback does
+not close login CSRF. Do not silently activate a custom Keycloak SPI, broker,
+token exchange or automatic session on that basis.
+
+Required provider clarification: can Mehrad support a broker-initiated
+authorization flow with state and nonce (and PKCE where applicable), or another
+documented cryptographically verifiable binding of the provider authorization
+to the intended relying-party browser transaction? Obtain protocol details,
+test vectors and a Staging demonstration. Otherwise, retain separately
+authenticated explicit linking; any alternative user-confirmed entry design
+requires independent security review and explicit approval, not automatic login.
+
+The ID-token validator now requires a nonblank granted scope, an exact single
+merchant audience and a nonexpired token even within framework clock skew.
+These are defensive provider-contract checks, not a browser-binding solution.
+No provider credentials or real user data have been obtained or persisted.
