@@ -1682,6 +1682,76 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                     b.ToTable("organizations", "moon");
                 });
 
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.MehradIdentityLink", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset>("LinkedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MehradSubject")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("UserId")
+                        .HasColumnType("uuid");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("UserId");
+
+                    b.HasIndex("MerchantId", "MehradSubject")
+                        .IsUnique();
+
+                    b.HasIndex("MerchantId", "UserId")
+                        .IsUnique();
+
+                    b.ToTable("mehrad_identity_links", "moon");
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.MehradSsoHandoff", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("uuid");
+
+                    b.Property<DateTimeOffset?>("ConsumedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("CreatedAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<DateTimeOffset>("ExpiresAtUtc")
+                        .HasColumnType("timestamp with time zone");
+
+                    b.Property<Guid>("MehradSubject")
+                        .HasColumnType("uuid");
+
+                    b.Property<Guid>("MerchantId")
+                        .HasColumnType("uuid");
+
+                    b.Property<string>("ProofSha256")
+                        .IsRequired()
+                        .HasMaxLength(64)
+                        .HasColumnType("character varying(64)");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("ExpiresAtUtc");
+
+                    b.HasIndex("MerchantId", "MehradSubject");
+
+                    b.ToTable("mehrad_sso_handoffs", "moon", t =>
+                        {
+                            t.HasCheckConstraint("CK_mehrad_sso_handoffs_consumed_after_created",
+                                "\"ConsumedAtUtc\" IS NULL OR \"ConsumedAtUtc\" >= \"CreatedAtUtc\"");
+                        });
+                });
+
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.Role", b =>
                 {
                     b.Property<Guid>("Id")
@@ -2274,6 +2344,15 @@ namespace Moon.Platform.Api.Infrastructure.Persistence.Migrations
                         .WithMany().HasForeignKey("PreviousEventId").OnDelete(DeleteBehavior.Restrict);
                     b.HasOne("Moon.Platform.Api.Modules.Identity.AppUser", null)
                         .WithMany().HasForeignKey("TargetUserId").OnDelete(DeleteBehavior.Restrict).IsRequired();
+                });
+
+            modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.MehradIdentityLink", b =>
+                {
+                    b.HasOne("Moon.Platform.Api.Modules.Identity.AppUser", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("Moon.Platform.Api.Modules.Identity.Membership", b =>
