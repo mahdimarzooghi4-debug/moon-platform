@@ -87,8 +87,9 @@ public sealed class MehradProfileTests
         using var handler = new FakeHttpHandler(_ =>
             new HttpResponseMessage(HttpStatusCode.Unauthorized));
         using var http = new HttpClient(handler);
-        await Assert.ThrowsAsync<HttpRequestException>(() =>
+        var error = await Assert.ThrowsAsync<MehradProviderFailure>(() =>
             new MehradProfileClient(http).FetchProfileAsync(Exchange("profile"), Verified(), MehradProviderEndpoints.Production));
+        Assert.Equal(MehradFailureKind.Upstream, error.Kind);
     }
 
     private static MehradTokenResponse Exchange(string scope) =>
