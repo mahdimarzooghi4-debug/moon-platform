@@ -73,7 +73,7 @@ public sealed class MehradAccessTokenLifecycleTests
     public async Task Profile_provider_error_uses_sanitized_error_contract()
     {
         using var http = Client(_ => Response(
-            """{"success":false,"error":{"code":"SSO_INVALID_GRANT","message":"secret provider detail"}}""",
+            """{"success":false,"error":{"code":"PROFILE_UNAVAILABLE","message":"secret provider detail"}}""",
             HttpStatusCode.BadRequest));
         var error = await Assert.ThrowsAsync<MehradProviderFailure>(() =>
             new MehradProfileClient(http).FetchProfileAsync(
