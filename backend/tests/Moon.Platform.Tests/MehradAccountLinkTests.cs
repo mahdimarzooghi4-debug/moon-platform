@@ -253,6 +253,69 @@ public sealed class MehradAccountLinkTests : IAsyncLifetime
         Assert.Empty(await db.AuditEvents.ToListAsync());
     }
 
+    [Fact]
+    public async Task Bridge_candidate_cannot_cross_merchant_even_with_same_verified_subject()
+    {
+        await using var db = CreateDb();
+        var user = new AppUser { ExternalSubject = "merchant-isolated-keycloak-sub" };
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
+
+        var linker = new MehradAccountLinkService(db, new AuditWriter(db));
+        Assert.Equal(MehradAccountLinkOutcome.Linked,
+            await linker.LinkExistingMoonUserAsync(
+                Principal(user.ExternalSubject), Verified(_mehradId), _merchantId, "link"));
+
+        var otherMerchant = Guid.NewGuid();
+        var handoffs = new MehradSsoHandoffService(db);
+        var foreignTicket = await handoffs.IssueAsync(Verified(_mehradId), otherMerchant);
+        var localTicket = await handoffs.IssueAsync(Verified(_mehradId), _merchantId);
+        var resolver = new MehradKeycloakCandidateResolver(db, handoffs);
+
+        Assert.Null(await resolver.ResolveFromOneTimeProofAsync(
+            foreignTicket.Id, otherMerchant, foreignTicket.Proof));
+        Assert.Null(await resolver.ResolveFromOneTimeProofAsync(
+            foreignTicket.Id, _merchantId, foreignTicket.Proof));
+        var local = await resolver.ResolveFromOneTimeProofAsync(
+            localTicket.Id, _merchantId, localTicket.Proof);
+        Assert.NotNull(local);
+        Assert.Equal(user.Id, local!.MoonUserId);
+        Assert.Equal(user.ExternalSubject, local.KeycloakSubject);
+        Assert.Single(await db.MehradIdentityLinks.ToListAsync());
+        Assert.Empty(await db.Memberships.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Parallel_bridge_redemption_returns_at_most_one_candidate()
+    {
+        await using var setupDb = CreateDb();
+        var user = new AppUser { ExternalSubject = "parallel-keycloak-sub" };
+        setupDb.Users.Add(user);
+        await setupDb.SaveChangesAsync();
+        var linker = new MehradAccountLinkService(setupDb, new AuditWriter(setupDb));
+        Assert.Equal(MehradAccountLinkOutcome.Linked,
+            await linker.LinkExistingMoonUserAsync(
+                Principal(user.ExternalSubject), Verified(_mehradId), _merchantId, "link"));
+        var ticket = await new MehradSsoHandoffService(setupDb)
+            .IssueAsync(Verified(_mehradId), _merchantId);
+
+        async Task<MehradKeycloakCandidate?> RedeemAsync()
+        {
+            await using var db = CreateDb();
+            return await new MehradKeycloakCandidateResolver(db, new MehradSsoHandoffService(db))
+                .ResolveFromOneTimeProofAsync(ticket.Id, _merchantId, ticket.Proof);
+        }
+
+        var attempts = await Task.WhenAll(RedeemAsync(), RedeemAsync());
+        var candidate = Assert.Single(attempts.OfType<MehradKeycloakCandidate>());
+        Assert.Equal(user.Id, candidate.MoonUserId);
+        Assert.Equal(user.ExternalSubject, candidate.KeycloakSubject);
+        Assert.Null(await RedeemAsync());
+        Assert.Single(await setupDb.Users.ToListAsync());
+        Assert.Empty(await setupDb.Memberships.ToListAsync());
+        Assert.Single(await setupDb.MehradIdentityLinks.ToListAsync());
+    }
+
     private static ClaimsPrincipal Principal(string subject) =>
         new(new ClaimsIdentity(new[] { new Claim("sub", subject) }, "unit-test-oidc"));
 
