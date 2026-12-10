@@ -1,0 +1,275 @@
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Security.Claims;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.IdentityModel.Tokens;
+using Moon.Platform.Api.Common;
+using Moon.Platform.Api.Common.Auditing;
+using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Integrations.Mehrad;
+using Moon.Platform.Api.Modules.Identity;
+using Xunit;
+
+namespace Moon.Platform.Tests;
+
+/// <summary>
+/// Real HTTP routing, bearer middleware, provider JWT validation and PostgreSQL.
+/// Provider HTTP and the Moon token issuer are local synthetic fixtures; this
+/// is not a real Mehrad/Keycloak environment or seamless SSO test.
+/// </summary>
+public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
+{
+    private readonly string _connectionString = Environment.GetEnvironmentVariable("TEST_POSTGRES")
+        ?? "Host=localhost;Port=5432;Database=moon;Username=moon;Password=moon-local-only";
+    private readonly Guid _merchant = Guid.NewGuid();
+    private readonly Guid _providerSubject = Guid.NewGuid();
+    private const string MoonSubject = "isolated-existing-moon-user";
+    private const string Origin = "https://moon.example";
+    private const string Prefix = "/api/v1/integrations/mehrad/sso";
+
+    public async Task InitializeAsync()
+    {
+        await using var db = CreateDb();
+        await db.Database.EnsureDeletedAsync();
+        await db.Database.MigrateAsync();
+        db.Users.Add(new AppUser { ExternalSubject = MoonSubject, DisplayName = "Synthetic account" });
+        await db.SaveChangesAsync();
+    }
+
+    public async Task DisposeAsync()
+    {
+        await using var db = CreateDb();
+        await db.Database.EnsureDeletedAsync();
+    }
+
+    [Fact]
+    public async Task Existing_account_link_requires_real_bearer_and_explicit_confirmation_and_rejects_replay()
+    {
+        using var providerRsa = RSA.Create(2048);
+        var moonKey = new SymmetricSecurityKey(RandomNumberGenerator.GetBytes(32));
+        const string moonIssuer = "https://synthetic-issuer.invalid";
+        const string moonAudience = "moon-api";
+        var token = SignToken(new SigningCredentials(moonKey, SecurityAlgorithms.HmacSha256),
+            moonIssuer, moonAudience, MoonSubject);
+        var providerToken = SignToken(new SigningCredentials(
+            new RsaSecurityKey(providerRsa) { KeyId = "fixture-rsa" }, SecurityAlgorithms.RsaSha256),
+            MehradProviderEndpoints.Staging.ExpectedIssuer, _merchant.ToString("D"),
+            _providerSubject.ToString("D"), new Claim("token_type", "sso_id"));
+        var publicKey = providerRsa.ExportParameters(false);
+        var jwks = JsonSerializer.Serialize(new
+        {
+            keys = new[] { new { kty = "RSA", kid = "fixture-rsa", use = "sig", alg = "RS256",
+                n = Base64UrlEncoder.Encode(publicKey.Modulus!),
+                e = Base64UrlEncoder.Encode(publicKey.Exponent!) } }
+        });
+        var exchangeCalls = 0;
+        var jwksCalls = 0;
+        var builder = WebApplication.CreateBuilder(new WebApplicationOptions
+        {
+            Args = [],
+            EnvironmentName = "Testing"
+        });
+        builder.WebHost.ConfigureKestrel(options => options.Listen(IPAddress.Loopback, 0));
+        builder.Configuration.AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MehradSso:Enabled"] = "true",
+            ["MehradSso:Environment"] = "Staging",
+            ["MehradSso:MerchantId"] = _merchant.ToString("D"),
+            ["MehradSso:ClientSecret"] = "synthetic-only-secret",
+            ["MehradSso:PublicOrigin"] = Origin
+        });
+        builder.Services.AddDbContext<MoonDbContext>(o => o.UseNpgsql(_connectionString));
+        builder.Services.AddScoped<IAuditWriter, AuditWriter>();
+        builder.Services.AddScoped<MehradAccountLinkService>();
+        builder.Services.AddScoped<MehradSsoHandoffService>();
+        builder.Services.AddHttpClient<MehradSsoTokenClient>().ConfigurePrimaryHttpMessageHandler(
+            () => new FixtureHandler(async request =>
+            {
+                Interlocked.Increment(ref exchangeCalls);
+                Assert.Equal(MehradProviderEndpoints.Staging.TokenUrl, request.RequestUri);
+                Assert.Equal(HttpMethod.Post, request.Method);
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                var root = body.RootElement;
+                Assert.Equal(_merchant.ToString("D"), root.GetProperty("merchant_id").GetString());
+                Assert.Equal("fixture-code", root.GetProperty("code").GetString());
+                Assert.Equal(MehradSsoTokenClient.CreateClientSignature("synthetic-only-secret", "fixture-code"),
+                    root.GetProperty("client_signature").GetString());
+                return JsonResponse(JsonSerializer.Serialize(new
+                {
+                    access_token = "synthetic-provider-access",
+                    token_type = "Bearer", expires_in = 300,
+                    scope = "openid profile", id_token = providerToken
+                }));
+            }));
+        builder.Services.AddHttpClient<MehradIdTokenValidator>().ConfigurePrimaryHttpMessageHandler(
+            () => new FixtureHandler(request =>
+            {
+                Interlocked.Increment(ref jwksCalls);
+                Assert.Equal(MehradProviderEndpoints.Staging.JwksUrl, request.RequestUri);
+                return Task.FromResult(JsonResponse(jwks));
+            }));
+        builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
+        {
+            options.MapInboundClaims = false;
+            options.TokenValidationParameters = new TokenValidationParameters
+            {
+                ValidateIssuer = true, ValidIssuer = moonIssuer,
+                ValidateAudience = true, ValidAudience = moonAudience,
+                ValidateIssuerSigningKey = true, IssuerSigningKey = moonKey,
+                ValidateLifetime = true, RequireExpirationTime = true,
+                ValidAlgorithms = [SecurityAlgorithms.HmacSha256]
+            };
+        });
+        builder.Services.AddAuthorization();
+
+        await using var app = builder.Build();
+        app.UseTrustedProxyHttps("127.0.0.1");
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapMehradSsoEndpoints();
+        await app.StartAsync();
+
+        using var client = new HttpClient(new HttpClientHandler
+        {
+            AllowAutoRedirect = false,
+            UseCookies = false,
+            UseProxy = false
+        }) { BaseAddress = new Uri(app.Urls.Single()) };
+
+        async Task<HttpResponseMessage> SendAsync(HttpMethod method, string route,
+            string? bearer = null, string? cookie = null, string? origin = null,
+            string? subject = null, bool https = true)
+        {
+            using var request = new HttpRequestMessage(method, Prefix + route);
+            request.Headers.Host = "moon.example";
+            if (https) request.Headers.Add("X-Forwarded-Proto", "https");
+            if (bearer is not null) request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearer);
+            if (cookie is not null) request.Headers.TryAddWithoutValidation("Cookie", cookie);
+            if (origin is not null) request.Headers.Add("Origin", origin);
+            if (subject is not null)
+            {
+                request.Headers.Add(MehradSsoEndpoints.ConfirmationHeaderName, "link-account");
+                request.Headers.Add(MehradSsoEndpoints.ExpectedMoonSubjectHeader, MoonSubject);
+                request.Headers.Add(MehradSsoEndpoints.ExpectedMehradSubjectHeader, subject);
+            }
+            return await client.SendAsync(request);
+        }
+
+        app.Configuration["MehradSso:Enabled"] = "false";
+        using (var disabled = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code"))
+            Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        app.Configuration["MehradSso:Enabled"] = "true";
+
+        using (var insecure = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code", https: false))
+            Assert.Equal(HttpStatusCode.Forbidden, insecure.StatusCode);
+        using (var duplicate = await SendAsync(HttpMethod.Get, "/callback?code=a&code=b"))
+            Assert.Equal(HttpStatusCode.BadRequest, duplicate.StatusCode);
+        Assert.Equal(0, exchangeCalls);
+        Assert.Equal(0, jwksCalls);
+
+        using var callback = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code");
+        Assert.Equal(HttpStatusCode.SeeOther, callback.StatusCode);
+        Assert.Equal("/mehrad/confirm", callback.Headers.Location?.OriginalString);
+        Assert.True(callback.Headers.CacheControl?.NoStore == true);
+        Assert.Equal("no-referrer", Assert.Single(callback.Headers.GetValues("Referrer-Policy")));
+        var setCookie = Assert.Single(callback.Headers.GetValues("Set-Cookie"));
+        Assert.Contains("secure", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("httponly", setCookie, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("samesite=strict", setCookie, StringComparison.OrdinalIgnoreCase);
+        var cookie = setCookie.Split(';')[0];
+        Assert.StartsWith(MehradSsoEndpoints.HandoffCookieName + "=", cookie);
+        Assert.Equal(1, exchangeCalls);
+        Assert.Equal(1, jwksCalls);
+
+        using (var anonymous = await SendAsync(HttpMethod.Get, "/handoff-preview", cookie: cookie))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymous.StatusCode);
+        using (var wrongIssuer = await SendAsync(HttpMethod.Get, "/handoff-preview",
+            bearer: providerToken, cookie: cookie))
+            Assert.Equal(HttpStatusCode.Unauthorized, wrongIssuer.StatusCode);
+        using (var anonymousLink = await SendAsync(HttpMethod.Post, "/link-existing",
+            cookie: cookie, origin: Origin, subject: _providerSubject.ToString("D")))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousLink.StatusCode);
+
+        using (var preview = await SendAsync(HttpMethod.Get, "/handoff-preview", token, cookie))
+        {
+            Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
+            using var body = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
+            Assert.Equal(_providerSubject.ToString("D"), body.RootElement.GetProperty("mehradSubject").GetString());
+            Assert.False(body.RootElement.TryGetProperty("proof", out _));
+            Assert.False(body.RootElement.TryGetProperty("id_token", out _));
+        }
+        using (var foreignOrigin = await SendAsync(HttpMethod.Post, "/link-existing",
+            token, cookie, "https://other.invalid", _providerSubject.ToString("D")))
+            Assert.Equal(HttpStatusCode.Forbidden, foreignOrigin.StatusCode);
+        using (var changed = await SendAsync(HttpMethod.Post, "/link-existing",
+            token, cookie, Origin, Guid.NewGuid().ToString("D")))
+            Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+
+        await using (var before = CreateDb())
+        {
+            Assert.Empty(await before.MehradIdentityLinks.ToListAsync());
+            Assert.Null((await before.MehradSsoHandoffs.SingleAsync()).ConsumedAtUtc);
+        }
+        using (var link = await SendAsync(HttpMethod.Post, "/link-existing",
+            token, cookie, Origin, _providerSubject.ToString("D")))
+        {
+            Assert.Equal(HttpStatusCode.OK, link.StatusCode);
+            using var body = JsonDocument.Parse(await link.Content.ReadAsStringAsync());
+            Assert.True(body.RootElement.GetProperty("linked").GetBoolean());
+            Assert.Single(link.Headers.GetValues("Set-Cookie"));
+        }
+        using (var replay = await SendAsync(HttpMethod.Post, "/link-existing",
+            token, cookie, Origin, _providerSubject.ToString("D")))
+            Assert.Equal(HttpStatusCode.Conflict, replay.StatusCode);
+        using (var consumed = await SendAsync(HttpMethod.Get, "/handoff-preview", token, cookie))
+            Assert.Equal(HttpStatusCode.Gone, consumed.StatusCode);
+
+        await using var after = CreateDb();
+        var user = await after.Users.SingleAsync();
+        var record = await after.MehradIdentityLinks.SingleAsync();
+        Assert.Equal(user.Id, record.UserId);
+        Assert.Equal(_providerSubject, record.MehradSubject);
+        Assert.Equal(_merchant, record.MerchantId);
+        Assert.NotNull((await after.MehradSsoHandoffs.SingleAsync()).ConsumedAtUtc);
+        Assert.Equal(1, await after.AuditEvents.CountAsync(x => x.Action == "identity.mehrad.linked"));
+        Assert.Empty(await after.Memberships.ToListAsync());
+        Assert.Equal(1, exchangeCalls);
+        Assert.Equal(1, jwksCalls);
+    }
+
+    private static string SignToken(SigningCredentials credentials, string issuer,
+        string audience, string subject, params Claim[] additionalClaims)
+    {
+        var now = DateTime.UtcNow;
+        return new JwtSecurityTokenHandler().WriteToken(new JwtSecurityToken(
+            issuer, audience,
+            new[] { new Claim("sub", subject), new Claim("iat",
+                new DateTimeOffset(now).ToUnixTimeSeconds().ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ClaimValueTypes.Integer64) }.Concat(additionalClaims),
+            now.AddSeconds(-5), now.AddMinutes(5), credentials));
+    }
+
+    private static HttpResponseMessage JsonResponse(string json) => new(HttpStatusCode.OK)
+    {
+        Content = new StringContent(json, Encoding.UTF8, "application/json")
+    };
+
+    private MoonDbContext CreateDb() =>
+        new(new DbContextOptionsBuilder<MoonDbContext>().UseNpgsql(_connectionString).Options);
+
+    private sealed class FixtureHandler(Func<HttpRequestMessage, Task<HttpResponseMessage>> respond)
+        : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request, CancellationToken cancellationToken) => respond(request);
+    }
+}
