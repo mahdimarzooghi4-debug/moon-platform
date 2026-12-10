@@ -962,6 +962,17 @@ try {
       await page.locator(".admin-support-detail").waitFor();
       await controls("admin support",".admin-support-detail select,.admin-support-detail textarea");
       await bounds("admin support",".admin-support-detail");
+       if(width<=768){
+         const support=page.locator(".admin-support-detail");
+         const paragraph=support.getByText("توضیحات: "+long,{exact:true});
+         await paragraph.waitFor();
+         assert.ok(await paragraph.evaluate(el=>{
+           const card=el.closest(".admin-support-detail").getBoundingClientRect();
+           const range=document.createRange();range.selectNodeContents(el);
+           return Array.from(range.getClientRects()).every(r=>r.left>=card.left-1&&r.right<=card.right+1&&r.left>=-1&&r.right<=innerWidth+1);
+         }),"long support ticket text stays readable "+width);
+         assert.ok(await support.evaluate(el=>el.scrollWidth<=el.clientWidth+2),"support card has no clipped content "+width);
+       }
       await go("/company-applications");
       await page.getByRole("rowheader",{name:company.name}).waitFor();
       await page.getByRole("button",{name:"بررسی و تصمیم",exact:true}).click();
