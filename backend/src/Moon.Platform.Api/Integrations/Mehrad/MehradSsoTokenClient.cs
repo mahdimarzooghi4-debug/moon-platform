@@ -2,6 +2,7 @@ using System.Net.Http.Json;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json.Serialization;
+using Microsoft.IdentityModel.Tokens;
 
 namespace Moon.Platform.Api.Integrations.Mehrad;
 
@@ -52,12 +53,17 @@ public sealed class MehradSsoTokenClient(HttpClient httpClient)
         {
             throw new MehradProviderFailure(MehradFailureKind.InvalidResponse, response.StatusCode);
         }
-        if (token is null || string.IsNullOrWhiteSpace(token.AccessToken)
-            || !string.Equals(token.TokenType, "Bearer", StringComparison.Ordinal)
-            || token.ExpiresIn <= 0)
-        {
+        if (token is null)
             throw new MehradProviderFailure(MehradFailureKind.InvalidResponse, response.StatusCode);
-        }
+
+        // Start the local lease only after the provider response has been received.
+        token = token with { ReceivedAtUtc = DateTimeOffset.UtcNow };
+        if (string.IsNullOrWhiteSpace(token.AccessToken) ||
+            !string.Equals(token.TokenType, "Bearer", StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(token.Scope) ||
+            token.ExpiresIn is <= 0 or > MehradTokenResponse.MaximumAccessTokenLifetimeSeconds)
+            throw new MehradProviderFailure(MehradFailureKind.InvalidResponse, response.StatusCode);
+
         return token;
     }
 }
@@ -67,4 +73,30 @@ public sealed record MehradTokenResponse(
     [property: JsonPropertyName("token_type")] string TokenType,
     [property: JsonPropertyName("expires_in")] int ExpiresIn,
     [property: JsonPropertyName("scope")] string Scope,
-    [property: JsonPropertyName("id_token")] string? IdToken);
+    [property: JsonPropertyName("id_token")] string? IdToken)
+{
+    // The documented Mehrad Access Token lifetime is 12 hours. Shorter
+    // provider-issued lifetimes are accepted; longer ones fail closed.
+    public const int MaximumAccessTokenLifetimeSeconds = 12 * 60 * 60;
+
+    [JsonIgnore]
+    public DateTimeOffset ReceivedAtUtc { get; init; } = DateTimeOffset.UtcNow;
+
+    [JsonIgnore]
+    public DateTimeOffset ExpiresAtUtc => ReceivedAtUtc.AddSeconds(ExpiresIn);
+
+    public void EnsureAccessTokenUsable(DateTimeOffset now)
+    {
+        if (string.IsNullOrWhiteSpace(AccessToken) ||
+            !string.Equals(TokenType, "Bearer", StringComparison.Ordinal) ||
+            string.IsNullOrWhiteSpace(Scope) ||
+            ExpiresIn is <= 0 or > MaximumAccessTokenLifetimeSeconds ||
+            ReceivedAtUtc > now.AddMinutes(1))
+            throw new SecurityTokenException("Invalid Mehrad Access Token lease.");
+
+        if (ExpiresAtUtc <= now)
+            throw new SecurityTokenExpiredException("Mehrad Access Token is expired.");
+    }
+
+    public void EnsureAccessTokenUsable() => EnsureAccessTokenUsable(DateTimeOffset.UtcNow);
+}

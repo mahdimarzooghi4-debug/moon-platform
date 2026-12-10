@@ -8,6 +8,15 @@ namespace Moon.Platform.Api.Integrations.Mehrad;
 /// <summary>Internal token-status check only, not a login or browser-binding proof.</summary>
 public sealed class MehradIntrospectionClient(HttpClient httpClient)
 {
+    public Task<MehradActiveToken?> InspectAsync(
+        MehradTokenResponse exchange, Guid merchantId, Guid expectedSubject,
+        MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(exchange);
+        exchange.EnsureAccessTokenUsable();
+        return InspectAsync(exchange.AccessToken, merchantId, expectedSubject, provider, cancellationToken);
+    }
+
     public async Task<MehradActiveToken?> InspectAsync(
         string accessToken, Guid merchantId, Guid expectedSubject,
         MehradProviderEndpoints provider, CancellationToken cancellationToken = default)

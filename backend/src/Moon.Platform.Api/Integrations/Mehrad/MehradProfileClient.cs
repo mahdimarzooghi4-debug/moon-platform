@@ -22,17 +22,25 @@ public sealed class MehradProfileClient(HttpClient httpClient)
         ArgumentNullException.ThrowIfNull(verifiedIdentity);
         ArgumentNullException.ThrowIfNull(provider);
 
-        if (string.IsNullOrWhiteSpace(exchange.AccessToken) ||
-            !exchange.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)
+        exchange.EnsureAccessTokenUsable();
+        if (!exchange.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Contains("profile", StringComparer.Ordinal))
-            throw new SecurityTokenException("Mehrad profile scope and Access Token are required.");
+            throw new SecurityTokenException("Mehrad profile scope is required.");
 
         using var request = new HttpRequestMessage(HttpMethod.Get, provider.ProfileUrl);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", exchange.AccessToken);
         using var response = await httpClient.SendAsync(request, cancellationToken);
-        response.EnsureSuccessStatusCode();
-        var profile = await response.Content.ReadFromJsonAsync<MehradProfile>(
-            cancellationToken: cancellationToken);
+        await MehradProviderFailure.EnsureSuccessAsync(response, cancellationToken);
+        MehradProfile? profile;
+        try
+        {
+            profile = await response.Content.ReadFromJsonAsync<MehradProfile>(
+                cancellationToken: cancellationToken);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            throw new MehradProviderFailure(MehradFailureKind.InvalidResponse, response.StatusCode);
+        }
 
         if (profile is null ||
             !Guid.TryParse(profile.Sub, out var profileSubject) ||
