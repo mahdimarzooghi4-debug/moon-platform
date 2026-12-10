@@ -11,8 +11,8 @@ concurrency:
   group: moon-production
   cancel-in-progress: false
 env:
-  RELEASE_SHA: 31883840b37a2d124d6eee67bbdbd3591708ce64
-  BASELINE_SHA: c4d101463931d5cb49c6152d70955d111170b7d7
+  RELEASE_SHA: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
+  BASELINE_SHA: 31883840b37a2d124d6eee67bbdbd3591708ce64
   BASELINE_API_SHA: 04c220e04dc8c7c2a2fe707476645f6e2894905d
 jobs:
   release:
@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 31883840b37a2d124d6eee67bbdbd3591708ce64
+          ref: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
           path: candidate
           persist-credentials: false
       - name: Confirm exact green release and validate deployment scripts
@@ -35,7 +35,7 @@ jobs:
           test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
           # Bounded admission: no remote operations until BOTH exact runs succeed.
           deadline=$((SECONDS+1800))
-          for run in 48564322963 48564323422; do
+          for run in 48574483505 48574483508; do
             while :; do
               result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.status,(.conclusion // "-")] | join(" ")')
               read -r sha event state conclusion <<< "$result"
@@ -78,7 +78,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/455" --jq .head.sha)" = "$RELEASE_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "07d49a37cc89816651ef8d389d6af9c9b84e2f72"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/responsive-web-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          for run in 48564322963 48564323422; do
+          for run in 48574483505 48574483508; do
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.status,.conclusion] | @tsv' |
               grep -Fxq "$(printf '%s\tpush\tcompleted\tsuccess' "$RELEASE_SHA")"
           done
