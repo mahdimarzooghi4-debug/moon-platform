@@ -72,6 +72,33 @@ try {
         const root = marketing ? hero : page.locator(extraPages[path]);
         await root.waitFor({ state: "visible" });
         await page.locator("body.mah-public-rtl").waitFor({ state: "attached" });
+        if(width<=768&&["/startups","/companies","/about"].includes(path)){
+          const marketingRoot=page.locator({"/startups":".mah-startups-page","/companies":".mah-companies-page","/about":".mah-about-page"}[path]);
+          await page.evaluate(async()=>{await document.fonts.ready;});
+          const failures=await marketingRoot.evaluate(el=>{
+            const fail=[];
+            for(const row of el.querySelectorAll(".mah-mobile-section-stack")){
+              const rr=row.getBoundingClientRect();
+              if(!rr.width||!rr.height)continue;
+              if(rr.left<-1||rr.right>innerWidth+1||row.scrollWidth>row.clientWidth+2)fail.push({kind:"row",class:row.className});
+              const children=Array.from(row.children).filter(n=>n.getBoundingClientRect().height>0);
+              for(let i=0;i<children.length;i++){
+                const c=children[i].getBoundingClientRect();
+                if(c.left<rr.left-1||c.right>rr.right+1||c.bottom>rr.bottom+1)fail.push({kind:"card",class:children[i].className});
+                if(i&&children[i-1].getBoundingClientRect().bottom>c.top+1)fail.push({kind:"overlap",class:row.className});
+              }
+              for(const node of row.querySelectorAll("span,p,a,button")){
+                if(node.closest(".mah-trusted-carousel-track")||!node.getClientRects().length||getComputedStyle(node).visibility==="hidden"||node.children.length||!node.textContent.trim())continue;
+                const range=document.createRange();range.selectNodeContents(node);
+                if(Array.from(range.getClientRects()).some(r=>r.left<rr.left-1||r.right>rr.right+1||r.left<-1||r.right>innerWidth+1))
+                  fail.push({kind:"text",text:node.textContent.trim().slice(0,80),class:node.className});
+              }
+            }
+            return fail.slice(0,20);
+          });
+          assert.ok(await marketingRoot.locator(".mah-mobile-section-stack").count()>=8,"all reported pages contain explicit responsive sections");
+          assert.deepEqual(failures,[],path+" mobile content clipping "+width+" "+JSON.stringify(failures));
+        }
         if (path === "/projects/layout-fixture") {
           await root.getByRole("heading", { name: project.title, exact: true }).waitFor();
           await root.getByText("هنوز گزارشی برای انتشار تأیید نشده است.").waitFor();
