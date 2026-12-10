@@ -114,6 +114,31 @@ jobs:
           p.write_text(s[:a]+section+s[b:])
           PY
           node --check scripts/check-five-panel-layout.mjs
+          # Preserve initial-review reload assertions, isolate each width and record
+          # the exact state at any browser process crash.
+          python3 - <<'PY'
+          import pathlib
+          p=pathlib.Path("scripts/check-five-panel-layout.mjs")
+          s=p.read_text()
+          a=s.index("  // Aineh browser contract: all seven tabs mount their own workspace, use one sidebar,")
+          b=s.index("    // Independent stop action in the project dossier: mock transport, no real project mutation.",a)
+          section=s[a:b]
+          def one(old,new):
+              global section
+              assert section.count(old)==1, old
+              section=section.replace(old,new)
+          one("  const aineh = await browser.newPage({viewport:{width:1440,height:900}});\n  try {\n    await aineh.addInitScript(()=>{\n      sessionStorage.setItem(\"moon.auth.session\",JSON.stringify({accessToken:\"fixture-token\",expiresAt:Date.now()+600000,roles:[\"creative_house_manager\"]}));\n    });","  await browser.close();\n  browser=await webkit.launch({headless:true});\n  let aineh = await browser.newPage({viewport:{width:1440,height:900}});\n  try {")
+          one("    await aineh.route(\"**/*\",async route=>{","    const installAinehBase=async target=>{\n      await target.addInitScript(()=>{\n        sessionStorage.setItem(\"moon.auth.session\",JSON.stringify({accessToken:\"fixture-token\",expiresAt:Date.now()+600000,roles:[\"creative_house_manager\"]}));\n      });\n    await target.route(\"**/*\",async route=>{")
+          one("    });\n    const root=\"/panel/creative-house\";","    });\n    };\n    await installAinehBase(aineh);\n    const root=\"/panel/creative-house\";")
+          one("      await aineh.route(\"**\"+queue+\"**\",route=>{","      const installInitialReview=async target=>{\n      await target.route(\"**\"+queue+\"**\",route=>{")
+          one("      await aineh.route(\"**\"+detail+\"**\",route=>{","      await target.route(\"**\"+detail+\"**\",route=>{")
+          one("      });\n      for(const width of [320,360,390,430,768,1024,1440]){\n        await aineh.setViewportSize({width,height:900});\n        mode=\"normal\";","      });\n      };\n      for(const width of [320,360,390,430,768,1024,1440]){\n        await aineh.close();\n        await browser.close();\n        browser=await webkit.launch({headless:true});\n        aineh=await browser.newPage({viewport:{width,height:900}});\n        await installAinehBase(aineh);\n        await installInitialReview(aineh);\n        aineh.on(\"crash\",()=>console.error(\"Initial review WebKit crash\",width,mode));\n        console.log(\"Fresh initial review WebKit fixture:\",width);\n        mode=\"normal\";")
+          one("        mode=\"stale\";await aineh.reload({waitUntil:\"domcontentloaded\"});","        mode=\"stale\";console.log(\"Initial review stale reload:\",width);await aineh.reload({waitUntil:\"domcontentloaded\"});")
+          one("        mode=\"denied\";await aineh.reload({waitUntil:\"domcontentloaded\"});","        mode=\"denied\";console.log(\"Initial review denied reload:\",width);await aineh.reload({waitUntil:\"domcontentloaded\"});")
+          one("      await aineh.unroute(\"**\"+queue+\"**\");\n      await aineh.unroute(\"**\"+detail+\"**\");\n      await aineh.setViewportSize({width:1440,height:900});","      await aineh.close();\n      await browser.close();\n      browser=await webkit.launch({headless:true});\n      aineh=await browser.newPage({viewport:{width:1440,height:900}});\n      await installAinehBase(aineh);")
+          p.write_text(s[:a]+section+s[b:])
+          PY
+          node --check scripts/check-five-panel-layout.mjs
           git diff --stat
           export MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser"
           export MOON_VISUAL_EVIDENCE_DIR="$RUNNER_TEMP/moon-webkit-evidence"
