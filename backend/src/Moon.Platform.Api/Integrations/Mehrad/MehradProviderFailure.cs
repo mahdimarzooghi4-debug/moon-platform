@@ -27,7 +27,7 @@ public sealed class MehradProviderFailure(MehradFailureKind kind, HttpStatusCode
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             var buffer = new byte[8193];
             var count = await stream.ReadAtLeastAsync(buffer, buffer.Length,
-                throwIfEndOfStream: false, cancellationToken: cancellationToken);
+                false, cancellationToken);
             if (count <= 8192)
             {
                 using var json = JsonDocument.Parse(buffer.AsMemory(0, count));
