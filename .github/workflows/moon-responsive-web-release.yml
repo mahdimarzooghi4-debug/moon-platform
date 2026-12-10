@@ -1,0 +1,143 @@
+name: Moon authorized mobile web-only release
+on:
+  push:
+    branches: [release/responsive-web-candidate]
+    paths:
+      - '.github/workflows/moon-responsive-web-release.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+env:
+  RELEASE_SHA: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
+  BASELINE_SHA: 31883840b37a2d124d6eee67bbdbd3591708ce64
+  BASELINE_API_SHA: 04c220e04dc8c7c2a2fe707476645f6e2894905d
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
+          path: candidate
+          persist-credentials: false
+      - name: Confirm exact green release and validate deployment scripts
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
+          # Bounded admission: no remote operations until BOTH exact runs succeed.
+          deadline=$((SECONDS+1800))
+          for run in 48574483505 48574483508; do
+            while :; do
+              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.status,(.conclusion // "-")] | join(" ")')
+              read -r sha event state conclusion <<< "$result"
+              test "$sha" = "$RELEASE_SHA" && test "$event" = push
+              if [[ "$state" == completed ]]; then
+                test "$conclusion" = success || { echo "RELEASE_BLOCKED_CI $run $conclusion"; exit 1; }
+                echo "EXACT_CI_GREEN $run"
+                break
+              fi
+              test "$SECONDS" -lt "$deadline" || { echo RELEASE_BLOCKED_CI_TIMEOUT; exit 1; }
+              sleep 30
+            done
+          done
+          bash -n .github/scripts/moon-responsive-web-cutover.sh
+          python3 .github/scripts/moon-responsive-attest-loaded-images.py --self-test
+      - name: Build exact web release image
+        run: |
+          set -Eeuo pipefail
+          cd candidate
+          docker build --tag "moon-platform/web:$RELEASE_SHA" \
+            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
+            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
+            --build-arg NODE_OPTIONS=--max-old-space-size=5120 .
+      - name: Report exact image size and build identity (local only)
+        run: |
+          set -Eeuo pipefail
+          web="moon-platform/web:$RELEASE_SHA"
+          web_size=$(docker image inspect -f '{{.Size}}' "$web")
+          required=$((2 * web_size + 3 * 1024 * 1024 * 1024))
+          echo "CANDIDATE_IMAGE_BYTES $web_size"
+          echo "REQUIRED_FREE_BYTES $required"
+          docker image inspect -f 'CANDIDATE_IMAGE_ID {{.Id}} {{.Os}} {{.Architecture}}' "$web"
+          echo EXACT_RELEASE_IMAGE_BUILT
+      - name: Recheck release admission before any remote operation
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/455" --jq .head.sha)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "07d49a37cc89816651ef8d389d6af9c9b84e2f72"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/responsive-web-candidate" --jq .object.sha)" = "$GITHUB_SHA"
+          for run in 48574483505 48574483508; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.status,.conclusion] | @tsv' |
+              grep -Fxq "$(printf '%s\tpush\tcompleted\tsuccess' "$RELEASE_SHA")"
+          done
+          echo OWNER_AUTHORIZED_EXACT_WEB_RELEASE_ADMITTED
+      - name: Transfer and activate web-only candidate
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          web="moon-platform/web:$RELEASE_SHA"
+          web_size=$(docker image inspect -f '{{.Size}}' "$web")
+          required=$((2 * web_size + 3 * 1024 * 1024 * 1024))
+          cp .github/scripts/moon-responsive-web-cutover.sh .github/scripts/pr428-migration-manifest.txt "$dir/"
+          python3 - "$dir" <<'PY'
+          import importlib.util,os,pathlib,subprocess,sys
+          p=pathlib.Path(".github/scripts/moon-responsive-attest-loaded-images.py")
+          spec=importlib.util.spec_from_file_location("attest",p)
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          s=p.read_text()
+          for kind in ("web",):
+              tag="moon-platform/"+kind+":"+os.environ["RELEASE_SHA"]
+              with subprocess.Popen(["docker","image","save",tag],stdout=subprocess.PIPE) as proc:
+                  digest,os_name,arch=m.archive_config(proc.stdout,tag)
+                  assert proc.wait()==0 and (os_name,arch)==("linux","amd64")
+              s=s.replace(kind.upper()+"_BUILD_CONFIG_DIGEST",digest)
+              print("EXACT_BUILD_CONFIG",tag,digest,flush=True)
+          (pathlib.Path(sys.argv[1])/p.name).write_text(s)
+          PY
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$RELEASE_SHA' '$required' '$BASELINE_API_SHA'" <<'REMOTE'
+          set -Eeuo pipefail
+          prod=/opt/moon/app/deploy/production
+          root=$(docker info --format '{{.DockerRootDir}}')
+          free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
+          test "$free" -ge "$3" || { echo RELEASE_BLOCKED_DISK_CAPACITY; exit 1; }
+          for kind in api web; do
+            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
+            baseline="$1"
+            if [[ "$kind" == api ]]; then baseline="$4"; fi
+            test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$baseline"
+            test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+            if [[ "$kind" == web ]] && docker image inspect "moon-platform/$kind:$2" >/dev/null 2>&1; then
+              echo RELEASE_BLOCKED_EXISTING_CANDIDATE_TAG
+              exit 1
+            fi
+          done
+          curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
+          echo LIVE_BASELINE_AND_CAPACITY_VERIFIED
+          REMOTE
+          docker save "$web" | gzip -1 | ssh "${ssh_args[@]}" "$target" 'docker load'
+          tar -C "$dir" -cf - moon-responsive-web-cutover.sh moon-responsive-attest-loaded-images.py pr428-migration-manifest.txt |
+            ssh "${ssh_args[@]}" "$target" 'set -eu; umask 077; work=$(mktemp -d); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/moon-responsive-web-cutover.sh"'
