@@ -71,10 +71,21 @@ public static class MehradSsoEndpoints
             context.Response.StatusCode = StatusCodes.Status303SeeOther;
             return Results.Empty;
         }
+        catch (MehradProviderFailure failure)
+        {
+            // Fixed local responses; never propagate provider messages, codes or credentials.
+            return failure.Kind == MehradFailureKind.InvalidGrant
+                ? Results.BadRequest(new { code = "mehrad_reentry_required" })
+                : Results.StatusCode(StatusCodes.Status502BadGateway);
+        }
         catch (HttpRequestException)
         {
             // Never return upstream response bodies or sensitive codes to the browser.
             return Results.StatusCode(StatusCodes.Status502BadGateway);
+        }
+        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+        {
+            return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
         }
         catch (SecurityTokenException)
         {

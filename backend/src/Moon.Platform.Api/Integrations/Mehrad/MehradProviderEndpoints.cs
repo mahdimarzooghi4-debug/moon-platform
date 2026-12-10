@@ -15,6 +15,7 @@ public sealed class MehradProviderEndpoints
 
     public Uri ApiOrigin { get; }
     public string ExpectedIssuer { get; }
+    public Uri IntrospectionUrl => new(ApiOrigin, "/gateway/sso/introspect");
     public Uri TokenUrl => new(ApiOrigin, "/gateway/sso/token");
     public Uri JwksUrl => new(ApiOrigin, "/gateway/sso/.well-known/jwks.json");
     public Uri ProfileUrl => new(ApiOrigin, "/gateway/sso/profile");

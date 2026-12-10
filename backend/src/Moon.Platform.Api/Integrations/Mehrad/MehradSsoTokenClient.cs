@@ -42,13 +42,21 @@ public sealed class MehradSsoTokenClient(HttpClient httpClient)
             },
             cancellationToken);
 
-        response.EnsureSuccessStatusCode();
-        var token = await response.Content.ReadFromJsonAsync<MehradTokenResponse>(cancellationToken);
+        await MehradProviderFailure.EnsureSuccessAsync(response, cancellationToken);
+        MehradTokenResponse? token;
+        try
+        {
+            token = await response.Content.ReadFromJsonAsync<MehradTokenResponse>(cancellationToken);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            throw new MehradProviderFailure(MehradFailureKind.InvalidResponse, response.StatusCode);
+        }
         if (token is null || string.IsNullOrWhiteSpace(token.AccessToken)
             || !string.Equals(token.TokenType, "Bearer", StringComparison.Ordinal)
             || token.ExpiresIn <= 0)
         {
-            throw new InvalidOperationException("Mehrad returned an invalid token response.");
+            throw new MehradProviderFailure(MehradFailureKind.InvalidResponse, response.StatusCode);
         }
         return token;
     }
