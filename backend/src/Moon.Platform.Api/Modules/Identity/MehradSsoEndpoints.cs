@@ -12,6 +12,8 @@ public static class MehradSsoEndpoints
 {
     public const string HandoffCookieName = "__Host-moon-mehrad-handoff";
     public const string ConfirmationHeaderName = "X-Moon-Mehrad-Confirm";
+    public const string ExpectedMehradSubjectHeader = "X-Moon-Mehrad-Subject";
+    public const string ExpectedMoonSubjectHeader = "X-Moon-Account-Subject";
 
     public static IEndpointRouteBuilder MapMehradSsoEndpoints(this IEndpointRouteBuilder app)
     {
@@ -132,6 +134,14 @@ public static class MehradSsoEndpoints
             !MehradSsoRequestGuard.TryDecodeTicket(cookie, out var handoffId, out var proof))
             return Results.BadRequest(new { code = "missing_handoff" });
 
+        // Bind explicit confirmation to the exact two identities shown on screen.
+        // Another browser tab can replace the cookie, but cannot change the confirmed subject.
+        if (!MehradSsoRequestGuard.TryReadConfirmedSubjects(context.Request, context.User, out var expectedSubject))
+            return Results.BadRequest(new { code = "confirmation_identity_mismatch" });
+        var preview = await handoffs.PreviewAsync(handoffId, settings.MerchantId, proof, cancellationToken);
+        if (preview is null || preview.MehradSubject != expectedSubject)
+            return Results.Conflict(new { code = "handoff_changed" });
+
         var verified = await handoffs.ConsumeAsync(
             handoffId, settings.MerchantId, proof, cancellationToken);
         // Clear even after failed proof; a new handoff requires re-entry from Mehrad.
@@ -142,7 +152,7 @@ public static class MehradSsoEndpoints
             HttpOnly = true,
             SameSite = SameSiteMode.Strict
         });
-        if (verified is null)
+        if (verified is null || verified.MehradSubject != expectedSubject)
             return Results.BadRequest(new { code = "expired_or_consumed_handoff" });
 
         var outcome = await linker.LinkFromConsumedHandoffAsync(
@@ -220,6 +230,20 @@ public static class MehradSsoRequestGuard
 
         var confirm = request.Headers[MehradSsoEndpoints.ConfirmationHeaderName];
         return confirm.Count == 1 && confirm[0] == "link-account";
+    }
+
+    public static bool TryReadConfirmedSubjects(HttpRequest request, System.Security.Claims.ClaimsPrincipal principal,
+        out Guid mehradSubject)
+    {
+        mehradSubject = Guid.Empty;
+        var provider = request.Headers[MehradSsoEndpoints.ExpectedMehradSubjectHeader];
+        var moon = request.Headers[MehradSsoEndpoints.ExpectedMoonSubjectHeader];
+        var authenticatedSubject = principal.FindFirst("sub")?.Value;
+        return principal.Identity?.IsAuthenticated == true &&
+            provider.Count == 1 && Guid.TryParseExact(provider[0], "D", out mehradSubject) &&
+            mehradSubject != Guid.Empty && moon.Count == 1 &&
+            !string.IsNullOrWhiteSpace(authenticatedSubject) &&
+            string.Equals(moon[0], authenticatedSubject, StringComparison.Ordinal);
     }
 
     public static bool TryReadAuthorizationCode(HttpRequest request, out string code)

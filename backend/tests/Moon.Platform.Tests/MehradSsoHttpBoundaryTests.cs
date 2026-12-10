@@ -121,6 +121,28 @@ public sealed class MehradSsoHttpBoundaryTests
             ticket.Id.ToString("N") + "." + new string('g', 64), out _, out _));
     }
 
+    [Fact]
+    public void Confirmation_binds_both_displayed_identities_and_rejects_duplicate_headers()
+    {
+        var http = Context();
+        var subject = Guid.NewGuid();
+        var principal = new System.Security.Claims.ClaimsPrincipal(
+            new System.Security.Claims.ClaimsIdentity(
+                [new System.Security.Claims.Claim("sub", "moon-existing")], "test"));
+        Assert.False(MehradSsoRequestGuard.TryReadConfirmedSubjects(http.Request, principal, out _));
+        http.Request.Headers[MehradSsoEndpoints.ExpectedMehradSubjectHeader] = subject.ToString("D");
+        http.Request.Headers[MehradSsoEndpoints.ExpectedMoonSubjectHeader] = "moon-existing";
+        Assert.True(MehradSsoRequestGuard.TryReadConfirmedSubjects(http.Request, principal, out var actual));
+        Assert.Equal(subject, actual);
+        Assert.False(MehradSsoRequestGuard.TryReadConfirmedSubjects(http.Request, new System.Security.Claims.ClaimsPrincipal(), out _));
+        http.Request.Headers[MehradSsoEndpoints.ExpectedMoonSubjectHeader] = "different";
+        Assert.False(MehradSsoRequestGuard.TryReadConfirmedSubjects(http.Request, principal, out _));
+        http.Request.Headers[MehradSsoEndpoints.ExpectedMoonSubjectHeader] = "moon-existing";
+        http.Request.Headers[MehradSsoEndpoints.ExpectedMehradSubjectHeader] =
+            new Microsoft.Extensions.Primitives.StringValues(new[] { subject.ToString("D"), subject.ToString("D") });
+        Assert.False(MehradSsoRequestGuard.TryReadConfirmedSubjects(http.Request, principal, out _));
+    }
+
     private static DefaultHttpContext Context()
     {
         var ctx = new DefaultHttpContext();

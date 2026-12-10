@@ -88,3 +88,10 @@ console.log("Moon callback rejects absent/mismatched nonce and subject");
   assert.deepEqual(selection, [2, 4, "backward"]);
   assert.equal(auth.normalizeIranMobile("۰۹۱۲۳۴۵۶۷۸۹"), "09123456789");
 }
+
+// Mehrad has one exact post-login return route; it is not a panel role or an open redirect.
+assert.equal(auth.safeAuthReturnTo("/mehrad/confirm"),"/mehrad/confirm");
+assert.equal(auth.safePanelReturnTo("/mehrad/confirm"),undefined);
+for (const value of ["/mehrad/confirm?next=evil","/mehrad/confirm#x","/mehrad/confirm/","//evil.example/mehrad/confirm","https://mahcsr.ir/mehrad/confirm"]) assert.equal(auth.safeAuthReturnTo(value),undefined,value);
+await auth.beginLogin({accountType:"internal",mobile:"09120000000",returnTo:"/mehrad/confirm"});
+assert.equal(JSON.parse(storage.get("moon.auth.pending")).returnTo,"/mehrad/confirm");

@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 import { createContext, useEffect, useLayoutEffect, useState } from "react";
 import { useLocation } from "react-router-dom";
+import MehradConfirmPage from "./MehradConfirmPage";
 import {
   getCurrentIdentity,
   panelRolesFromIdentity,
@@ -90,6 +91,12 @@ function CallbackScreen() {
         }
         const panelRoles = panelRolesFromIdentity(identity);
         setSessionPanelRoles(panelRoles);
+
+        // Explicit account linkage does not require or grant panel access.
+        if (pending.returnTo === "/mehrad/confirm") {
+          window.location.replace("/mehrad/confirm");
+          return;
+        }
 
         const accountRoles = rolesForAccountType(panelRoles, pending.accountType);
         const requested = safePanelReturnTo(pending.returnTo);
@@ -182,6 +189,10 @@ function ProtectedPanelGate({ children, pathname }: { children: ReactNode; pathn
 
 export function AuthGate({ children }: { children: ReactNode }) {
   const { pathname } = useLocation();
+
+  if (pathname === "/mehrad/confirm") {
+    return <MehradConfirmPage />;
+  }
 
   if (pathname === "/auth/callback") {
     return <CallbackScreen />;
