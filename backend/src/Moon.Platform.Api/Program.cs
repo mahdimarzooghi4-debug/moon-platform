@@ -334,6 +334,7 @@ if (builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     await db.Database.MigrateAsync();
 }
 
+app.UseTrustedProxyHttps(builder.Configuration["ReverseProxy:TrustedProxyIp"]);
 app.UseExceptionHandler();
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseCors("frontend");
