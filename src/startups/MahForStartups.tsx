@@ -113,7 +113,7 @@ export default function MahForStartups() {
             و کارآفرینی
           </span>
         </div>
-        <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[47]">
+        <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[47]">
           <div className="flex pt-[32px] pr-[32px] pb-[32px] pl-[32px] flex-col gap-[16px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[24px] border-solid border border-[#e4ebf1] relative z-[48]">
             <div className="flex w-[48px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] justify-end items-start shrink-0 flex-nowrap bg-[#eaf5fd] rounded-[12px] relative z-[49]">
               <div className="w-[24px] h-[24px] shrink-0 bg-[url(/assets/codia/2cap8Th1PP.png)] bg-cover bg-no-repeat relative overflow-hidden z-50" />
@@ -173,7 +173,7 @@ export default function MahForStartups() {
             فرآیند گام‌به‌گام و همراستای سامانه برای ارزیابی، انتشار و نظارت
           </span>
         </div>
-        <div className="flex gap-[16px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[72]">
+        <div className="mah-mobile-section-stack flex gap-[16px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[72]">
           <div className="flex pt-[16px] pr-[16px] pb-[16px] pl-[16px] flex-col gap-[12px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[73]">
             <div className="flex w-[43px] pt-[4px] pr-[8px] pb-[4px] pl-[8px] justify-end items-start shrink-0 flex-nowrap bg-[#eaf5fd] rounded-[8px] relative z-[74]">
               <span className="flex w-[27px] h-[19px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[12px] font-bold leading-[18.75px] text-[#2094e3] relative text-center whitespace-nowrap z-[75]">
@@ -287,7 +287,7 @@ export default function MahForStartups() {
           </span>
         </div>
         <div className="self-stretch shrink-0 relative z-[113]">
-          <div className="flex w-[1200px] h-[125px] justify-between items-center relative z-[120]">
+          <div className="mah-mobile-section-stack flex w-[1200px] h-[125px] justify-between items-center relative z-[120]">
             <div className="flex pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[12px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[114]">
               <span className="h-[25px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[16px] font-bold leading-[25px] text-[#17324d] relative text-right whitespace-nowrap z-[115]">
                 اطلاعات استارتاپ
@@ -316,7 +316,7 @@ export default function MahForStartups() {
               </span>
             </div>
           </div>
-          <div className="flex w-[1200px] h-[125px] justify-between items-center relative z-[129]">
+          <div className="mah-mobile-section-stack flex w-[1200px] h-[125px] justify-between items-center relative z-[129]">
             <div className="flex pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[12px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[123]">
               <span className="h-[25px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[16px] font-bold leading-[25px] text-[#17324d] relative text-right whitespace-nowrap z-[124]">
                 سوابق اجرایی
@@ -361,7 +361,7 @@ export default function MahForStartups() {
           </span>
         </div>
         <div className="self-stretch shrink-0 relative z-[137]">
-          <div className="flex w-[1200px] h-[135px] justify-between items-center relative z-[150]">
+          <div className="mah-mobile-section-stack flex w-[1200px] h-[135px] justify-between items-center relative z-[150]">
             <div className="flex pt-[20px] pr-[20px] pb-[20px] pl-[20px] flex-col gap-[8px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[138]">
               <div className="w-[20px] h-[20px] shrink-0 bg-[url(/assets/codia/NrUYPVVhN4.png)] bg-cover bg-no-repeat relative overflow-hidden z-[139]" />
               <span className="h-[23px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[15px] font-bold leading-[23px] text-[#17324d] relative text-right whitespace-nowrap z-[140]">
@@ -400,7 +400,7 @@ export default function MahForStartups() {
               </span>
             </div>
           </div>
-          <div className="flex w-[1200px] h-[135px] justify-between items-center relative z-[166]">
+          <div className="mah-mobile-section-stack flex w-[1200px] h-[135px] justify-between items-center relative z-[166]">
             <div className="flex pt-[20px] pr-[20px] pb-[20px] pl-[20px] flex-col gap-[8px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[154]">
               <div className="w-[20px] h-[20px] shrink-0 bg-[url(/assets/codia/mtoV6t7dgM.png)] bg-cover bg-no-repeat relative overflow-hidden z-[155]" />
               <span className="h-[23px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[15px] font-bold leading-[23px] text-[#17324d] relative text-right whitespace-nowrap z-[156]">
@@ -454,7 +454,7 @@ export default function MahForStartups() {
           </span>
         </div>
         <div className="self-stretch shrink-0 relative z-[174]">
-          <div className="flex w-[1200px] h-[125px] justify-between items-center relative z-[181]">
+          <div className="mah-mobile-section-stack flex w-[1200px] h-[125px] justify-between items-center relative z-[181]">
             <div className="flex pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[12px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[175]">
               <span className="h-[25px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[16px] font-bold leading-[25px] text-[#17324d] relative text-right whitespace-nowrap z-[176]">
                 تناسب مسئله و راهکار
@@ -483,7 +483,7 @@ export default function MahForStartups() {
               </span>
             </div>
           </div>
-          <div className="flex w-[1200px] h-[125px] justify-between items-center relative z-[190]">
+          <div className="mah-mobile-section-stack flex w-[1200px] h-[125px] justify-between items-center relative z-[190]">
             <div className="flex pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[12px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[184]">
               <span className="h-[25px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[16px] font-bold leading-[25px] text-[#17324d] relative text-right whitespace-nowrap z-[185]">
                 قابلیت سنجش اثر
@@ -521,7 +521,7 @@ export default function MahForStartups() {
             KPI
           </span>
         </div>
-        <div className="flex gap-[48px] items-start self-stretch shrink-0 flex-nowrap relative z-[196]">
+        <div className="mah-mobile-section-stack flex gap-[48px] items-start self-stretch shrink-0 flex-nowrap relative z-[196]">
           <div className="flex flex-col gap-[20px] items-end grow shrink-0 basis-0 flex-nowrap relative z-[197]">
             <span className="h-[28px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[18px] font-bold leading-[28px] text-[#17324d] relative text-right whitespace-nowrap z-[198]">
               ویژگی‌های یک KPI مناسب در سامانه ماه
@@ -637,7 +637,7 @@ export default function MahForStartups() {
             مسیر امن، مرحله‌ای و مبتنی بر تایید عملکرد فیزیکی و آماری خانه خلاق
           </span>
         </div>
-        <div className="flex gap-[12px] justify-center items-start self-stretch shrink-0 flex-nowrap relative z-[246]">
+        <div className="mah-mobile-section-stack flex gap-[12px] justify-center items-start self-stretch shrink-0 flex-nowrap relative z-[246]">
           <div className="flex pt-[16px] pr-[16px] pb-[16px] pl-[16px] flex-col gap-[10px] items-center grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[12px] border-solid border border-[#e4ebf1] relative z-[247]">
             <div className="flex w-[32px] h-[32px] justify-center items-center shrink-0 flex-nowrap bg-[#2094e3] rounded-[16px] relative z-[248]">
               <span className="flex w-[9px] h-[22px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#fff] relative text-center whitespace-nowrap z-[249]">
@@ -727,7 +727,7 @@ export default function MahForStartups() {
         <span className="h-[44px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[28px] font-extrabold leading-[43.75px] text-[#17324d] relative text-center whitespace-nowrap z-[282]">
           مسئولیت‌های استارتاپ مجری
         </span>
-        <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[283]">
+        <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[283]">
           <div className="flex pt-[32px] pr-[32px] pb-[32px] pl-[32px] flex-col gap-[20px] items-end grow shrink-0 basis-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[284]">
             <span className="h-[28px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[18px] font-bold leading-[28px] text-[#17324d] relative text-right whitespace-nowrap z-[285]">
               در زمان گزارش‌دهی و پایش اثر
@@ -826,12 +826,12 @@ export default function MahForStartups() {
             سامانه ماه
           </span>
         </div>
-        <div className="mah-startups-public-profile-row flex gap-[48px] items-center self-stretch shrink-0 flex-nowrap relative z-[330]">
+        <div className="mah-mobile-section-stack mah-startups-public-profile-row flex gap-[48px] items-center self-stretch shrink-0 flex-nowrap relative z-[330]">
           <div className="flex flex-col gap-[20px] items-start grow shrink-0 basis-0 flex-nowrap relative z-[331]">
             <span className="h-[28px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[18px] font-bold leading-[28px] text-[#17324d] relative text-right whitespace-nowrap z-[332]">
               شفافیت داده؛ چه اطلاعاتی منتشر می‌شوند؟
             </span>
-            <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[333]">
+            <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[333]">
               <div className="flex flex-col gap-[12px] items-end grow shrink-0 basis-0 flex-nowrap relative z-[334]">
                 <span className="flex w-[157px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#159455] relative text-right whitespace-nowrap z-[335]">
                   اطلاعات قابل نمایش عمومی
@@ -891,7 +891,7 @@ export default function MahForStartups() {
               </div>
             </div>
             <div className="h-px self-stretch shrink-0 bg-[url(/assets/codia/TmAabgyiuh.png)] bg-cover bg-no-repeat relative z-[356]" />
-            <div className="flex gap-[12px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[357]">
+            <div className="mah-mobile-section-stack flex gap-[12px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[357]">
               <div className="flex flex-col gap-[4px] items-center grow shrink-0 basis-0 flex-nowrap relative z-[358]">
                 <span className="flex w-[43px] h-[17px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[11px] font-normal leading-[17px] text-[#60758a] relative text-right whitespace-nowrap z-[359]">
                   بهره‌مندان
@@ -1052,7 +1052,7 @@ export default function MahForStartups() {
           فرصتی برای توسعه راه‌کارهای خلاق کارآفرینی با تکیه بر نظارت اصولی و
           تامین مالی پایدار
         </span>
-        <div className="flex w-[333px] gap-[16px] items-center shrink-0 flex-nowrap relative z-[454]">
+        <div className="mah-mobile-section-stack flex w-[333px] gap-[16px] items-center shrink-0 flex-nowrap relative z-[454]">
           <div className="flex w-[150px] pt-[11px] pr-[20px] pb-[11px] pl-[20px] gap-[8px] justify-center items-center shrink-0 flex-nowrap bg-[#fff] rounded-[12px] border-solid border border-[#e4ebf1] relative z-[455]">
             <span className="flex w-[110px] h-[22px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-medium leading-[22px] text-[#2094e3] relative text-center whitespace-nowrap z-[456]">
               پیگیری ثبت‌نام قبلی
@@ -1070,7 +1070,7 @@ export default function MahForStartups() {
         </span>
       </div>
       <div className="flex pt-[80px] pr-[120px] pb-[40px] pl-[120px] flex-col gap-[40px] items-end self-stretch shrink-0 flex-nowrap bg-[#111e30] relative z-[460]">
-        <div className="flex gap-[48px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[461]">
+        <div className="mah-mobile-section-stack flex gap-[48px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[461]">
           <div className="flex w-[220px] h-[182px] flex-col gap-[12px] items-end shrink-0 flex-nowrap relative z-[462]">
             <span className="flex w-[59px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#fff] relative text-right whitespace-nowrap z-[463]">
               ارتباط با ما

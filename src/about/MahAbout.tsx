@@ -147,7 +147,7 @@ export default function Main() {
             طراحی یک ساختار سه‌جانبه این چالش‌ها را برای همیشه برطرف کرده است.
           </span>
         </div>
-        <div className="flex gap-[24px] items-start self-stretch shrink-0 flex-nowrap relative z-[52]">
+        <div className="mah-mobile-section-stack flex gap-[24px] items-start self-stretch shrink-0 flex-nowrap relative z-[52]">
           <div className="flex w-[384px] pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[16px] items-end shrink-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative shadow-[0_4px_16px_0_rgba(22,45,71,0.08)] z-[53]">
             <div className="flex w-[48px] pt-[12px] pr-[12px] pb-[12px] pl-[12px] items-start shrink-0 flex-nowrap bg-[#eaf5fd] rounded-[12px] relative z-[54]">
               <div className="w-[24px] h-[24px] shrink-0 bg-[url(/assets/codia/kV4NBf1Yds.png)] bg-cover bg-no-repeat relative overflow-hidden z-[55]" />
@@ -201,7 +201,7 @@ export default function Main() {
             سامانه ماه اهمیت بالایی دارد.
           </span>
         </div>
-        <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-wrap relative z-[74]">
+        <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-wrap relative z-[74]">
           <div className="flex w-[588px] pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[12px] items-end flex-nowrap bg-[#fff] rounded-[12px] border-solid border border-[#e4ebf1] relative z-[75]">
             <span className="flex w-[246px] h-[25px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[16px] font-bold leading-[25px] text-[#17324d] relative text-right whitespace-nowrap z-[76]">
               ❌ یک پلتفرم سرمایه‌گذاری مالی نیست
@@ -273,7 +273,7 @@ export default function Main() {
           «ساختن مسیری قابل اعتماد برای تبدیل مشارکت اجتماعی به اثری مشخص، قابل
           اندازه‌گیری و قابل پیگیری در جهت ارتقای عدالت اجتماعی»
         </span>
-        <div className="flex gap-[32px] items-start self-stretch shrink-0 flex-nowrap relative z-[99]">
+        <div className="mah-mobile-section-stack flex gap-[32px] items-start self-stretch shrink-0 flex-nowrap relative z-[99]">
           <div className="flex flex-col gap-[12px] items-center grow shrink-0 basis-0 flex-nowrap relative z-[100]">
             <div className="flex w-[40px] h-[40px] justify-center items-center shrink-0 flex-nowrap bg-[rgba(255,255,255,0.1)] rounded-[20px] relative z-[101]">
               <span className="flex w-[11px] h-[25px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[16px] font-bold leading-[25px] text-[#fff] relative text-right whitespace-nowrap z-[102]">
@@ -328,7 +328,7 @@ export default function Main() {
             این اکوسیستم است.
           </span>
         </div>
-        <div className="mah-about-stakeholder-grid flex gap-[24px] justify-center items-start self-stretch shrink-0 flex-wrap relative z-[119]">
+        <div className="mah-mobile-section-stack mah-about-stakeholder-grid flex gap-[24px] justify-center items-start self-stretch shrink-0 flex-wrap relative z-[119]">
           <div className="flex w-[384px] pt-[32px] pr-[32px] pb-[32px] pl-[32px] flex-col gap-[24px] items-end flex-nowrap bg-[#fff] rounded-[20px] border-solid border border-[#e4ebf1] relative shadow-[0_4px_16px_0_rgba(22,45,71,0.08)] z-[120]">
             <span className="h-[31px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[20px] font-extrabold leading-[31px] text-[#17324d] relative text-right whitespace-nowrap z-[121]">
               افراد حقیقی
@@ -597,7 +597,7 @@ export default function Main() {
           </span>
         </div>
         <div className="flex flex-col gap-[24px] items-end self-stretch shrink-0 flex-nowrap relative z-[246]">
-          <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[247]">
+          <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[247]">
             <div className="flex w-[282px] pt-[20px] pr-[20px] pb-[20px] pl-[20px] flex-col gap-[12px] items-end shrink-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative shadow-[0_4px_16px_0_rgba(22,45,71,0.08)] z-[248]">
               <div className="flex justify-between items-center self-stretch shrink-0 flex-nowrap relative z-[249]">
                 <span className="h-[23px] grow shrink-0 basis-auto font-['Vazirmatn'] text-[15px] font-bold leading-[23px] text-[#17324d] relative text-right whitespace-nowrap z-[250]">
@@ -715,7 +715,7 @@ export default function Main() {
           </div>
         </div>
       </div>
-      <div className="flex pt-[80px] pr-[120px] pb-[80px] pl-[120px] gap-[64px] items-center self-stretch shrink-0 flex-nowrap relative z-[291]">
+      <div className="mah-mobile-section-stack flex pt-[80px] pr-[120px] pb-[80px] pl-[120px] gap-[64px] items-center self-stretch shrink-0 flex-nowrap relative z-[291]">
         <div className="flex w-[520px] pt-[32px] pr-[32px] pb-[32px] pl-[32px] flex-col gap-[24px] items-end shrink-0 flex-nowrap bg-[#fff] rounded-[24px] border-solid border border-[#e4ebf1] relative shadow-[0_4px_16px_0_rgba(22,45,71,0.08)] z-[292]">
           <span className="flex w-[163px] h-[28px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[18px] font-bold leading-[28px] text-[#17324d] relative text-right whitespace-nowrap z-[293]">
             پروتکل امنیت مالی ماه
@@ -833,7 +833,7 @@ export default function Main() {
             تبدیل می‌کنیم.
           </span>
         </div>
-        <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[336]">
+        <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[336]">
           <div className="flex w-[282px] pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[12px] items-end shrink-0 flex-nowrap bg-[#fcfbf8] rounded-[16px] border-solid border border-[#e4ebf1] relative z-[337]">
             <span className="flex w-[104px] h-[28px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[18px] font-bold leading-[28px] text-[#17324d] relative text-right whitespace-nowrap z-[338]">
               ورودی (Input)
@@ -894,7 +894,7 @@ export default function Main() {
             بنیادی بنا شده است.
           </span>
         </div>
-        <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-wrap relative z-[361]">
+        <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-wrap relative z-[361]">
           <div className="flex w-[384px] pt-[20px] pr-[20px] pb-[20px] pl-[20px] flex-col gap-[12px] items-end flex-nowrap bg-[#fff] rounded-[12px] border-solid border border-[#e4ebf1] relative z-[362]">
             <div className="flex justify-between items-center self-stretch shrink-0 flex-nowrap relative z-[363]">
               <span className="flex w-[312px] h-[25px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[16px] font-bold leading-[25px] text-[#17324d] relative text-right whitespace-nowrap z-[364]">
@@ -1002,7 +1002,7 @@ export default function Main() {
             برای پایش آنلاین اثر خود دسترسی دارید.
           </span>
         </div>
-        <div className="flex gap-[24px] items-start self-stretch shrink-0 flex-nowrap relative z-[434]">
+        <div className="mah-mobile-section-stack flex gap-[24px] items-start self-stretch shrink-0 flex-nowrap relative z-[434]">
           <div className="flex w-[282px] pt-[24px] pr-[24px] pb-[24px] pl-[24px] flex-col gap-[12px] items-end shrink-0 flex-nowrap bg-[#fff] rounded-[16px] border-solid border border-[#e4ebf1] relative shadow-[0_4px_16px_0_rgba(22,45,71,0.08)] z-[435]">
             <span className="flex w-[142px] h-[28px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[18px] font-bold leading-[28px] text-[#17324d] relative text-right whitespace-nowrap z-[436]">
               پیشرفت تأمین مالی
@@ -1073,7 +1073,7 @@ export default function Main() {
             کیفیت اجرایی است.
           </span>
         </div>
-        <div className="flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[490]">
+        <div className="mah-mobile-section-stack flex gap-[24px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[490]">
           <div className="flex w-[384px] pt-[32px] pr-[32px] pb-[32px] pl-[32px] flex-col gap-[16px] items-end shrink-0 flex-nowrap bg-[#fcfbf8] rounded-[16px] border-solid border border-[#e4ebf1] relative shadow-[0_4px_16px_0_rgba(22,45,71,0.08)] z-[491]">
             <span className="flex w-[108px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-normal leading-[21.875px] text-[#2094e3] relative text-right whitespace-nowrap z-[492]">
               جریان مالی و قانونی
@@ -1151,7 +1151,7 @@ export default function Main() {
         </div>
       </div>
       <div className="mah-about-footer flex pt-[80px] pr-[120px] pb-[40px] pl-[120px] flex-col gap-[48px] items-end self-stretch shrink-0 flex-nowrap bg-[#111e30] relative z-[531]">
-        <div className="flex gap-[48px] items-start self-stretch shrink-0 flex-nowrap relative z-[532]">
+        <div className="mah-mobile-section-stack flex gap-[48px] items-start self-stretch shrink-0 flex-nowrap relative z-[532]">
           <div className="flex w-[220px] h-[182px] flex-col gap-[12px] items-end shrink-0 flex-nowrap relative z-[533]">
             <span className="flex w-[59px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#fff] relative text-right whitespace-nowrap z-[534]">
               ارتباط با ما

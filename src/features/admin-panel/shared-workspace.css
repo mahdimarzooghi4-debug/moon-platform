@@ -281,3 +281,42 @@
     max-width: 180px;
   }
 }
+
+/* Keep support tickets within the mobile card, including intrinsic grid/form
+   sizes and long, unbroken user-provided text. Desktop rules remain unchanged. */
+@media screen and (max-width: 768px) {
+  .admin-shared-workspace .admin-support-main,
+  .admin-shared-workspace .admin-support-list,
+  .admin-shared-workspace .admin-support-detail {
+    box-sizing: border-box;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+  }
+  .admin-shared-workspace .admin-support-detail > *,
+  .admin-shared-workspace .admin-support-list > *,
+  .admin-shared-workspace .admin-support-list > button > *,
+  .admin-shared-workspace .admin-support-detail label > * {
+    box-sizing: border-box;
+    min-width: 0;
+    max-width: 100%;
+  }
+  .admin-shared-workspace .admin-support-detail label {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .admin-shared-workspace .admin-support-detail p,
+  .admin-shared-workspace .admin-support-detail h2,
+  .admin-shared-workspace .admin-support-detail a,
+  .admin-shared-workspace .admin-support-detail bdi,
+  .admin-shared-workspace .admin-support-list > button > * {
+    white-space: normal;
+    word-break: break-word;
+    overflow-wrap: anywhere;
+  }
+  .admin-shared-workspace .admin-support-detail textarea,
+  .admin-shared-workspace .admin-support-detail select {
+    inline-size: 100%;
+    min-inline-size: 0;
+    max-inline-size: 100%;
+    box-sizing: border-box;
+  }
+}

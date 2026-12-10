@@ -105,3 +105,40 @@
   .startup-dashboard-metrics .startup-dashboard-metric { padding: 10px; }
   .startup-dashboard-metric-content { font-size: 12px; }
 }
+
+@media(max-width:900px){
+ .startup-shared-workspace .startup-filters label{min-width:0;max-width:100%;}
+ .startup-shared-workspace .startup-filters :is(input,select){width:100%;min-width:0;max-width:100%;min-height:44px;font-size:16px;box-sizing:border-box;}
+ .startup-shared-workspace .startup-view .aineh-table-wrap{min-width:0;max-width:100%;}
+ .startup-shared-workspace .startup-view .aineh-header-actions :is(a,button){min-height:44px;max-width:100%;overflow-wrap:anywhere;}
+ .startup-shared-workspace .startup-lifecycle-view :is(input:not([type=checkbox]):not([type=radio]):not([type=file]),textarea,select){font-size:16px;min-width:0;max-width:100%;box-sizing:border-box;}
+}
+
+/* Operational startup routes: keep long, real project content readable at narrow widths. */
+@media(max-width:900px){
+ #app .startup-shared-workspace .startup-project-detail-content :is(.startup-project-detail-summary,.startup-project-detail-row,.startup-project-detail-evaluation,.startup-project-detail-impact,.startup-project-detail-execution,.startup-project-detail-problem){width:100%;min-width:0;max-width:100%;height:auto;box-sizing:border-box;overflow:visible;}
+ #app .startup-shared-workspace .startup-project-detail-content :is(.startup-project-detail-summary,.startup-project-detail-row,.startup-project-detail-problem-grid){grid-template-columns:minmax(0,1fr);gap:14px;}
+ #app .startup-shared-workspace .startup-project-detail-content :is(.startup-project-detail-facts,.startup-project-detail-evaluation-grid,.startup-project-detail-impact-grid,.startup-project-detail-steps){grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-project-detail-steps{margin:12px 0 0;}
+ #app .startup-shared-workspace .startup-project-detail-content :is(.startup-project-detail-summary,.startup-project-detail-evaluation,.startup-project-detail-impact,.startup-project-detail-execution,.startup-project-detail-problem){padding:14px;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-project-detail-section-heading{margin:0;}
+ #app .startup-shared-workspace .startup-project-detail-content :is(h2,h3,p,dd,dt,strong,small,.startup-project-detail-step,.startup-project-detail-impact-grid>div){min-width:0;height:auto;white-space:normal;overflow-wrap:anywhere;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-project-detail-impact-grid>div{grid-template-columns:minmax(0,1fr);gap:6px;padding:8px;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-project-detail-chips{flex-wrap:wrap;gap:8px;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-project-detail-funding-numbers{grid-template-columns:minmax(0,1fr);grid-template-rows:auto;gap:6px;direction:rtl;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-project-detail-funding-numbers :is(strong,span){grid-column:auto;grid-row:auto;text-align:start;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-top-actions{min-width:0;max-width:100%;width:auto;height:auto;flex-wrap:wrap;}
+ #app .startup-shared-workspace .startup-project-detail-content .startup-top-actions a{width:auto;max-width:100%;min-height:44px;white-space:normal;text-align:center;}
+ .startup-shared-workspace .startup-view .aineh-section-title{flex-wrap:wrap;overflow-wrap:anywhere;}
+ .startup-shared-workspace .startup-view :is(.aineh-project-table,.aineh-table-wrap){min-width:0;max-width:100%;overflow-x:auto;}
+ .startup-shared-workspace .startup-view :is(.aineh-action,.startup-table-actions a),.startup-shared-workspace .startup-lifecycle-view :is(button,summary){min-height:44px;max-width:100%;box-sizing:border-box;overflow-wrap:anywhere;}
+ .startup-shared-workspace .startup-table-actions a{display:inline-flex;align-items:center;}
+ .startup-shared-workspace :is(.startup-settings-card,.startup-lifecycle-view) :is(form,fieldset,label){min-width:0;max-width:100%;box-sizing:border-box;}
+ .startup-shared-workspace :is(.startup-settings-card,.startup-lifecycle-view) :is(input:not([type=checkbox]):not([type=radio]),textarea,select){width:100%;min-width:0;max-width:100%;min-height:44px;font-size:16px;box-sizing:border-box;}
+ .startup-shared-workspace .startup-settings-card .startup-editor-actions{display:flex;flex-wrap:wrap;gap:10px;margin-top:12px;}
+ .startup-shared-workspace .startup-lifecycle-view :is(li,dd,p,bdi),.startup-shared-workspace .startup-view .aineh-review-facts dd{min-width:0;overflow-wrap:anywhere;}
+}
+@media(max-width:430px){
+ #app .startup-shared-workspace .startup-project-detail-content :is(.startup-project-detail-facts,.startup-project-detail-evaluation-grid,.startup-project-detail-impact-grid,.startup-project-detail-steps){grid-template-columns:minmax(0,1fr);}
+ .startup-shared-workspace .startup-dashboard-metrics{grid-template-columns:minmax(0,1fr);}
+}

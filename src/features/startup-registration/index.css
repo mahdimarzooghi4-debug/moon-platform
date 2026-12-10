@@ -112,3 +112,10 @@ textarea {
 .main-container .flex.justify-end:not(.justify-center) {
   justify-content: flex-start !important;
 }
+
+/* Scoped mobile forms, without changing validation or OTP behavior. */
+@media(max-width:900px){
+ :is(.mah-startup-step1,.mah-startup-step2,.mah-startup-step3,.mah-startup-step4,.mah-company-registration,.mah-registration-tracking,.mah-auth-entry) :is(input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=hidden]),select,textarea){font-size:16px;max-width:100%;min-width:0;box-sizing:border-box;}
+ :is(.mah-company-registration,.mah-registration-tracking) :is(input:not([type=file]):not([type=checkbox]):not([type=radio]):not([type=hidden]),select,button){min-height:44px;max-width:100%;}
+ :is(.mah-company-registration,.mah-registration-tracking) button{overflow-wrap:anywhere;}
+}

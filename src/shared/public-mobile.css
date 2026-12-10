@@ -526,3 +526,145 @@
   body[data-mah-transaction-layout="receipt"] #app > .main-container :is(span,p) { height:auto !important; white-space:normal !important; overflow-wrap:anywhere; }
   body[data-mah-transaction-layout="receipt"] #app > .main-container div.flex.justify-between { gap:8px; flex-wrap:wrap !important; }
 }
+
+/* Legacy public list/report samples: reflow existing content, never change state semantics. */
+@media screen and (max-width:1024px){
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="list-state"]) > .main-container div.flex:not(.flex-col):not(.absolute){flex-wrap:wrap !important;min-width:0;max-width:100%;height:auto;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="list-state"]) > .main-container :is(div,span)[class*="h-["]:not(.absolute):has(> :is(span,p,div.flex)){height:auto !important;min-height:0;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="list-state"]) > .main-container div.flex:not(.flex-col):not(.absolute)>div.flex-col{min-width:0;max-width:100%;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > header{display:none;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main{width:100%;max-width:100%;min-width:0;min-height:0;padding:24px clamp(16px,4vw,32px);overflow-wrap:anywhere;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main :is(section,article,div,dl,dd){min-width:0;max-width:100%;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main :is(.grid-cols-3,.grid-cols-4,.grid-cols-5){grid-template-columns:repeat(2,minmax(0,1fr));}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main .grid-cols-5::before{display:none;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main .flex:not(.flex-col){flex-wrap:wrap;gap:12px;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main button{min-height:44px;max-width:100%;white-space:normal;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > footer{padding:24px 16px;margin-top:24px;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > footer .grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px;}
+}
+@media screen and (max-width:600px){
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="list-state"]) > .main-container div.flex:not(.flex-col):not(.absolute)>div.flex-col:has(> :is(span,p,div)){flex:1 1 100%;width:100%;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main :is(.grid-cols-2,.grid-cols-3,.grid-cols-4,.grid-cols-5){grid-template-columns:minmax(0,1fr);}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main :is(section,article){padding:16px;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > main h1{font-size:24px;line-height:1.55;margin-bottom:16px;}
+ body.mah-public-rtl #app:has(> .mah-mobile-public-header[data-catalog-layout="report-state"]) > .main-container > footer .grid{grid-template-columns:minmax(0,1fr);}
+}
+
+/* Narrow-screen visual QA: keep actual contents inside their cards, not only the document. */
+@media screen and (max-width:600px){
+ body.mah-public-rtl #app .mah-about-page .mah-mobile-hero-copy > div:first-child{width:100%;min-width:0;}
+ body.mah-public-rtl #app .mah-about-page .mah-mobile-hero-copy :is([class~="z-[37]"],[class~="z-[38]"],[class~="z-[39]"]){display:block!important;width:100%!important;max-width:100%!important;min-width:0!important;align-self:stretch!important;white-space:normal!important;overflow-wrap:anywhere;line-height:1.6!important;}
+ body.mah-public-rtl #app .mah-about-page .mah-mobile-hero-copy [class~="z-[37]"]{font-size:clamp(24px,6.5vw,32px)!important;}
+ body.mah-public-rtl #app .mah-about-page .mah-mobile-hero-copy [class~="z-[45]"]{flex-wrap:wrap!important;width:100%!important;}
+ body.mah-public-rtl #app :is(.mah-how-it-works-page,.article-172-page) [class~="z-20"] > div:first-child > div{width:100%;min-width:0;max-width:100%;}
+ body.mah-public-rtl #app .mah-how-it-works-page [class~="z-20"] :is([class~="z-[23]"],[class~="z-[31]"]),
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[26]"]{display:grid!important;grid-template-columns:minmax(0,1fr) 12px minmax(0,1fr);align-items:center;width:100%!important;min-width:0;gap:6px!important;}
+ body.mah-public-rtl #app .mah-how-it-works-page [class~="z-20"] :is([class~="z-[23]"],[class~="z-[31]"]) > div:not(:nth-child(2)),
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[26]"] > div:not(:nth-child(2)){width:100%!important;min-width:0;max-width:100%;padding:8px!important;justify-content:center;}
+ body.mah-public-rtl #app .mah-how-it-works-page [class~="z-20"] :is([class~="z-[23]"],[class~="z-[31]"]) > div:nth-child(2),
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[26]"] > div:nth-child(2){width:12px!important;max-width:100%;}
+ body.mah-public-rtl #app .mah-how-it-works-page [class~="z-20"] :is([class~="z-[23]"],[class~="z-[31]"]) > div > span,
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[26]"] > div > span{display:block;width:100%!important;text-align:center;white-space:normal!important;font-size:12px;line-height:1.6;}
+ body.mah-public-rtl #app .mah-how-it-works-page [class~="z-20"] [class~="z-[41]"],
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[37]"]{display:grid!important;grid-template-columns:minmax(0,1fr);width:100%!important;min-width:0;gap:8px!important;}
+ body.mah-public-rtl #app .mah-how-it-works-page [class~="z-20"] [class~="z-[41]"] > div,
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[37]"] > div{width:100%!important;min-height:44px;max-width:100%;padding-inline:12px!important;}
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[42]"]{width:100%!important;min-width:0;flex-wrap:wrap!important;}
+ body.mah-public-rtl #app .article-172-page [class~="z-20"] [class~="z-[43]"]{display:block;width:100%!important;min-width:0;}
+ body.mah-public-rtl #app .mah-startups-directory-page .mah-directory-intro > div:first-child > div{display:grid!important;grid-template-columns:minmax(0,1fr);width:100%!important;gap:8px!important;}
+ body.mah-public-rtl #app .mah-startups-directory-page .mah-directory-intro > div:first-child > div > a{width:100%!important;min-width:0;min-height:44px;padding-inline:12px!important;}
+ body.mah-public-rtl #app .mah-startups-directory-page .mah-directory-intro > div:first-child > div > a > span{display:block;width:100%!important;min-width:0;text-align:center;}
+ body.mah-public-rtl #app .mah-startups-directory-page .mah-directory-kpis > div{display:grid!important;grid-template-columns:minmax(0,1fr);width:100%;gap:12px!important;}
+ body.mah-public-rtl #app .mah-startups-directory-page .mah-directory-kpis > div > div.flex-col{width:100%!important;min-width:0;}
+ body.mah-public-rtl #app .mah-startups-directory-page .mah-directory-kpis > div > div.w-px{display:none!important;}
+ body.mah-public-rtl #app .mah-legacy-startup-profile [class~="z-[26]"]{display:flex!important;flex-direction:column-reverse!important;align-items:stretch!important;gap:16px!important;padding:16px!important;}
+ body.mah-public-rtl #app .mah-legacy-startup-profile :is([class~="z-[27]"],[class~="z-[37]"],[class~="z-[38]"]){width:100%!important;min-width:0!important;max-width:100%!important;flex:0 0 auto!important;}
+ body.mah-public-rtl #app .mah-legacy-startup-profile [class~="z-[37]"]{flex-wrap:wrap!important;gap:12px!important;}
+ body.mah-public-rtl #app .mah-legacy-startup-profile :is([class~="z-[28]"],[class~="z-[39]"],[class~="z-[45]"]){width:100%!important;min-width:0!important;flex-wrap:wrap!important;gap:8px!important;}
+ body.mah-public-rtl #app .mah-legacy-startup-profile [class~="z-[28]"] > div:not(:first-child){flex:1 1 100%!important;width:100%!important;min-height:44px;justify-content:center;}
+ body.mah-public-rtl #app .mah-legacy-startup-profile :is([class~="z-[36]"],[class~="z-[43]"],[class~="z-[44]"]){display:block;width:100%!important;max-width:100%;white-space:normal!important;}
+}
+
+/* Same existing notice, rendered as wrapping text rather than a cropped bitmap on mobile. */
+.mah-how-it-works-page .mah-how-payment-notice-text{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;}
+@media screen and (max-width:1024px){
+ body.mah-public-rtl #app .mah-how-it-works-page .mah-how-payment-notice{background-image:none!important;min-width:0;width:100%;height:auto!important;flex:1 1 auto;}
+ body.mah-public-rtl #app .mah-how-it-works-page .mah-how-payment-notice-text{position:static;display:block;width:100%;height:auto!important;margin:0;overflow:visible;clip-path:none;white-space:normal!important;overflow-wrap:anywhere;direction:rtl;text-align:right;color:#1476b9;line-height:1.9;}
+}
+
+/* Mobile follow-up after the owner's real-device review of these three pages.
+   Generated desktop rows can be clipped by the root overflow:hidden even when
+   document width passes. Use explicit content-row hooks and shrink text, not
+   the viewport. No change to desktop or the shared public project cards. */
+@media screen and (max-width: 768px) {
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) .mah-mobile-section-stack {
+    display:flex!important;
+    flex-direction:column!important;
+    flex-wrap:nowrap!important;
+    align-items:stretch!important;
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+    height:auto!important;
+    min-height:0!important;
+    max-height:none!important;
+    gap:16px!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) .mah-mobile-section-stack > :is(div,span,a,button) {
+    flex:0 0 auto!important;
+    width:100%!important;
+    max-width:100%!important;
+    min-width:0!important;
+    height:auto!important;
+    min-height:0!important;
+    max-height:none!important;
+    margin-inline:0!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) :is(div,section).flex-col:not(.mah-trusted-carousel-tile) {
+    min-width:0!important;
+    max-width:100%!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) :is(div,section).flex-col[class*="pt-[32px]"],
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) .mah-mobile-section-stack[class*="pt-[40px]"] {
+    padding:16px!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) .flex:not(.flex-col) > span:not([class~="absolute"]) {
+    flex-shrink:1!important;
+    min-width:0!important;
+    max-width:100%!important;
+    overflow-wrap:anywhere!important;
+    white-space:normal!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) .flex-col > span:not([class~="absolute"]) {
+    min-width:0!important;
+    max-width:100%!important;
+    height:auto!important;
+    white-space:normal!important;
+    overflow-wrap:anywhere!important;
+  }
+  body.mah-public-rtl #app .mah-about-page .mah-about-stakeholder-card {
+    height:auto!important; min-height:0!important; max-height:none!important;
+    padding:16px!important;
+  }
+  body.mah-public-rtl #app .mah-about-page .mah-mobile-hero-media > div.absolute > div.flex-col {
+    min-width:0!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page) :is(.mah-startups-hero-actions,.mah-companies-hero-actions) {
+    display:grid!important;
+    grid-template-columns:minmax(0,1fr)!important;
+    width:100%!important;
+    gap:8px!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page) :is(.mah-startups-hero-actions,.mah-companies-hero-actions) > * {
+    box-sizing:border-box;
+    width:100%!important;
+    min-height:44px!important;
+  }
+  body.mah-public-rtl #app .mah-companies-page .mah-company-hero-description {
+    padding-left:0!important;
+  }
+  body.mah-public-rtl #app :is(.mah-startups-page,.mah-companies-page,.mah-about-page) .mah-mobile-section-stack > div[class*="bg-[url"] {
+    background-size:contain!important;
+    background-position:center!important;
+  }
+}
