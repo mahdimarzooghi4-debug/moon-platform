@@ -1,0 +1,48 @@
+name: Moon Mehrad V7 Web Candidate
+on:
+  push:
+    branches: [integration/mehrad-on-current-moon]
+    paths:
+      - '.github/workflows/moon-mehrad-web-candidate.yml'
+permissions:
+  contents: read
+jobs:
+  package:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.ref == 'refs/heads/integration/mehrad-on-current-moon'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      SOURCE_SHA: ecba754e33a7bb0fa2196f184b687c248fe6cd0a
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ecba754e33a7bb0fa2196f184b687c248fe6cd0a
+          persist-credentials: false
+      - name: Build exact reviewed web source without production access
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$SOURCE_SHA"
+          docker build \
+            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
+            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
+            --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
+            --tag "moon-mehrad-web:$SOURCE_SHA" .
+          image="moon-mehrad-web:$SOURCE_SHA"
+          # Smoke the actual packaged runtime, with no external service credentials.
+          docker run -d --name moon-web-candidate -p 127.0.0.1:18080:8080 "$image"
+          trap 'docker rm -f moon-web-candidate >/dev/null 2>&1 || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/projects >/dev/null
+          mkdir -p "$RUNNER_TEMP/moon-mehrad-web-bundle"
+          cd "$RUNNER_TEMP/moon-mehrad-web-bundle"
+          docker save "$image" | gzip -1 > web.tar.gz
+          sha256sum web.tar.gz > web.tar.gz.sha256
+          printf '%s\n' "$SOURCE_SHA" > source-sha.txt
+          docker image inspect --format '{{.Id}}' "$image" > image-id.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: moon-mehrad-web-${{ env.SOURCE_SHA }}
+          path: ${{ runner.temp }}/moon-mehrad-web-bundle/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
