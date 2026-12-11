@@ -17,14 +17,39 @@ public sealed class MehradIntrospectionClient(HttpClient httpClient)
         return InspectAsync(exchange.AccessToken, merchantId, expectedSubject, provider, cancellationToken);
     }
 
-    public async Task<MehradActiveToken?> InspectAsync(
+    public Task<MehradActiveToken?> InspectAsync(
         string accessToken, Guid merchantId, Guid expectedSubject,
         MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
     {
+        if (expectedSubject == Guid.Empty)
+            throw new ArgumentException("Expected subject is required.");
+        return InspectCoreAsync(accessToken, merchantId, expectedSubject, provider, cancellationToken);
+    }
+
+    // Public catalog admission only. No expected browser identity exists;
+    // never expose or reuse the returned provider subject as a login proof.
+    public async Task<bool> IsActiveForPublicCatalogAsync(
+        MehradTokenResponse exchange, Guid merchantId,
+        MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(exchange);
+        exchange.EnsureAccessTokenUsable();
+        var status = await InspectCoreAsync(exchange.AccessToken, merchantId, null, provider, cancellationToken);
+        if (status is null) return false;
+        exchange.EnsureAccessTokenUsable();
+        return status.ExpiresAtUtc > DateTimeOffset.UtcNow &&
+            status.Scopes.ToHashSet(StringComparer.Ordinal).SetEquals(
+                exchange.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+    }
+
+    private async Task<MehradActiveToken?> InspectCoreAsync(
+        string accessToken, Guid merchantId, Guid? expectedSubject,
+        MehradProviderEndpoints provider, CancellationToken cancellationToken)
+    {
         ArgumentException.ThrowIfNullOrWhiteSpace(accessToken);
         ArgumentNullException.ThrowIfNull(provider);
-        if (merchantId == Guid.Empty || expectedSubject == Guid.Empty)
-            throw new ArgumentException("Expected merchant and subject are required.");
+        if (merchantId == Guid.Empty)
+            throw new ArgumentException("Expected merchant is required.");
 
         using var response = await httpClient.PostAsJsonAsync(provider.IntrospectionUrl,
             new { token = accessToken, merchant_id = merchantId }, cancellationToken);
@@ -43,7 +68,8 @@ public sealed class MehradIntrospectionClient(HttpClient httpClient)
         if (result?.Active == false) return null;
         var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         if (result?.Active != true || result.MerchantId != merchantId ||
-            result.Subject != expectedSubject || result.ServiceId is null ||
+            result.Subject is null || result.Subject == Guid.Empty ||
+            (expectedSubject.HasValue && result.Subject != expectedSubject) || result.ServiceId is null ||
             result.ServiceId == Guid.Empty || string.IsNullOrWhiteSpace(result.Scope) ||
             result.IssuedAt is null || result.ExpiresAt is null ||
             result.IssuedAt <= 0 || result.IssuedAt > now ||
@@ -51,7 +77,7 @@ public sealed class MehradIntrospectionClient(HttpClient httpClient)
             result.ExpiresAt > DateTimeOffset.MaxValue.ToUnixTimeSeconds())
             throw new SecurityTokenException("Invalid Mehrad token status.");
 
-        return new MehradActiveToken(merchantId, expectedSubject, result.ServiceId.Value,
+        return new MehradActiveToken(merchantId, result.Subject.Value, result.ServiceId.Value,
             result.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries),
             DateTimeOffset.FromUnixTimeSeconds(result.ExpiresAt.Value));
     }

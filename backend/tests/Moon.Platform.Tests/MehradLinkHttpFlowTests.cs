@@ -74,7 +74,10 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         var exchangeCalls = 0;
         var jwksCalls = 0;
         var expectedCode = "fixture-code";
-        var tokenForExchange = providerToken;
+        string? tokenForExchange = providerToken;
+        var scopeForExchange = "openid profile";
+        var introspectionCalls = 0;
+        var introspectionActive = true;
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = [],
@@ -109,7 +112,7 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
                 {
                     access_token = "synthetic-provider-access",
                     token_type = "Bearer", expires_in = 300,
-                    scope = "openid profile", id_token = tokenForExchange
+                    scope = scopeForExchange, id_token = tokenForExchange
                 }));
             }));
         builder.Services.AddHttpClient<MehradIdTokenValidator>().ConfigurePrimaryHttpMessageHandler(
@@ -118,6 +121,21 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
                 Interlocked.Increment(ref jwksCalls);
                 Assert.Equal(MehradProviderEndpoints.Staging.JwksUrl, request.RequestUri);
                 return Task.FromResult(JsonResponse(jwks));
+            }));
+        builder.Services.AddHttpClient<MehradIntrospectionClient>().ConfigurePrimaryHttpMessageHandler(
+            () => new FixtureHandler(async request =>
+            {
+                Interlocked.Increment(ref introspectionCalls);
+                Assert.Equal(MehradProviderEndpoints.Staging.IntrospectionUrl, request.RequestUri);
+                using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
+                Assert.Equal("synthetic-provider-access", body.RootElement.GetProperty("token").GetString());
+                Assert.Equal(_merchant, body.RootElement.GetProperty("merchant_id").GetGuid());
+                var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+                return JsonResponse(JsonSerializer.Serialize(new
+                {
+                    active = introspectionActive, merchant_id = _merchant, sub = _providerSubject,
+                    service_id = Guid.NewGuid(), scope = "profile", iat = now - 1, exp = now + 60
+                }));
             }));
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
@@ -397,6 +415,45 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.ServiceUnavailable, mixedMode.StatusCode);
         Assert.Equal(3, exchangeCalls);
         Assert.Equal(3, jwksCalls);
+        Assert.Equal(0, introspectionCalls);
+
+        // Separate public-only route: an active access token does not establish
+        // a Moon identity, even with no openid scope or ID token.
+        app.Configuration["MehradSso:Enabled"] = "false";
+        app.Configuration["MehradSso:IdentityProbeOnly"] = "false";
+        app.Configuration["MehradSso:PublicCatalogProbeOnly"] = "true";
+        expectedCode = "public-catalog-fixture";
+        scopeForExchange = "profile";
+        tokenForExchange = null;
+        using (var publicEntry = await SendAsync(HttpMethod.Get, "/callback?code=public-catalog-fixture"))
+        {
+            Assert.Equal(HttpStatusCode.SeeOther, publicEntry.StatusCode);
+            Assert.Equal("/projects", publicEntry.Headers.Location?.OriginalString);
+            Assert.True(publicEntry.Headers.CacheControl?.NoStore == true);
+            Assert.Equal("no-referrer", Assert.Single(publicEntry.Headers.GetValues("Referrer-Policy")));
+            Assert.False(publicEntry.Headers.Contains("Set-Cookie"));
+            Assert.Empty(await publicEntry.Content.ReadAsStringAsync());
+        }
+        expectedCode = "inactive-catalog-fixture";
+        introspectionActive = false;
+        using (var inactive = await SendAsync(HttpMethod.Get, "/callback?code=inactive-catalog-fixture"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, inactive.StatusCode);
+            Assert.Null(inactive.Headers.Location);
+            Assert.False(inactive.Headers.Contains("Set-Cookie"));
+        }
+        app.Configuration["MehradSso:Enabled"] = "true";
+        using (var mixed = await SendAsync(HttpMethod.Get, "/callback?code=inactive-catalog-fixture"))
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, mixed.StatusCode);
+        using (var previewOff = await SendAsync(HttpMethod.Get, "/handoff-preview", token))
+            Assert.Equal(HttpStatusCode.NotFound, previewOff.StatusCode);
+        using (var linkOff = await SendAsync(HttpMethod.Post, "/link-existing", token))
+            Assert.Equal(HttpStatusCode.NotFound, linkOff.StatusCode);
+        using (var continueOff = await SendAsync(HttpMethod.Post, "/continue-linked", token))
+            Assert.Equal(HttpStatusCode.NotFound, continueOff.StatusCode);
+        Assert.Equal(5, exchangeCalls);
+        Assert.Equal(3, jwksCalls);
+        Assert.Equal(2, introspectionCalls);
         Assert.Equal(1, await after.Users.CountAsync());
         Assert.Equal(1, await after.MehradIdentityLinks.CountAsync());
         Assert.Equal(2, await after.MehradSsoHandoffs.CountAsync());

@@ -136,6 +136,32 @@ public sealed class MehradProviderStatusTests
                 Subject, MehradProviderEndpoints.Production));
     }
 
+    [Theory]
+    [InlineData("valid", true)]
+    [InlineData("inactive", false)]
+    [InlineData("scope", false)]
+    [InlineData("merchant", false)]
+    [InlineData("subject", false)]
+    [InlineData("expired", false)]
+    public async Task Public_catalog_checks_active_status_without_issuing_identity(string defect, bool expected)
+    {
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var exchange = new MehradTokenResponse("fixture-access", "Bearer", 300, "profile", null);
+        using var http = Client(_ => Response(JsonSerializer.Serialize(new
+        {
+            active = defect != "inactive", merchant_id = defect == "merchant" ? Guid.NewGuid() : Merchant,
+            sub = defect == "subject" ? Guid.Empty : Subject, service_id = Guid.NewGuid(),
+            scope = defect == "scope" ? "balance" : "profile", iat = now - 60,
+            exp = defect == "expired" ? now - 1 : now + 60
+        })));
+        var client = new MehradIntrospectionClient(http);
+        if (defect is "merchant" or "subject" or "expired")
+            await Assert.ThrowsAnyAsync<SecurityTokenException>(() =>
+                client.IsActiveForPublicCatalogAsync(exchange, Merchant, MehradProviderEndpoints.Staging));
+        else
+            Assert.Equal(expected, await client.IsActiveForPublicCatalogAsync(exchange, Merchant, MehradProviderEndpoints.Staging));
+    }
+
     private static HttpResponseMessage Response(string body, HttpStatusCode status = HttpStatusCode.OK) =>
         new(status) { Content = new StringContent(body, Encoding.UTF8, "application/json") };
 

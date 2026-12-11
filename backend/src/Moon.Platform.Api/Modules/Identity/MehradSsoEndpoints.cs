@@ -30,6 +30,7 @@ public static class MehradSsoEndpoints
         IConfiguration config,
         MehradSsoTokenClient tokenClient,
         MehradIdTokenValidator idValidator,
+        MehradIntrospectionClient introspection,
         MehradSsoHandoffService handoffs,
         CancellationToken cancellationToken)
     {
@@ -51,7 +52,13 @@ public static class MehradSsoEndpoints
         }
 
         var identityProbe = config.GetValue<bool>("MehradSso:IdentityProbeOnly");
-        if (identityProbe)
+        var publicCatalogProbe = config.GetValue<bool>("MehradSso:PublicCatalogProbeOnly");
+        if (publicCatalogProbe)
+        {
+            if (!MehradSsoRequestGuard.CanExercisePublicCatalogProbe(config))
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+        else if (identityProbe)
         {
             if (!MehradSsoRequestGuard.CanExerciseIdentityProbe(config))
                 return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -71,6 +78,17 @@ public static class MehradSsoEndpoints
         {
             var exchange = await tokenClient.ExchangeCodeAsync(
                 settings.MerchantId, settings.ClientSecret, code, settings.Provider, cancellationToken);
+            if (publicCatalogProbe)
+            {
+                // A separate public-only mode, never a fallback for failed ID-token
+                // validation. No identity is asserted or propagated to Moon.
+                if (!await introspection.IsActiveForPublicCatalogAsync(
+                    exchange, settings.MerchantId, settings.Provider, cancellationToken))
+                    return Results.BadRequest(new { code = "invalid_mehrad_access_status" });
+                context.Response.Headers.Location = "/projects";
+                context.Response.StatusCode = StatusCodes.Status303SeeOther;
+                return Results.Empty;
+            }
             var identity = await idValidator.ValidateAsync(exchange, settings.MerchantId, settings.Provider, cancellationToken);
             // A natural-person benefactor uses Moon's existing public journey.
             // Verify the provider response only: no account, link, role, token,
@@ -125,6 +143,8 @@ public static class MehradSsoEndpoints
         {
             // Only the mutually exclusive Staging identity rehearsal exposes
             // an allowlisted reason. Do not serialize exception text or claims.
+            if (publicCatalogProbe)
+                return Results.BadRequest(new { code = "invalid_mehrad_access_status" });
             if (identityProbe)
                 return Results.BadRequest(new
                 {
@@ -146,6 +166,7 @@ public static class MehradSsoEndpoints
         ApplyNoStoreHeaders(context.Response);
         if (config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
             config.GetValue<bool>("MehradSso:IdentityProbeOnly") ||
+            config.GetValue<bool>("MehradSso:PublicCatalogProbeOnly") ||
             !config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -200,6 +221,7 @@ public static class MehradSsoEndpoints
         ApplyNoStoreHeaders(context.Response);
         if (config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
             config.GetValue<bool>("MehradSso:IdentityProbeOnly") ||
+            config.GetValue<bool>("MehradSso:PublicCatalogProbeOnly") ||
             !config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -328,6 +350,7 @@ public static class MehradSsoRequestGuard
         if (!config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
             config.GetValue<bool>("MehradSso:Enabled") ||
             config.GetValue<bool>("MehradSso:IdentityProbeOnly") ||
+            config.GetValue<bool>("MehradSso:PublicCatalogProbeOnly") ||
             config.GetValue<bool>("MehradSso:AllowSyntheticLinking") ||
             !string.Equals(config["MehradSso:Environment"], "Staging", StringComparison.Ordinal) ||
             !Uri.TryCreate(config["MehradSso:PublicOrigin"], UriKind.Absolute, out var candidate) ||
@@ -340,6 +363,15 @@ public static class MehradSsoRequestGuard
 
     public static bool CanExerciseIdentityProbe(IConfiguration config) =>
         config.GetValue<bool>("MehradSso:IdentityProbeOnly") &&
+        !config.GetValue<bool>("MehradSso:PublicCatalogProbeOnly") &&
+        !config.GetValue<bool>("MehradSso:CallbackProbeOnly") &&
+        !config.GetValue<bool>("MehradSso:Enabled") &&
+        !config.GetValue<bool>("MehradSso:AllowSyntheticLinking") &&
+        string.Equals(config["MehradSso:Environment"], "Staging", StringComparison.Ordinal);
+
+    public static bool CanExercisePublicCatalogProbe(IConfiguration config) =>
+        config.GetValue<bool>("MehradSso:PublicCatalogProbeOnly") &&
+        !config.GetValue<bool>("MehradSso:IdentityProbeOnly") &&
         !config.GetValue<bool>("MehradSso:CallbackProbeOnly") &&
         !config.GetValue<bool>("MehradSso:Enabled") &&
         !config.GetValue<bool>("MehradSso:AllowSyntheticLinking") &&
