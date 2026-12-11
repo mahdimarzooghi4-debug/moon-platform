@@ -34,6 +34,22 @@ public static class MehradSsoEndpoints
         CancellationToken cancellationToken)
     {
         ApplyNoStoreHeaders(context.Response);
+        // Temporary transport-only rehearsal for the registered callback. No
+        // provider exchange, credentials, database writes, cookie or login.
+        if (config.GetValue<bool>("MehradSso:CallbackProbeOnly"))
+        {
+            if (!MehradSsoRequestGuard.TryReadProbeOrigin(config, out var probeOrigin))
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+            if (!MehradSsoRequestGuard.IsExpectedHttpsOrigin(context.Request, probeOrigin))
+                return Results.StatusCode(StatusCodes.Status403Forbidden);
+            if (!MehradSsoRequestGuard.TryReadAuthorizationCode(context.Request, out _))
+                return Results.BadRequest(new { code = "invalid_authorization_code" });
+
+            return Results.Text(
+                "مسیر انتقال به سامانه ماه برقرار است.\nاین فقط آزمون دریافت درخواست است؛ هویت مهراد تأیید نشده و ورود به حساب انجام نشده است.",
+                "text/plain; charset=utf-8");
+        }
+
         if (!config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -103,7 +119,8 @@ public static class MehradSsoEndpoints
         CancellationToken cancellationToken)
     {
         ApplyNoStoreHeaders(context.Response);
-        if (!config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
+        if (config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
+            !config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!MehradSsoRequestGuard.IsExpectedHttpsOrigin(context.Request, settings.PublicOrigin))
@@ -155,7 +172,8 @@ public static class MehradSsoEndpoints
         CancellationToken cancellationToken)
     {
         ApplyNoStoreHeaders(context.Response);
-        if (!config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
+        if (config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
+            !config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!MehradSsoRequestGuard.IsExpectedHttpsOrigin(context.Request, settings.PublicOrigin) ||
@@ -274,6 +292,23 @@ public static class MehradSsoRequestGuard
         string.Equals(environmentName, "Testing", StringComparison.Ordinal) &&
         ReferenceEquals(provider, MehradProviderEndpoints.Staging) &&
         config.GetValue<bool>("MehradSso:AllowSyntheticLinking");
+
+    // Probe and operational SSO are mutually exclusive. No merchant secrets
+    // are required for testing delivery of the callback.
+    public static bool TryReadProbeOrigin(IConfiguration config, out Uri origin)
+    {
+        origin = default!;
+        if (!config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
+            config.GetValue<bool>("MehradSso:Enabled") ||
+            config.GetValue<bool>("MehradSso:AllowSyntheticLinking") ||
+            !string.Equals(config["MehradSso:Environment"], "Staging", StringComparison.Ordinal) ||
+            !Uri.TryCreate(config["MehradSso:PublicOrigin"], UriKind.Absolute, out var candidate) ||
+            candidate.Scheme != Uri.UriSchemeHttps || candidate.AbsolutePath != "/" ||
+            candidate.Query.Length != 0 || candidate.Fragment.Length != 0 || candidate.UserInfo.Length != 0)
+            return false;
+        origin = candidate;
+        return true;
+    }
 
     public static bool IsExpectedHttpsOrigin(HttpRequest request, Uri publicOrigin)
     {

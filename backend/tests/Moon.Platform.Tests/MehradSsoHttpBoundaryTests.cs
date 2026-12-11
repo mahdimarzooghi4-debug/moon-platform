@@ -166,6 +166,29 @@ public sealed class MehradSsoHttpBoundaryTests
             config, hostEnvironment, provider));
     }
 
+    [Theory]
+    [InlineData(true, false, false, "Staging", "https://moon.example", true)]
+    [InlineData(false, false, false, "Staging", "https://moon.example", false)]
+    [InlineData(true, true, false, "Staging", "https://moon.example", false)]
+    [InlineData(true, false, true, "Staging", "https://moon.example", false)]
+    [InlineData(true, false, false, "Production", "https://moon.example", false)]
+    [InlineData(true, false, false, "Staging", "http://moon.example", false)]
+    [InlineData(true, false, false, "Staging", "https://moon.example/path", false)]
+    public void Callback_probe_is_staging_only_and_never_combines_with_operational_modes(
+        bool probe, bool enabled, bool synthetic, string environment, string origin, bool expected)
+    {
+        IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["MehradSso:CallbackProbeOnly"] = probe.ToString(),
+                ["MehradSso:Enabled"] = enabled.ToString(),
+                ["MehradSso:AllowSyntheticLinking"] = synthetic.ToString(),
+                ["MehradSso:Environment"] = environment,
+                ["MehradSso:PublicOrigin"] = origin
+            }).Build();
+        Assert.Equal(expected, MehradSsoRequestGuard.TryReadProbeOrigin(config, out _));
+    }
+
     private static DefaultHttpContext Context()
     {
         var ctx = new DefaultHttpContext();

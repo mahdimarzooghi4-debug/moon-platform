@@ -167,7 +167,43 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         app.Configuration["MehradSso:Enabled"] = "false";
         using (var disabled = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code"))
             Assert.Equal(HttpStatusCode.NotFound, disabled.StatusCode);
+        app.Configuration["MehradSso:CallbackProbeOnly"] = "true";
+        app.Configuration["MehradSso:ClientSecret"] = "";
+        app.Configuration["MehradSso:MerchantId"] = "";
+        using (var probe = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code"))
+        {
+            Assert.Equal(HttpStatusCode.OK, probe.StatusCode);
+            Assert.True(probe.Headers.CacheControl?.NoStore == true);
+            Assert.False(probe.Headers.Contains("Set-Cookie"));
+            var message = await probe.Content.ReadAsStringAsync();
+            Assert.Contains("مسیر انتقال به سامانه ماه برقرار است", message);
+            Assert.DoesNotContain("fixture-code", message);
+        }
+        using (var missing = await SendAsync(HttpMethod.Get, "/callback"))
+            Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+        using (var badProbe = await SendAsync(HttpMethod.Get, "/callback?code=a&code=b"))
+            Assert.Equal(HttpStatusCode.BadRequest, badProbe.StatusCode);
+        using (var httpProbe = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code", https: false))
+            Assert.Equal(HttpStatusCode.Forbidden, httpProbe.StatusCode);
+        using (var previewOff = await SendAsync(HttpMethod.Get, "/handoff-preview", token))
+            Assert.Equal(HttpStatusCode.NotFound, previewOff.StatusCode);
         app.Configuration["MehradSso:Enabled"] = "true";
+        using (var unsafeMode = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code"))
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, unsafeMode.StatusCode);
+        using (var linkOff = await SendAsync(HttpMethod.Post, "/link-existing", token))
+            Assert.Equal(HttpStatusCode.NotFound, linkOff.StatusCode);
+        using (var continueOff = await SendAsync(HttpMethod.Post, "/continue-linked", token))
+            Assert.Equal(HttpStatusCode.NotFound, continueOff.StatusCode);
+        Assert.Equal(0, exchangeCalls);
+        Assert.Equal(0, jwksCalls);
+        await using (var probeDb = CreateDb())
+        {
+            Assert.Empty(await probeDb.MehradSsoHandoffs.ToListAsync());
+            Assert.Empty(await probeDb.MehradIdentityLinks.ToListAsync());
+        }
+        app.Configuration["MehradSso:CallbackProbeOnly"] = "false";
+        app.Configuration["MehradSso:ClientSecret"] = "synthetic-only-secret";
+        app.Configuration["MehradSso:MerchantId"] = _merchant.ToString("D");
 
         using (var insecure = await SendAsync(HttpMethod.Get, "/callback?code=fixture-code", https: false))
             Assert.Equal(HttpStatusCode.Forbidden, insecure.StatusCode);
