@@ -73,6 +73,8 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         });
         var exchangeCalls = 0;
         var jwksCalls = 0;
+        var expectedCode = "fixture-code";
+        var tokenForExchange = providerToken;
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = [],
@@ -100,14 +102,14 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
                 using var body = JsonDocument.Parse(await request.Content!.ReadAsStringAsync());
                 var root = body.RootElement;
                 Assert.Equal(_merchant.ToString("D"), root.GetProperty("merchant_id").GetString());
-                Assert.Equal("fixture-code", root.GetProperty("code").GetString());
-                Assert.Equal(MehradSsoTokenClient.CreateClientSignature("synthetic-only-secret", "fixture-code"),
+                Assert.Equal(expectedCode, root.GetProperty("code").GetString());
+                Assert.Equal(MehradSsoTokenClient.CreateClientSignature("synthetic-only-secret", expectedCode),
                     root.GetProperty("client_signature").GetString());
                 return JsonResponse(JsonSerializer.Serialize(new
                 {
                     access_token = "synthetic-provider-access",
                     token_type = "Bearer", expires_in = 300,
-                    scope = "openid profile", id_token = providerToken
+                    scope = "openid profile", id_token = tokenForExchange
                 }));
             }));
         builder.Services.AddHttpClient<MehradIdTokenValidator>().ConfigurePrimaryHttpMessageHandler(
@@ -349,6 +351,49 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         Assert.Empty(await after.Memberships.ToListAsync());
         Assert.Equal(1, exchangeCalls);
         Assert.Equal(1, jwksCalls);
+
+        // Natural-person donor identity rehearsal: no Moon account/session is
+        // needed and no identity or payment authorization is persisted.
+        app.Configuration["MehradSso:Enabled"] = "false";
+        app.Configuration["MehradSso:IdentityProbeOnly"] = "true";
+        expectedCode = "identity-fixture-code";
+        using (var identityProbe = await SendAsync(HttpMethod.Get, "/callback?code=identity-fixture-code"))
+        {
+            Assert.Equal(HttpStatusCode.OK, identityProbe.StatusCode);
+            Assert.True(identityProbe.Headers.CacheControl?.NoStore == true);
+            Assert.False(identityProbe.Headers.Contains("Set-Cookie"));
+            var html = await identityProbe.Content.ReadAsStringAsync();
+            Assert.Contains("اعتبارسنجی پاسخ هویتی مهراد موفق بود", html);
+            Assert.Contains("href=\"/projects\"", html);
+            Assert.DoesNotContain(_providerSubject.ToString("D"), html);
+            Assert.DoesNotContain(expectedCode, html);
+            Assert.DoesNotContain(providerToken, html);
+            Assert.DoesNotContain("synthetic-provider-access", html);
+        }
+        using (var noPreview = await SendAsync(HttpMethod.Get, "/handoff-preview", token))
+            Assert.Equal(HttpStatusCode.NotFound, noPreview.StatusCode);
+        using (var noLink = await SendAsync(HttpMethod.Post, "/link-existing", token))
+            Assert.Equal(HttpStatusCode.NotFound, noLink.StatusCode);
+        using (var noContinue = await SendAsync(HttpMethod.Post, "/continue-linked", token))
+            Assert.Equal(HttpStatusCode.NotFound, noContinue.StatusCode);
+
+        expectedCode = "identity-invalid-fixture";
+        tokenForExchange = SignToken(new SigningCredentials(
+            new RsaSecurityKey(providerRsa) { KeyId = "fixture-rsa" }, SecurityAlgorithms.RsaSha256),
+            MehradProviderEndpoints.Staging.ExpectedIssuer, Guid.NewGuid().ToString("D"),
+            _providerSubject.ToString("D"), new Claim("token_type", "sso_id"));
+        using (var invalid = await SendAsync(HttpMethod.Get, "/callback?code=identity-invalid-fixture"))
+            Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+        app.Configuration["MehradSso:Enabled"] = "true";
+        using (var mixedMode = await SendAsync(HttpMethod.Get, "/callback?code=identity-invalid-fixture"))
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, mixedMode.StatusCode);
+        Assert.Equal(3, exchangeCalls);
+        Assert.Equal(3, jwksCalls);
+        Assert.Equal(1, await after.Users.CountAsync());
+        Assert.Equal(1, await after.MehradIdentityLinks.CountAsync());
+        Assert.Equal(2, await after.MehradSsoHandoffs.CountAsync());
+        Assert.Empty(await after.Memberships.ToListAsync());
+        Assert.Equal(1, await after.AuditEvents.CountAsync(x => x.Action == "identity.mehrad.linked"));
     }
 
     private static string SignToken(SigningCredentials credentials, string issuer,

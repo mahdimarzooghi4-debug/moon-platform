@@ -189,6 +189,30 @@ public sealed class MehradSsoHttpBoundaryTests
         Assert.Equal(expected, MehradSsoRequestGuard.TryReadProbeOrigin(config, out _));
     }
 
+    [Theory]
+    [InlineData(true, false, false, false, "Staging", true)]
+    [InlineData(false, false, false, false, "Staging", false)]
+    [InlineData(true, true, false, false, "Staging", false)]
+    [InlineData(true, false, true, false, "Staging", false)]
+    [InlineData(true, false, false, true, "Staging", false)]
+    [InlineData(true, false, false, false, "Production", false)]
+    public void Identity_probe_requires_separate_staging_only_mode(
+        bool identity, bool transport, bool enabled, bool synthetic, string environment, bool expected)
+    {
+        IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["MehradSso:IdentityProbeOnly"] = identity.ToString(),
+                ["MehradSso:CallbackProbeOnly"] = transport.ToString(),
+                ["MehradSso:Enabled"] = enabled.ToString(),
+                ["MehradSso:AllowSyntheticLinking"] = synthetic.ToString(),
+                ["MehradSso:Environment"] = environment
+            }).Build();
+        Assert.Equal(expected, MehradSsoRequestGuard.CanExerciseIdentityProbe(config));
+        if (identity && transport)
+            Assert.False(MehradSsoRequestGuard.TryReadProbeOrigin(config, out _));
+    }
+
     private static DefaultHttpContext Context()
     {
         var ctx = new DefaultHttpContext();

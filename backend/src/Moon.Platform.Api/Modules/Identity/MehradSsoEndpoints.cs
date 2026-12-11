@@ -50,7 +50,13 @@ public static class MehradSsoEndpoints
                 "text/plain; charset=utf-8");
         }
 
-        if (!config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
+        var identityProbe = config.GetValue<bool>("MehradSso:IdentityProbeOnly");
+        if (identityProbe)
+        {
+            if (!MehradSsoRequestGuard.CanExerciseIdentityProbe(config))
+                return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
+        }
+        else if (!config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
 
@@ -66,6 +72,25 @@ public static class MehradSsoEndpoints
             var exchange = await tokenClient.ExchangeCodeAsync(
                 settings.MerchantId, settings.ClientSecret, code, settings.Provider, cancellationToken);
             var identity = await idValidator.ValidateAsync(exchange, settings.MerchantId, settings.Provider, cancellationToken);
+            // A natural-person benefactor uses Moon's existing public journey.
+            // Verify the provider response only: no account, link, role, token,
+            // private contribution history, payment authority or handoff.
+            if (identityProbe)
+            {
+                context.Response.Headers["Content-Security-Policy"] =
+                    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
+                return Results.Content("""
+                    <!doctype html>
+                    <html lang="fa" dir="rtl"><head><meta charset="utf-8">
+                    <meta name="viewport" content="width=device-width, initial-scale=1">
+                    <title>آزمون ارتباط مهراد و ماه</title></head>
+                    <body><main><h1>اعتبارسنجی پاسخ هویتی مهراد موفق بود.</h1>
+                    <p>این آزمون، ورود به حساب یا مجوز پرداخت ایجاد نمی‌کند.</p>
+                    <p>شما می‌توانید به عنوان خیر حقیقی، پروژه‌های عمومی ماه را مشاهده کنید.</p>
+                    <a href="/projects">مشاهده پروژه‌های ماه</a>
+                    </main></body></html>
+                    """, "text/html; charset=utf-8");
+            }
             var ticket = await handoffs.IssueAsync(identity, settings.MerchantId, cancellationToken);
             var maxAge = ticket.ExpiresAtUtc - DateTimeOffset.UtcNow;
             if (maxAge <= TimeSpan.Zero)
@@ -120,6 +145,7 @@ public static class MehradSsoEndpoints
     {
         ApplyNoStoreHeaders(context.Response);
         if (config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
+            config.GetValue<bool>("MehradSso:IdentityProbeOnly") ||
             !config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -173,6 +199,7 @@ public static class MehradSsoEndpoints
     {
         ApplyNoStoreHeaders(context.Response);
         if (config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
+            config.GetValue<bool>("MehradSso:IdentityProbeOnly") ||
             !config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -300,6 +327,7 @@ public static class MehradSsoRequestGuard
         origin = default!;
         if (!config.GetValue<bool>("MehradSso:CallbackProbeOnly") ||
             config.GetValue<bool>("MehradSso:Enabled") ||
+            config.GetValue<bool>("MehradSso:IdentityProbeOnly") ||
             config.GetValue<bool>("MehradSso:AllowSyntheticLinking") ||
             !string.Equals(config["MehradSso:Environment"], "Staging", StringComparison.Ordinal) ||
             !Uri.TryCreate(config["MehradSso:PublicOrigin"], UriKind.Absolute, out var candidate) ||
@@ -309,6 +337,13 @@ public static class MehradSsoRequestGuard
         origin = candidate;
         return true;
     }
+
+    public static bool CanExerciseIdentityProbe(IConfiguration config) =>
+        config.GetValue<bool>("MehradSso:IdentityProbeOnly") &&
+        !config.GetValue<bool>("MehradSso:CallbackProbeOnly") &&
+        !config.GetValue<bool>("MehradSso:Enabled") &&
+        !config.GetValue<bool>("MehradSso:AllowSyntheticLinking") &&
+        string.Equals(config["MehradSso:Environment"], "Staging", StringComparison.Ordinal);
 
     public static bool IsExpectedHttpsOrigin(HttpRequest request, Uri publicOrigin)
     {
