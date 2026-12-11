@@ -121,8 +121,16 @@ public static class MehradSsoEndpoints
         {
             return Results.StatusCode(StatusCodes.Status504GatewayTimeout);
         }
-        catch (SecurityTokenException)
+        catch (SecurityTokenException failure)
         {
+            // Only the mutually exclusive Staging identity rehearsal exposes
+            // an allowlisted reason. Do not serialize exception text or claims.
+            if (identityProbe)
+                return Results.BadRequest(new
+                {
+                    code = "invalid_mehrad_identity",
+                    reason = MehradIdentityDiagnostics.Classify(failure)
+                });
             return Results.BadRequest(new { code = "invalid_mehrad_identity" });
         }
     }

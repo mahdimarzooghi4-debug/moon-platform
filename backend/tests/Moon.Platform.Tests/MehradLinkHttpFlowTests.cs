@@ -383,6 +383,14 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
             Assert.Null(invalid.Headers.Location);
             Assert.False(invalid.Headers.Contains("Set-Cookie"));
+            var diagnostic = await invalid.Content.ReadAsStringAsync();
+            using var error = JsonDocument.Parse(diagnostic);
+            Assert.Equal("invalid_mehrad_identity", error.RootElement.GetProperty("code").GetString());
+            Assert.Equal("invalid_audience", error.RootElement.GetProperty("reason").GetString());
+            Assert.Equal(2, error.RootElement.EnumerateObject().Count());
+            Assert.DoesNotContain(_providerSubject.ToString("D"), diagnostic);
+            Assert.DoesNotContain(expectedCode, diagnostic);
+            Assert.DoesNotContain(tokenForExchange, diagnostic);
         }
         app.Configuration["MehradSso:Enabled"] = "true";
         using (var mixedMode = await SendAsync(HttpMethod.Get, "/callback?code=identity-invalid-fixture"))

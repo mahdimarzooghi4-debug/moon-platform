@@ -215,6 +215,31 @@ public sealed class MehradSsoTests
                 MerchantId, MehradProviderEndpoints.Staging));
     }
 
+    [Theory]
+    [InlineData(MehradIdentityFailure.MissingOpenidScope, "missing_openid_scope")]
+    [InlineData(MehradIdentityFailure.MissingIdToken, "missing_id_token")]
+    [InlineData(MehradIdentityFailure.NoSigningKeys, "no_signing_keys")]
+    [InlineData(MehradIdentityFailure.Algorithm, "invalid_algorithm")]
+    [InlineData(MehradIdentityFailure.Audience, "invalid_audience")]
+    [InlineData(MehradIdentityFailure.IssuedAt, "invalid_issued_at")]
+    [InlineData(MehradIdentityFailure.TokenType, "invalid_token_type")]
+    [InlineData(MehradIdentityFailure.Subject, "invalid_subject")]
+    public void Identity_diagnostics_use_fixed_categories(MehradIdentityFailure failure, string expected)
+    {
+        Assert.Equal(expected, MehradIdentityDiagnostics.Classify(new MehradIdentityValidationException(failure)));
+    }
+
+    [Fact]
+    public void Identity_diagnostics_never_return_exception_message()
+    {
+        const string sensitive = "synthetic-sensitive-detail";
+        Assert.Equal("invalid_issuer", MehradIdentityDiagnostics.Classify(new SecurityTokenInvalidIssuerException(sensitive)));
+        Assert.Equal("invalid_audience", MehradIdentityDiagnostics.Classify(new SecurityTokenInvalidAudienceException(sensitive)));
+        Assert.Equal("invalid_signature", MehradIdentityDiagnostics.Classify(new SecurityTokenInvalidSignatureException(sensitive)));
+        Assert.Equal("expired_token", MehradIdentityDiagnostics.Classify(new SecurityTokenExpiredException(sensitive)));
+        Assert.Equal("identity_validation_failed", MehradIdentityDiagnostics.Classify(new SecurityTokenException(sensitive)));
+    }
+
     private static MehradTokenResponse Exchange(string jwt) =>
         new("access-token", "Bearer", 43200, "openid profile", jwt);
 

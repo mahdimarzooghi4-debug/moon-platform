@@ -23,11 +23,12 @@ public sealed class MehradIdTokenValidator(HttpClient httpClient)
             throw new ArgumentException("Mehrad merchant ID must be configured.", nameof(merchantId));
 
         // Access tokens do not establish identity. Require the explicitly granted openid scope.
-        if (string.IsNullOrWhiteSpace(exchange.IdToken) ||
-            string.IsNullOrWhiteSpace(exchange.Scope) ||
+        if (string.IsNullOrWhiteSpace(exchange.Scope) ||
             !exchange.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)
                 .Contains("openid", StringComparer.Ordinal))
-            throw new SecurityTokenException("Mehrad openid scope and ID Token are required.");
+            throw new MehradIdentityValidationException(MehradIdentityFailure.MissingOpenidScope);
+        if (string.IsNullOrWhiteSpace(exchange.IdToken))
+            throw new MehradIdentityValidationException(MehradIdentityFailure.MissingIdToken);
 
         // Provider URL is pinned: never accept a JWKS URL from a request or token.
         using var response = await httpClient.GetAsync(provider.JwksUrl, cancellationToken);
@@ -35,7 +36,7 @@ public sealed class MehradIdTokenValidator(HttpClient httpClient)
         var signingKeys = new JsonWebKeySet(
             await response.Content.ReadAsStringAsync(cancellationToken)).GetSigningKeys();
         if (signingKeys.Count == 0)
-            throw new SecurityTokenException("Mehrad JWKS does not contain signing keys.");
+            throw new MehradIdentityValidationException(MehradIdentityFailure.NoSigningKeys);
 
         var handler = new JwtSecurityTokenHandler { MapInboundClaims = false };
         var parameters = new TokenValidationParameters
@@ -56,12 +57,12 @@ public sealed class MehradIdTokenValidator(HttpClient httpClient)
         ClaimsPrincipal principal = handler.ValidateToken(exchange.IdToken, parameters, out var token);
         if (token is not JwtSecurityToken jwt ||
             jwt.Header.Alg != SecurityAlgorithms.RsaSha256)
-            throw new SecurityTokenException("Mehrad ID Token must be signed with RS256.");
+            throw new MehradIdentityValidationException(MehradIdentityFailure.Algorithm);
 
         // The documented audience is the exact merchant ID, not a set of
         // alternative recipients or a URI with a normalized trailing slash.
         if (!jwt.Audiences.SequenceEqual([merchantId.ToString("D")], StringComparer.Ordinal))
-            throw new SecurityTokenException("Mehrad ID Token has invalid audience.");
+            throw new MehradIdentityValidationException(MehradIdentityFailure.Audience);
 
         var now = DateTime.UtcNow;
         // An expired provider identity must not be used, even within the
@@ -71,14 +72,14 @@ public sealed class MehradIdTokenValidator(HttpClient httpClient)
         if (jwt.IssuedAt == DateTime.MinValue ||
             jwt.IssuedAt > now.AddMinutes(1) ||
             jwt.IssuedAt >= jwt.ValidTo)
-            throw new SecurityTokenException("Mehrad ID Token has invalid issued-at time.");
+            throw new MehradIdentityValidationException(MehradIdentityFailure.IssuedAt);
 
         if (principal.FindFirst("token_type")?.Value != "sso_id")
-            throw new SecurityTokenException("Unexpected Mehrad ID Token type.");
+            throw new MehradIdentityValidationException(MehradIdentityFailure.TokenType);
 
         var subject = principal.FindFirst("sub")?.Value;
         if (!Guid.TryParse(subject, out var userId) || userId == Guid.Empty)
-            throw new SecurityTokenException("Mehrad ID Token has no valid subject.");
+            throw new MehradIdentityValidationException(MehradIdentityFailure.Subject);
 
         // Provider identity is data, not a Moon JWT/ClaimsPrincipal.
         return new MehradVerifiedIdentity(
@@ -90,3 +91,43 @@ public sealed class MehradIdTokenValidator(HttpClient httpClient)
 
 public sealed record MehradVerifiedIdentity(
     string MehradSubject, string? Name, DateTimeOffset TokenExpiresAtUtc);
+
+
+// Fixed categories only. Never include a JWT, claim value, key id,
+// exception message or upstream response in diagnostic output.
+public enum MehradIdentityFailure
+{
+    MissingOpenidScope, MissingIdToken, NoSigningKeys, Algorithm, Audience,
+    IssuedAt, TokenType, Subject
+}
+
+public sealed class MehradIdentityValidationException(MehradIdentityFailure failure)
+    : SecurityTokenException("Mehrad identity validation failed.")
+{
+    public MehradIdentityFailure Failure { get; } = failure;
+}
+
+public static class MehradIdentityDiagnostics
+{
+    public static string Classify(SecurityTokenException exception) => exception switch
+    {
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.MissingOpenidScope } => "missing_openid_scope",
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.MissingIdToken } => "missing_id_token",
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.NoSigningKeys } => "no_signing_keys",
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.Algorithm } => "invalid_algorithm",
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.Audience } => "invalid_audience",
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.IssuedAt } => "invalid_issued_at",
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.TokenType } => "invalid_token_type",
+        MehradIdentityValidationException { Failure: MehradIdentityFailure.Subject } => "invalid_subject",
+        SecurityTokenInvalidIssuerException => "invalid_issuer",
+        SecurityTokenInvalidAudienceException => "invalid_audience",
+        SecurityTokenSignatureKeyNotFoundException => "signing_key_not_found",
+        SecurityTokenInvalidSignatureException => "invalid_signature",
+        SecurityTokenInvalidAlgorithmException => "invalid_algorithm",
+        SecurityTokenExpiredException => "expired_token",
+        SecurityTokenNotYetValidException => "not_yet_valid",
+        SecurityTokenNoExpirationException => "missing_expiration",
+        SecurityTokenInvalidLifetimeException => "invalid_lifetime",
+        _ => "identity_validation_failed"
+    };
+}
