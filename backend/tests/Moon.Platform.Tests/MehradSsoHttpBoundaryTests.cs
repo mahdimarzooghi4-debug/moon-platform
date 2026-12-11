@@ -143,6 +143,29 @@ public sealed class MehradSsoHttpBoundaryTests
         Assert.False(MehradSsoRequestGuard.TryReadConfirmedSubjects(http.Request, principal, out _));
     }
 
+    [Theory]
+    [InlineData("Testing", "Staging", true, true)]
+    [InlineData("Testing", "Staging", false, false)]
+    [InlineData("Testing", "Production", true, false)]
+    [InlineData("Production", "Staging", true, false)]
+    [InlineData("Production", "Production", true, false)]
+    [InlineData("Staging", "Staging", true, false)]
+    [InlineData("Development", "Staging", true, false)]
+    [InlineData("testing", "Staging", true, false)]
+    public void Synthetic_linking_is_not_a_live_activation_switch(
+        string hostEnvironment, string providerEnvironment, bool enabled, bool expected)
+    {
+        IConfiguration config = new ConfigurationBuilder().AddInMemoryCollection(
+            new Dictionary<string, string?>
+            {
+                ["MehradSso:AllowSyntheticLinking"] = enabled.ToString()
+            }).Build();
+        Assert.True(Moon.Platform.Api.Integrations.Mehrad.MehradProviderEndpoints.TryResolve(
+            providerEnvironment, out var provider));
+        Assert.Equal(expected, MehradSsoRequestGuard.CanExerciseSyntheticLinking(
+            config, hostEnvironment, provider));
+    }
+
     private static DefaultHttpContext Context()
     {
         var ctx = new DefaultHttpContext();

@@ -3,14 +3,14 @@ import { getCurrentIdentity, type CurrentIdentity } from "./api";
 import { getValidSession } from "./oidc";
 
 type Status = "login-required" | "loading" | "ready" | "submitting"
-  | "linked" | "continued" | "account-error" | "expired" | "conflict" | "request-error";
+  | "linked" | "continued" | "linking-blocked" | "account-error" | "expired" | "conflict" | "request-error";
 
 const LOGIN_URL = "/auth?returnTo=%2Fmehrad%2Fconfirm";
 const LINK_URL = "/api/v1/integrations/mehrad/sso/link-existing";
 const CONTINUE_URL = "/api/v1/integrations/mehrad/sso/continue-linked";
 const PREVIEW_URL = "/api/v1/integrations/mehrad/sso/handoff-preview";
 
-type ProviderPreview = { mehradSubject: string; expiresAtUtc: string; linkState: "matched" | "unlinked" | "conflict" };
+type ProviderPreview = { mehradSubject: string; expiresAtUtc: string; linkState: "matched" | "unlinked" | "conflict" | "linking_blocked" };
 
 /** Existing-account linkage only. No Mehrad secrets or handoff proofs are read in JS. */
 export default function MehradConfirmPage() {
@@ -52,13 +52,14 @@ export default function MehradConfirmPage() {
           return;
         }
 
-        if (!["matched", "unlinked", "conflict"].includes(verified.linkState)) { setStatus("request-error"); return; }
+        if (!["matched", "unlinked", "conflict", "linking_blocked"].includes(verified.linkState)) { setStatus("request-error"); return; }
         const current = await getCurrentIdentity(session);
         if (!active) return;
         if (!current.isActive || !current.externalSubject || current.externalSubject !== session.subject) { setStatus("account-error"); return; }
         setProvider(verified);
         setIdentity(current);
-        setStatus(verified.linkState === "conflict" ? "conflict" : "ready");
+        setStatus(verified.linkState === "conflict" ? "conflict"
+          : verified.linkState === "linking_blocked" ? "linking-blocked" : "ready");
       } catch {
         if (active) setStatus("request-error");
       }
@@ -97,7 +98,8 @@ export default function MehradConfirmPage() {
       }
       else if (response.status === 409) {
         const failure = await response.json().catch(() => null);
-        setStatus(failure?.code === "handoff_changed" ? "expired" : "conflict");
+        setStatus(failure?.code === "handoff_changed" ? "expired"
+          : failure?.code === "mehrad_linking_blocked" ? "linking-blocked" : "conflict");
       }
       else if (response.status === 400 || response.status === 404) setStatus("expired");
       else if (response.status === 401 || response.status === 403) setStatus("account-error");
@@ -114,6 +116,7 @@ export default function MehradConfirmPage() {
     ready: "شناسه تأییدشده مهراد و حساب ماه را بررسی کنید؛ اتصال فقط با تأیید شما انجام می‌شود.",
     submitting: "در حال ثبت اتصال امن حساب‌ها…",
     linked: "اتصال حساب‌ها ثبت شد. ورود مستقل ماه همچنان در دسترس است.",
+    "linking-blocked": "اتصال حساب جدید هنوز فعال نشده است. می‌توانید از مسیر مستقل ماه استفاده کنید.",
     continued: "حساب‌های شما قبلاً متصل بوده‌اند. می‌توانید با همان نشست معتبر ماه ادامه دهید.",
     "account-error": "حساب فعلی ماه شناسایی نشد یا فعال نیست. لطفاً دوباره وارد شوید.",
     expired: "درخواست اتصال منقضی یا استفاده‌شده است. لطفاً دوباره از مهراد آغاز کنید.",
@@ -133,8 +136,8 @@ export default function MehradConfirmPage() {
         </header>
         <h1 id="mehrad-confirm-title" className="mb-3 text-2xl font-bold">تأیید اتصال حساب</h1>
         <p className="mb-5 text-sm leading-7 text-[#546579]">
-          این صفحه صرفاً حساب موجود ماه را به مهراد متصل می‌کند.
-          ورود بدون نشست مستقل ماه هنوز فعال نشده است.
+          ادامه با حساب از قبل متصل‌شده نیازمند نشست معتبر ماه است.
+          اتصال جدید و ورود مستقیم مهراد هنوز برای استفاده واقعی فعال نشده‌اند.
         </p>
         {provider && (
           <div className="mb-5 rounded-xl border border-[#cde8db] bg-[#f3fcf8] p-4 text-sm leading-7">

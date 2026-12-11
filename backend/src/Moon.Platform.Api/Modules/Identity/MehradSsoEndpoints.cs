@@ -97,6 +97,7 @@ public static class MehradSsoEndpoints
     private static async Task<IResult> HandoffPreviewAsync(
         HttpContext context,
         IConfiguration config,
+        IHostEnvironment environment,
         MehradSsoHandoffService handoffs,
         MehradAccountLinkService linker,
         CancellationToken cancellationToken)
@@ -131,25 +132,27 @@ public static class MehradSsoEndpoints
             linkState = state switch
             {
                 MehradExistingLinkState.Matched => "matched",
-                MehradExistingLinkState.Unlinked => "unlinked",
+                MehradExistingLinkState.Unlinked => MehradSsoRequestGuard.CanExerciseSyntheticLinking(
+                    config, environment.EnvironmentName, settings.Provider) ? "unlinked" : "linking_blocked",
                 _ => "conflict"
             }
         });
     }
 
     private static Task<IResult> LinkExistingAsync(
-        HttpContext context, IConfiguration config, MehradSsoHandoffService handoffs,
-        MehradAccountLinkService linker, CancellationToken cancellationToken) =>
-        ConfirmAsync(context, config, handoffs, linker, false, cancellationToken);
+        HttpContext context, IConfiguration config, IHostEnvironment environment,
+        MehradSsoHandoffService handoffs, MehradAccountLinkService linker, CancellationToken cancellationToken) =>
+        ConfirmAsync(context, config, environment, handoffs, linker, false, cancellationToken);
 
     private static Task<IResult> ContinueLinkedAsync(
-        HttpContext context, IConfiguration config, MehradSsoHandoffService handoffs,
-        MehradAccountLinkService linker, CancellationToken cancellationToken) =>
-        ConfirmAsync(context, config, handoffs, linker, true, cancellationToken);
+        HttpContext context, IConfiguration config, IHostEnvironment environment,
+        MehradSsoHandoffService handoffs, MehradAccountLinkService linker, CancellationToken cancellationToken) =>
+        ConfirmAsync(context, config, environment, handoffs, linker, true, cancellationToken);
 
     private static async Task<IResult> ConfirmAsync(
-        HttpContext context, IConfiguration config, MehradSsoHandoffService handoffs,
-        MehradAccountLinkService linker, bool continueOnly, CancellationToken cancellationToken)
+        HttpContext context, IConfiguration config, IHostEnvironment environment,
+        MehradSsoHandoffService handoffs, MehradAccountLinkService linker, bool continueOnly,
+        CancellationToken cancellationToken)
     {
         ApplyNoStoreHeaders(context.Response);
         if (!config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
@@ -159,6 +162,13 @@ public static class MehradSsoEndpoints
             !MehradSsoRequestGuard.IsExplicitSameOriginConfirmation(context.Request, settings.PublicOrigin,
                 continueOnly ? "continue-linked" : "link-account"))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
+
+        // #458: independent Moon authentication plus a signed provider UUID
+        // does not prove that the unsolicited callback belongs to this user.
+        // Preserve the synthetic rehearsal only; never create a real link.
+        if (!continueOnly && !MehradSsoRequestGuard.CanExerciseSyntheticLinking(
+            config, environment.EnvironmentName, settings.Provider))
+            return Results.Conflict(new { code = "mehrad_linking_blocked" });
 
         // An authenticated Keycloak bearer token is REQUIRED by RequireAuthorization.
         // Cookie alone never authorizes an action.
@@ -256,6 +266,14 @@ public static class MehradSsoRequestGuard
         settings = new MehradSsoRuntimeSettings(id, secret, uri, provider);
         return true;
     }
+
+    // Deliberately narrower than the integration feature flag. This is a
+    // test-fixture gate, not a configurable approval for live account linking.
+    public static bool CanExerciseSyntheticLinking(
+        IConfiguration config, string environmentName, MehradProviderEndpoints provider) =>
+        string.Equals(environmentName, "Testing", StringComparison.Ordinal) &&
+        ReferenceEquals(provider, MehradProviderEndpoints.Staging) &&
+        config.GetValue<bool>("MehradSso:AllowSyntheticLinking");
 
     public static bool IsExpectedHttpsOrigin(HttpRequest request, Uri publicOrigin)
     {

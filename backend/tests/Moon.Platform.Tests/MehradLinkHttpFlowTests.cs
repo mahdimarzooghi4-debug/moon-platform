@@ -199,6 +199,27 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             cookie: cookie, origin: Origin, subject: _providerSubject.ToString("D")))
             Assert.Equal(HttpStatusCode.Unauthorized, anonymousLink.StatusCode);
 
+        using (var blockedPreview = await SendAsync(HttpMethod.Get, "/handoff-preview", token, cookie))
+        {
+            Assert.Equal(HttpStatusCode.OK, blockedPreview.StatusCode);
+            using var body = JsonDocument.Parse(await blockedPreview.Content.ReadAsStringAsync());
+            Assert.Equal("linking_blocked", body.RootElement.GetProperty("linkState").GetString());
+        }
+        using (var blockedLink = await SendAsync(HttpMethod.Post, "/link-existing",
+            token, cookie, Origin, _providerSubject.ToString("D")))
+        {
+            Assert.Equal(HttpStatusCode.Conflict, blockedLink.StatusCode);
+            using var body = JsonDocument.Parse(await blockedLink.Content.ReadAsStringAsync());
+            Assert.Equal("mehrad_linking_blocked", body.RootElement.GetProperty("code").GetString());
+        }
+        await using (var blockedDb = CreateDb())
+        {
+            Assert.Empty(await blockedDb.MehradIdentityLinks.ToListAsync());
+            Assert.Null((await blockedDb.MehradSsoHandoffs.SingleAsync()).ConsumedAtUtc);
+        }
+        // Positive linking is exercised only against the synthetic provider in Testing.
+        app.Configuration["MehradSso:AllowSyntheticLinking"] = "true";
+
         using (var preview = await SendAsync(HttpMethod.Get, "/handoff-preview", token, cookie))
         {
             Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
@@ -238,6 +259,7 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         using (var consumed = await SendAsync(HttpMethod.Get, "/handoff-preview", token, cookie))
             Assert.Equal(HttpStatusCode.Gone, consumed.StatusCode);
 
+        app.Configuration["MehradSso:AllowSyntheticLinking"] = "false";
         // Fresh synthetic handoff for a returning, already linked account.
         // No real provider call or new Keycloak session is represented by this fixture.
         MehradHandoffTicket returningTicket;
