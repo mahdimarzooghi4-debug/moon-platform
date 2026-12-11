@@ -77,19 +77,11 @@ public static class MehradSsoEndpoints
             // private contribution history, payment authority or handoff.
             if (identityProbe)
             {
-                context.Response.Headers["Content-Security-Policy"] =
-                    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'";
-                return Results.Content("""
-                    <!doctype html>
-                    <html lang="fa" dir="rtl"><head><meta charset="utf-8">
-                    <meta name="viewport" content="width=device-width, initial-scale=1">
-                    <title>آزمون ارتباط مهراد و ماه</title></head>
-                    <body><main><h1>اعتبارسنجی پاسخ هویتی مهراد موفق بود.</h1>
-                    <p>این آزمون، ورود به حساب یا مجوز پرداخت ایجاد نمی‌کند.</p>
-                    <p>شما می‌توانید به عنوان خیر حقیقی، پروژه‌های عمومی ماه را مشاهده کنید.</p>
-                    <a href="/projects">مشاهده پروژه‌های ماه</a>
-                    </main></body></html>
-                    """, "text/html; charset=utf-8");
+                // Fixed same-origin public destination. No provider data in the
+                // URL, no success interstitial, no cookie or account authority.
+                context.Response.Headers.Location = "/projects";
+                context.Response.StatusCode = StatusCodes.Status303SeeOther;
+                return Results.Empty;
             }
             var ticket = await handoffs.IssueAsync(identity, settings.MerchantId, cancellationToken);
             var maxAge = ticket.ExpiresAtUtc - DateTimeOffset.UtcNow;

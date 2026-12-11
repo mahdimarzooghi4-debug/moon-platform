@@ -359,16 +359,12 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         expectedCode = "identity-fixture-code";
         using (var identityProbe = await SendAsync(HttpMethod.Get, "/callback?code=identity-fixture-code"))
         {
-            Assert.Equal(HttpStatusCode.OK, identityProbe.StatusCode);
+            Assert.Equal(HttpStatusCode.SeeOther, identityProbe.StatusCode);
+            Assert.Equal("/projects", identityProbe.Headers.Location?.OriginalString);
             Assert.True(identityProbe.Headers.CacheControl?.NoStore == true);
+            Assert.Equal("no-referrer", Assert.Single(identityProbe.Headers.GetValues("Referrer-Policy")));
             Assert.False(identityProbe.Headers.Contains("Set-Cookie"));
-            var html = await identityProbe.Content.ReadAsStringAsync();
-            Assert.Contains("اعتبارسنجی پاسخ هویتی مهراد موفق بود", html);
-            Assert.Contains("href=\"/projects\"", html);
-            Assert.DoesNotContain(_providerSubject.ToString("D"), html);
-            Assert.DoesNotContain(expectedCode, html);
-            Assert.DoesNotContain(providerToken, html);
-            Assert.DoesNotContain("synthetic-provider-access", html);
+            Assert.Empty(await identityProbe.Content.ReadAsStringAsync());
         }
         using (var noPreview = await SendAsync(HttpMethod.Get, "/handoff-preview", token))
             Assert.Equal(HttpStatusCode.NotFound, noPreview.StatusCode);
@@ -383,7 +379,11 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             MehradProviderEndpoints.Staging.ExpectedIssuer, Guid.NewGuid().ToString("D"),
             _providerSubject.ToString("D"), new Claim("token_type", "sso_id"));
         using (var invalid = await SendAsync(HttpMethod.Get, "/callback?code=identity-invalid-fixture"))
+        {
             Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+            Assert.Null(invalid.Headers.Location);
+            Assert.False(invalid.Headers.Contains("Set-Cookie"));
+        }
         app.Configuration["MehradSso:Enabled"] = "true";
         using (var mixedMode = await SendAsync(HttpMethod.Get, "/callback?code=identity-invalid-fixture"))
             Assert.Equal(HttpStatusCode.ServiceUnavailable, mixedMode.StatusCode);
