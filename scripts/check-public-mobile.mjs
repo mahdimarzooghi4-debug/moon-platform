@@ -902,7 +902,10 @@ try {
           assert.equal(await page.getByLabel("کد تأیید شش‌رقمی",{exact:true}).count(),0);
           if(width<=768){
             const inputs=await page.locator(".mah-checkout-contact-fields input").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
-            assert.ok(inputs.length>=2&&inputs.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"mobile checkout fields "+width);
+            // The individual contributor contract requires mobile only, not a name.
+            assert.equal(await page.getByLabel("شماره موبایل",{exact:true}).count(),1);
+            assert.equal(await page.locator("#participant-name").count(),0);
+            assert.ok(inputs.length===1&&inputs.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"mobile checkout fields "+width);
             const toggles=await page.locator(".mah-checkout-confirm-card button[aria-pressed]").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right};}));
             assert.ok(toggles.length===2&&toggles.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"mobile consent touch targets "+width);
           }
