@@ -32,7 +32,25 @@ jobs:
           # Smoke the actual packaged runtime, with no external service credentials.
           docker run -d --name moon-web-candidate -p 127.0.0.1:18080:8080 "$image"
           trap 'docker rm -f moon-web-candidate >/dev/null 2>&1 || true' EXIT
-          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:18080/projects >/dev/null
+          # A just-started container can reset TCP before nginx listens.
+          # Retry only during startup; never package an unhealthy runtime.
+          ready=0
+          for attempt in $(seq 1 30); do
+            if [ "$(docker inspect -f '{{.State.Running}}' moon-web-candidate)" != true ]; then
+              break
+            fi
+            if curl -fsS --connect-timeout 2 --max-time 5 http://127.0.0.1:18080/healthz >/dev/null; then
+              ready=1
+              break
+            fi
+            sleep 2
+          done
+          if [ "$ready" != 1 ]; then
+            docker logs moon-web-candidate
+            exit 1
+          fi
+          curl -fsS --max-time 10 http://127.0.0.1:18080/projects > "$RUNNER_TEMP/moon-projects.html"
+          grep -q '<script' "$RUNNER_TEMP/moon-projects.html"
           mkdir -p "$RUNNER_TEMP/moon-mehrad-web-bundle"
           cd "$RUNNER_TEMP/moon-mehrad-web-bundle"
           docker save "$image" | gzip -1 > web.tar.gz
