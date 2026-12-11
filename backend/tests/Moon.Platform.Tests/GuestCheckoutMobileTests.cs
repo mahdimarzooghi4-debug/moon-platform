@@ -1,5 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Moon.Platform.Api.Infrastructure.Persistence;
@@ -85,6 +87,60 @@ public sealed class GuestCheckoutMobileTests : IAsyncLifetime
         Assert.Empty(await second.Users.ToListAsync());
         Assert.Empty(await second.DirectContributionReservations.ToListAsync());
     }
+    [Fact]
+    public async Task Mehrad_hint_never_verifies_without_sms_and_explicit_origin()
+    {
+        var project = await ProjectAsync();
+        var config = Config();
+        var merchant = Guid.NewGuid();
+        config["MehradSso:GuestMobileHandoffEnabled"] = "true";
+        config["MehradSso:PublicCatalogProbeOnly"] = "true";
+        config["MehradSso:Environment"] = "Staging";
+        config["MehradSso:MerchantId"] = merchant.ToString("D");
+        config["MehradSso:ClientSecret"] = "fixture-only";
+        config["MehradSso:PublicOrigin"] = "https://moon.example";
+        var protection = new EphemeralDataProtectionProvider();
+        using var services = new ServiceCollection().AddSingleton<IDataProtectionProvider>(protection).BuildServiceProvider();
+        var value = protection.CreateProtector("Moon.Mehrad.GuestMobile.Unverified.v1",
+            merchant.ToString("D"), "https://moon.example", "Staging").ToTimeLimitedDataProtector()
+            .Protect("09123456789", DateTimeOffset.UtcNow.AddMinutes(2));
+        DefaultHttpContext Request(bool explicitAction = true, string? overrideCookie = null)
+        {
+            var context = Context();
+            context.RequestServices = services;
+            context.Request.Scheme = "https";
+            context.Request.Host = new HostString("moon.example");
+            context.Request.Headers.Cookie = MehradGuestMobileHandoff.CookieName + "=" + (overrideCookie ?? value);
+            if (explicitAction)
+            {
+                context.Request.Headers.Origin = "https://moon.example";
+                context.Request.Headers[MehradSsoEndpoints.ConfirmationHeaderName] = "guest-mobile-otp";
+            }
+            return context;
+        }
+        var fake = new FakeSms();
+        await using var db = Db();
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.SendAsync(project, new(null, true), Request(false), db, config, fake, default)));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.SendAsync(project, new(null, true), Request(overrideCookie: "tampered"), db, config, fake, default)));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.SendAsync(project, new("09123456789", true), Request(), db, config, fake, default)));
+        Assert.Equal(0, fake.Calls);
+        var send = await GuestCheckoutMobileEndpoints.SendAsync(project, new(null, true), Request(), db, config, fake, default);
+        Assert.Equal(200, Status(send));
+        var challenge = Assert.IsType<GuestCheckoutMobileEndpoints.SentChallenge>(Assert.IsAssignableFrom<IValueHttpResult>(send).Value);
+        Assert.Equal(1, fake.Calls);
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, fake.Code!, true), Request(false), db, config, default)));
+        var wrong = fake.Code == "000000" ? "111111" : "000000";
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, wrong, true), Request(), db, config, default)));
+        Assert.Equal(204, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, fake.Code!, true), Request(), db, config, default)));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, fake.Code!, true), Request(), db, config, default)));
+        Assert.Empty(await db.Users.ToListAsync());
+        Assert.Empty(await db.DirectContributionReservations.ToListAsync());
+    }
+
     [Fact]
     public async Task ProviderRejectionNeverCreatesVerifiableChallenge()
     {

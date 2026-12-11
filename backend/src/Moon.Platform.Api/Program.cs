@@ -2,6 +2,7 @@ using Moon.Platform.Api.Modules.Support;
 using System.Security.Claims;
 using MassTransit;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -34,6 +35,9 @@ var builder = WebApplication.CreateBuilder(ownerCommandMode ? [] : args);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
+// Default off. A dedicated persistent, protected key ring must be configured
+// for any durable cross-replica activation of the mobile handoff.
+builder.Services.AddDataProtection();
 
 builder.Services.AddCors(options =>
 {

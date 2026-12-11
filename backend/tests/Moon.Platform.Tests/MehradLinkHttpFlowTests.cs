@@ -7,6 +7,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -95,6 +96,7 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             ["MehradSso:ClientSecret"] = "synthetic-only-secret",
             ["MehradSso:PublicOrigin"] = Origin
         });
+        builder.Services.AddSingleton<IDataProtectionProvider>(new EphemeralDataProtectionProvider());
         builder.Services.AddDbContext<MoonDbContext>(o => o.UseNpgsql(_connectionString));
         builder.Services.AddScoped<IAuditWriter, AuditWriter>();
         builder.Services.AddScoped<MehradAccountLinkService>();
@@ -505,6 +507,31 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         Assert.Equal(8, exchangeCalls);
         Assert.Equal(5, introspectionCalls);
         Assert.Equal(3, profileCalls);
+        app.Configuration["MehradSso:MobileAvailabilityProbe"] = "false";
+        app.Configuration["MehradSso:PublicCatalogProbeOnly"] = "true";
+        app.Configuration["MehradSso:GuestMobileHandoffEnabled"] = "true";
+        profileSubject = _providerSubject;
+        profileMobile = "09123456789";
+        expectedCode = "mobile-handoff-fixture";
+        using (var candidate = await SendAsync(HttpMethod.Get, "/callback?code=mobile-handoff-fixture"))
+        {
+            Assert.Equal(HttpStatusCode.SeeOther, candidate.StatusCode);
+            Assert.Equal("/projects", candidate.Headers.Location?.OriginalString);
+            Assert.Empty(await candidate.Content.ReadAsStringAsync());
+            var cookie = Assert.Single(candidate.Headers.GetValues("Set-Cookie"));
+            Assert.Contains(MehradGuestMobileHandoff.CookieName + "=", cookie);
+            Assert.Contains("httponly", cookie.ToLowerInvariant());
+            Assert.Contains("secure", cookie.ToLowerInvariant());
+            Assert.Contains("samesite=strict", cookie.ToLowerInvariant());
+            Assert.DoesNotContain(profileMobile, cookie);
+            Assert.DoesNotContain(_providerSubject.ToString("D"), cookie);
+        }
+        app.Configuration["MehradSso:MobileAvailabilityProbe"] = "true";
+        using (var conflicting = await SendAsync(HttpMethod.Get, "/callback?code=mobile-handoff-fixture"))
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, conflicting.StatusCode);
+        Assert.Equal(9, exchangeCalls);
+        Assert.Equal(6, introspectionCalls);
+        Assert.Equal(4, profileCalls);
         Assert.Equal(3, jwksCalls);
         Assert.Equal(1, await after.Users.CountAsync());
         Assert.Equal(1, await after.MehradIdentityLinks.CountAsync());

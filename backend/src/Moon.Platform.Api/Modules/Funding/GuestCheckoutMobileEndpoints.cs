@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Moon.Platform.Api.Infrastructure.Persistence;
 using Moon.Platform.Api.Integrations.Sms;
 using Moon.Platform.Api.Modules.Projects;
+using Moon.Platform.Api.Modules.Identity;
 
 namespace Moon.Platform.Api.Modules.Funding;
 
@@ -13,8 +14,8 @@ namespace Moon.Platform.Api.Modules.Funding;
 // No password, Keycloak token, phone number, or plaintext OTP is stored in this table.
 public static class GuestCheckoutMobileEndpoints
 {
-    public sealed record SendRequest(string Mobile);
-    public sealed record VerifyRequest(Guid ChallengeId, string Mobile, string Code);
+    public sealed record SendRequest(string? Mobile, bool FromMehrad = false);
+    public sealed record VerifyRequest(Guid ChallengeId, string? Mobile, string Code, bool FromMehrad = false);
     public sealed record SentChallenge(Guid ChallengeId, DateTimeOffset ExpiresAtUtc);
     private sealed record Settings(byte[] Key, string Template, string Parameter);
     private sealed class ChallengeRow
@@ -81,7 +82,9 @@ public static class GuestCheckoutMobileEndpoints
         IConfiguration config, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        return Results.Ok(new { available = Configuration(config) is not null && await IsOpenAsync(db, projectId, ct) });
+        var available = Configuration(config) is not null && await IsOpenAsync(db, projectId, ct);
+        return Results.Ok(new { available, mehradMobileAvailable = available &&
+            MehradGuestMobileHandoff.Read(context, config, explicitAction: false) is not null });
     }
 
     private static Task<int> LockAsync(MoonDbContext db, CancellationToken ct) =>
@@ -91,14 +94,17 @@ public static class GuestCheckoutMobileEndpoints
         MoonDbContext db, IConfiguration config, ISmsProvider provider, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (!ValidMobile(input.Mobile) || projectId == Guid.Empty) return Results.BadRequest();
+        var mobile = input.FromMehrad
+            ? (input.Mobile is null ? MehradGuestMobileHandoff.Read(context, config, explicitAction: true) : null)
+            : input.Mobile;
+        if (!ValidMobile(mobile) || projectId == Guid.Empty) return Results.BadRequest();
         if (Configuration(config) is not { } settings) return Results.StatusCode(503);
         if (!await IsOpenAsync(db, projectId, ct)) return Results.Conflict();
-        var phone = Digest(settings, "guest-mobile:" + input.Mobile);
+        var phone = Digest(settings, "guest-mobile:" + mobile);
         var address = Digest(settings, "guest-ip:" + ClientAddress(context, config));
         var challenge = Guid.NewGuid();
         var code = RandomNumberGenerator.GetInt32(1_000_000).ToString("D6", CultureInfo.InvariantCulture);
-        var digest = CodeDigest(settings, projectId, challenge, input.Mobile, code);
+        var digest = CodeDigest(settings, projectId, challenge, mobile!, code);
         DateTimeOffset expires;
         // Same conservative send/attempt bounds as the registration verifier, but durable across replicas.
         await using (var tx = await db.Database.BeginTransactionAsync(ct))
@@ -141,7 +147,7 @@ public static class GuestCheckoutMobileEndpoints
             await tx.CommitAsync(ct);
         }
         // Never hold the database lock over the external network. Uncertain delivery stays unverified.
-        var sent = await provider.SendOtpAsync(input.Mobile, settings.Template,
+        var sent = await provider.SendOtpAsync(mobile!, settings.Template,
             new Dictionary<string, string> { [settings.Parameter] = code }, ct);
         if (!sent.Accepted) return Results.StatusCode(503);
         var updated = await db.Database.ExecuteSqlInterpolatedAsync($"""
@@ -155,11 +161,14 @@ public static class GuestCheckoutMobileEndpoints
         MoonDbContext db, IConfiguration config, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        if (!ValidMobile(input.Mobile) || input.ChallengeId == Guid.Empty || projectId == Guid.Empty
+        var mobile = input.FromMehrad
+            ? (input.Mobile is null ? MehradGuestMobileHandoff.Read(context, config, explicitAction: true) : null)
+            : input.Mobile;
+        if (!ValidMobile(mobile) || input.ChallengeId == Guid.Empty || projectId == Guid.Empty
             || input.Code is not { Length: 6 } || !input.Code.All(char.IsAsciiDigit)) return Results.BadRequest();
         if (Configuration(config) is not { } settings) return Results.StatusCode(503);
         if (!await IsOpenAsync(db, projectId, ct)) return Results.Conflict();
-        var phone = Digest(settings, "guest-mobile:" + input.Mobile);
+        var phone = Digest(settings, "guest-mobile:" + mobile);
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         await LockAsync(db, ct);
         var now = DateTimeOffset.UtcNow;
@@ -170,7 +179,7 @@ public static class GuestCheckoutMobileEndpoints
             """).SingleOrDefaultAsync(ct);
         if (row is null || !row.Sent || row.Superseded || row.VerifiedUtc is not null
             || row.CodeExpiresUtc <= now || row.Attempts >= 5) return Results.BadRequest();
-        var digest = CodeDigest(settings, projectId, input.ChallengeId, input.Mobile, input.Code);
+        var digest = CodeDigest(settings, projectId, input.ChallengeId, mobile!, input.Code);
         var matches = CryptographicOperations.FixedTimeEquals(Encoding.ASCII.GetBytes(digest), Encoding.ASCII.GetBytes(row.CodeDigest));
         await db.Database.ExecuteSqlInterpolatedAsync($"""
             UPDATE moon.guest_checkout_mobile_challenges

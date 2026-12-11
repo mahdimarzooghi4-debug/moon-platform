@@ -19,12 +19,19 @@ public sealed class MehradProfileClient(HttpClient httpClient)
         MehradTokenResponse exchange, Guid merchantId, MehradIntrospectionClient introspection,
         MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
     {
+        return (await ReadMobileCandidateAsync(exchange, merchantId, introspection, provider, cancellationToken)).Availability;
+    }
+
+    internal async Task<MehradMobileCandidate> ReadMobileCandidateAsync(
+        MehradTokenResponse exchange, Guid merchantId, MehradIntrospectionClient introspection,
+        MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(introspection);
         var status = await introspection.InspectPublicCatalogStatusAsync(
             exchange, merchantId, provider, cancellationToken);
-        if (status is null) return MehradMobileAvailability.InvalidAccessStatus;
+        if (status is null) return new(MehradMobileAvailability.InvalidAccessStatus, null, default);
         if (!status.Scopes.Contains("profile", StringComparer.Ordinal))
-            return MehradMobileAvailability.MissingProfileScope;
+            return new(MehradMobileAvailability.MissingProfileScope, null, default);
 
         exchange.EnsureAccessTokenUsable();
         using var request = new HttpRequestMessage(HttpMethod.Get, provider.ProfileUrl);
@@ -45,13 +52,15 @@ public sealed class MehradProfileClient(HttpClient httpClient)
             !Guid.TryParse(result.Sub, out var subject) || subject != status.Subject)
             throw new SecurityTokenException("Invalid scoped mobile profile.");
 
-        if (string.IsNullOrWhiteSpace(result.Mobile)) return MehradMobileAvailability.MobileMissing;
+        if (string.IsNullOrWhiteSpace(result.Mobile)) return new(MehradMobileAvailability.MobileMissing, null, default);
         var mobile = result.Mobile;
         var local = mobile.StartsWith("+98", StringComparison.Ordinal) ? "0" + mobile[3..] :
             mobile.StartsWith("0098", StringComparison.Ordinal) ? "0" + mobile[4..] : mobile;
         return local.Length == 11 && local.StartsWith("09", StringComparison.Ordinal) &&
             local.All(c => c is >= '0' and <= '9')
-            ? MehradMobileAvailability.MobileAvailable : MehradMobileAvailability.MobileInvalidFormat;
+            ? new(MehradMobileAvailability.MobileAvailable, local,
+                status.ExpiresAtUtc < exchange.ExpiresAtUtc ? status.ExpiresAtUtc : exchange.ExpiresAtUtc)
+            : new(MehradMobileAvailability.MobileInvalidFormat, null, default);
     }
 
     private sealed record MobileProjection(
@@ -112,3 +121,5 @@ public enum MehradMobileAvailability
 {
     InvalidAccessStatus, MissingProfileScope, MobileMissing, MobileInvalidFormat, MobileAvailable
 }
+
+internal sealed record MehradMobileCandidate(MehradMobileAvailability Availability, string? Mobile, DateTimeOffset ExpiresAtUtc);

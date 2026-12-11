@@ -37,7 +37,9 @@ public static class MehradSsoEndpoints
     {
         ApplyNoStoreHeaders(context.Response);
         var mobileProbe = config.GetValue<bool>("MehradSso:MobileAvailabilityProbe");
-        if (mobileProbe && !MehradSsoRequestGuard.CanExercisePublicCatalogProbe(config))
+        var mobileHandoff = config.GetValue<bool>("MehradSso:GuestMobileHandoffEnabled");
+        if ((mobileProbe || mobileHandoff) &&
+            (!MehradSsoRequestGuard.CanExercisePublicCatalogProbe(config) || (mobileProbe && mobileHandoff)))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         // Temporary transport-only rehearsal for the registered callback. No
         // provider exchange, credentials, database writes, cookie or login.
@@ -78,6 +80,9 @@ public static class MehradSsoEndpoints
         if (!MehradSsoRequestGuard.TryReadAuthorizationCode(context.Request, out var code))
             return Results.BadRequest(new { code = "invalid_authorization_code" });
 
+        if (mobileHandoff && context.Request.Cookies.ContainsKey(MehradGuestMobileHandoff.CookieName))
+            MehradGuestMobileHandoff.Clear(context);
+
         try
         {
             var exchange = await tokenClient.ExchangeCodeAsync(
@@ -103,7 +108,17 @@ public static class MehradSsoEndpoints
                     return availability == MehradMobileAvailability.MobileAvailable
                         ? Results.Ok(new { code = diagnosticCode }) : Results.BadRequest(new { code = diagnosticCode });
                 }
-                if (!await introspection.IsActiveForPublicCatalogAsync(
+                if (mobileHandoff)
+                {
+                    var candidate = await profile.ReadMobileCandidateAsync(
+                        exchange, settings.MerchantId, introspection, settings.Provider, cancellationToken);
+                    if (candidate.Availability == MehradMobileAvailability.InvalidAccessStatus)
+                        return Results.BadRequest(new { code = "invalid_mehrad_access_status" });
+                    if (candidate.Availability == MehradMobileAvailability.MobileAvailable)
+                        MehradGuestMobileHandoff.Issue(context, settings, candidate);
+                    // Absent/invalid-format mobile still allows public browsing and manual OTP.
+                }
+                else if (!await introspection.IsActiveForPublicCatalogAsync(
                     exchange, settings.MerchantId, settings.Provider, cancellationToken))
                     return Results.BadRequest(new { code = "invalid_mehrad_access_status" });
                 context.Response.Headers.Location = "/projects";
