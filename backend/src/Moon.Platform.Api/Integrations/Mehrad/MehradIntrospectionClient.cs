@@ -32,14 +32,23 @@ public sealed class MehradIntrospectionClient(HttpClient httpClient)
         MehradTokenResponse exchange, Guid merchantId,
         MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
     {
+        return await InspectPublicCatalogStatusAsync(exchange, merchantId, provider, cancellationToken) is not null;
+    }
+
+    // Only for server-side scoped profile inspection. This status is not a
+    // browser identity or a proof of mobile ownership.
+    internal async Task<MehradActiveToken?> InspectPublicCatalogStatusAsync(
+        MehradTokenResponse exchange, Guid merchantId,
+        MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
+    {
         ArgumentNullException.ThrowIfNull(exchange);
         exchange.EnsureAccessTokenUsable();
         var status = await InspectCoreAsync(exchange.AccessToken, merchantId, null, provider, cancellationToken);
-        if (status is null) return false;
+        if (status is null) return null;
         exchange.EnsureAccessTokenUsable();
         return status.ExpiresAtUtc > DateTimeOffset.UtcNow &&
             status.Scopes.ToHashSet(StringComparer.Ordinal).SetEquals(
-                exchange.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries));
+                exchange.Scope.Split(' ', StringSplitOptions.RemoveEmptyEntries)) ? status : null;
     }
 
     private async Task<MehradActiveToken?> InspectCoreAsync(

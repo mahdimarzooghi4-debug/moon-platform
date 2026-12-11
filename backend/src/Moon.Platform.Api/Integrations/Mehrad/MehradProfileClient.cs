@@ -12,6 +12,52 @@ namespace Moon.Platform.Api.Integrations.Mehrad;
 public sealed class MehradProfileClient(HttpClient httpClient)
 {
 
+    // A least-data projection for a temporary diagnostic. Do not retain or
+    // return the actual mobile to the caller/browser. The provider does not
+    // establish ownership of this mobile or bind the unsolicited callback.
+    public async Task<MehradMobileAvailability> CheckMobileAvailabilityAsync(
+        MehradTokenResponse exchange, Guid merchantId, MehradIntrospectionClient introspection,
+        MehradProviderEndpoints provider, CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(introspection);
+        var status = await introspection.InspectPublicCatalogStatusAsync(
+            exchange, merchantId, provider, cancellationToken);
+        if (status is null) return MehradMobileAvailability.InvalidAccessStatus;
+        if (!status.Scopes.Contains("profile", StringComparer.Ordinal))
+            return MehradMobileAvailability.MissingProfileScope;
+
+        exchange.EnsureAccessTokenUsable();
+        using var request = new HttpRequestMessage(HttpMethod.Get, provider.ProfileUrl);
+        request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", exchange.AccessToken);
+        using var response = await httpClient.SendAsync(request, cancellationToken);
+        await MehradProviderFailure.EnsureSuccessAsync(response, cancellationToken);
+        MobileProjection? result;
+        try
+        {
+            result = await response.Content.ReadFromJsonAsync<MobileProjection>(cancellationToken);
+        }
+        catch (System.Text.Json.JsonException)
+        {
+            throw new MehradProviderFailure(MehradFailureKind.InvalidResponse, response.StatusCode);
+        }
+        exchange.EnsureAccessTokenUsable();
+        if (status.ExpiresAtUtc <= DateTimeOffset.UtcNow || result is null ||
+            !Guid.TryParse(result.Sub, out var subject) || subject != status.Subject)
+            throw new SecurityTokenException("Invalid scoped mobile profile.");
+
+        if (string.IsNullOrWhiteSpace(result.Mobile)) return MehradMobileAvailability.MobileMissing;
+        var mobile = result.Mobile;
+        var local = mobile.StartsWith("+98", StringComparison.Ordinal) ? "0" + mobile[3..] :
+            mobile.StartsWith("0098", StringComparison.Ordinal) ? "0" + mobile[4..] : mobile;
+        return local.Length == 11 && local.StartsWith("09", StringComparison.Ordinal) &&
+            local.All(c => c is >= '0' and <= '9')
+            ? MehradMobileAvailability.MobileAvailable : MehradMobileAvailability.MobileInvalidFormat;
+    }
+
+    private sealed record MobileProjection(
+        [property: JsonPropertyName("sub")] string? Sub,
+        [property: JsonPropertyName("mobile")] string? Mobile);
+
     public async Task<MehradProfile> FetchProfileAsync(
         MehradTokenResponse exchange,
         MehradVerifiedIdentity verifiedIdentity,
@@ -61,3 +107,8 @@ public sealed record MehradProfile(
     [property: JsonPropertyName("mobile")] string? Mobile,
     [property: JsonPropertyName("national_code")] string? NationalCode,
     [property: JsonPropertyName("birth_date")] string? BirthDate);
+
+public enum MehradMobileAvailability
+{
+    InvalidAccessStatus, MissingProfileScope, MobileMissing, MobileInvalidFormat, MobileAvailable
+}

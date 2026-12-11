@@ -31,10 +31,14 @@ public static class MehradSsoEndpoints
         MehradSsoTokenClient tokenClient,
         MehradIdTokenValidator idValidator,
         MehradIntrospectionClient introspection,
+        MehradProfileClient profile,
         MehradSsoHandoffService handoffs,
         CancellationToken cancellationToken)
     {
         ApplyNoStoreHeaders(context.Response);
+        var mobileProbe = config.GetValue<bool>("MehradSso:MobileAvailabilityProbe");
+        if (mobileProbe && !MehradSsoRequestGuard.CanExercisePublicCatalogProbe(config))
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         // Temporary transport-only rehearsal for the registered callback. No
         // provider exchange, credentials, database writes, cookie or login.
         if (config.GetValue<bool>("MehradSso:CallbackProbeOnly"))
@@ -82,6 +86,23 @@ public static class MehradSsoEndpoints
             {
                 // A separate public-only mode, never a fallback for failed ID-token
                 // validation. No identity is asserted or propagated to Moon.
+                if (mobileProbe)
+                {
+                    var availability = await profile.CheckMobileAvailabilityAsync(
+                        exchange, settings.MerchantId, introspection, settings.Provider, cancellationToken);
+                    // Fixed diagnostic only; not a mobile verification, account
+                    // session, profile disclosure or payment permission.
+                    var diagnosticCode = availability switch
+                    {
+                        MehradMobileAvailability.MobileAvailable => "mobile_available_unverified",
+                        MehradMobileAvailability.MobileMissing => "mobile_missing",
+                        MehradMobileAvailability.MissingProfileScope => "missing_profile_scope",
+                        MehradMobileAvailability.MobileInvalidFormat => "mobile_invalid_format",
+                        _ => "invalid_mehrad_access_status"
+                    };
+                    return availability == MehradMobileAvailability.MobileAvailable
+                        ? Results.Ok(new { code = diagnosticCode }) : Results.BadRequest(new { code = diagnosticCode });
+                }
                 if (!await introspection.IsActiveForPublicCatalogAsync(
                     exchange, settings.MerchantId, settings.Provider, cancellationToken))
                     return Results.BadRequest(new { code = "invalid_mehrad_access_status" });

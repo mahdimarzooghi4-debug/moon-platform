@@ -92,6 +92,46 @@ public sealed class MehradProfileTests
         Assert.Equal(MehradFailureKind.Upstream, error.Kind);
     }
 
+    [Theory]
+    [InlineData("profile", "09123456789", MehradMobileAvailability.MobileAvailable)]
+    [InlineData("profile", "+989123456789", MehradMobileAvailability.MobileAvailable)]
+    [InlineData("profile", "00989123456789", MehradMobileAvailability.MobileAvailable)]
+    [InlineData("profile", null, MehradMobileAvailability.MobileMissing)]
+    [InlineData("profile", "123", MehradMobileAvailability.MobileInvalidFormat)]
+    [InlineData("balance", "09123456789", MehradMobileAvailability.MissingProfileScope)]
+    public async Task Mobile_probe_uses_active_status_and_returns_only_availability(
+        string scope, string? mobile, MehradMobileAvailability expected)
+    {
+        var merchant = Guid.NewGuid();
+        var now = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
+        var calls = 0;
+        using var statusHttp = new HttpClient(new FakeHttpHandler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+        {
+            Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new
+            {
+                active = true, merchant_id = merchant, sub = Subject, service_id = Guid.NewGuid(),
+                scope, iat = now - 1, exp = now + 60
+            }), Encoding.UTF8, "application/json")
+        }));
+        using var profileHttp = new HttpClient(new FakeHttpHandler(request =>
+        {
+            calls++;
+            Assert.Equal(MehradProviderEndpoints.Staging.ProfileUrl, request.RequestUri);
+            Assert.Equal("access-token", request.Headers.Authorization?.Parameter);
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent(System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    sub = Subject, mobile, name = "ignored", national_code = "ignored"
+                }), Encoding.UTF8, "application/json")
+            };
+        }));
+        var result = await new MehradProfileClient(profileHttp).CheckMobileAvailabilityAsync(
+            Exchange(scope), merchant, new MehradIntrospectionClient(statusHttp), MehradProviderEndpoints.Staging);
+        Assert.Equal(expected, result);
+        Assert.Equal(scope == "profile" ? 1 : 0, calls);
+    }
+
     private static MehradTokenResponse Exchange(string scope) =>
         new("access-token", "Bearer", 43200, scope, "not-used-here");
 

@@ -78,6 +78,9 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         var scopeForExchange = "openid profile";
         var introspectionCalls = 0;
         var introspectionActive = true;
+        var profileCalls = 0;
+        var profileSubject = _providerSubject;
+        string? profileMobile = "09123456789";
         var builder = WebApplication.CreateBuilder(new WebApplicationOptions
         {
             Args = [],
@@ -136,6 +139,18 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
                     active = introspectionActive, merchant_id = _merchant, sub = _providerSubject,
                     service_id = Guid.NewGuid(), scope = "profile", iat = now - 1, exp = now + 60
                 }));
+            }));
+        builder.Services.AddHttpClient<MehradProfileClient>().ConfigurePrimaryHttpMessageHandler(
+            () => new FixtureHandler(request =>
+            {
+                Interlocked.Increment(ref profileCalls);
+                Assert.Equal(MehradProviderEndpoints.Staging.ProfileUrl, request.RequestUri);
+                Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
+                Assert.Equal("synthetic-provider-access", request.Headers.Authorization?.Parameter);
+                return Task.FromResult(JsonResponse(JsonSerializer.Serialize(new
+                {
+                    sub = profileSubject, mobile = profileMobile, national_code = "ignored-fixture"
+                })));
             }));
         builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJwtBearer(options =>
         {
@@ -454,6 +469,43 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         Assert.Equal(5, exchangeCalls);
         Assert.Equal(3, jwksCalls);
         Assert.Equal(2, introspectionCalls);
+        Assert.Equal(0, profileCalls);
+        app.Configuration["MehradSso:Enabled"] = "false";
+        app.Configuration["MehradSso:MobileAvailabilityProbe"] = "true";
+        introspectionActive = true;
+        expectedCode = "mobile-availability-fixture";
+        using (var available = await SendAsync(HttpMethod.Get, "/callback?code=mobile-availability-fixture"))
+        {
+            Assert.Equal(HttpStatusCode.OK, available.StatusCode);
+            Assert.True(available.Headers.CacheControl?.NoStore == true);
+            Assert.False(available.Headers.Contains("Set-Cookie"));
+            var body = await available.Content.ReadAsStringAsync();
+            Assert.Contains("mobile_available_unverified", body);
+            Assert.DoesNotContain(profileMobile!, body);
+            Assert.DoesNotContain("ignored-fixture", body);
+            Assert.DoesNotContain(_providerSubject.ToString("D"), body);
+            Assert.DoesNotContain(expectedCode, body);
+        }
+        profileMobile = null;
+        using (var missing = await SendAsync(HttpMethod.Get, "/callback?code=mobile-availability-fixture"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, missing.StatusCode);
+            Assert.Contains("mobile_missing", await missing.Content.ReadAsStringAsync());
+        }
+        profileMobile = "09123456789";
+        profileSubject = Guid.NewGuid();
+        using (var wrongSubject = await SendAsync(HttpMethod.Get, "/callback?code=mobile-availability-fixture"))
+        {
+            Assert.Equal(HttpStatusCode.BadRequest, wrongSubject.StatusCode);
+            Assert.Contains("invalid_mehrad_access_status", await wrongSubject.Content.ReadAsStringAsync());
+        }
+        app.Configuration["MehradSso:PublicCatalogProbeOnly"] = "false";
+        using (var disabledMobile = await SendAsync(HttpMethod.Get, "/callback?code=mobile-availability-fixture"))
+            Assert.Equal(HttpStatusCode.ServiceUnavailable, disabledMobile.StatusCode);
+        Assert.Equal(8, exchangeCalls);
+        Assert.Equal(5, introspectionCalls);
+        Assert.Equal(3, profileCalls);
+        Assert.Equal(3, jwksCalls);
         Assert.Equal(1, await after.Users.CountAsync());
         Assert.Equal(1, await after.MehradIdentityLinks.CountAsync());
         Assert.Equal(2, await after.MehradSsoHandoffs.CountAsync());
