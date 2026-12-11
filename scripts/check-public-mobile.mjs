@@ -960,6 +960,31 @@ try {
       assert.equal(await page.getByText("شماره موبایل تأیید شد.",{exact:true}).count(),0);
     }finally{await page.close();}
   }
+  // Provider contact is not local OTP or payment admission. SMS is disabled.
+  for(const width of [320,390,768]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      const id="00000000-0000-4000-8000-000000000779";
+      const root="/api/v1/public/projects/"+id;
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("**"+root,route=>route.fulfill({json:{projectId:id,title:"Fixture Mehrad contact",description:"Fixture",startup:"Fixture",receivingOrganization:"سازمان آزمایشی",impactArea:null,region:null,targetGroup:null,isClosed:false,publishedAtUtc:"2026-12-07T08:00:00Z",fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:null,fundingPercent:null,hasCoverImage:false}}));
+      await page.route("**"+root+"/guest-mobile",route=>route.fulfill({json:{available:false,mehradMobileAvailable:false,mehradProviderContactAvailable:true}}));
+      let calls=0;
+      await page.route("**"+root+"/guest-mobile/*",route=>{calls++;return route.fulfill({status:503,body:""});});
+      await page.goto(base+"/projects/"+id+"/participate?type=individual&amount=500000",{waitUntil:"domcontentloaded"});
+      await page.getByText("شماره موبایل از مهراد دریافت شد.",{exact:true}).waitFor();
+      assert.equal(await page.getByLabel("شماره موبایل",{exact:true}).count(),0);
+      assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).count(),0);
+      assert.equal(await page.getByLabel("کد تأیید شش‌رقمی").count(),0);
+      assert.equal(await page.getByText("شماره موبایل تأیید شد.",{exact:true}).count(),0);
+      assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
+      await page.getByRole("button",{name:"استفاده از شماره دیگر",exact:true}).click();
+      await page.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
+      assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).isEnabled(),false);
+      assert.equal(calls,0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Mehrad contact viewport "+width);
+    }finally{await page.close();}
+  }
   // Receipt UX: keep the actual tracking code and copy action, but do not
   // offer a tracking-navigation button on either registration success page.
   // Synthetic session receipts only; no registration or SMS requests.

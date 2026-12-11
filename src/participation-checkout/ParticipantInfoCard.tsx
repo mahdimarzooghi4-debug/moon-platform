@@ -7,6 +7,8 @@ export default function ParticipantInfoCard({projectId}:{projectId:string}) {
   const [phone,setPhone]=useState("");
   const [mehradAvailable,setMehradAvailable]=useState(false);
   const [useMehrad,setUseMehrad]=useState(false);
+  const [providerContact,setProviderContact]=useState(false);
+  const [useProviderContact,setUseProviderContact]=useState(false);
   const [code,setCode]=useState("");
   const [available,setAvailable]=useState(false);
   const [challenge,setChallenge]=useState<Challenge|null>(null);
@@ -21,12 +23,14 @@ export default function ParticipantInfoCard({projectId}:{projectId:string}) {
         setAvailable(v.available===true);
         setMehradAvailable(v.mehradMobileAvailable===true);
         setUseMehrad(v.mehradMobileAvailable===true);
+        setProviderContact(v.mehradProviderContactAvailable===true);
+        setUseProviderContact(v.mehradProviderContactAvailable===true);
       }}})
       .catch(()=>{});
     return ()=>controller.abort();
   },[path]);
   async function send(){
-    if(!available||busy||(!useMehrad&&!/^09\d{9}$/.test(phone)))return;
+    if(useProviderContact||!available||busy||(!useMehrad&&!/^09\d{9}$/.test(phone)))return;
     setBusy(true);setMessage("");setChallenge(null);setConfirmed(false);setCode("");
     try{
       const response=await fetch(path+"/send",{method:"POST",credentials:useMehrad?"same-origin":"omit",cache:"no-store",headers:{"Content-Type":"application/json",...(useMehrad?{"X-Moon-Mehrad-Confirm":"guest-mobile-otp"}:{})},body:JSON.stringify(useMehrad?{mobile:null,fromMehrad:true}:{mobile:phone})});
@@ -38,7 +42,7 @@ export default function ParticipantInfoCard({projectId}:{projectId:string}) {
     finally{setBusy(false);}
   }
   async function verify(){
-    if(!challenge||busy||confirmed||!/^\d{6}$/.test(code))return;
+    if(useProviderContact||!challenge||busy||confirmed||!/^\d{6}$/.test(code))return;
     setBusy(true);setMessage("");
     try{
       const response=await fetch(path+"/verify",{method:"POST",credentials:useMehrad?"same-origin":"omit",cache:"no-store",headers:{"Content-Type":"application/json",...(useMehrad?{"X-Moon-Mehrad-Confirm":"guest-mobile-otp"}:{})},body:JSON.stringify({mobile:useMehrad?null:phone,fromMehrad:useMehrad,challengeId:challenge.challengeId,code})});
@@ -51,6 +55,14 @@ export default function ParticipantInfoCard({projectId}:{projectId:string}) {
     <h1>۱. اطلاعات مشارکت‌کننده</h1>
     <p className="mah-checkout-small-note">برای مشارکت فردی حساب کاربری سازمانی لازم نیست.</p>
     <div className="mah-checkout-contact-fields">
+      {providerContact&&<button type="button" className="mah-checkout-otp-action" disabled={busy}
+        onClick={()=>{setUseProviderContact(!useProviderContact);setChallenge(null);setConfirmed(false);setCode("");setMessage("");}}>
+        {useProviderContact?"استفاده از شماره دیگر":"استفاده از شماره ثبت‌شده در مهراد"}
+      </button>}
+      {useProviderContact?<div role="status">
+        <p>شماره موبایل از مهراد دریافت شد.</p>
+        <p className="mah-checkout-small-note">در این مسیر پیامک مجدد ارسال نمی‌شود. ارتباط هویت با این نشست هنوز تأیید نشده است.</p>
+      </div>:<>
       {mehradAvailable&&<button type="button" className="mah-checkout-otp-action" disabled={busy}
         onClick={()=>{setUseMehrad(!useMehrad);setChallenge(null);setConfirmed(false);setCode("");setMessage("");}}>
         {useMehrad?"استفاده از شماره دیگر":"استفاده از شماره ثبت‌شده در مهراد"}
@@ -67,8 +79,9 @@ export default function ParticipantInfoCard({projectId}:{projectId:string}) {
           onChange={event=>setCode(toLatinDigits(event.target.value).replace(/\D/g,"").slice(0,6))} inputMode="numeric" autoComplete="one-time-code" dir="ltr"/></label>
         <button type="button" className="mah-checkout-otp-action" disabled={busy||code.length!==6} onClick={verify}>تأیید شماره موبایل</button>
       </div>}
+      </>}
      </div>
-    {!available&&<p className="mah-checkout-service-note" role="status">تأیید شماره در مسیر مشارکت فردی در دسترس نیست؛ شماره موبایل از این فرم ارسال یا ذخیره نمی‌شود.</p>}
+    {!available&&!useProviderContact&&<p className="mah-checkout-service-note" role="status">تأیید شماره در مسیر مشارکت فردی در دسترس نیست؛ شماره موبایل از این فرم ارسال یا ذخیره نمی‌شود.</p>}
     {message&&<p role="status" className="mah-checkout-service-note">{message}</p>}
     {confirmed&&<p className="mah-checkout-small-note">تأیید شماره به معنی ثبت مشارکت یا پرداخت نیست.</p>}
   </section>;

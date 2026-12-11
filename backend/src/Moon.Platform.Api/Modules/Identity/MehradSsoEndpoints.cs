@@ -38,6 +38,9 @@ public static class MehradSsoEndpoints
         ApplyNoStoreHeaders(context.Response);
         var mobileProbe = config.GetValue<bool>("MehradSso:MobileAvailabilityProbe");
         var mobileHandoff = config.GetValue<bool>("MehradSso:GuestMobileHandoffEnabled");
+        var providerContactOnly = config.GetValue<bool>("MehradSso:ProviderVerifiedContactOnly");
+        if (providerContactOnly && !mobileHandoff)
+            return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if ((mobileProbe || mobileHandoff) &&
             (!MehradSsoRequestGuard.CanExercisePublicCatalogProbe(config) || (mobileProbe && mobileHandoff)))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
@@ -115,7 +118,7 @@ public static class MehradSsoEndpoints
                     if (candidate.Availability == MehradMobileAvailability.InvalidAccessStatus)
                         return Results.BadRequest(new { code = "invalid_mehrad_access_status" });
                     if (candidate.Availability == MehradMobileAvailability.MobileAvailable)
-                        MehradGuestMobileHandoff.Issue(context, settings, candidate);
+                        MehradGuestMobileHandoff.Issue(context, settings, candidate, providerContactOnly);
                     // Absent/invalid-format mobile still allows public browsing and manual OTP.
                 }
                 else if (!await introspection.IsActiveForPublicCatalogAsync(

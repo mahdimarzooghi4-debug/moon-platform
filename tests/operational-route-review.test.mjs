@@ -54,6 +54,11 @@ test("public checkout does not simulate payment or participant verification",()=
  assert.match(participantInfo,/mobile:useMehrad\?null:phone,fromMehrad:useMehrad/);
  assert.match(participantInfo,/disabled=\{!available\|\|busy\|\|confirmed/);
  assert.match(participantInfo,/challenge&&!confirmed/);
+ assert.match(participantInfo,/v\.mehradProviderContactAvailable===true/);
+ assert.match(participantInfo,/if\(useProviderContact\|\|!available/);
+ assert.match(participantInfo,/if\(useProviderContact\|\|!challenge/);
+ assert.match(participantInfo,/useProviderContact\?<div role="status">/);
+ assert.doesNotMatch(participantInfo,/mehradProviderContactAvailable[^\n]*setConfirmed\(true\)/);
  assert.doesNotMatch(participantInfo,/<form\b|onSubmit=|XMLHttpRequest/);
  const paymentForm=read("src/participation-checkout/CheckoutFormCards.tsx");
  assert.match(paymentForm,/paymentGatewayAvailable = false/);

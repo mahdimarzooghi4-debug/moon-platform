@@ -82,9 +82,15 @@ public static class GuestCheckoutMobileEndpoints
         IConfiguration config, CancellationToken ct)
     {
         context.Response.Headers.CacheControl = "no-store";
-        var available = Configuration(config) is not null && await IsOpenAsync(db, projectId, ct);
+        var smsConfigured = Configuration(config) is not null;
+        var providerContact = MehradGuestMobileHandoff.HasProviderContact(context, config);
+        var open = (smsConfigured || providerContact) && await IsOpenAsync(db, projectId, ct);
+        var available = smsConfigured && open;
         return Results.Ok(new { available, mehradMobileAvailable = available &&
-            MehradGuestMobileHandoff.Read(context, config, explicitAction: false) is not null });
+            MehradGuestMobileHandoff.Read(context, config, explicitAction: false) is not null,
+            // Provider contact is distinct from verified ownership in this browser.
+            // No verified OTP row, guest login, receipt contact or payment permission.
+            mehradProviderContactAvailable = open && providerContact });
     }
 
     private static Task<int> LockAsync(MoonDbContext db, CancellationToken ct) =>
