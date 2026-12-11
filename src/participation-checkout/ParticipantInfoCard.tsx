@@ -29,7 +29,7 @@ export default function ParticipantInfoCard({projectId}:{projectId:string}) {
     if(!available||busy||(!useMehrad&&!/^09\d{9}$/.test(phone)))return;
     setBusy(true);setMessage("");setChallenge(null);setConfirmed(false);setCode("");
     try{
-      const response=await fetch(path+"/send",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(useMehrad?{"X-Moon-Mehrad-Confirm":"guest-mobile-otp"}:{})},body:JSON.stringify(useMehrad?{mobile:null,fromMehrad:true}:{mobile:phone})});
+      const response=await fetch(path+"/send",{method:"POST",credentials:useMehrad?"same-origin":"omit",cache:"no-store",headers:{"Content-Type":"application/json",...(useMehrad?{"X-Moon-Mehrad-Confirm":"guest-mobile-otp"}:{})},body:JSON.stringify(useMehrad?{mobile:null,fromMehrad:true}:{mobile:phone})});
       if(!response.ok){setMessage(response.status===429?"ارسال مجدد محدود شده است. کمی بعد دوباره اقدام کنید.":"ارسال کد تأیید انجام نشد.");return;}
       const next=await response.json() as Challenge;
       if(typeof next.challengeId!=="string"||!Number.isFinite(Date.parse(next.expiresAtUtc)))throw Error("invalid_challenge");
@@ -41,7 +41,7 @@ export default function ParticipantInfoCard({projectId}:{projectId:string}) {
     if(!challenge||busy||confirmed||!/^\d{6}$/.test(code))return;
     setBusy(true);setMessage("");
     try{
-      const response=await fetch(path+"/verify",{method:"POST",credentials:"same-origin",cache:"no-store",headers:{"Content-Type":"application/json",...(useMehrad?{"X-Moon-Mehrad-Confirm":"guest-mobile-otp"}:{})},body:JSON.stringify({mobile:useMehrad?null:phone,fromMehrad:useMehrad,challengeId:challenge.challengeId,code})});
+      const response=await fetch(path+"/verify",{method:"POST",credentials:useMehrad?"same-origin":"omit",cache:"no-store",headers:{"Content-Type":"application/json",...(useMehrad?{"X-Moon-Mehrad-Confirm":"guest-mobile-otp"}:{})},body:JSON.stringify({mobile:useMehrad?null:phone,fromMehrad:useMehrad,challengeId:challenge.challengeId,code})});
       if(response.status===204){setConfirmed(true);setCode("");setMessage("شماره موبایل تأیید شد.");}
       else setMessage("کد تأیید معتبر نیست یا منقضی شده است.");
     }catch{setMessage("نتیجه تأیید دریافت نشد. در صورت نیاز کد جدید بگیرید.");}

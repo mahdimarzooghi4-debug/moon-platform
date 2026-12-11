@@ -40,8 +40,18 @@ test("public checkout does not simulate payment or participant verification",()=
  assert.doesNotMatch(participantInfo,/localStorage|sessionStorage|sendBeacon|XMLHttpRequest/);
  assert.match(participantInfo,/\/guest-mobile/);
  assert.match(participantInfo,/response\.status===204/);
- assert.match(participantInfo,/credentials:"omit"/);
- assert.match(participantInfo,/شماره موبایل و نام از این فرم ارسال یا ذخیره نمی‌شوند/);
+ assert.match(participantInfo,/fetch\(path,\{signal:controller\.signal,credentials:"same-origin",cache:"no-store"\}/);
+ for(const action of ["send","verify"]){
+  const line=participantInfo.split("\n").find(l=>l.includes('fetch(path+"/'+action+'"'));
+  assert.ok(line,action);
+  assert.ok(line.includes('credentials:useMehrad?"same-origin":"omit"'),line);
+  assert.ok(line.includes('useMehrad?{"X-Moon-Mehrad-Confirm":"guest-mobile-otp"}:{}'),line);
+  assert.doesNotMatch(line,/credentials:"include"/);
+ }
+ assert.match(participantInfo,/شماره موبایل از این فرم ارسال یا ذخیره نمی‌شود/);
+ assert.doesNotMatch(participantInfo,/participant-name|setName\(/);
+ assert.match(participantInfo,/mobile:null,fromMehrad:true/);
+ assert.match(participantInfo,/mobile:useMehrad\?null:phone,fromMehrad:useMehrad/);
  assert.match(participantInfo,/disabled=\{!available\|\|busy\|\|confirmed/);
  assert.match(participantInfo,/challenge&&!confirmed/);
  assert.doesNotMatch(participantInfo,/<form\b|onSubmit=|XMLHttpRequest/);

@@ -518,13 +518,13 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.SeeOther, candidate.StatusCode);
             Assert.Equal("/projects", candidate.Headers.Location?.OriginalString);
             Assert.Empty(await candidate.Content.ReadAsStringAsync());
-            var cookie = Assert.Single(candidate.Headers.GetValues("Set-Cookie"));
-            Assert.Contains(MehradGuestMobileHandoff.CookieName + "=", cookie);
-            Assert.Contains("httponly", cookie.ToLowerInvariant());
-            Assert.Contains("secure", cookie.ToLowerInvariant());
-            Assert.Contains("samesite=strict", cookie.ToLowerInvariant());
-            Assert.DoesNotContain(profileMobile, cookie);
-            Assert.DoesNotContain(_providerSubject.ToString("D"), cookie);
+            var mobileCookie = Assert.Single(candidate.Headers.GetValues("Set-Cookie"));
+            Assert.Contains(MehradGuestMobileHandoff.CookieName + "=", mobileCookie);
+            Assert.Contains("httponly", mobileCookie.ToLowerInvariant());
+            Assert.Contains("secure", mobileCookie.ToLowerInvariant());
+            Assert.Contains("samesite=strict", mobileCookie.ToLowerInvariant());
+            Assert.DoesNotContain(profileMobile, mobileCookie);
+            Assert.DoesNotContain(_providerSubject.ToString("D"), mobileCookie);
         }
         app.Configuration["MehradSso:MobileAvailabilityProbe"] = "true";
         using (var conflicting = await SendAsync(HttpMethod.Get, "/callback?code=mobile-handoff-fixture"))
