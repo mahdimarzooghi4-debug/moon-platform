@@ -1,5 +1,7 @@
 using System.Net;
 using Microsoft.AspNetCore.Http;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Moon.Platform.Api.Infrastructure.Persistence;
@@ -85,6 +87,127 @@ public sealed class GuestCheckoutMobileTests : IAsyncLifetime
         Assert.Empty(await second.Users.ToListAsync());
         Assert.Empty(await second.DirectContributionReservations.ToListAsync());
     }
+    [Fact]
+    public async Task Mehrad_hint_never_verifies_without_sms_and_explicit_origin()
+    {
+        var project = await ProjectAsync();
+        var config = Config();
+        var merchant = Guid.NewGuid();
+        config["MehradSso:GuestMobileHandoffEnabled"] = "true";
+        config["MehradSso:PublicCatalogProbeOnly"] = "true";
+        config["MehradSso:Environment"] = "Staging";
+        config["MehradSso:MerchantId"] = merchant.ToString("D");
+        config["MehradSso:ClientSecret"] = "fixture-only";
+        config["MehradSso:PublicOrigin"] = "https://moon.example";
+        var protection = new EphemeralDataProtectionProvider();
+        using var services = new ServiceCollection().AddSingleton<IDataProtectionProvider>(protection).BuildServiceProvider();
+        var value = protection.CreateProtector("Moon.Mehrad.GuestMobile.Unverified.v1",
+            merchant.ToString("D"), "https://moon.example", "Staging").ToTimeLimitedDataProtector()
+            .Protect("09123456789", DateTimeOffset.UtcNow.AddMinutes(2));
+        DefaultHttpContext Request(bool explicitAction = true, string? overrideCookie = null)
+        {
+            var context = Context();
+            context.RequestServices = services;
+            context.Request.Scheme = "https";
+            context.Request.Host = new HostString("moon.example");
+            context.Request.Headers.Cookie = MehradGuestMobileHandoff.CookieName + "=" + (overrideCookie ?? value);
+            if (explicitAction)
+            {
+                context.Request.Headers.Origin = "https://moon.example";
+                context.Request.Headers[MehradSsoEndpoints.ConfirmationHeaderName] = "guest-mobile-otp";
+            }
+            return context;
+        }
+        var fake = new FakeSms();
+        await using var db = Db();
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.SendAsync(project, new(null, true), Request(false), db, config, fake, default)));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.SendAsync(project, new(null, true), Request(overrideCookie: "tampered"), db, config, fake, default)));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.SendAsync(project, new("09123456789", true), Request(), db, config, fake, default)));
+        Assert.Equal(0, fake.Calls);
+        var send = await GuestCheckoutMobileEndpoints.SendAsync(project, new(null, true), Request(), db, config, fake, default);
+        Assert.Equal(200, Status(send));
+        var challenge = Assert.IsType<GuestCheckoutMobileEndpoints.SentChallenge>(Assert.IsAssignableFrom<IValueHttpResult>(send).Value);
+        Assert.Equal(1, fake.Calls);
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, fake.Code!, true), Request(false), db, config, default)));
+        var wrong = fake.Code == "000000" ? "111111" : "000000";
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, wrong, true), Request(), db, config, default)));
+        Assert.Equal(204, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, fake.Code!, true), Request(), db, config, default)));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(challenge.ChallengeId, null, fake.Code!, true), Request(), db, config, default)));
+        Assert.Empty(await db.Users.ToListAsync());
+        Assert.Empty(await db.DirectContributionReservations.ToListAsync());
+    }
+
+    [Fact]
+    public async Task Provider_contact_only_is_available_without_sms_but_never_an_otp_proof()
+    {
+        var project = await ProjectAsync();
+        var config = Config(false);
+        var merchant = Guid.NewGuid();
+        config["MehradSso:GuestMobileHandoffEnabled"] = "true";
+        config["MehradSso:ProviderVerifiedContactOnly"] = "true";
+        config["MehradSso:PublicCatalogProbeOnly"] = "true";
+        config["MehradSso:Environment"] = "Staging";
+        config["MehradSso:MerchantId"] = merchant.ToString("D");
+        config["MehradSso:ClientSecret"] = "fixture-only";
+        config["MehradSso:PublicOrigin"] = "https://moon.example";
+        var protection = new EphemeralDataProtectionProvider();
+        using var services = new ServiceCollection().AddSingleton<IDataProtectionProvider>(protection).BuildServiceProvider();
+        string Protect(string purpose, DateTimeOffset expires) => protection.CreateProtector(purpose,
+            merchant.ToString("D"), "https://moon.example", "Staging").ToTimeLimitedDataProtector()
+            .Protect("09123456789", expires);
+        var valid = Protect("Moon.Mehrad.GuestMobile.ProviderContactOnly.v1", DateTimeOffset.UtcNow.AddMinutes(2));
+        DefaultHttpContext Request(string? cookie)
+        {
+            var context = Context();
+            context.RequestServices = services;
+            context.Request.Scheme = "https";
+            context.Request.Host = new HostString("moon.example");
+            context.Request.Headers.Origin = "https://moon.example";
+            context.Request.Headers[MehradSsoEndpoints.ConfirmationHeaderName] = "guest-mobile-otp";
+            if (cookie is not null)
+                context.Request.Headers.Cookie = MehradGuestMobileHandoff.CookieName + "=" + cookie;
+            return context;
+        }
+        await using var db = Db();
+        async Task<string> StatusBody(Guid p, string? cookie)
+        {
+            var response = await GuestCheckoutMobileEndpoints.StatusAsync(p, Request(cookie), db, config, default);
+            return System.Text.Json.JsonSerializer.Serialize(Assert.IsAssignableFrom<IValueHttpResult>(response).Value);
+        }
+        var body = await StatusBody(project, valid);
+        using (var json = System.Text.Json.JsonDocument.Parse(body))
+        {
+            Assert.True(json.RootElement.GetProperty("mehradProviderContactAvailable").GetBoolean());
+            Assert.False(json.RootElement.GetProperty("available").GetBoolean());
+            Assert.False(json.RootElement.GetProperty("mehradMobileAvailable").GetBoolean());
+        }
+        Assert.DoesNotContain("09123456789", body);
+        Assert.DoesNotContain("verified", body, StringComparison.OrdinalIgnoreCase);
+        foreach (var bad in new string?[] { null, "tampered",
+            Protect("Moon.Mehrad.GuestMobile.Unverified.v1", DateTimeOffset.UtcNow.AddMinutes(2)),
+            Protect("Moon.Mehrad.GuestMobile.ProviderContactOnly.v1", DateTimeOffset.UtcNow.AddMinutes(-1)) })
+        {
+            using var json = System.Text.Json.JsonDocument.Parse(await StatusBody(project, bad));
+            Assert.False(json.RootElement.GetProperty("mehradProviderContactAvailable").GetBoolean());
+        }
+        using (var json = System.Text.Json.JsonDocument.Parse(await StatusBody(Guid.NewGuid(), valid)))
+            Assert.False(json.RootElement.GetProperty("mehradProviderContactAvailable").GetBoolean());
+        config["ExternalServices:Sms:GuestCheckoutEnabled"] = "true";
+        var sms = new FakeSms();
+        Assert.Null(MehradGuestMobileHandoff.Read(Request(valid), config, explicitAction: true));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.SendAsync(project, new(null, true), Request(valid), db, config, sms, default)));
+        Assert.Equal(400, Status(await GuestCheckoutMobileEndpoints.VerifyAsync(project,
+            new(Guid.NewGuid(), null, "123456", true), Request(valid), db, config, default)));
+        Assert.Equal(0, sms.Calls);
+        Assert.Equal(0L, await db.Database.SqlQuery<long>($"SELECT count(*) AS \"Value\" FROM moon.guest_checkout_mobile_challenges").SingleAsync());
+        Assert.Empty(await db.Users.ToListAsync());
+        Assert.Empty(await db.DirectContributionReservations.ToListAsync());
+    }
+
     [Fact]
     public async Task ProviderRejectionNeverCreatesVerifiableChallenge()
     {

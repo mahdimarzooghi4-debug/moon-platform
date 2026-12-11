@@ -34,6 +34,7 @@ on:
       - fix/mobile-company-panel
       - fix/mobile-organization-panel
       - integration/mobile-responsive-qa
+      - integration/mehrad-on-current-moon
   workflow_dispatch:
 
 jobs:

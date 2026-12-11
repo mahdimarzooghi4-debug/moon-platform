@@ -902,7 +902,10 @@ try {
           assert.equal(await page.getByLabel("کد تأیید شش‌رقمی",{exact:true}).count(),0);
           if(width<=768){
             const inputs=await page.locator(".mah-checkout-contact-fields input").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right,font:parseFloat(getComputedStyle(el).fontSize)};}));
-            assert.ok(inputs.length>=2&&inputs.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"mobile checkout fields "+width);
+            // The individual contributor contract requires mobile only, not a name.
+            assert.equal(await page.getByLabel("شماره موبایل",{exact:true}).count(),1);
+            assert.equal(await page.locator("#participant-name").count(),0);
+            assert.ok(inputs.length===1&&inputs.every(r=>r.w>=44&&r.h>=44&&r.font>=16&&r.left>=-1&&r.right<=width+1),"mobile checkout fields "+width);
             const toggles=await page.locator(".mah-checkout-confirm-card button[aria-pressed]").evaluateAll(nodes=>nodes.map(el=>{const r=el.getBoundingClientRect();return {w:r.width,h:r.height,left:r.left,right:r.right};}));
             assert.ok(toggles.length===2&&toggles.every(r=>r.w>=44&&r.h>=44&&r.left>=-1&&r.right<=width+1),"mobile consent touch targets "+width);
           }
@@ -955,6 +958,31 @@ try {
       assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
       await page.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۰");
       assert.equal(await page.getByText("شماره موبایل تأیید شد.",{exact:true}).count(),0);
+    }finally{await page.close();}
+  }
+  // Provider contact is not local OTP or payment admission. SMS is disabled.
+  for(const width of [320,390,768]) {
+    const page=await browser.newPage({viewport:{width,height:900}});
+    try{
+      const id="00000000-0000-4000-8000-000000000779";
+      const root="/api/v1/public/projects/"+id;
+      await page.route("**/api/**",route=>route.fulfill({status:503,body:""}));
+      await page.route("**"+root,route=>route.fulfill({json:{projectId:id,title:"Fixture Mehrad contact",description:"Fixture",startup:"Fixture",receivingOrganization:"سازمان آزمایشی",impactArea:null,region:null,targetGroup:null,isClosed:false,publishedAtUtc:"2026-12-07T08:00:00Z",fundingCurrency:"IRR",targetMinor:"10000000",raisedMinor:null,fundingPercent:null,hasCoverImage:false}}));
+      await page.route("**"+root+"/guest-mobile",route=>route.fulfill({json:{available:false,mehradMobileAvailable:false,mehradProviderContactAvailable:true}}));
+      let calls=0;
+      await page.route("**"+root+"/guest-mobile/*",route=>{calls++;return route.fulfill({status:503,body:""});});
+      await page.goto(base+"/projects/"+id+"/participate?type=individual&amount=500000",{waitUntil:"domcontentloaded"});
+      await page.getByText("شماره موبایل از مهراد دریافت شد.",{exact:true}).waitFor();
+      assert.equal(await page.getByLabel("شماره موبایل",{exact:true}).count(),0);
+      assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).count(),0);
+      assert.equal(await page.getByLabel("کد تأیید شش‌رقمی").count(),0);
+      assert.equal(await page.getByText("شماره موبایل تأیید شد.",{exact:true}).count(),0);
+      assert.equal(await page.getByRole("button",{name:"درگاه پرداخت هنوز متصل نیست"}).isEnabled(),false);
+      await page.getByRole("button",{name:"استفاده از شماره دیگر",exact:true}).click();
+      await page.getByLabel("شماره موبایل",{exact:true}).fill("۰۹۱۲۳۴۵۶۷۸۹");
+      assert.equal(await page.getByRole("button",{name:"دریافت کد تأیید",exact:true}).isEnabled(),false);
+      assert.equal(calls,0);
+      assert.ok(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth+1),"Mehrad contact viewport "+width);
     }finally{await page.close();}
   }
   // Receipt UX: keep the actual tracking code and copy action, but do not

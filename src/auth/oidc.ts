@@ -124,7 +124,7 @@ export async function beginLogin(options: {
     state,
     nonce,
     verifier,
-    returnTo: safePanelReturnTo(options.returnTo),
+    returnTo: safeAuthReturnTo(options.returnTo),
     accountType: options.accountType,
   };
   sessionStorage.setItem(PENDING_KEY, JSON.stringify(pending));
@@ -392,6 +392,11 @@ export function canAccessPanelPath(roles: string[], pathname: string) {
 }
 
 // A navigation preference is never an authorization decision.
+// Exact standalone return route, separate from panel authorization.
+export function safeAuthReturnTo(value?: string): string | undefined {
+  return value === "/mehrad/confirm" ? value : safePanelReturnTo(value);
+}
+
 export function safePanelReturnTo(value?: string): string | undefined {
   if (!value || !value.startsWith("/panel/") || /[\\\u0000-\u0020\u007f]/.test(value)) return undefined;
   try {

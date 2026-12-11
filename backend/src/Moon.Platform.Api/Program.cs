@@ -2,6 +2,7 @@ using Moon.Platform.Api.Modules.Support;
 using System.Security.Claims;
 using MassTransit;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
@@ -12,6 +13,7 @@ using Moon.Platform.Api.Common.Auditing;
 using Moon.Platform.Api.Common.Authorization;
 using Moon.Platform.Api.Common.Messaging;
 using Moon.Platform.Api.Infrastructure.Persistence;
+using Moon.Platform.Api.Integrations.Mehrad;
 using Moon.Platform.Api.Integrations.Payments;
 using Moon.Platform.Api.Integrations.Sms;
 using Moon.Platform.Api.Modules.AdminManagement;
@@ -33,6 +35,9 @@ var builder = WebApplication.CreateBuilder(ownerCommandMode ? [] : args);
 
 builder.Services.AddProblemDetails();
 builder.Services.AddHealthChecks();
+// Default off. A dedicated persistent, protected key ring must be configured
+// for any durable cross-replica activation of the mobile handoff.
+builder.Services.AddDataProtection();
 
 builder.Services.AddCors(options =>
 {
@@ -137,6 +142,17 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme).AddJw
 builder.Services.AddScoped<IAuditWriter, AuditWriter>();
 builder.Services.AddScoped<IOutboxWriter, OutboxWriter>();
 builder.Services.AddScoped<IIdentitySyncService, IdentitySyncService>();
+builder.Services.AddScoped<MehradAccountLinkService>();
+builder.Services.AddScoped<MehradSsoHandoffService>();
+builder.Services.AddScoped<MehradKeycloakCandidateResolver>();
+builder.Services.AddHttpClient<MehradSsoTokenClient>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<MehradIdTokenValidator>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<MehradIntrospectionClient>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
+builder.Services.AddHttpClient<MehradProfileClient>(client => client.Timeout = TimeSpan.FromSeconds(10))
+    .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
 builder.Services.AddScoped<IAdminAccessService, AdminAccessService>();
 builder.Services.AddScoped<IAdminManagementService, AdminManagementService>();
 builder.Services.AddScoped<IOrganizationAccessService, OrganizationAccessService>();
@@ -286,7 +302,11 @@ builder.Services.AddOpenTelemetry()
     .ConfigureResource(resource => resource.AddService("moon-platform-api"))
     .WithTracing(tracing =>
     {
-        tracing.AddAspNetCoreInstrumentation().AddHttpClientInstrumentation();
+        tracing.AddAspNetCoreInstrumentation(options =>
+        {
+            options.Filter = context => !context.Request.Path.StartsWithSegments(
+                "/api/v1/integrations/mehrad/sso/callback", StringComparison.OrdinalIgnoreCase);
+        }).AddHttpClientInstrumentation();
         if (Uri.TryCreate(otlpEndpoint, UriKind.Absolute, out var endpoint)) tracing.AddOtlpExporter(options => options.Endpoint = endpoint);
     })
     .WithMetrics(metrics =>
@@ -320,6 +340,7 @@ if (builder.Configuration.GetValue<bool>("Database:MigrateOnStartup"))
     await db.Database.MigrateAsync();
 }
 
+app.UseTrustedProxyHttps(builder.Configuration["ReverseProxy:TrustedProxyIp"]);
 app.UseExceptionHandler();
 app.UseMiddleware<CorrelationIdMiddleware>();
 app.UseCors("frontend");
@@ -368,6 +389,7 @@ app.MapStartupRegistrationEndpoints();
 app.MapCompanyRegistrationEndpoints();
 app.MapCompanyApplicationReviewEndpoints();
 app.MapSupportEndpoints();
+app.MapMehradSsoEndpoints();
 app.MapAdminAccessEndpoints();
 app.MapPanelDelegationEndpoints();
 app.MapPrincipalAppointmentEndpoints();
