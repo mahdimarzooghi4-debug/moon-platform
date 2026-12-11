@@ -147,7 +147,7 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
 
         async Task<HttpResponseMessage> SendAsync(HttpMethod method, string route,
             string? bearer = null, string? cookie = null, string? origin = null,
-            string? subject = null, bool https = true)
+            string? subject = null, bool https = true, string action = "link-account")
         {
             using var request = new HttpRequestMessage(method, Prefix + route);
             request.Headers.Host = "moon.example";
@@ -157,7 +157,7 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             if (origin is not null) request.Headers.Add("Origin", origin);
             if (subject is not null)
             {
-                request.Headers.Add(MehradSsoEndpoints.ConfirmationHeaderName, "link-account");
+                request.Headers.Add(MehradSsoEndpoints.ConfirmationHeaderName, action);
                 request.Headers.Add(MehradSsoEndpoints.ExpectedMoonSubjectHeader, MoonSubject);
                 request.Headers.Add(MehradSsoEndpoints.ExpectedMehradSubjectHeader, subject);
             }
@@ -204,6 +204,7 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
             Assert.Equal(HttpStatusCode.OK, preview.StatusCode);
             using var body = JsonDocument.Parse(await preview.Content.ReadAsStringAsync());
             Assert.Equal(_providerSubject.ToString("D"), body.RootElement.GetProperty("mehradSubject").GetString());
+            Assert.Equal("unlinked", body.RootElement.GetProperty("linkState").GetString());
             Assert.False(body.RootElement.TryGetProperty("proof", out _));
             Assert.False(body.RootElement.TryGetProperty("id_token", out _));
         }
@@ -213,6 +214,10 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         using (var changed = await SendAsync(HttpMethod.Post, "/link-existing",
             token, cookie, Origin, Guid.NewGuid().ToString("D")))
             Assert.Equal(HttpStatusCode.Conflict, changed.StatusCode);
+
+        using (var noLink = await SendAsync(HttpMethod.Post, "/continue-linked",
+            token, cookie, Origin, _providerSubject.ToString("D"), action: "continue-linked"))
+            Assert.Equal(HttpStatusCode.Conflict, noLink.StatusCode);
 
         await using (var before = CreateDb())
         {
@@ -233,13 +238,55 @@ public sealed class MehradLinkHttpFlowTests : IAsyncLifetime
         using (var consumed = await SendAsync(HttpMethod.Get, "/handoff-preview", token, cookie))
             Assert.Equal(HttpStatusCode.Gone, consumed.StatusCode);
 
+        // Fresh synthetic handoff for a returning, already linked account.
+        // No real provider call or new Keycloak session is represented by this fixture.
+        MehradHandoffTicket returningTicket;
+        await using (var returningDb = CreateDb())
+        {
+            returningTicket = await new MehradSsoHandoffService(returningDb).IssueAsync(
+                new MehradVerifiedIdentity(_providerSubject.ToString("D"), null,
+                    DateTimeOffset.UtcNow.AddMinutes(5)), _merchant);
+        }
+        var returningCookie = MehradSsoEndpoints.HandoffCookieName + "=" +
+            MehradSsoRequestGuard.EncodeTicket(returningTicket);
+        using (var returningPreview = await SendAsync(HttpMethod.Get, "/handoff-preview", token, returningCookie))
+        {
+            Assert.Equal(HttpStatusCode.OK, returningPreview.StatusCode);
+            using var body = JsonDocument.Parse(await returningPreview.Content.ReadAsStringAsync());
+            Assert.Equal("matched", body.RootElement.GetProperty("linkState").GetString());
+        }
+        using (var anonymousContinue = await SendAsync(HttpMethod.Post, "/continue-linked",
+            cookie: returningCookie, origin: Origin, subject: _providerSubject.ToString("D"),
+            action: "continue-linked"))
+            Assert.Equal(HttpStatusCode.Unauthorized, anonymousContinue.StatusCode);
+        using (var wrongAction = await SendAsync(HttpMethod.Post, "/continue-linked",
+            token, returningCookie, Origin, _providerSubject.ToString("D")))
+            Assert.Equal(HttpStatusCode.Forbidden, wrongAction.StatusCode);
+        using (var foreignContinue = await SendAsync(HttpMethod.Post, "/continue-linked",
+            token, returningCookie, "https://other.invalid", _providerSubject.ToString("D"),
+            action: "continue-linked"))
+            Assert.Equal(HttpStatusCode.Forbidden, foreignContinue.StatusCode);
+        using (var continued = await SendAsync(HttpMethod.Post, "/continue-linked",
+            token, returningCookie, Origin, _providerSubject.ToString("D"), action: "continue-linked"))
+        {
+            Assert.Equal(HttpStatusCode.OK, continued.StatusCode);
+            using var body = JsonDocument.Parse(await continued.Content.ReadAsStringAsync());
+            Assert.True(body.RootElement.GetProperty("continued").GetBoolean());
+            Assert.False(body.RootElement.TryGetProperty("access_token", out _));
+            Assert.Single(continued.Headers.GetValues("Set-Cookie"));
+        }
+        using (var replayContinue = await SendAsync(HttpMethod.Post, "/continue-linked",
+            token, returningCookie, Origin, _providerSubject.ToString("D"), action: "continue-linked"))
+            Assert.Equal(HttpStatusCode.Conflict, replayContinue.StatusCode);
+
         await using var after = CreateDb();
         var user = await after.Users.SingleAsync();
         var record = await after.MehradIdentityLinks.SingleAsync();
         Assert.Equal(user.Id, record.UserId);
         Assert.Equal(_providerSubject, record.MehradSubject);
         Assert.Equal(_merchant, record.MerchantId);
-        Assert.NotNull((await after.MehradSsoHandoffs.SingleAsync()).ConsumedAtUtc);
+        Assert.Equal(2, await after.MehradSsoHandoffs.CountAsync());
+        Assert.Equal(2, await after.MehradSsoHandoffs.CountAsync(x => x.ConsumedAtUtc != null));
         Assert.Equal(1, await after.AuditEvents.CountAsync(x => x.Action == "identity.mehrad.linked"));
         Assert.Empty(await after.Memberships.ToListAsync());
         Assert.Equal(1, exchangeCalls);

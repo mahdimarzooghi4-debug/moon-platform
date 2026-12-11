@@ -8,6 +8,14 @@ using Moon.Platform.Api.Integrations.Mehrad;
 
 namespace Moon.Platform.Api.Modules.Identity;
 
+public enum MehradExistingLinkState
+{
+    Unlinked,
+    Matched,
+    Conflict,
+    AccountUnavailable
+}
+
 public enum MehradAccountLinkOutcome
 {
     Linked,
@@ -123,6 +131,32 @@ public sealed class MehradAccountLinkService(MoonDbContext db, IAuditWriter audi
             db.ChangeTracker.Clear();
             return MehradAccountLinkOutcome.Conflict;
         }
+    }
+
+    /// <summary>Read-only match against the independently authenticated Moon account.
+    /// Never grants access, creates an account or changes an existing link.</summary>
+    public async Task<MehradExistingLinkState> InspectExistingLinkAsync(
+        ClaimsPrincipal principal, Guid merchantId, Guid mehradSubject,
+        CancellationToken cancellationToken = default)
+    {
+        var subject = principal.FindFirst("sub")?.Value;
+        if (principal.Identity?.IsAuthenticated != true ||
+            string.IsNullOrWhiteSpace(subject) || merchantId == Guid.Empty || mehradSubject == Guid.Empty)
+            return MehradExistingLinkState.AccountUnavailable;
+
+        var user = await db.Users.AsNoTracking().SingleOrDefaultAsync(
+            x => x.ExternalSubject == subject && x.IsActive, cancellationToken);
+        if (user is null) return MehradExistingLinkState.AccountUnavailable;
+
+        var links = await db.MehradIdentityLinks.AsNoTracking()
+            .Where(x => x.MerchantId == merchantId &&
+                (x.MehradSubject == mehradSubject || x.UserId == user.Id))
+            .ToListAsync(cancellationToken);
+        if (links.Count == 0) return MehradExistingLinkState.Unlinked;
+        return links.Count == 1 && links[0].UserId == user.Id &&
+            links[0].MehradSubject == mehradSubject
+            ? MehradExistingLinkState.Matched
+            : MehradExistingLinkState.Conflict;
     }
 
     public async Task<Guid?> ResolveActiveMoonUserIdAsync(

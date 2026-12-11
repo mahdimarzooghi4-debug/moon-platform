@@ -21,6 +21,7 @@ public static class MehradSsoEndpoints
         group.MapGet("/callback", CallbackAsync);
         group.MapGet("/handoff-preview", HandoffPreviewAsync).RequireAuthorization();
         group.MapPost("/link-existing", LinkExistingAsync).RequireAuthorization();
+        group.MapPost("/continue-linked", ContinueLinkedAsync).RequireAuthorization();
         return app;
     }
 
@@ -97,6 +98,7 @@ public static class MehradSsoEndpoints
         HttpContext context,
         IConfiguration config,
         MehradSsoHandoffService handoffs,
+        MehradAccountLinkService linker,
         CancellationToken cancellationToken)
     {
         ApplyNoStoreHeaders(context.Response);
@@ -117,26 +119,45 @@ public static class MehradSsoEndpoints
         if (preview is null)
             return Results.StatusCode(StatusCodes.Status410Gone);
 
+        var state = await linker.InspectExistingLinkAsync(
+            context.User, settings.MerchantId, preview.MehradSubject, cancellationToken);
+        if (state == MehradExistingLinkState.AccountUnavailable)
+            return Results.StatusCode(StatusCodes.Status403Forbidden);
+
         return Results.Ok(new
         {
             mehradSubject = preview.MehradSubject.ToString("D"),
-            expiresAtUtc = preview.ExpiresAtUtc
+            expiresAtUtc = preview.ExpiresAtUtc,
+            linkState = state switch
+            {
+                MehradExistingLinkState.Matched => "matched",
+                MehradExistingLinkState.Unlinked => "unlinked",
+                _ => "conflict"
+            }
         });
     }
 
-    private static async Task<IResult> LinkExistingAsync(
-        HttpContext context,
-        IConfiguration config,
-        MehradSsoHandoffService handoffs,
-        MehradAccountLinkService linker,
-        CancellationToken cancellationToken)
+    private static Task<IResult> LinkExistingAsync(
+        HttpContext context, IConfiguration config, MehradSsoHandoffService handoffs,
+        MehradAccountLinkService linker, CancellationToken cancellationToken) =>
+        ConfirmAsync(context, config, handoffs, linker, false, cancellationToken);
+
+    private static Task<IResult> ContinueLinkedAsync(
+        HttpContext context, IConfiguration config, MehradSsoHandoffService handoffs,
+        MehradAccountLinkService linker, CancellationToken cancellationToken) =>
+        ConfirmAsync(context, config, handoffs, linker, true, cancellationToken);
+
+    private static async Task<IResult> ConfirmAsync(
+        HttpContext context, IConfiguration config, MehradSsoHandoffService handoffs,
+        MehradAccountLinkService linker, bool continueOnly, CancellationToken cancellationToken)
     {
         ApplyNoStoreHeaders(context.Response);
         if (!config.GetValue<bool>("MehradSso:Enabled")) return Results.NotFound();
         if (!MehradSsoRequestGuard.TryReadConfiguration(config, out var settings))
             return Results.StatusCode(StatusCodes.Status503ServiceUnavailable);
         if (!MehradSsoRequestGuard.IsExpectedHttpsOrigin(context.Request, settings.PublicOrigin) ||
-            !MehradSsoRequestGuard.IsExplicitSameOriginConfirmation(context.Request, settings.PublicOrigin))
+            !MehradSsoRequestGuard.IsExplicitSameOriginConfirmation(context.Request, settings.PublicOrigin,
+                continueOnly ? "continue-linked" : "link-account"))
             return Results.StatusCode(StatusCodes.Status403Forbidden);
 
         // An authenticated Keycloak bearer token is REQUIRED by RequireAuthorization.
@@ -153,6 +174,13 @@ public static class MehradSsoEndpoints
         if (preview is null || preview.MehradSubject != expectedSubject)
             return Results.Conflict(new { code = "handoff_changed" });
 
+        // The continuation command cannot create or change a link, even if a stale
+        // or malicious client submits the wrong action. Check before consumption.
+        if (continueOnly && await linker.InspectExistingLinkAsync(
+            context.User, settings.MerchantId, expectedSubject, cancellationToken)
+            != MehradExistingLinkState.Matched)
+            return Results.Conflict(new { code = "account_link_conflict" });
+
         var verified = await handoffs.ConsumeAsync(
             handoffId, settings.MerchantId, proof, cancellationToken);
         // Clear even after failed proof; a new handoff requires re-entry from Mehrad.
@@ -165,6 +193,17 @@ public static class MehradSsoEndpoints
         });
         if (verified is null || verified.MehradSubject != expectedSubject)
             return Results.BadRequest(new { code = "expired_or_consumed_handoff" });
+
+        if (continueOnly)
+        {
+            // Recheck the exact active link after the one-use proof was consumed.
+            // No new session, role, token, identity link or account is created.
+            var state = await linker.InspectExistingLinkAsync(
+                context.User, verified.MerchantId, verified.MehradSubject, cancellationToken);
+            return state == MehradExistingLinkState.Matched
+                ? Results.Ok(new { continued = true })
+                : Results.Conflict(new { code = "account_link_conflict" });
+        }
 
         var outcome = await linker.LinkFromConsumedHandoffAsync(
             context.User, verified, context.TraceIdentifier, cancellationToken);
@@ -229,7 +268,8 @@ public static class MehradSsoRequestGuard
             StringComparison.OrdinalIgnoreCase);
     }
 
-    public static bool IsExplicitSameOriginConfirmation(HttpRequest request, Uri publicOrigin)
+    public static bool IsExplicitSameOriginConfirmation(HttpRequest request, Uri publicOrigin,
+        string expectedAction = "link-account")
     {
         var origin = request.Headers.Origin.ToString();
         if (!Uri.TryCreate(origin, UriKind.Absolute, out var submitted) ||
@@ -240,7 +280,7 @@ public static class MehradSsoRequestGuard
             return false;
 
         var confirm = request.Headers[MehradSsoEndpoints.ConfirmationHeaderName];
-        return confirm.Count == 1 && confirm[0] == "link-account";
+        return confirm.Count == 1 && confirm[0] == expectedAction;
     }
 
     public static bool TryReadConfirmedSubjects(HttpRequest request, System.Security.Claims.ClaimsPrincipal principal,
