@@ -87,19 +87,19 @@ const StartupFinancingFeePage = lazy(() => import("../features/startup-panel/fin
 const StartupSettingsPage = lazy(() => import("../features/startup-panel/settings"));
 
 const CompanyPanelDashboardPage = lazy(() => import("../features/company-panel"));
-const CompanyProjectsPage = lazy(() => import("../features/company-panel/projects"));
-const CompanyProjectDetailPage = lazy(() => import("../features/company-panel/project-detail"));
-const CompanyProjectParticipationPage = lazy(() => import("../features/company-panel/project-participation"));
-const CompanyPaymentSuccessPage = lazy(() => import("../features/company-panel/payment-success"));
-const CompanyPaymentReceiptPage = lazy(() => import("../features/company-panel/payment-receipt"));
-const CompanyParticipationsPage = lazy(() => import("../features/company-panel/participations"));
-const CompanyParticipationDetailPage = lazy(() => import("../features/company-panel/participation-detail"));
-const CompanyReportsPage = lazy(() => import("../features/company-panel/reports"));
-const CompanyReportDetailPage = lazy(() => import("../features/company-panel/report-detail"));
-const CompanyOrganizationAccountPage = lazy(() => import("../features/company-panel/account"));
-const CompanyEditOrganizationInfoPage = lazy(() => import("../features/company-panel/account-edit-organization"));
-const CompanyEditOrganizationRepresentativePage = lazy(() => import("../features/company-panel/account-edit-representative"));
-const CompanyEditTaxAndDocumentsPage = lazy(() => import("../features/company-panel/account-edit-tax-documents"));
+const CompanyProjectsPage = CompanyPanelDashboardPage;
+const CompanyProjectDetailPage = CompanyPanelDashboardPage;
+const CompanyProjectParticipationPage = CompanyPanelDashboardPage;
+const CompanyPaymentSuccessPage = CompanyPanelDashboardPage;
+const CompanyPaymentReceiptPage = CompanyPanelDashboardPage;
+const CompanyParticipationsPage = CompanyPanelDashboardPage;
+const CompanyParticipationDetailPage = CompanyPanelDashboardPage;
+const CompanyReportsPage = CompanyPanelDashboardPage;
+const CompanyReportDetailPage = CompanyPanelDashboardPage;
+const CompanyOrganizationAccountPage = CompanyPanelDashboardPage;
+const CompanyEditOrganizationInfoPage = CompanyPanelDashboardPage;
+const CompanyEditOrganizationRepresentativePage = CompanyPanelDashboardPage;
+const CompanyEditTaxAndDocumentsPage = CompanyPanelDashboardPage;
 
 const AdminPanelDashboardPage = lazy(() => import("../features/admin-panel"));
 const AdminUsersRolesPage = lazy(() => import("../features/admin-panel/users"));
