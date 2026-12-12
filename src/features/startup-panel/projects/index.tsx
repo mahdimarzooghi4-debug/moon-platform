@@ -8,6 +8,7 @@ import {
   listStartupProjects,
 } from "./api";
 import type { StartupProject } from "./api";
+import { filterProjects, requireOwnedProjects, storedFundingTarget } from "./read-model";
 import "../index.css";
 import "./index.css";
 
@@ -29,11 +30,13 @@ export default function StartupMyProjects() {
   const [projects, setProjects] = useState<StartupProject[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
+  const [query, setQuery] = useState("");
+  const [status, setStatus] = useState("");
 
   useEffect(() => {
     let cancelled = false;
     getStartupOrganizationId()
-      .then(({ organizationId, accessToken }) => listStartupProjects(organizationId, accessToken))
+      .then(({ organizationId, accessToken }) => listStartupProjects(organizationId, accessToken).then(items => requireOwnedProjects(items, organizationId)))
       .then((items) => { if (!cancelled) setProjects(items); })
       .catch(() => { if (!cancelled) setError("دریافت فهرست پروژه‌ها انجام نشد. ورود و دسترسی حساب استارتاپ را بررسی کنید."); })
       .finally(() => { if (!cancelled) setLoading(false); });
@@ -41,6 +44,7 @@ export default function StartupMyProjects() {
   }, []);
 
   const newest = projects[0];
+  const filtered = filterProjects(projects, query, status);
 
   return (
     <div className="startup-panel-page" data-node-id="1973:2" data-name="startup-my-projects">
@@ -70,14 +74,20 @@ export default function StartupMyProjects() {
               {loading ? "در حال دریافت اطلاعات…" : error || (newest ? `آخرین وضعیت: ${formatProjectStatus(newest.status)}` : "هنوز پروژه‌ای ثبت نشده است.")}
             </small>
           </div>
-          <span>{loading ? "—" : `${faNumber(projects.length)} پروژه`}</span>
+          <span>{loading || error ? "ناموجود" : `${faNumber(projects.length)} پروژه`}</span>
         </section>
 
         {error ? <p className="startup-projects-message is-error" role="alert">{error}</p> : null}
 
-        {projects.map((project) => {
+        {!loading && !error && <section className="startup-projects-message flex flex-wrap gap-3">
+          <label>جست‌وجو <input className="border rounded-lg p-2" value={query} onChange={e=>setQuery(e.target.value)} placeholder="عنوان یا شناسه پروژه"/></label>
+          <label>وضعیت <select className="border rounded-lg p-2" value={status} onChange={e=>setStatus(e.target.value)}><option value="">همه وضعیت‌ها</option>{Array.from(new Set(projects.map(p=>p.status))).sort().map(s=><option key={s} value={s}>{formatProjectStatus(s)}</option>)}</select></label>
+          <span>{faNumber(filtered.length)} نتیجه</span>
+        </section>}
+        {!loading && !error && projects.length>0 && filtered.length===0 && <p>پروژه‌ای مطابق جست‌وجو یافت نشد.</p>}
+        {filtered.map((project) => {
           const version = currentProjectVersion(project);
-          if (!version) return null;
+          if (!version) return <p className="startup-projects-message" key={project.projectId}>نسخه جاری پروژه {project.projectId} در دسترس نیست.</p>;
           return (
             <section className="startup-project-list-card" data-name="projects-list-item" key={project.projectId}>
               <div className="startup-project-list-header">
@@ -91,6 +101,7 @@ export default function StartupMyProjects() {
               <div className="startup-project-funding">
                 <div className="startup-project-funding-main">
                   <strong>وضعیت ثبت پروژه</strong>
+                  <span>هدف مالی ثبت‌شده: {storedFundingTarget(version.fundingTargetMinor,version.fundingTargetCurrency)}</span>
                   <span>{project.submittedAtUtc ? `ارسال‌شده در ${new Date(project.submittedAtUtc).toLocaleDateString("fa-IR")}` : "پیش‌نویس در سامانه ذخیره شده است"}</span>
                 </div>
                 <div className="startup-project-actions">
@@ -113,12 +124,12 @@ export default function StartupMyProjects() {
         <section className="startup-lifecycle-guide" data-node-id="1973:188" data-name="project-lifecycle-guide">
           <div className="startup-lifecycle-heading">
             <h2>مسیر هر پروژه</h2>
-            <p>هر پروژه پس از تأیید، مرحله‌به‌مرحله اجرا و ارزیابی می‌شود.</p>
+            <p>این مسیر راهنماست، نه وضعیت واقعی اجرای پروژه.</p>
           </div>
 
           <div className="startup-lifecycle-steps">
-            {lifecycleSteps.map((item, index) => {
-              const active = index === 0;
+            {lifecycleSteps.map((item) => {
+              const active = false;
               return (
                 <div className={`startup-lifecycle-step${active ? " is-active" : ""}`} key={item.number}>
                   <span className="startup-lifecycle-number">
@@ -132,7 +143,7 @@ export default function StartupMyProjects() {
           </div>
 
           <div className="startup-lifecycle-note">
-            ثبت پروژه فقط پس از تأیید حساب استارتاپ فعال است. تأیید پروژه نیز پیش‌نیاز ورود به اجرای مرحله‌ای است.
+            ثبت پروژه فقط پس از تأیید حساب استارتاپ فعال است. اجرای پروژه فقط پس از تأمین کامل منابع تأییدشده و مجوز صریح شروع از آینه با تاریخ رسمی مجاز است.
           </div>
         </section>
       </main>
