@@ -102,6 +102,47 @@ public sealed class CompanyApprovalTests : IAsyncLifetime
         Assert.Equal(2, handler.Enables);
     }
 
+    [Fact]
+    public async Task CompanyReviewListSearchUsesAuthoritativeRepresentativeAndMobileBeforePagination()
+    {
+        await using var db = Db();
+        var app = Application();
+        db.CompanyApplications.Add(app);
+        await db.SaveChangesAsync();
+        var admin = new CurrentIdentity(Guid.NewGuid(), "list-admin", null, true, [SystemRoles.SystemAdmin], []);
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string,string?>
+        {
+            ["CompanyRegistration:ReviewEnabled"] = "true"
+        }).Build();
+        async Task<IResult> List(string? q, int page = 1, CurrentIdentity? actor = null)
+        {
+            var context = new DefaultHttpContext();
+            var result = await CompanyApplicationReviewEndpoints.ListAsync(page, q, new ClaimsPrincipal(), context,
+                new FixedIdentity(actor ?? admin), config, db, new AuditWriter(db), CancellationToken.None);
+            if (result is IStatusCodeHttpResult { StatusCode: 200 })
+                Assert.Equal("no-store", context.Response.Headers.CacheControl.ToString());
+            return result;
+        }
+        foreach (var term in new[] { "fixture COMPANY", "Fixture Person", "Person", "۰۹۰۰۰۰۰۰۰۰۰", "٠٩٠٠٠٠٠٠٠٠٠" })
+        {
+            var result = await List(term);
+            var row = Assert.Single(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)result).Value));
+            Assert.Equal(app.Id, row.Id);
+            Assert.Equal(app.RepresentativeFirstName, row.RepresentativeFirstName);
+            Assert.Equal(app.RepresentativeLastName, row.RepresentativeLastName);
+            Assert.Equal(app.Mobile, row.Mobile);
+            Assert.Equal(app.TrackingCode, row.TrackingCode);
+        }
+        Assert.Empty(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)await List("%")).Value));
+        Assert.Empty(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)await List("missing")).Value));
+        Assert.Empty(Assert.IsType<List<CompanyApplicationSummary>>(((IValueHttpResult)await List("Fixture", 2)).Value));
+        Assert.Equal(400, ((IStatusCodeHttpResult)await List(new string('x', 201))).StatusCode);
+        Assert.IsAssignableFrom<Microsoft.AspNetCore.Http.HttpResults.ForbidHttpResult>(
+            await List(null, actor: admin with { IdentityRoles = [SystemRoles.Company] }));
+        var audits = await db.AuditEvents.Where(x => x.Action == "company_application.list_read").ToListAsync();
+        Assert.Equal(8, audits.Count);
+    }
+
     private sealed class FixedIdentity(CurrentIdentity identity) : IIdentitySyncService
     {
         public Task<CurrentIdentity?> GetCurrentAsync(ClaimsPrincipal principal, CancellationToken cancellationToken = default)
