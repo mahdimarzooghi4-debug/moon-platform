@@ -1,0 +1,68 @@
+import assert from "node:assert/strict";
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
+
+const require = createRequire(resolve(process.env.MOON_BROWSER_TOOLS, "package.json"));
+const { chromium } = require("playwright");
+const base = "http://127.0.0.1:4174";
+const panels = [
+  ["internal", "/panel/admin", "/panel/admin/company-applications", ".admin-sidebar", ".admin-brand"],
+  ["internal", "/panel/creative-house", "/panel/creative-house/startup-evaluations", '[data-name="colored-sidebar"]', '[data-name="brand-logo"]'],
+  ["startup", "/panel/startup", "/panel/startup/projects", ".startup-sidebar", ".startup-brand"],
+  ["company", "/panel/company", "/panel/company/projects", ".company-sidebar", ".company-brand"],
+  ["internal", "/panel/emdad", "/panel/emdad/payment-history", ".emdad-shared-sidebar", ".emdad-shared-logo"],
+];
+const browser = await chromium.launch({headless:true});
+try {
+  for (const width of [1440, 390]) {
+    const gap = width < 768 ? 16 : 24;
+    for (const [account, home, nested, sidebar, brand] of panels) {
+      for (const path of [home,nested]) {
+        const page = await browser.newPage({viewport:{width,height:900}});
+        try {
+          // Existing dev-only preview. No production credentials or API operations.
+          await page.addInitScript(role => sessionStorage.setItem("moon.auth.dev-panel-preview",role),account);
+          await page.route("**/*", route => {
+            const url = new URL(route.request().url());
+            if (url.origin !== base) return route.abort();
+            if (url.pathname.startsWith("/api/")) return route.fulfill({status:503,body:""});
+            return route.continue();
+          });
+          await page.goto(base+path,{waitUntil:"domcontentloaded"});
+          const side=page.locator(sidebar).first();
+          const box=side.locator(brand).first();
+          await box.waitFor({state:"visible"});
+          await page.evaluate(()=>document.fonts.ready);
+          const geometry=await box.evaluate(el=>{
+            const image=el.querySelector("img");
+            const rect=n=>{const r=n.getBoundingClientRect();return {x:r.x,y:r.y,w:r.width,h:r.height};};
+            return {brand:rect(el),image:rect(image),top:el.closest(".admin-sidebar,.company-sidebar,.startup-sidebar,.emdad-shared-sidebar,[data-name='colored-sidebar']").getBoundingClientRect().top,padding:getComputedStyle(document.querySelector("#app")).paddingBlockStart};
+          });
+          assert.equal(geometry.padding,gap+"px",path+" one top gap");
+          assert.ok(geometry.top >= gap-1,path+" sidebar starts below viewport edge");
+          const {brand:b,image:i}=geometry;
+          assert.ok(i.w>0 && i.h>0,path+" visible logo geometry");
+          assert.ok(Math.abs(b.x+b.w/2-i.x-i.w/2)<=2,path+" logo centered horizontally "+JSON.stringify(geometry));
+          assert.ok(Math.abs(b.y+b.h/2-i.y-i.h/2)<=2,path+" logo centered vertically");
+          if(path.startsWith("/panel/emdad")) {
+            const height=await side.evaluate(el=>el.getBoundingClientRect().bottom);
+            assert.ok(height<=901,path+" fixed sidebar fits viewport height");
+          }
+          console.log("Panel layout:",path,width);
+        } finally {await page.close();}
+      }
+    }
+  }
+  const page=await browser.newPage({viewport:{width:390,height:900}});
+  try {
+    await page.route("**/*",route=>{
+      const url=new URL(route.request().url());
+      if(url.origin!==base)return route.abort();
+      if(url.pathname.startsWith("/api/"))return route.fulfill({status:503,body:""});
+      return route.continue();
+    });
+    await page.goto(base+"/auth",{waitUntil:"domcontentloaded"});
+    await page.locator(".mah-auth-entry").waitFor({state:"visible"});
+    assert.equal(await page.locator("#app").evaluate(el=>getComputedStyle(el).paddingBlockStart),"0px","auth unaffected");
+  } finally {await page.close();}
+} finally {await browser.close();}

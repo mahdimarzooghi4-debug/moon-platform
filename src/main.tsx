@@ -52,6 +52,8 @@ import "./features/company-registration/interactions";
 import "./features/startup-panel/project-create/interactions";
 import "./features/startup-panel/audit-interactions";
 
+import "./app/five-panel-layout.css";
+
 document.documentElement.lang = "fa";
 document.documentElement.dir = "rtl";
 
