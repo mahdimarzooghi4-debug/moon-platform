@@ -587,9 +587,17 @@ html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) a[href^="tel
     width: 100% !important;
     height: auto !important;
     min-height: 0 !important;
-    aspect-ratio: 4 / 3 !important;
+    aspect-ratio: 16 / 9 !important;
     border-radius: 20px !important;
     background-position: center !important;
+  }
+
+  html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) [class~="z-20"] video {
+    display: block !important;
+    width: 100% !important;
+    height: 100% !important;
+    aspect-ratio: 16 / 9 !important;
+    object-fit: cover !important;
   }
 
   html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) [class~="z-[27]"] {
