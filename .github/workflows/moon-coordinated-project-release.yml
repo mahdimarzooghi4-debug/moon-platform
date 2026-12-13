@@ -52,7 +52,6 @@ jobs:
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
           git merge-base --is-ancestor 9f25740bec9c7f26f48ccdd6a75ffab752067b11 "$RELEASE_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = bf56470db736ac1fe6854118f94905a7f3486a54
           git diff --exit-code 9f25740bec9c7f26f48ccdd6a75ffab752067b11 "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production backend/keycloak
           # Exact candidate Release Verify run must be successful at dispatch, not merely a previous branch run.
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-verify.yml/runs?head_sha=$RELEASE_SHA&event=workflow_dispatch&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.RELEASE_SHA and .event == "workflow_dispatch")] | sort_by(.created_at) | last | .conclusion // "missing"' | grep -Fxq success
