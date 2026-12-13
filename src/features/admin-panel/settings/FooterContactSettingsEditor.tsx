@@ -112,20 +112,21 @@ export function FooterContactSettingsEditor() {
           onChange={event => update("address", event.target.value)} disabled={saving} />
       </label>
       <div className="footer-contact-editor__divider">شبکه‌های اجتماعی</div>
+      <p className="footer-contact-editor__hint">نشانی‌های http و https هر دو پذیرفته می‌شوند.</p>
       <label>اینستاگرام
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="http://… یا https://…"
           value={settings.instagramUrl ?? ""} onChange={event => update("instagramUrl", event.target.value)} disabled={saving} />
       </label>
       <label>لینکدین
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="http://… یا https://…"
           value={settings.linkedInUrl ?? ""} onChange={event => update("linkedInUrl", event.target.value)} disabled={saving} />
       </label>
       <label>تلگرام
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="http://… یا https://…"
           value={settings.telegramUrl ?? ""} onChange={event => update("telegramUrl", event.target.value)} disabled={saving} />
       </label>
       <label>بله
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="http://… یا https://…"
           value={settings.baleUrl ?? ""} onChange={event => update("baleUrl", event.target.value)} disabled={saving} />
       </label>
       <div className="footer-contact-editor__actions">
