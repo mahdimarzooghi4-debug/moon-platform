@@ -88,6 +88,7 @@
 .footer-contact-editor__wide,
 .footer-contact-editor__divider,
 .footer-contact-editor__actions { grid-column: 1 / -1; }
+.footer-contact-editor__hint { grid-column: 1 / -1; margin: -8px 0 0; color: #60758a; font-size: 11px; line-height: 18px; }
 .footer-contact-editor__divider {
   padding-top: 8px;
   border-top: 1px solid #e7edf3;
