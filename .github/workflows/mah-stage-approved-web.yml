@@ -1,0 +1,63 @@
+name: Mah stage approved web image only
+on:
+  push:
+    branches: [ops/mah-cover-stage-02064968]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  stage-web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Verify exact candidate workflows and download immutable artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          candidate=0206496898056a43d685dcefd54a108e9eefe074
+          for id in 49388268874 49388268592; do
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$id" | jq -e --arg sha "$candidate" '.head_sha==$sha and .status=="completed" and .conclusion=="success"' >/dev/null
+          done
+          artifact=16808590632
+          digest=0938fdd8ae9a6e8163b5c235cc09f89e5a622e3b9ac95d3534b5ef02ee8cf02c
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact" | jq -e --arg sha "$candidate" --arg digest "sha256:$digest" '.expired==false and .workflow_run.id==49388268874 and .workflow_run.head_sha==$sha and .digest==$digest' >/dev/null
+          dir="$RUNNER_TEMP/mah-cover-stage"
+          mkdir -p "$dir"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact/zip" > "$dir/artifact.zip"
+          printf '%s  %s\n' "$digest" "$dir/artifact.zip" | sha256sum -c -
+          python3 - "$dir" <<'PY'
+          import pathlib, sys, zipfile
+          root = pathlib.Path(sys.argv[1])
+          with zipfile.ZipFile(root / "artifact.zip") as z:
+              expected = {"web-image.tar.gz", "image-identity.txt", "source-sha.txt", "SHA256SUMS"}
+              assert set(z.namelist()) == expected and len(z.namelist()) == len(expected)
+              z.extractall(root)
+          PY
+          (cd "$dir" && sha256sum -c SHA256SUMS)
+          test "$(cat "$dir/source-sha.txt")" = "$candidate"
+          cp .github/scripts/mah-stage-approved-web.sh "$dir/stage.sh"
+          bash -n "$dir/stage.sh"
+      - name: Stage candidate over existing verified SSH connection (no cutover)
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          sshdir=$(mktemp -d)
+          trap 'rm -rf "$sshdir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$sshdir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$sshdir/known_hosts"
+          ssh_args=(-T -i "$sshdir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$sshdir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          tar -C "$RUNNER_TEMP/mah-cover-stage" -cf - web-image.tar.gz image-identity.txt source-sha.txt SHA256SUMS stage.sh |
+            ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'set -eu; umask 077; work=$(mktemp -d /opt/moon/.cover-stage-XXXXXXXX); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/stage.sh"'
