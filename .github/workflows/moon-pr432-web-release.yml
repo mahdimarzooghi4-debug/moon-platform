@@ -11,9 +11,9 @@ concurrency:
   group: moon-production
   cancel-in-progress: false
 env:
-  RELEASE_SHA: c4d101463931d5cb49c6152d70955d111170b7d7
-  BASELINE_SHA: 1d77a469c889f389dad8515b12c7c89bfbe4c1e1
-  BASELINE_API_SHA: 04c220e04dc8c7c2a2fe707476645f6e2894905d
+  RELEASE_SHA: 03e2ba13a000cd1988e0c14dea0168cecebe7352
+  BASELINE_SHA: 0fd45130925f202fc9049bad5e08109e6de76feb
+  BASELINE_API_SHA: 0fd45130925f202fc9049bad5e08109e6de76feb
 jobs:
   release:
     runs-on: ubuntu-24.04
@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: c4d101463931d5cb49c6152d70955d111170b7d7
+          ref: 03e2ba13a000cd1988e0c14dea0168cecebe7352
           path: candidate
           persist-credentials: false
       - name: Confirm exact green release and validate deployment scripts
@@ -33,8 +33,8 @@ jobs:
         run: |
           set -Eeuo pipefail
           test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
-          gh api "repos/$GITHUB_REPOSITORY/actions/runs/48040938966" --jq '[.head_sha,.event,.conclusion] | @tsv' |
-            grep -Fxq "$(printf '%s\tpush\tsuccess' "$RELEASE_SHA")"
+          green_conclusion=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-verify.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.RELEASE_SHA and .event == "push")] | sort_by(.created_at) | last | .conclusion // "missing"')
+          test "$green_conclusion" = success
           bash -n .github/scripts/moon-pr432-web-cutover.sh
           python3 .github/scripts/moon-pr432-attest-loaded-images.py --self-test
       - name: Build exact web release image

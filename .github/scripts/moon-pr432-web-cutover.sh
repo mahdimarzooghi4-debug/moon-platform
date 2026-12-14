@@ -4,9 +4,9 @@ set -Eeuo pipefail
 umask 077
 dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 prod=/opt/moon/app/deploy/production
-release=c4d101463931d5cb49c6152d70955d111170b7d7
-old=1d77a469c889f389dad8515b12c7c89bfbe4c1e1
-api_baseline=04c220e04dc8c7c2a2fe707476645f6e2894905d
+release=03e2ba13a000cd1988e0c14dea0168cecebe7352
+old=0fd45130925f202fc9049bad5e08109e6de76feb
+api_baseline=0fd45130925f202fc9049bad5e08109e6de76feb
 env_file="$prod/.env.production"
 compose_file="$prod/compose.yaml"
 exec 9>/opt/moon/.web-release.lock
