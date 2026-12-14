@@ -39,7 +39,7 @@ jobs:
             printf 'ROUTE %-65s %s\n' "$path" "${result:-curl-error}"
           done
           printf 'HERO_ASSET_HEADERS '
-          curl -sSI --max-time 10 https://mahcsr.ir/assets/mah-hero/landing.webp | awk 'BEGIN{IGNORECASE=1} /^HTTP\\// || /^cache-control:/ || /^etag:/ || /^last-modified:/ || /^content-length:/ {printf "%s ", $0} END{print ""}'
+          curl -sSI --max-time 10 https://mahcsr.ir/assets/mah-hero/landing.webp | grep -Ei '^(HTTP/|cache-control:|etag:|last-modified:|content-length:)' | tr '\n' ' '; echo
           live_hero_sha=$(curl -fsS --max-time 30 https://mahcsr.ir/assets/mah-hero/landing.webp | sha256sum | awk '{print $1}')
           printf 'HERO_ASSET_EXPECTED %s\nHERO_ASSET_LIVE %s\n' "$expected_hero_sha" "$live_hero_sha"
           if [[ "$live_hero_sha" == "$expected_hero_sha" ]]; then echo HERO_ASSET_MATCH; else echo HERO_ASSET_MISMATCH; fi
