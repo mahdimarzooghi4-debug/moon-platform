@@ -92,8 +92,8 @@ jobs:
                 });
               });
               assert.ok(dimensions.iw > 0 && dimensions.ih > 0, "hero cover loads at " + width);
-              assert.ok(Math.abs(dimensions.iw / dimensions.ih - 16 / 9) < 0.02, "cover is 16:9 at " + width);
               assert.ok(Math.abs(dimensions.w / dimensions.h - 16 / 9) < 0.04, "hero frame is 16:9 at " + width);
+              assert.equal(await frame.evaluate(el => getComputedStyle(el).backgroundSize), "cover", "cover fills hero frame at " + width);
               await page.getByRole("button", { name: "پخش ویدئوی معرفی ماه" }).waitFor({ state: "visible" });
               console.log("Mah hero cover/frame smoke passed:", width, dimensions);
               await page.close();
