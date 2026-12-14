@@ -67,7 +67,7 @@ jobs:
           mkdir -m 700 "$package"
           bundle="$package/moon-project-$RELEASE_SHA.tar.gz"
           docker save "moon-platform/api:$RELEASE_SHA" "moon-platform/web:$RELEASE_SHA" | gzip -1 > "$bundle"
-          cp release-source/.github/scripts/moon-coordinated-project-release-remote.sh "$package/"
+          cp release-control/.github/scripts/moon-coordinated-project-release-remote.sh "$package/"
           cp release-source/deploy/production/backup-databases.sh "$package/"
           printf 'IMAGE_TAG=%s\nEXPECTED_API_TAG=%s\nRUN_ID=%s\nRUN_ATTEMPT=%s\n' "$RELEASE_SHA" "$EXPECTED_API_TAG" "$GITHUB_RUN_ID" "$GITHUB_RUN_ATTEMPT" > "$package/release.env"
           (cd "$package" && sha256sum "moon-project-$RELEASE_SHA.tar.gz" moon-coordinated-project-release-remote.sh backup-databases.sh release.env > SHA256SUMS)
