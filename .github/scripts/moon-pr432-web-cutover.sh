@@ -36,8 +36,10 @@ for s in api web; do
  test "$(docker inspect -f '{{.Image}}' "${ids[$s]}")" = "$(docker image inspect -f '{{.Id}}' "moon-platform/$s:$tag")"
 done
 health() {
- for path in /health/live /health/ready / /projects/ /panel/admin /identity/realms/moon/.well-known/openid-configuration; do
-  curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$path" -o /dev/null || return 1
+ for path in /health/live /health/ready / /projects /panel/admin /identity/realms/moon/.well-known/openid-configuration; do
+  code=$(curl -sS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 -o /dev/null -w '%{http_code}' "https://mahcsr.ir$path") || return 1
+  echo "CUTOVER_HEALTH $path $code"
+  [[ "$code" =~ ^2[0-9][0-9]$ ]] || return 1
  done
 }
 health
