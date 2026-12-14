@@ -11,7 +11,7 @@ concurrency:
   group: moon-production
   cancel-in-progress: false
 env:
-  RELEASE_SHA: 7eb10be86813b2ddfa85a41f3c553b153f027a2a
+  RELEASE_SHA: 03e2ba13a000cd1988e0c14dea0168cecebe7352
   BASELINE_SHA: 0fd45130925f202fc9049bad5e08109e6de76feb
   BASELINE_API_SHA: 0fd45130925f202fc9049bad5e08109e6de76feb
 jobs:
@@ -24,7 +24,7 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 7eb10be86813b2ddfa85a41f3c553b153f027a2a
+          ref: 03e2ba13a000cd1988e0c14dea0168cecebe7352
           path: candidate
           persist-credentials: false
       - name: Confirm exact green release and validate deployment scripts
