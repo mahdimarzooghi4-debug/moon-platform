@@ -36,7 +36,7 @@ docker run -d --name moon-ci-sms --network moon-ci-otp --network-alias api.sms.i
   -p 127.0.0.1:18443:443 -v "$fixture:/fixture:ro" python:3.13-alpine \
   python /fixture/mock_sms.py >/dev/null
 hmac="$(openssl rand -base64 32)"
-docker run -d --name moon-ci-keycloak --network moon-ci-otp --network-alias keycloak -p 127.0.0.1:18083:8080 \
+docker run -d --name moon-ci-keycloak --network moon-ci-otp --network-alias keycloak --network-alias moon-keycloak-identity -p 127.0.0.1:18083:8080 \
   -e KC_DB=postgres -e KC_DB_URL=jdbc:postgresql://moon-ci-pg:5432/keycloak \
   -e KC_DB_USERNAME=moonci -e KC_DB_PASSWORD=ci-only-db \
   -e KC_HOSTNAME=http://127.0.0.1:18081/identity -e KC_HTTP_ENABLED=true \

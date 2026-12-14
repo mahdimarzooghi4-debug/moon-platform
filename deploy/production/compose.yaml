@@ -138,8 +138,10 @@ services:
       keycloak-db:
         condition: service_healthy
     networks:
-      - frontend
-      - private
+      frontend:
+        aliases:
+          - moon-keycloak-identity
+      private: {}
 
   keycloak-db:
     image: public.ecr.aws/docker/library/postgres:18-alpine
