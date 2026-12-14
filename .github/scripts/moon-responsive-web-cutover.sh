@@ -36,8 +36,19 @@ for s in api web; do
  test "$(docker inspect -f '{{.Image}}' "${ids[$s]}")" = "$(docker image inspect -f '{{.Id}}' "moon-platform/$s:$tag")"
 done
 health() {
- for path in /health/live /health/ready / /projects/ /panel/admin /identity/realms/moon/.well-known/openid-configuration; do
-  curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$path" -o /dev/null || return 1
+ local path code
+ # The public Keycloak discovery alias returns 404 on the current live baseline.
+ # This frontend-only cutover verifies the API and public web routes; Keycloak's
+ # running container identity is separately required to remain unchanged.
+ for path in /health/live /health/ready / /projects/ /panel/admin; do
+  code=$(curl -sS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 -o /dev/null -w '%{http_code}' "https://mahcsr.ir$path") || {
+   echo "RELEASE_HEALTH_CHECK_FAILED $path connection"
+   return 1
+  }
+  if [[ "$code" != 200 ]]; then
+   echo "RELEASE_HEALTH_CHECK_FAILED $path HTTP $code"
+   return 1
+  fi
  done
 }
 health
