@@ -1,0 +1,50 @@
+/* Five authenticated panel types only. The public/auth routes are unchanged.
+   One gap at the app boundary avoids cumulative spacing on nested pages. */
+#app:has(:is(.admin-panel-shell, .company-panel-shell, .startup-panel-page,
+             .creative-house-dashboard, .emdad-shared-sidebar)) {
+  --moon-panel-top-gap: 24px;
+  box-sizing: border-box;
+  padding-block-start: var(--moon-panel-top-gap);
+}
+
+@media (max-width: 767px) {
+  #app:has(:is(.admin-panel-shell, .company-panel-shell, .startup-panel-page,
+               .creative-house-dashboard, .emdad-shared-sidebar)) {
+    --moon-panel-top-gap: 16px;
+  }
+}
+
+/* The organization sidebar is fixed, unlike the other panel sidebars. */
+#app .emdad-shared-sidebar {
+  top: var(--moon-panel-top-gap, 24px);
+  min-height: 0;
+  height: min(900px, calc(100dvh - var(--moon-panel-top-gap, 24px)));
+  max-height: calc(100dvh - var(--moon-panel-top-gap, 24px));
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+}
+
+/* Keep the existing brand boxes and assets; correct alignment only. */
+#app :is(.admin-sidebar .admin-brand, .company-sidebar .company-brand,
+         .startup-sidebar .startup-brand, .emdad-shared-sidebar .emdad-shared-logo,
+         .creative-house-dashboard > [data-name="colored-sidebar"] [data-name="brand-logo"]) {
+  display: flex;
+  align-items: center !important;
+  justify-content: center !important;
+}
+
+#app :is(.admin-sidebar .admin-brand, .company-sidebar .company-brand,
+         .startup-sidebar .startup-brand, .emdad-shared-sidebar .emdad-shared-logo,
+         .creative-house-dashboard > [data-name="colored-sidebar"] [data-name="brand-logo"]) img {
+  object-fit: contain;
+  object-position: center;
+}
+
+/* Generated Aineh screens contain an absolutely positioned logo with
+   a hard-coded horizontal offset. Reset only that image within its frame. */
+#app .creative-house-dashboard > [data-name="colored-sidebar"] [data-name="brand-logo"] > div > div > img {
+  inset: 0 !important;
+  width: 100% !important;
+  height: 100% !important;
+  max-width: 100% !important;
+}

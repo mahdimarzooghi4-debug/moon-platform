@@ -1,0 +1,5 @@
+# Five-panel package 02 — common shell spacing and brand alignment
+
+Approved basis: ../panel-shared-ui-design.md. Main 11d387975e9085778f613ea55126fd0b88c43326. Independent of package 01. Implementation defaults 24 CSS px desktop / 16 px below 768 px (proposed in source, not independently owner-selected). Apply a single gap at the app root only if one of the five actual panel shells is present, including nested routes. Fixed organization sidebar uses same top offset, scrolls vertically within viewport. Existing brand boxes/assets retained; center flex alignment and remove generated Aineh logo offset. No public/auth/fund-manager shell styling intended, no authorization or data changes.
+
+CI: Chromium layout regression for five dashboard and five nested routes at 1440 and 390 px, existing DEV-only preview and intercepted APIs; no real SMS, data, login or financial operations. This checks targeted gap/brand geometry, not full mobile reflow of legacy fixed-width panels or production QA. Existing fixed-width layouts and unresolved Business contracts remain subsequent work. No Stage environment, deployment or merge authorized.

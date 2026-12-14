@@ -70,6 +70,13 @@ jobs:
           trap 'kill "$preview" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ >/dev/null
           MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
+      - name: Five-panel shared layout browser regression (local preview only)
+        run: |
+          npm run dev -- --host 127.0.0.1 --port 4174 --strictPort > "$RUNNER_TEMP/moon-panel-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4174/ >/dev/null
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-five-panel-layout.mjs
 
   backend:
     runs-on: ubuntu-latest
