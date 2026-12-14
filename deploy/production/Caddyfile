@@ -32,7 +32,7 @@
         }
 
         handle @identity {
-            reverse_proxy keycloak:8080
+            reverse_proxy moon-platform-keycloak-1:8080
         }
 
         handle {

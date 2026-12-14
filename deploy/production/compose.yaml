@@ -127,7 +127,13 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: ${KEYCLOAK_ADMIN_USERNAME:?set bootstrap admin username}
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KEYCLOAK_ADMIN_PASSWORD:?set bootstrap admin password}
     volumes:
-      - ../../backend/keycloak/moon-realm-production.json:/opt/keycloak/data/import/moon-realm-production.json:ro
+      # Production uses a stable host file, never a disposable release checkout.
+      - type: bind
+        source: ${MOON_REALM_IMPORT_FILE:-/opt/moon/app/backend/keycloak/moon-realm-production.json}
+        target: /opt/keycloak/data/import/moon-realm-production.json
+        read_only: true
+        bind:
+          create_host_path: false
     depends_on:
       keycloak-db:
         condition: service_healthy

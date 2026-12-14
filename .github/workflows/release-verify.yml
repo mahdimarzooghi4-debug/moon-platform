@@ -34,12 +34,15 @@ jobs:
           assert web["attributes"]["post.logout.redirect.uris"] == "https://mahcsr.ir/auth"
           config = Path("deploy/production/Caddyfile").read_text()
           assert "reverse_proxy api:8080" in config
-          assert "reverse_proxy keycloak:8080" in config
+          assert "reverse_proxy moon-platform-keycloak-1:8080" in config
+          assert "reverse_proxy keycloak:8080" not in config
           assert "access_log" not in config and "log {" not in config
           # Server-verified registry sources. Never silently switch back to
           # Docker Hub, which returned 403 from the Ubuntu host.
           compose = Path("deploy/production/compose.yaml").read_text()
           dockerfile = Path("Dockerfile").read_text()
+          assert "create_host_path: false" in compose
+          assert "/opt/moon/app/backend/keycloak/moon-realm-production.json" in compose
           for name in ("postgres:18-alpine", "caddy:2.10.2-alpine"):
               assert "public.ecr.aws/docker/library/" + name in compose
           assert "image: postgres:" not in compose and "image: caddy:" not in compose

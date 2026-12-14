@@ -104,11 +104,7 @@ export default function Main() {
       <div className="flex pt-[96px] pr-[120px] pb-[96px] pl-[120px] flex-col gap-[64px] items-center self-stretch shrink-0 flex-nowrap bg-[#fcfbf8] relative overflow-hidden z-[17]">
         <div className="mah-mobile-hero-row flex gap-[64px] items-center self-stretch shrink-0 flex-nowrap relative z-[18]">
           <div className="flex flex-col items-center grow shrink-0 basis-0 flex-nowrap relative z-[19]">
-            <div className="mah-mobile-hero-media flex aspect-video w-full flex-col justify-center items-center self-stretch shrink-0 flex-nowrap bg-[rgba(17,30,48,0.06)] bg-cover bg-no-repeat rounded-[24px] relative overflow-hidden z-20" style={{ backgroundImage: `url("/assets/mah-hero/landing.webp")` }}>
-              <div className="mah-hero-cover-copy" aria-label="با ماه، فرصت‌های تازه برای رشد می‌سازیم؛ مسئولیت اجتماعی هوشمند">
-              <span className="mah-hero-cover-title">با ماه، فرصت‌های تازه<br />برای رشد می‌سازیم</span>
-              <span className="mah-hero-cover-subtitle">مسئولیت اجتماعی هوشمند</span>
-            </div>
+            <div className="mah-mobile-hero-media flex aspect-video w-full flex-col justify-center items-center self-stretch shrink-0 flex-nowrap bg-[rgba(17,30,48,0.06)] bg-cover bg-no-repeat rounded-[24px] relative overflow-hidden z-20" style={{ backgroundImage: `url("/assets/mah-hero/landing-b45dda16.webp")` }}>
             <div className="flex h-[71px] pt-0 pr-0 pb-0 pl-0 justify-between items-start shrink-0 flex-nowrap absolute top-[19px] left-[19px] right-[19px] z-[21]" />
               <button
                 type="button"
