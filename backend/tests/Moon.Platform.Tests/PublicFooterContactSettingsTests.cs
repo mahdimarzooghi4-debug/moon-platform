@@ -13,15 +13,17 @@ public sealed class PublicFooterContactSettingsTests : IAsyncLifetime
     public async Task DisposeAsync(){await using var db=Db();await TestPostgresDatabase.DeleteAsync(db);}
 
     [Fact]
-    public void ValidationAllowsOnlyBoundedPublicContactValuesAndHttpsSocialLinks()
+    public void ValidationAllowsHttpAndHttpsSocialLinksAndBoundedPublicContactValues()
     {
         var valid=new UpdatePublicFooterContactSettings(1,"۰۲۱-۶۶۴۸۵۳۷۴","info@mahcsr.ir",
             "تهران، خیابان انقلاب","https://instagram.com/mah","https://linkedin.com/company/mah",
-            "https://t.me/mah","https://ble.ir/mah");
+            "https://t.me/mah","http://ble.ir/mah");
         Assert.True(FooterContactSettingsValidation.TryNormalize(valid,out var normalized));
         Assert.Equal("info@mahcsr.ir",normalized.Email);
+        Assert.Equal("http://ble.ir/mah",normalized.BaleUrl);
         Assert.False(FooterContactSettingsValidation.TryNormalize(valid with{Email="not-an-email"},out _));
         Assert.False(FooterContactSettingsValidation.TryNormalize(valid with{InstagramUrl="javascript:alert(1)"},out _));
+        Assert.False(FooterContactSettingsValidation.TryNormalize(valid with{BaleUrl="ftp://ble.ir/mah"},out _));
         Assert.False(FooterContactSettingsValidation.TryNormalize(valid with{Revision=0},out _));
         Assert.False(FooterContactSettingsValidation.TryNormalize(valid with{Address=new string('x',501)},out _));
     }
