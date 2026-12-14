@@ -47,7 +47,7 @@ jobs:
           for kind in api web keycloak; do
             id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
             docker inspect -f "ACTIVE $kind {{.Config.Image}} running={{.State.Running}}" "$id"
-            docker logs --since 2h --tail 3000 "$id" 2>&1 | python3 -c 'import collections,re,sys; lines=list(sys.stdin); hits=[x for x in lines if re.search(r"\b500\\b|unhandled exception",x,re.I)]; routes=collections.Counter(f"{m.group(1)} {m.group(2)}" for x in hits if (m:=re.search(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[^?\s]+)",x))); kinds=collections.Counter(m.group(1).split(".")[-1] for x in hits if (m:=re.search(r"([A-Za-z0-9_.]+Exception)",x))); print("SANITIZED_500_SUMMARY",len(hits),sorted(routes.items()),sorted(kinds.items()))'
+            docker logs --since 2h --tail 3000 "$id" 2>&1 | python3 -c 'import collections,re,sys; lines=list(sys.stdin); hits=[x for x in lines if re.search(r"\\b500\\b",x) or "Unhandled exception" in x or "Exception:" in x]; routes=collections.Counter(f"{m.group(1)} {m.group(2)}" for x in hits if (m:=re.search(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[^?\s]+)",x))); kinds=collections.Counter(m.group(1).split(".")[-1] for x in hits if (m:=re.search(r"([A-Za-z0-9_.]+Exception)",x))); print("SANITIZED_500_SUMMARY",len(hits),sorted(routes.items()),sorted(kinds.items()))'
           done
           df -PB1 /var/lib/docker | awk 'NR==2 {printf "DOCKER_FREE_BYTES %s\n", $4}'
           docker image inspect -f 'STAGED_CANDIDATE {{.RepoTags}} {{.Id}}' moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f
