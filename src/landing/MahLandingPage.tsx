@@ -2,9 +2,9 @@ import {PublicProjectHighlights} from "../features/projects/PublicProjectCatalog
 import TrustedCompanyCarousel from "../shared/TrustedCompanyCarousel";
 import React from "react";
 import "./index.css";
-
+import MoonIntroDialog from "./MoonIntroDialog";
 import { getPublicLandingKpis } from "../impact/api";
-import { listPublicNews, publicNewsImageUrl, publicHeroVideoUrl } from "../features/admin-panel/management-api";
+import { listPublicNews, publicNewsImageUrl } from "../features/admin-panel/management-api";
 
 const integerFormatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 0 });
 const decimalFormatter = new Intl.NumberFormat("fa-IR", { maximumFractionDigits: 1 });
@@ -19,30 +19,7 @@ type LandingKpiView = {
 };
 
 export default function Main() {
-  const heroSource = publicHeroVideoUrl();
-  const [heroFailed, setHeroFailed] = React.useState(false);
-  const [heroActive, setHeroActive] = React.useState(false);
-  const videoRef = React.useRef<HTMLVideoElement>(null);
-  const playRef = React.useRef<HTMLButtonElement>(null);
-
-  function playHero() {
-    const video = videoRef.current;
-    if (!video) return;
-    setHeroFailed(false);
-    if (video.error) video.load();
-    setHeroActive(true);
-    void video.play().catch(() => { /* Native controls or the persistent Play button allow retry. */ });
-  }
-
-  function closeHero() {
-    const video = videoRef.current;
-    if (video) {
-      video.pause();
-      video.currentTime = 0;
-    }
-    setHeroActive(false);
-    requestAnimationFrame(() => playRef.current?.focus());
-  }
+  const [introOpen, setIntroOpen] = React.useState(false);
   const [landingKpis, setLandingKpis] = React.useState<LandingKpiView | null>(null);
   const [news, setNews] = React.useState<Awaited<ReturnType<typeof listPublicNews>> | null>(null);
   const [newsFailed,setNewsFailed] = React.useState(false);
@@ -127,19 +104,22 @@ export default function Main() {
       <div className="flex pt-[96px] pr-[120px] pb-[96px] pl-[120px] flex-col gap-[64px] items-center self-stretch shrink-0 flex-nowrap bg-[#fcfbf8] relative overflow-hidden z-[17]">
         <div className="mah-mobile-hero-row flex gap-[64px] items-center self-stretch shrink-0 flex-nowrap relative z-[18]">
           <div className="flex flex-col items-center grow shrink-0 basis-0 flex-nowrap relative z-[19]">
-            <div className="mah-mobile-hero-media flex aspect-video w-full flex-col justify-center items-center self-stretch shrink-0 flex-nowrap bg-[rgba(17,30,48,0.06)] bg-cover bg-no-repeat rounded-[24px] relative overflow-hidden z-20" style={{ backgroundImage: `url("/assets/mah-hero/landing-0e973307.webp")` }}>
-              <div className="flex h-[71px] pt-0 pr-0 pb-0 pl-0 justify-between items-start shrink-0 flex-nowrap absolute top-[19px] left-[19px] right-[19px] z-[21]" />
-              <>
-                <video ref={videoRef} className={"mah-hero-video"+(heroActive?" is-active":"")} src={heroSource}
-                  preload="none" playsInline controls={heroActive} aria-label="ویدئوی معرفی ماه"
-                  onEnded={closeHero} onError={() => {setHeroActive(false);setHeroFailed(true);}} />
-                {!heroActive && <button ref={playRef} type="button" aria-label="پخش ویدئوی معرفی ماه"
-                  className="mah-hero-play" onClick={playHero}>
-                  <svg viewBox="0 0 24 24" width="30" height="30" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.2v13.6c0 .8.9 1.3 1.6.9l11-6.8a1 1 0 0 0 0-1.8l-11-6.8C8.9 3.9 8 4.4 8 5.2Z"/></svg>
-                </button>}
-                {heroActive && <button type="button" aria-label="بستن ویدئو" className="mah-hero-video-close" onClick={closeHero}>×</button>}
-              {heroFailed && !heroActive && <span className="mah-hero-media-status" role="status">ویدئو در دسترس نیست؛ دوباره تلاش کنید.</span>}
-              </>
+            <div className="mah-mobile-hero-media flex aspect-video w-full flex-col justify-center items-center self-stretch shrink-0 flex-nowrap bg-[rgba(17,30,48,0.06)] bg-cover bg-no-repeat rounded-[24px] relative overflow-hidden z-20" style={{ backgroundImage: `url("/assets/mah-hero/landing.webp")` }}>
+              <div className="mah-hero-cover-copy" aria-label="با ماه، فرصت‌های تازه برای رشد می‌سازیم؛ مسئولیت اجتماعی هوشمند">
+              <span className="mah-hero-cover-title">با ماه، فرصت‌های تازه<br />برای رشد می‌سازیم</span>
+              <span className="mah-hero-cover-subtitle">مسئولیت اجتماعی هوشمند</span>
+            </div>
+            <div className="flex h-[71px] pt-0 pr-0 pb-0 pl-0 justify-between items-start shrink-0 flex-nowrap absolute top-[19px] left-[19px] right-[19px] z-[21]" />
+              <button
+                type="button"
+                aria-label="نمایش معرفی ماه و وضعیت ویدئوی ۹۰ ثانیه‌ای"
+                onClick={() => setIntroOpen(true)}
+                className="flex w-[72px] h-[72px] flex-col justify-center items-center shrink-0 flex-nowrap bg-[#2094e3] rounded-[36px] relative z-[22] cursor-pointer hover:bg-[#167dca] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-[#2094e3]"
+              >
+                <div className="flex w-[24px] h-[24px] flex-col justify-center items-center shrink-0 flex-nowrap relative overflow-hidden z-[23]">
+                  <div className="w-[24px] h-[24px] shrink-0 bg-[url(/assets/codia/Nn6705XhfS.png)] bg-cover bg-no-repeat relative overflow-hidden z-[24]" />
+                </div>
+              </button>
             </div>
           </div>
           <div className="mah-mobile-hero-copy flex flex-col gap-[24px] items-end grow shrink-0 basis-0 flex-nowrap relative z-[25]">
@@ -154,7 +134,7 @@ export default function Main() {
             <div className="flex w-[301px] gap-[12px] items-center shrink-0 flex-nowrap relative z-[28]">
               <button
                 type="button"
-                onClick={playHero}
+                onClick={() => setIntroOpen(true)}
                 className="flex w-[167px] pt-[11px] pr-[20px] pb-[11px] pl-[20px] gap-[8px] justify-center items-center shrink-0 flex-nowrap bg-[#fff] rounded-[12px] border-solid border border-[#e4ebf1] relative z-[29] cursor-pointer hover:bg-[#f2f8ff] focus-visible:outline focus-visible:outline-2 focus-visible:outline-[#2094e3]"
               >
                 <span className="flex w-[119px] h-[22px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-medium leading-[22px] text-[#2094e3] relative text-center whitespace-nowrap z-30">
@@ -381,7 +361,7 @@ export default function Main() {
           </div>
         </div>
       </div>
-      <div className="mah-landing-project-section flex pt-[96px] pr-[120px] pb-[96px] pl-[120px] flex-col gap-[40px] items-center self-stretch shrink-0 flex-nowrap bg-[#fff] relative z-[124]">
+      <div className="flex pt-[96px] pr-[120px] pb-[96px] pl-[120px] flex-col gap-[40px] items-center self-stretch shrink-0 flex-nowrap bg-[#fff] relative z-[124]">
         <div className="flex flex-col gap-[12px] items-end self-stretch shrink-0 flex-nowrap relative z-[125]">
           <span className="h-[44px] self-stretch shrink-0 basis-auto font-['Vazirmatn'] text-[28px] font-extrabold leading-[43.75px] text-[#17324d] relative text-center whitespace-nowrap z-[126]">
             یک پروژه را انتخاب کن
@@ -430,8 +410,8 @@ export default function Main() {
               </div>
               <div className="mah-home-news-content">
                 <div className="mah-home-news-meta">
-                  <span className="mah-home-news-category">خبر</span>
                   <span>{newsDateFormatter.format(new Date(item.updatedAtUtc))}</span>
+                  <span className="mah-home-news-category">خبر</span>
                 </div>
                 <h3>{item.title}</h3>
                 <p>{item.summary}</p>
@@ -462,10 +442,94 @@ export default function Main() {
           </span>
         </div>
       </div>
-      {/* Compatibility hook for older landing layout CSS; no duplicate footer or controls. */}
-      <span className="bg-[url(/assets/codia/4T7A4AiY30.png)]" hidden aria-hidden="true" style={{display:"none"}} />
+      <div className="flex pt-[80px] pr-[120px] pb-[40px] pl-[120px] flex-col gap-[64px] items-end self-stretch shrink-0 flex-nowrap bg-[#111e30] relative z-[315]">
+        <div className="flex gap-[48px] justify-end items-start self-stretch shrink-0 flex-nowrap relative z-[316]">
+          <div className="flex w-[220px] h-[182px] flex-col gap-[12px] items-end shrink-0 flex-nowrap relative z-[317]">
+            <span className="flex w-[59px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#fff] relative text-right whitespace-nowrap z-[318]">
+              ارتباط با ما
+            </span>
+            <span className="flex w-[115px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[319]">
+              تلفن: ۰۲۱-۸۸۸۸۸۸۸۸
+            </span>
+            <span className="flex w-[156px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[320]">
+              ایمیل: info@mahplatform.ir
+            </span>
+            <div className="flex w-[108px] pt-[8px] pr-0 pb-0 pl-0 gap-[12px] items-center shrink-0 flex-nowrap relative z-[321]" aria-label="شبکه‌های اجتماعی">
+              <div className="flex w-[18px] h-[18px] flex-col justify-center items-center shrink-0 flex-nowrap relative overflow-hidden z-[322]">
+                <div className="w-[18px] h-[18px] shrink-0 bg-[url(/assets/codia/NQaXAcuYaN.png)] bg-cover bg-no-repeat relative overflow-hidden z-[323]" />
+              </div>
+              <div className="flex w-[18px] h-[18px] flex-col justify-center items-center shrink-0 flex-nowrap relative overflow-hidden z-[324]">
+                <div className="w-[18px] h-[18px] shrink-0 bg-[url(/assets/codia/0ryT0zMK7e.png)] bg-cover bg-no-repeat relative overflow-hidden z-[325]" />
+              </div>
+              <img src="/assets/telegram.png" alt="تلگرام" className="w-[18px] h-[18px] shrink-0 object-contain" />
+              <img src="/assets/bale.svg" alt="بله" className="w-[18px] h-[18px] shrink-0 object-contain" />
+            </div>
+          </div>
+          <div className="flex w-[150px] h-[182px] flex-col gap-[12px] items-end shrink-0 flex-nowrap relative z-[326]">
+            <span className="flex w-[39px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#fff] relative text-right whitespace-nowrap z-[327]">
+              حقوقی
+            </span>
+            <span className="flex w-[82px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[328]">
+              قوانین و مقررات
+            </span>
+            <span className="flex w-[75px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[329]">
+              حریم خصوصی
+            </span>
+          </div>
+          <div className="flex w-[160px] h-[182px] flex-col gap-[12px] items-end shrink-0 flex-nowrap relative z-[330]">
+            <span className="flex w-[49px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#fff] relative text-right whitespace-nowrap z-[331]">
+              پشتیبانی
+            </span>
+            <span className="flex w-[55px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[332]">
+              تماس با ما
+            </span>
+            <span className="flex w-[77px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[333]">
+              سؤالات متداول
+            </span>
+          </div>
+          <div className="flex w-[180px] flex-col gap-[12px] items-end shrink-0 flex-nowrap relative z-[335]">
+            <span className="flex w-[83px] h-[22px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[14px] font-bold leading-[21.875px] text-[#fff] relative text-right whitespace-nowrap z-[336]">
+              دسترسی سریع
+            </span>
+            <span className="flex w-[38px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[337]">
+              پروژه‌ها
+            </span>
+            <span className="flex w-[69px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[338]">
+              برای شرکت‌ها
+            </span>
+            <span className="flex w-[71px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[339]">
+              نحوه مشارکت
+            </span>
+            <span className="flex w-[84px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[340]">
+              ثبت‌نام استارتاپ
+            </span>
+            <span className="flex w-[80px] h-[20px] justify-end items-start shrink-0 basis-auto font-['Vazirmatn'] text-[13px] font-normal leading-[20px] text-[#e4ebf1] relative text-right whitespace-nowrap z-[341]">
+              اخبار و رویدادها
+            </span>
+          </div>
+          <div className="flex w-[298px] h-[182px] flex-col gap-[14px] items-end shrink-0 flex-nowrap relative z-[342]">
+            <div className="w-[210px] h-[70px] shrink-0 bg-[url(/assets/codia/4T7A4AiY30.png)] bg-cover bg-no-repeat relative z-[343]">
+              <span className="absolute right-[72px] bottom-[2px] z-[2] flex w-[96px] h-[9px] items-center justify-center bg-[#111e30] font-['Vazirmatn'] text-[6.5px] font-medium leading-[9px] text-white whitespace-nowrap">
+                مسئولیت اجتماعی هوشمند
+              </span>
+            </div>
+            <span className="flex w-[298px] h-[44px] justify-end items-start self-stretch shrink-0 font-['Vazirmatn'] text-[13px] font-normal leading-[22px] text-[#e4ebf1] relative text-right z-[344]">
+              سامانه مشارکت در پروژه‌های دارای اثر اجتماعی با مسیر مالی شفاف و اثر
+              قابل‌اندازه‌گیری.
+            </span>
+          </div>
+        </div>
+        <div className="flex pt-[20px] pr-0 pb-0 pl-0 flex-col gap-[4px] items-center self-stretch shrink-0 flex-nowrap border-solid border-b border-b-[rgba(255,255,255,0.12)] relative z-[345]">
+          <span className="flex w-[219px] h-[19px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[12px] font-normal leading-[18.75px] text-[#e4ebf1] relative text-center whitespace-nowrap z-[346]">
+            طراحی و توسعه با هدف ارتقای عدالت اجتماعی
+          </span>
+          <span className="flex w-[203px] h-[19px] justify-center items-start shrink-0 basis-auto font-['Vazirmatn'] text-[12px] font-normal leading-[18.75px] text-[#e4ebf1] relative text-center whitespace-nowrap z-[347]">
+            تمامی حقوق برای سامانه ماه محفوظ است.
+          </span>
+        </div>
+      </div>
     </div>
-
+    {introOpen && <MoonIntroDialog onClose={() => setIntroOpen(false)} />}
     </>
   );
 }
