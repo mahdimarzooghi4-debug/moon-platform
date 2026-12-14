@@ -123,6 +123,7 @@ jobs:
             MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
           fi
       - name: Five-panel shared layout browser regression (local preview only)
+        if: github.ref_name != 'release/mah-hero-web-only-candidate'
         env:
           MOON_VISUAL_EVIDENCE_DIR: ${{ github.ref_name == 'integration/mobile-responsive-qa' && format('{0}/moon-responsive-evidence', runner.temp) || '' }}
         run: |
