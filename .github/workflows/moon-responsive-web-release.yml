@@ -163,6 +163,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/responsive-web-candidate" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
           echo EXACT_WEB_ONLY_CANDIDATE_ADMITTED
+      # The host fetches the signed GitHub artifact URL directly to avoid runner-to-host streaming.
       - name: Download GitHub artifact on server and activate web-only candidate
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
