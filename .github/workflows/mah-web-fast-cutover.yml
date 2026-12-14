@@ -1,0 +1,100 @@
+name: Mah fast web-only cutover from staged exact image
+on:
+  push:
+    branches: [release/responsive-web-candidate]
+    paths:
+      - '.github/workflows/mah-web-fast-cutover.yml'
+permissions:
+  contents: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+env:
+  RELEASE_SHA: e486e371a770417bc4f529c2dfeaf892ad2c349f
+  BASELINE_SHA: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
+  BASELINE_API_SHA: 04c220e04dc8c7c2a2fe707476645f6e2894905d
+jobs:
+  cutover:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Verify the already built exact candidate and prepare tiny cutover bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/responsive-web-candidate" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(git show -s --format=%P "$RELEASE_SHA")" = "$BASELINE_SHA"
+          actual=$(git diff --name-only "$BASELINE_SHA" "$RELEASE_SHA" | sort)
+          expected=$(printf '%s\\n' \
+            'public/assets/mah-hero/landing.webp' \
+            'src/landing/MahLandingPage.tsx' \
+            'src/landing/index.css')
+          test "$actual" = "$expected"
+          stage="$RUNNER_TEMP/mah-web-fast-cutover"
+          mkdir -p "$stage"
+          cp .github/scripts/moon-responsive-web-cutover.sh .github/scripts/moon-responsive-attest-loaded-images.py .github/scripts/pr428-migration-manifest.txt "$stage/"
+          python3 - "$stage/moon-responsive-attest-loaded-images.py" <<'PY'
+          import pathlib,sys
+          p=pathlib.Path(sys.argv[1])
+          s=p.read_text()
+          placeholder='"WEB_BUILD_CONFIG_DIGEST"'
+          digest='"sha256:aafded2ecbdb0251764a45df491bbb3655b22d0ff22668acac59423aaf78a2f7"'
+          assert s.count(placeholder)==1
+          p.write_text(s.replace(placeholder,digest))
+          PY
+          python3 "$stage/moon-responsive-attest-loaded-images.py" --self-test
+          bash -n "$stage/moon-responsive-web-cutover.sh"
+          (cd "$stage" && sha256sum moon-responsive-web-cutover.sh moon-responsive-attest-loaded-images.py pr428-migration-manifest.txt > SMALL_SHA256SUMS)
+      - name: Attest the staged image and run guarded web-only cutover
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$BASELINE_API_SHA' '$RELEASE_SHA'" <<'PREFLIGHT'
+          set -Eeuo pipefail
+          prod=/opt/moon/app/deploy/production
+          root=$(docker info --format '{{.DockerRootDir}}')
+          free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
+          test "$free" -ge 1073741824 || { echo FAST_CUTOVER_BLOCKED_DISK_CAPACITY; exit 1; }
+          for kind in api web; do
+            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
+            baseline="$1"
+            if [[ "$kind" == api ]]; then baseline="$2"; fi
+            test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$baseline"
+            test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+          done
+          docker image inspect "moon-platform/web:$3" >/dev/null
+          curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
+          echo FAST_CUTOVER_BASELINE_AND_STAGED_IMAGE_PRESENT
+          PREFLIGHT
+          work=$(ssh "${ssh_args[@]}" "$target" 'umask 077; mktemp -d /tmp/mah-web-cutover.XXXXXXXX')
+          case "$work" in /tmp/mah-web-cutover.*) ;; *) echo INVALID_REMOTE_WORKDIR; exit 1 ;; esac
+          stage="$RUNNER_TEMP/mah-web-fast-cutover"
+          tar -C "$stage" -czf - moon-responsive-web-cutover.sh moon-responsive-attest-loaded-images.py pr428-migration-manifest.txt SMALL_SHA256SUMS | ssh "${ssh_args[@]}" "$target" "tar -xzf - -C '$work'"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$work'" <<'REMOTE'
+          set -Eeuo pipefail
+          work=$1
+          case "$work" in /tmp/mah-web-cutover.*) ;; *) echo INVALID_REMOTE_WORKDIR; exit 1 ;; esac
+          trap 'rm -rf -- "$work"' EXIT
+          (cd "$work" && sha256sum --check --strict SMALL_SHA256SUMS)
+          python3 "$work/moon-responsive-attest-loaded-images.py"
+          echo EXACT_STAGED_WEB_IMAGE_ATTESTED
+          bash "$work/moon-responsive-web-cutover.sh"
+          REMOTE
