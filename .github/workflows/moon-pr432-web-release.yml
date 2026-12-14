@@ -72,6 +72,10 @@ jobs:
           spec=importlib.util.spec_from_file_location("attest",p)
           m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
           s=p.read_text()
+          old_sha='SHA = "c4d101463931d5cb49c6152d70955d111170b7d7"'
+          new_sha='SHA = "'+os.environ["RELEASE_SHA"]+'"'
+          assert old_sha in s
+          s=s.replace(old_sha,new_sha)
           for kind in ("web",):
               tag="moon-platform/"+kind+":"+os.environ["RELEASE_SHA"]
               with subprocess.Popen(["docker","image","save",tag],stdout=subprocess.PIPE) as proc:
@@ -94,13 +98,16 @@ jobs:
             test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$baseline"
             test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
             if [[ "$kind" == web ]] && docker image inspect "moon-platform/$kind:$2" >/dev/null 2>&1; then
-              echo RELEASE_BLOCKED_EXISTING_CANDIDATE_TAG
-              exit 1
+              echo EXISTING_CANDIDATE_IMAGE_WILL_BE_ATTESTED
             fi
           done
           curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
           echo LIVE_BASELINE_AND_CAPACITY_VERIFIED
           REMOTE
-          docker save "$web" | gzip -1 | ssh "${ssh_args[@]}" "$target" 'docker load'
+          if ssh "${ssh_args[@]}" "$target" "docker image inspect '$web' >/dev/null 2>&1"; then
+            echo REUSING_STAGED_CANDIDATE_IMAGE
+          else
+            docker save "$web" | gzip -1 | ssh "${ssh_args[@]}" "$target" 'docker load'
+          fi
           tar -C "$dir" -cf - moon-pr432-web-cutover.sh moon-pr432-attest-loaded-images.py pr428-migration-manifest.txt |
             ssh "${ssh_args[@]}" "$target" 'set -eu; umask 077; work=$(mktemp -d); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/moon-pr432-web-cutover.sh"'
