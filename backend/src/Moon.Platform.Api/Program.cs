@@ -306,6 +306,7 @@ app.MapCompanyRegistrationEndpoints();
 app.MapCompanyApplicationReviewEndpoints();
 app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
+app.MapAdminDashboardEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
 app.MapProjectEndpoints();

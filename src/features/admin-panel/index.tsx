@@ -1,122 +1,66 @@
+import { useEffect, useState } from "react";
+import { getValidSession } from "../../auth/oidc";
 import { Link } from "react-router-dom";
 import { AdminSidebar } from "./components/AdminSidebar";
 import "./index.css";
+import "./dashboard-live.css";
 
-const ASSET_ROOT = "/assets/admin-panel";
-
-const metrics = [
-  { label: "پروژه‌های فعال", value: "۲۴ پروژه", icon: "kpi-projects.svg", tone: "projects" },
-  { label: "استارتاپ‌های عضو", value: "۱٬۲۵۰ استارتاپ", icon: "kpi-startups.svg", tone: "startups" },
-  { label: "منابع جذب‌شده", value: "۱۸٫۴ میلیارد تومان", icon: "kpi-funds.svg", tone: "funds" },
-  { label: "افراد بهره‌مند", value: "۱۲٬۸۴۰ نفر", icon: "kpi-beneficiaries.svg", tone: "beneficiaries" },
-] as const;
-
-const activities = [
-  { event: "پرداخت نقدی شرکت", role: "شرکت", subject: "سلامت خانواده", status: "ثبت شد", time: "امروز", subjectTone: "green" },
-  { event: "تأیید ارزیابی پروژه", role: "خانه خلاق", subject: "مهارت نوجوانان", status: "تأیید شد", time: "۲ ساعت قبل", subjectTone: "green" },
-  { event: "ثبت آزادسازی وجه", role: "کمیته امداد", subject: "اشتغال زنان", status: "ثبت شد", time: "امروز", subjectTone: "slate" },
-] as const;
-
-const projects = [
-  { id: "family-health", title: "سلامت خانواده", domain: "سلامت و بهداشت", funded: "۵۱٪", target: "۳۵۰ میلیون تومان" },
-  { id: "teen-skills", title: "مهارت برای نوجوانان", domain: "آموزش و اشتغال", funded: "۷۴٪", target: "۴۰۰ میلیون تومان" },
-  { id: "rural-women-employment", title: "اشتغال زنان روستایی", domain: "کسب‌وکار و اشتغال", funded: "۵۸٪", target: "۴۰۰ میلیون تومان" },
-] as const;
-
-export default function AdminMainDashboard() {
-  return (
-    <div className="admin-panel-shell" data-node-id="2230:3">
-      <main className="admin-dashboard" dir="rtl">
-        <header className="admin-topbar">
-          <div className="admin-page-title">
-            <h1>داشبورد مدیریت سامانه ماه</h1>
-            <p>نظارت کلان بر کاربران، پروژه‌ها، تأمین مالی و عملیات سامانه</p>
-          </div>
-          <div className="admin-top-actions">
-            <Link className="admin-action admin-action-primary" to="/panel/admin/users">
-              مدیریت کاربران
-            </Link>
-            <Link className="admin-action admin-action-secondary" to="/panel/admin/reports">
-              گزارش مدیریتی
-            </Link>
-          </div>
-        </header>
-
-        <section className="admin-metrics" aria-label="نمای کلی سامانه">
-          {metrics.map((metric) => (
-            <article key={metric.label} className={`admin-metric admin-metric-${metric.tone}`}>
-              <span className="admin-metric-label">{metric.label}</span>
-              <strong>{metric.value}</strong>
-              <div className="admin-metric-accent" />
-              <div className="admin-metric-icon">
-                <img src={`${ASSET_ROOT}/${metric.icon}`} alt="" />
-              </div>
-            </article>
-          ))}
-        </section>
-
-        <section className="admin-card admin-activity-card">
-          <div className="admin-section-heading">
-            <div>
-              <h2>آخرین فعالیت‌های سامانه</h2>
-              <p>آخرین رویدادهای ثبت‌شده در نقش‌های مختلف سامانه</p>
-            </div>
-            <span className="admin-overview-chip">نمای کلی</span>
-          </div>
-
-          <div className="admin-activity-table" role="table" aria-label="آخرین فعالیت‌های سامانه">
-            <div className="admin-activity-row admin-table-header" role="row">
-              <span role="columnheader">رویداد</span>
-              <span role="columnheader">نقش</span>
-              <span role="columnheader">موضوع</span>
-              <span role="columnheader">وضعیت</span>
-              <span role="columnheader">زمان</span>
-            </div>
-            {activities.map((activity) => (
-              <div className="admin-activity-row" role="row" key={`${activity.event}-${activity.subject}`}>
-                <strong role="cell">{activity.event}</strong>
-                <span role="cell">{activity.role}</span>
-                <span role="cell" className={`admin-chip admin-chip-${activity.subjectTone}`}>{activity.subject}</span>
-                <span role="cell" className="admin-chip admin-chip-blue">{activity.status}</span>
-                <span role="cell" className="admin-chip admin-chip-gold">{activity.time}</span>
-              </div>
-            ))}
-          </div>
-        </section>
-
-        <section className="admin-card admin-funding-card">
-          <div className="admin-section-heading">
-            <div>
-              <h2>پروژه‌های در حال تأمین مالی</h2>
-              <p>نمای کلان از پروژه‌های فعال و میزان پیشرفت تأمین منابع</p>
-            </div>
-            <span className="admin-project-count">۳ پروژه شاخص</span>
-          </div>
-
-          <div className="admin-project-table" role="table" aria-label="پروژه‌های در حال تأمین مالی">
-            <div className="admin-project-row admin-table-header" role="row">
-              <span role="columnheader">پروژه</span>
-              <span role="columnheader">حوزه اثر</span>
-              <span role="columnheader">تأمین فعلی</span>
-              <span role="columnheader">هدف تأمین</span>
-              <span role="columnheader">اقدام</span>
-            </div>
-            {projects.map((project) => (
-              <div className="admin-project-row" role="row" key={project.id}>
-                <strong role="cell">{project.title}</strong>
-                <span role="cell">{project.domain}</span>
-                <span className="admin-funded" role="cell">{project.funded}</span>
-                <span role="cell">{project.target}</span>
-                <Link className="admin-detail-button" role="cell" to={`/panel/admin/projects/${project.id}`}>
-                  مشاهده جزئیات
-                </Link>
-              </div>
-            ))}
-          </div>
-        </section>
-      </main>
-
-      <AdminSidebar active="dashboard" />
-    </div>
-  );
+type Snapshot = {
+  activeRegisteredOrganizations: number; activeRegisteredCompanies: number; activeRegisteredStartups: number;
+  publishedProjects: number; pendingCompanyApplications: number | null; pendingCompanyActivations: number | null;
+  recentActivity: {id:string; action:string; occurredAtUtc:string}[]; asOfUtc:string;
+};
+const base=(import.meta.env.VITE_API_BASE_URL??"").replace(/\/$/,"");
+const fa=new Intl.NumberFormat("fa-IR");
+const labels:Record<string,string>={
+  "identity.organization.created":"ثبت مجموعه",
+  "identity.organization.activated":"فعال‌سازی مجموعه",
+  "identity.organization.deactivated":"غیرفعال‌سازی مجموعه",
+  "identity.membership.created":"ثبت عضویت",
+  "identity.membership.activated":"فعال‌سازی عضویت",
+  "identity.membership.deactivated":"غیرفعال‌سازی عضویت",
+};
+function Metric({label,value,tone="projects",icon="kpi-projects.svg"}:{label:string;value:number|null; tone?:string;icon?:string}){
+  return <article className={"admin-metric admin-metric-"+tone}><span className="admin-metric-label">{label}</span><strong>{value===null?"ناموجود":fa.format(value)}</strong><div className="admin-metric-accent"/><div className="admin-metric-icon"><img src={"/assets/admin-panel/"+icon} alt=""/></div></article>;
+}
+export default function AdminMainDashboard(){
+  const [data,setData]=useState<Snapshot|null>(null);
+  const [error,setError]=useState(false);
+  const [loading,setLoading]=useState(true);
+  const [revision,setRevision]=useState(0);
+  useEffect(()=>{
+    const controller=new AbortController();
+    setData(null);setError(false);setLoading(true);
+    (async()=>{
+      const session=await getValidSession();
+      if(!session)throw new Error("missing_session");
+      const response=await fetch(base+"/api/v1/admin/dashboard",{headers:{Authorization:"Bearer "+session.accessToken},cache:"no-store",signal:controller.signal});
+      if(!response.ok)throw new Error("dashboard_unavailable");
+      const snapshot=await response.json() as Snapshot;
+      if(!controller.signal.aborted)setData(snapshot);
+    })().catch(()=>{if(!controller.signal.aborted)setError(true);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[revision]);
+  return <div className="admin-panel-shell"><main className="admin-dashboard admin-dashboard-live" dir="rtl">
+    <header className="admin-topbar"><div className="admin-page-title"><h1>داشبورد مدیریت سامانه ماه</h1><p>نظارت بر اطلاعات ثبت‌شده سامانه</p></div><div className="admin-top-actions"><Link className="admin-action admin-action-primary" to="/panel/admin/users">مدیریت کاربران</Link><button className="admin-action admin-action-secondary" disabled={loading} onClick={()=>setRevision(x=>x+1)}>به‌روزرسانی</button></div></header>
+    {loading&&<p role="status">در حال دریافت اطلاعات…</p>}
+    {error&&<p role="alert">دریافت اطلاعات از سرور انجام نشد؛ آمار نمونه نمایش داده نمی‌شود.</p>}
+    {data&&<p className="text-xs">زمان دریافت: {new Date(data.asOfUtc).toLocaleString("fa-IR")}</p>}
+    <section className="admin-metrics" aria-label="نمای کلی سامانه">
+      <Metric label="سازمان‌های ثبت‌شده فعال" value={data?.activeRegisteredOrganizations??null}/>
+      <Metric label="شرکت‌های ثبت‌شده فعال" value={data?.activeRegisteredCompanies??null}/>
+      <Metric label="استارتاپ‌های ثبت‌شده فعال" value={data?.activeRegisteredStartups??null} tone="startups" icon="kpi-startups.svg"/>
+      <Metric label="پروژه‌های فعال اجرایی" value={null}/>
+      <Metric label="مشارکت‌کنندگان حقیقی" value={null} tone="beneficiaries" icon="kpi-beneficiaries.svg"/>
+      <Metric label="افراد بهره‌مند" value={null} tone="beneficiaries" icon="kpi-beneficiaries.svg"/>
+      <Metric label="منابع جذب‌شده پروژه‌ها" value={null} tone="funds" icon="kpi-funds.svg"/>
+      <Metric label="پرداخت به استارتاپ‌ها" value={null} tone="funds" icon="kpi-funds.svg"/>
+    </section>
+    <section className="admin-card live-section"><h2>نمای مالی مستقل</h2><div className="live-grid">{["درآمد ماه","سرمایه صندوق","درآمد صندوق"].map(label=><div key={label}><span>{label}</span><strong>ناموجود</strong></div>)}</div></section>
+    <section className="admin-card live-section"><h2>وضعیت پروژه‌ها</h2><p>تعداد پروژه‌های منتشرشده: {data?fa.format(data.publishedProjects):"ناموجود"}؛ انتشار به معنی شروع اجرا یا تکمیل تأمین مالی نیست.</p><div className="live-grid">{["در حال تأمین مالی","در حال اجرا","تکمیل‌شده","متوقف‌شده","تأمین کامل؛ منتظر مجوز شروع"].map(label=><div key={label}><span>{label}</span><strong>ناموجود</strong></div>)}</div></section>
+    <section className="admin-card live-section"><h2>موارد نیازمند پیگیری</h2><div className="live-grid"><div><span>درخواست شرکت در انتظار بررسی</span><strong>{data?.pendingCompanyApplications==null?"ناموجود":fa.format(data.pendingCompanyApplications)}</strong><Link className="text-[#1476b9]" to="/panel/admin/company-applications">مشاهده درخواست‌ها</Link></div><div><span>در انتظار فعال‌سازی شرکت</span><strong>{data?.pendingCompanyActivations==null?"ناموجود":fa.format(data.pendingCompanyActivations)}</strong></div>{["پرداخت سازمان","صدور گواهی مالیاتی","دستور مشارکت‌کننده در پروژه متوقف"].map(label=><div key={label}><span>{label}</span><strong>ناموجود</strong></div>)}</div></section>
+    <section className="admin-card live-section"><h2>آخرین فعالیت‌های ثبت‌شده هویتی</h2>{data&&data.recentActivity.length===0?<p>رویدادی در این دسته ثبت نشده است.</p>:data?<ul>{data.recentActivity.map(event=><li key={event.id} className="flex justify-between border-b py-2"><span>{labels[event.action]??event.action}</span><time dateTime={event.occurredAtUtc}>{new Date(event.occurredAtUtc).toLocaleString("fa-IR")}</time></li>)}</ul>:<p>اطلاعات ناموجود است.</p>}</section>
+    <section className="admin-card live-section"><h2>پروژه‌های در حال تأمین مالی</h2><p>اطلاعات معتبر بر اساس سازمان و پرداخت تأییدشده هنوز در این نما در دسترس نیست.</p></section>
+    <p className="text-xs">ناموجود به معنی صفر نیست. شاخص‌های فعلی وضعیت ثبت‌شده مجموعه را نشان می‌دهند، نه مجوز عملیاتی یا مالی. فیلتر سازمان و زمان پس از تکمیل قرارداد داده پروژه و رویداد اضافه می‌شود.</p>
+  </main><AdminSidebar active="dashboard"/></div>;
 }
