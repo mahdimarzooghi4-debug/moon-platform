@@ -15,5 +15,5 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/49279506752/cancel"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/49279983155/cancel"
           echo STALLED_TRANSFER_CANCEL_REQUESTED
