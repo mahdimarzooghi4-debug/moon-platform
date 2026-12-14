@@ -29,6 +29,7 @@ jobs:
           set -Eeuo pipefail
           prod=/opt/moon/app/deploy/production
           root=$(docker info --format '{{.DockerRootDir}}')
+          ps -eo pid,etime,stat,comm | grep -E '[d]ockerd|[d]ocker|[g]zip|[s]shd' || true
           printf 'DOCKER_ROOT %s\\n' "$root"
           df -PB1 "$root"
           if docker image inspect "moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f" >/dev/null 2>&1; then echo CANDIDATE_WEB_IMAGE_LOADED; else echo CANDIDATE_WEB_IMAGE_NOT_LOADED; fi
