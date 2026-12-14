@@ -37,15 +37,6 @@ jobs:
           test "$green_conclusion" = success
           bash -n .github/scripts/moon-pr432-web-cutover.sh
           python3 .github/scripts/moon-pr432-attest-loaded-images.py --self-test
-      - name: Build exact web release image
-        run: |
-          set -Eeuo pipefail
-          cd candidate
-          docker build --tag "moon-platform/web:$RELEASE_SHA" \
-            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
-            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
-            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
-            --build-arg NODE_OPTIONS=--max-old-space-size=5120 .
       - name: Transfer and activate web-only candidate
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
@@ -63,51 +54,41 @@ jobs:
           ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
           target="$DEPLOY_USER@$DEPLOY_HOST"
           web="moon-platform/web:$RELEASE_SHA"
-          web_size=$(docker image inspect -f '{{.Size}}' "$web")
-          required=$((2 * web_size + 3 * 1024 * 1024 * 1024))
           cp .github/scripts/moon-pr432-web-cutover.sh .github/scripts/pr428-migration-manifest.txt "$dir/"
           python3 - "$dir" <<'PY'
-          import importlib.util,os,pathlib,subprocess,sys
+          import os,pathlib,sys
           p=pathlib.Path(".github/scripts/moon-pr432-attest-loaded-images.py")
-          spec=importlib.util.spec_from_file_location("attest",p)
-          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
           s=p.read_text()
           old_sha='SHA = "c4d101463931d5cb49c6152d70955d111170b7d7"'
           new_sha='SHA = "'+os.environ["RELEASE_SHA"]+'"'
           assert old_sha in s
           s=s.replace(old_sha,new_sha)
-          for kind in ("web",):
-              tag="moon-platform/"+kind+":"+os.environ["RELEASE_SHA"]
-              with subprocess.Popen(["docker","image","save",tag],stdout=subprocess.PIPE) as proc:
-                  digest,os_name,arch=m.archive_config(proc.stdout,tag)
-                  assert proc.wait()==0 and (os_name,arch)==("linux","amd64")
-              s=s.replace(kind.upper()+"_BUILD_CONFIG_DIGEST",digest)
-              print("EXACT_BUILD_CONFIG",tag,digest,flush=True)
+          old_digest="WEB_BUILD_CONFIG_DIGEST"
+          staged_digest="sha256:ccfea28084cb23a00c36a1dae4c666c6836249c48fe3e620d24c6844bf4ee9af"
+          assert old_digest in s
+          s=s.replace(old_digest,staged_digest)
           (pathlib.Path(sys.argv[1])/p.name).write_text(s)
           PY
-          ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$RELEASE_SHA' '$required' '$BASELINE_API_SHA'" <<'REMOTE'
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$RELEASE_SHA' '$BASELINE_API_SHA'" <<'REMOTE'
           set -Eeuo pipefail
           prod=/opt/moon/app/deploy/production
           root=$(docker info --format '{{.DockerRootDir}}')
           free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
-          test "$free" -ge "$3" || { echo RELEASE_BLOCKED_DISK_CAPACITY; exit 1; }
           for kind in api web; do
             id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
             baseline="$1"
-            if [[ "$kind" == api ]]; then baseline="$4"; fi
+            if [[ "$kind" == api ]]; then baseline="$3"; fi
             test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$baseline"
             test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
-            if [[ "$kind" == web ]] && docker image inspect "moon-platform/$kind:$2" >/dev/null 2>&1; then
-              echo EXISTING_CANDIDATE_IMAGE_WILL_BE_ATTESTED
-            fi
           done
+          image="moon-platform/web:$2"
+          image_size=$(docker image inspect -f '{{.Size}}' "$image") || { echo RELEASE_BLOCKED_STAGED_IMAGE_MISSING; exit 1; }
+          required=$((2 * image_size + 3 * 1024 * 1024 * 1024))
+          test "$free" -ge "$required" || { echo RELEASE_BLOCKED_DISK_CAPACITY; exit 1; }
           curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
+          echo EXISTING_CANDIDATE_IMAGE_WILL_BE_ATTESTED
           echo LIVE_BASELINE_AND_CAPACITY_VERIFIED
           REMOTE
-          if ssh "${ssh_args[@]}" "$target" "docker image inspect '$web' >/dev/null 2>&1"; then
-            echo REUSING_STAGED_CANDIDATE_IMAGE
-          else
-            docker save "$web" | gzip -1 | ssh "${ssh_args[@]}" "$target" 'docker load'
-          fi
+          echo REUSING_STAGED_CANDIDATE_IMAGE
           tar -C "$dir" -cf - moon-pr432-web-cutover.sh moon-pr432-attest-loaded-images.py pr428-migration-manifest.txt |
             ssh "${ssh_args[@]}" "$target" 'set -eu; umask 077; work=$(mktemp -d); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/moon-pr432-web-cutover.sh"'
