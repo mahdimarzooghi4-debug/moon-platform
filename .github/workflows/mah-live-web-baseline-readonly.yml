@@ -32,6 +32,7 @@ jobs:
           find "$root/tmp" -maxdepth 2 -type f -printf 'DOCKER_TMP_FILE %s %TY-%Tm-%TdT%TH:%TM %p\\n' 2>/dev/null | head -20 || true
           ps -eo pid,etime,stat,comm | grep -E '[d]ockerd|[d]ocker|[g]zip|[s]shd' || true
           ps -eo pid,ppid,etime,stat,comm | awk '$5 ~ /sshd|bash|docker|tar|gzip/ {print "REMOTE_PROCESS",$0}' | tail -30
+          if [[ -r /proc/3251247/io ]]; then tr '\\n' ' ' < /proc/3251247/io; printf '\\n'; fi
           ss -tn state established '( sport = :22 )' | tail -12 || true
           for pid in $(ps -eo pid=,comm= | awk '$2=="docker" {print $1}'); do printf 'DOCKER_PROCESS %s ' "$pid"; grep -E '^(rchar|wchar|read_bytes|write_bytes):' "/proc/$pid/io" 2>/dev/null | tr '\\n' ' '; printf '\\n'; done
           printf 'DOCKER_ROOT %s\\n' "$root"
