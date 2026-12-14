@@ -1,0 +1,19 @@
+name: Cancel stale Mah release runner
+on:
+  push:
+    branches: [ops/cancel-stale-mah-release-13]
+    paths:
+      - '.github/workflows/cancel-stale-release.yml'
+permissions:
+  actions: write
+jobs:
+  cancel:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Cancel outdated release attempt
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/49280655025/cancel"
+          echo OUTDATED_RELEASE_CANCEL_REQUESTED
