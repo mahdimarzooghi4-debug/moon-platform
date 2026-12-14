@@ -26,7 +26,7 @@ function errorText(error: unknown) {
   if (message.includes("409") || message.includes("revision_conflict")) {
     return "اطلاعات توسط مدیر دیگری تغییر کرده است؛ ابتدا آخرین نسخه را بارگذاری کنید.";
   }
-  if (message.includes("invalid_footer_contact_settings")) return "اطلاعات تماس یا آدرس شبکه اجتماعی معتبر نیست. لینک کامل با https:// وارد کنید.";
+  if (message.includes("invalid_footer_contact_settings")) return "اطلاعات تماس یا آدرس شبکه اجتماعی معتبر نیست. لینک کامل با http:// یا https:// وارد کنید.";
   if (message.includes("401")) return "نشست ورود منقضی شده است.";
   if (message.includes("403")) return "دسترسی مدیریت اطلاعات فوتر تأیید نشد.";
   return "اطلاعات تماس فوتر دریافت یا ذخیره نشد.";
@@ -133,21 +133,21 @@ export function FooterContactSettingsEditor() {
         <textarea rows={3} maxLength={500} value={settings.address ?? ""}
           onChange={event => update("address", event.target.value)} disabled={saving} />
       </label>
-      <div className="footer-contact-editor__divider">شبکه‌های اجتماعی <small>آدرس کامل لینک با https://</small></div>
+      <div className="footer-contact-editor__divider">شبکه‌های اجتماعی <small>آدرس کامل لینک</small></div>
       <label>اینستاگرام
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="https:// یا http://…"
           value={settings.instagramUrl ?? ""} onChange={event => update("instagramUrl", event.target.value)} disabled={saving} />
       </label>
       <label>لینکدین
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="https:// یا http://…"
           value={settings.linkedInUrl ?? ""} onChange={event => update("linkedInUrl", event.target.value)} disabled={saving} />
       </label>
       <label>تلگرام
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="https:// یا http://…"
           value={settings.telegramUrl ?? ""} onChange={event => update("telegramUrl", event.target.value)} disabled={saving} />
       </label>
       <label>بله
-        <input type="url" maxLength={500} dir="ltr" placeholder="https://…"
+        <input type="url" maxLength={500} dir="ltr" placeholder="https:// یا http://…"
           value={settings.baleUrl ?? ""} onChange={event => update("baleUrl", event.target.value)} disabled={saving} />
       </label>
       <div className="footer-contact-editor__actions">
