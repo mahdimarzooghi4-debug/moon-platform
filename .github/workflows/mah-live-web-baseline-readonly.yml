@@ -31,6 +31,7 @@ jobs:
           root=$(docker info --format '{{.DockerRootDir}}')
           find "$root/tmp" -maxdepth 2 -type f -printf 'DOCKER_TMP_FILE %s %TY-%Tm-%TdT%TH:%TM %p\\n' 2>/dev/null | head -20 || true
           ps -eo pid,etime,stat,comm | grep -E '[d]ockerd|[d]ocker|[g]zip|[s]shd' || true
+          for pid in $(ps -eo pid=,comm= | awk '$2=="docker" {print $1}'); do printf 'DOCKER_PROCESS %s ' "$pid"; grep -E '^(rchar|wchar|read_bytes|write_bytes):' "/proc/$pid/io" 2>/dev/null | tr '\\n' ' '; printf '\\n'; done
           printf 'DOCKER_ROOT %s\\n' "$root"
           df -PB1 "$root"
           if docker image inspect "moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f" >/dev/null 2>&1; then echo CANDIDATE_WEB_IMAGE_LOADED; else echo CANDIDATE_WEB_IMAGE_NOT_LOADED; fi
