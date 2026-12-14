@@ -1,0 +1,225 @@
+name: Moon Aineh isolated migration rehearsal
+# Exact candidate image staging and isolated restored database migration only.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/moon-aineh-migration-rehearsal-1be3b0c.yml']
+permissions:
+  contents: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  runtime-readiness:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/aineh-migration-rehearsal-1be3b0c' && github.event.pull_request.base.sha == '11d387975e9085778f613ea55126fd0b88c43326'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - name: Validate candidate migrations against verified private backup in an isolated database
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          result=$(ssh -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" python3 - <<'PY'
+          import hashlib, json, os, pathlib, re, stat, subprocess, tarfile, tempfile, time, uuid, zipfile
+          
+          SHA="1be3b0c4952e88576209c8ff83c99fa3a4529cad"
+          OLD="f8bdad2639c043806f5ff9a09f8a4f87494045d2"
+          root=pathlib.Path("/opt/moon/.sms-transfer-"+SHA)
+          backup=root/"backup-rehearsal-4b9a1n78"
+          expected_migrations=[
+              "20261201150000_GovernedAccountRoleDefinitions",
+              "20261201170000_InternalUserRequests",
+              "20261201180000_InternalUserDisabledProvisioning",
+              "20261201190000_InternalUserActivation"]
+          services=("api","web","keycloak","gateway","moon-db","keycloak-db","moon-login-otp-db")
+          def require(ok, code):
+              if not ok: raise RuntimeError(code)
+          def run(*args, timeout=60, **kw):
+              return subprocess.check_output(args,timeout=timeout,stderr=subprocess.DEVNULL,text=True,**kw).strip()
+          def docker(*args, **kw): return run("docker",*args,**kw)
+          def private_dir(p):
+              s=p.lstat()
+              require(stat.S_ISDIR(s.st_mode) and s.st_uid==os.getuid() and stat.S_IMODE(s.st_mode)==0o700,"PRIVATE_DIRECTORY_UNSAFE")
+          def private_open(p):
+              f=os.fdopen(os.open(p,os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK),"rb")
+              s=os.fstat(f.fileno())
+              if not (stat.S_ISREG(s.st_mode) and s.st_uid==os.getuid() and stat.S_IMODE(s.st_mode)==0o600 and s.st_nlink==1):
+                  f.close()
+                  raise RuntimeError("PRIVATE_FILE_UNSAFE")
+              return f
+          def observe(s):
+              ids=docker("ps","-a","-q","--no-trunc","--filter","label=com.docker.compose.project=moon-platform","--filter","label=com.docker.compose.service="+s).splitlines()
+              require(len(ids)==1 and re.fullmatch("[0-9a-f]{64}",ids[0]),"SERVICE_ID")
+              i,ref,r,h=docker("inspect","--format","{{.Image}}|{{.Config.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}",ids[0]).split("|")
+              require(r=="true" and h in ("healthy","none") and re.fullmatch("sha256:[0-9a-f]{64}",i),"BASELINE_UNHEALTHY")
+              if s in ("api","web","keycloak"): require(ref=="moon-platform/"+s+":"+OLD,"BASELINE_CHANGED")
+              return ids[0],i,ref
+          def inspect_image(tag):
+              p=subprocess.run(["docker","image","inspect","--format","{{json .}}",tag],capture_output=True,text=True,timeout=60)
+              if p.returncode!=0:
+                  require("No such image" in p.stderr or "No such object" in p.stderr,"IMAGE_LOOKUP_FAILED")
+                  return None
+              return json.loads(p.stdout)
+          def load_candidate(work):
+              with private_open(root/"artifact.zip") as af:
+                  require(os.fstat(af.fileno()).st_size==826718787,"ZIP_SIZE")
+                  require(hashlib.file_digest(af,"sha256").hexdigest()=="c67a8e67cf712604fe86c211b5f75172ba5c57e8c0df166577bf99293d21021c","ZIP_DIGEST")
+                  af.seek(0)
+                  with zipfile.ZipFile(af) as z:
+                      name="moon-sms-release-"+SHA+".tar.gz"
+                      require(sorted(z.namelist())==sorted(["manifest.json",name]),"ZIP_MEMBER_SET")
+                      require(z.getinfo("manifest.json").file_size<=65536,"MANIFEST_SIZE")
+                      m=json.loads(z.read("manifest.json"))
+                      require(m.get("version")==1 and m.get("releaseSha")==SHA and m.get("archive")==name,"MANIFEST_IDENTITY")
+                      require(set(m["images"])=={"api","web","keycloak"},"MANIFEST_IMAGE_SET")
+                      archive=work/name
+                      h=hashlib.sha256()
+                      with z.open(name) as f,archive.open("xb") as out:
+                          while True:
+                              chunk=f.read(1024*1024)
+                              if not chunk: break
+                              h.update(chunk);out.write(chunk)
+                      require(h.hexdigest()==m["archiveSha256"],"INNER_ARCHIVE_DIGEST")
+              expected={s:"moon-platform/"+s+":"+SHA for s in ("api","web","keycloak")}
+              configs={}
+              with tarfile.open(archive,"r:gz") as t:
+                  members=t.getmembers()
+                  names={x.name:x for x in members}
+                  require(len(names)==len(members),"DUPLICATE_TAR")
+                  require(all(not pathlib.PurePosixPath(x.name).is_absolute() and ".." not in pathlib.PurePosixPath(x.name).parts and (x.isfile() or x.isdir()) for x in members),"UNSAFE_TAR")
+                  def read(n,limit=4*1024*1024):
+                      x=names.get(n);require(x is not None and x.isfile() and 0<x.size<=limit,"TAR_METADATA")
+                      return t.extractfile(x).read()
+                  entries=json.loads(read("manifest.json"))
+                  require(len(entries)==3,"IMAGE_COUNT")
+                  for e in entries:
+                      tags=e["RepoTags"];require(len(tags)==1 and tags[0] in expected.values(),"IMAGE_TAG")
+                      tag=tags[0];require(tag not in configs,"DUPLICATE_IMAGE")
+                      raw=read(e["Config"]);cid="sha256:"+hashlib.sha256(raw).hexdigest()
+                      svc=next(s for s in expected if expected[s]==tag)
+                      require(m["images"][svc]=={"tag":tag,"id":cid},"CONFIG_ATTESTATION")
+                      cfg=json.loads(raw);layers=cfg["rootfs"]["diff_ids"]
+                      require(all(re.fullmatch("sha256:[0-9a-f]{64}",x) for x in layers),"ROOTFS_INVALID")
+                      require(len(layers)==len(e["Layers"]) and all(x in names and names[x].isfile() for x in e["Layers"]),"LAYERS_MISSING")
+                      configs[tag]={"ids":{cid},"layers":layers}
+                  require(set(configs)==set(expected.values()),"IMAGE_SET")
+                  # Docker 29 may expose an OCI manifest digest as image ID. Attest it
+                  # against the pinned archive, and bind it to the same config digest.
+                  if "index.json" in names:
+                      index=json.loads(read("index.json"))
+                      for entry in index.get("manifests",[]):
+                          digest=entry.get("digest","")
+                          require(re.fullmatch("sha256:[0-9a-f]{64}",digest),"OCI_DESCRIPTOR")
+                          payload=read("blobs/sha256/"+digest.split(":")[1])
+                          require("sha256:"+hashlib.sha256(payload).hexdigest()==digest,"OCI_MANIFEST_DIGEST")
+                          obj=json.loads(payload)
+                          config=obj.get("config",{}).get("digest")
+                          for v in configs.values():
+                              if config in v["ids"]: v["ids"].add(digest)
+              def verify(tag,info):
+                  v=configs[tag]
+                  require(info is not None and info.get("Id") in v["ids"] and info.get("RootFS",{}).get("Layers")==v["layers"],"LOADED_IMAGE_ATTESTATION")
+              for tag in configs:
+                  info=inspect_image(tag)
+                  if info is not None: verify(tag,info)
+              if any(inspect_image(tag) is None for tag in configs):
+                  subprocess.run(["docker","load","-i",str(archive)],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=900)
+              for tag in configs: verify(tag,inspect_image(tag))
+              print("CANDIDATE_IMAGES_ATTESTED_NO_SERVICE_SWITCH",flush=True)
+              return expected["api"]
+          def sql(cid,q):
+              return docker("exec",cid,"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","postgres","-d","rehearsal","-c",q)
+          def migrations(cid):
+              return sql(cid,'SELECT "MigrationId" FROM public."__EFMigrationsHistory" ORDER BY 1').splitlines()
+          def fingerprints(cid):
+              # These hashes stay private in memory; no rows, subjects or hashes printed.
+              return {t:sql(cid,'SELECT count(*)::text || chr(58) || md5(coalesce(string_agg(md5(to_jsonb(x)::text), chr(44) ORDER BY md5(to_jsonb(x)::text)), chr(32))) FROM moon.'+t+' x') for t in ("users","memberships","organizations","principal_designation_events")}
+          def main():
+              private_dir(root);private_dir(backup)
+              with private_open(backup/"manifest.json") as f: raw=f.read(65537)
+              require(hashlib.sha256(raw).hexdigest()=="d7d76d16e07e8790cafba6c7108cae5dad2169f544c8b36e886eb60f312729cf","BACKUP_MANIFEST_DIGEST")
+              m=json.loads(raw);require(m["candidate"]==SHA and m["source"]==OLD,"BACKUP_LINEAGE")
+              records=[x for x in m["databases"] if x["service"]=="moon-db"]
+              require(len(records)==1 and records[0]["restore"]=="passed_no_owner_no_acl","BACKUP_EVIDENCE")
+              rec=records[0]
+              with private_open(backup/"moon-db.dump") as f:
+                  require(os.fstat(f.fileno()).st_size==rec["bytes"] and hashlib.file_digest(f,"sha256").hexdigest()==rec["sha256"],"BACKUP_DIGEST")
+              before={s:observe(s) for s in services}
+              fs=os.statvfs(root);require(fs.f_bavail*fs.f_frsize>3*826718787,"STAGING_DISK")
+              docker_root=docker("info","--format","{{.DockerRootDir}}")
+              fs=os.statvfs(docker_root);require(fs.f_bavail*fs.f_frsize>4*826718787+3*rec["bytes"],"DOCKER_DISK")
+              with tempfile.TemporaryDirectory(prefix="migration-rehearsal-",dir=root) as tmp:
+                  tag=load_candidate(pathlib.Path(tmp))
+                  require({s:observe(s) for s in services}==before,"LIVE_BASELINE_DRIFT")
+                  uid=uuid.uuid4().hex
+                  db=docker("create","--pull","never","--network","none","--name","moon-migration-db-"+uid,
+                      "--label","moon.rehearsal="+SHA,"--env","POSTGRES_HOST_AUTH_METHOD=trust","--env","POSTGRES_DB=rehearsal",before["moon-db"][1])
+                  require(re.fullmatch("[0-9a-f]{64}",db) and db not in {v[0] for v in before.values()},"INVALID_REHEARSAL_DB")
+                  try:
+                      require(docker("inspect","--format","{{.HostConfig.NetworkMode}}",db)=="none","NETWORK_NOT_ISOLATED")
+                      docker("start",db)
+                      for _ in range(60):
+                          if subprocess.run(["docker","exec",db,"pg_isready","-h","127.0.0.1","-U","postgres","-d","rehearsal"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5).returncode==0:break
+                          time.sleep(2)
+                      else: raise RuntimeError("REHEARSAL_DB_NOT_READY")
+                      with private_open(backup/"moon-db.dump") as f:
+                          require(hashlib.file_digest(f,"sha256").hexdigest()==rec["sha256"],"BACKUP_DRIFT")
+                          f.seek(0)
+                          subprocess.run(["docker","exec","-i",db,"pg_restore","--exit-on-error","--no-owner","--no-acl","-U","postgres","-d","rehearsal"],stdin=f,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=900)
+                      prior=migrations(db);original=fingerprints(db)
+                      require(not set(expected_migrations).intersection(prior),"BACKUP_ALREADY_MIGRATED")
+                      def migrate():
+                          mid=docker("create","--pull","never","--network","container:"+db,"--name","moon-migration-api-"+uuid.uuid4().hex,
+                              "--label","moon.rehearsal="+SHA,"--env","ASPNETCORE_ENVIRONMENT=Production",
+                              "--env","Database__MigrateOnly=true","--env","Database__MigrateOnStartup=false",
+                              "--env","Messaging__OutboxDispatchEnabled=false","--env","ExternalServices__Sms__Provider=Disabled",
+                              "--env","ConnectionStrings__Postgres=Host=127.0.0.1;Port=5432;Database=rehearsal;Username=postgres;Search Path=public,moon",
+                              tag)
+                          require(re.fullmatch("[0-9a-f]{64}",mid) and mid not in {v[0] for v in before.values()},"INVALID_MIGRATOR")
+                          try:
+                              require(docker("inspect","--format","{{.HostConfig.NetworkMode}}",mid)=="container:"+db,"MIGRATOR_NETWORK")
+                              subprocess.run(["docker","start","-a",mid],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=600)
+                              require(docker("inspect","--format","{{.State.ExitCode}}",mid)=="0","MIGRATOR_EXIT")
+                          finally: docker("rm","-fv",mid)
+                      migrate()
+                      post=migrations(db)
+                      require(set(post)-set(prior)==set(expected_migrations) and set(prior)<=set(post),"MIGRATION_SET_MISMATCH")
+                      require(fingerprints(db)==original,"IDENTITY_HISTORY_CHANGED")
+                      require(sql(db,"SELECT count(*) FROM moon.roles WHERE \"Code\" IN ('creative_house_manager','creative_house_user','organization_manager','organization_user','moon_internal_user')")=="5","ROLE_DEFINITIONS_MISSING")
+                      require(sql(db,"SELECT count(*) FROM moon.internal_user_requests")=="0","NEW_REQUEST_TABLE_NOT_EMPTY")
+                      migrate()
+                      require(migrations(db)==post and fingerprints(db)==original,"SECOND_MIGRATION_CHANGED_STATE")
+                      print("EXACT_FOUR_MIGRATIONS_PASSED",flush=True)
+                      print("FIVE_NEW_ROLE_DEFINITIONS_VERIFIED",flush=True)
+                      print("EXISTING_IDENTITY_AND_PRINCIPAL_HISTORY_UNCHANGED",flush=True)
+                      print("MIGRATION_REPLAY_NO_OP",flush=True)
+                  finally: docker("rm","-fv",db)
+              require({s:observe(s) for s in services}==before,"LIVE_BASELINE_DRIFT")
+              print("ISOLATED_MIGRATION_REHEARSAL_COMPLETE")
+          try: main()
+          except (RuntimeError, ValueError, OSError, KeyError, TypeError, subprocess.SubprocessError, tarfile.TarError, zipfile.BadZipFile) as e:
+              code=str(e) if isinstance(e,RuntimeError) and re.fullmatch("[A-Z0-9_]+",str(e)) else "PRIVATE_FAILURE"
+              raise SystemExit("MIGRATION_REHEARSAL_BLOCKED_"+code) from None
+          PY
+          )
+          printf '%s\n' "$result"
+          printf '%s\n' "$result" | grep -Fxq ISOLATED_MIGRATION_REHEARSAL_COMPLETE
+          echo "Candidate images staged; migration tested only in disposable restored database. No live role change or service replacement."
