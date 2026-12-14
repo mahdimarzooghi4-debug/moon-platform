@@ -1,4 +1,5 @@
 name: Release Verify
+# Re-run exact production-baseline web candidate after the push allow-list merge.
 
 on:
   pull_request:
