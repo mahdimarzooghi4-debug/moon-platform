@@ -26,6 +26,7 @@ RUN test -n "$VITE_OIDC_AUTHORITY" \
 FROM ghcr.io/nginx/nginx-unprivileged:stable-alpine AS runtime
 COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf
 COPY --from=build /app/dist /usr/share/nginx/html
+## COPY writes image assets during build; final runtime stays unprivileged.
 COPY --from=build /app/dist/assets/mah-hero/landing.webp /usr/share/nginx/html/assets/mah-hero/landing-0e973307.webp
 
 EXPOSE 8080
