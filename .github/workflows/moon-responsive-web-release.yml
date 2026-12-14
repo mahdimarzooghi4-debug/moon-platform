@@ -69,7 +69,39 @@ jobs:
           preview=$!
           trap 'kill "$preview" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ >/dev/null
-          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { createRequire } from "node:module";
+          import { resolve } from "node:path";
+          const require = createRequire(resolve(process.env.MOON_BROWSER_TOOLS, "package.json"));
+          const { chromium } = require("playwright");
+          const browser = await chromium.launch({ headless: true });
+          try {
+            for (const width of [390, 768, 1440]) {
+              const page = await browser.newPage({ viewport: { width, height: 900 } });
+              await page.goto("http://127.0.0.1:4173/", { waitUntil: "domcontentloaded" });
+              const frame = page.locator(".mah-home-page .mah-mobile-hero-media");
+              await frame.waitFor({ state: "visible" });
+              const dimensions = await frame.evaluate(el => {
+                const r = el.getBoundingClientRect();
+                const image = new Image();
+                image.src = getComputedStyle(el).backgroundImage.match(/url\(["']?(.*?)["']?\)/)?.[1] ?? "";
+                return new Promise(resolve => {
+                  image.onload = () => resolve({ w: r.width, h: r.height, iw: image.naturalWidth, ih: image.naturalHeight });
+                  image.onerror = () => resolve({ w: r.width, h: r.height, iw: 0, ih: 0 });
+                });
+              });
+              assert.ok(dimensions.iw > 0 && dimensions.ih > 0, "hero cover loads at " + width);
+              assert.ok(Math.abs(dimensions.iw / dimensions.ih - 16 / 9) < 0.02, "cover is 16:9 at " + width);
+              assert.ok(Math.abs(dimensions.w / dimensions.h - 16 / 9) < 0.04, "hero frame is 16:9 at " + width);
+              await page.getByRole("button", { name: "پخش ویدئوی معرفی ماه" }).waitFor({ state: "visible" });
+              console.log("Mah hero cover/frame smoke passed:", width, dimensions);
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
       - name: Build exact web release image
         run: |
           set -Eeuo pipefail
