@@ -1,0 +1,41 @@
+name: Mah read-only live web baseline check
+on:
+  push:
+    branches: [release/responsive-web-candidate]
+    paths:
+      - '.github/workflows/mah-live-web-baseline-readonly.yml'
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Read live tags and health only
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh -T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_USER@$DEPLOY_HOST" <<'REMOTE'
+          set -Eeuo pipefail
+          prod=/opt/moon/app/deploy/production
+          root=$(docker info --format '{{.DockerRootDir}}')
+          printf 'DOCKER_ROOT %s\\n' "$root"
+          df -PB1 "$root"
+          for kind in api web; do
+            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
+            printf 'SERVICE %s CONTAINER %s\\n' "$kind" "$id"
+            docker inspect -f 'LIVE_IMAGE {{.Config.Image}} STATE {{.State.Running}}' "$id"
+          done
+          curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
+          echo READ_ONLY_LIVE_HEALTH_OK
+          REMOTE
