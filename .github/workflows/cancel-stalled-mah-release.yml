@@ -10,10 +10,10 @@ jobs:
   cancel:
     runs-on: ubuntu-24.04
     steps:
-      - name: Stop the stalled web transfer run
+      - name: Stop the stale release run holding production queue
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/49272816709/cancel"
+          gh api --method POST "repos/$GITHUB_REPOSITORY/actions/runs/49279506752/cancel"
           echo STALLED_TRANSFER_CANCEL_REQUESTED
