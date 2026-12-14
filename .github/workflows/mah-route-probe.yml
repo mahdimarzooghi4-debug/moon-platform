@@ -1,0 +1,41 @@
+name: Mah read-only route probe
+on:
+  push:
+    branches: [release/responsive-web-candidate]
+    paths:
+      - '.github/workflows/mah-route-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Probe production routes and active image tags without changes
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15)
+          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'bash -s' <<'REMOTE'
+          set -u
+          for path in /health/live /health/ready / /projects/ /panel/admin /identity/realms/moon/.well-known/openid-configuration /api/v1/me; do
+            result=$(curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' "https://mahcsr.ir$path" 2>/dev/null || true)
+            printf 'ROUTE %-65s %s\\n' "$path" "${result:-curl-error}"
+          done
+          prod=/opt/moon/app/deploy/production
+          for kind in api web; do
+            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
+            docker inspect -f "ACTIVE $kind {{.Config.Image}} running={{.State.Running}}" "$id"
+          done
+          docker image inspect -f 'STAGED_CANDIDATE {{.Config.Image}} {{.Id}}' moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f
+          REMOTE
