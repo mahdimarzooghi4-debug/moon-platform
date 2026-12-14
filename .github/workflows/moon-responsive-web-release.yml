@@ -166,6 +166,7 @@ jobs:
       # The host fetches the signed GitHub artifact URL directly to avoid runner-to-host streaming.
       # Fetch the signed artifact from GitHub after the exact image and all gates pass.
       # Use only the artifact produced and verified by this exact run.
+      # Download from a signed GitHub artifact URL; keep the API and database untouched.
       - name: Download GitHub artifact on server and activate web-only candidate
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
