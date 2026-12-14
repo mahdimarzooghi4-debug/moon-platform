@@ -146,6 +146,7 @@ const FundManagerProfitSplitPage = lazy(() => import("../panels/fund-manager/pro
 const FundManagerProfitSplitDetailPage = lazy(() => import("../panels/fund-manager/profit-split-detail"));
 const FundManagerReportsPage = lazy(() => import("../panels/fund-manager/reports"));
 
+const OrganizationPanelPage = lazy(() => import("../panels/organization"));
 const EmdadDashboardPage = lazy(() => import("../panels/emdad"));
 const EmdadReleaseRequestsPage = lazy(() => import("../panels/emdad/release-requests"));
 const EmdadReleaseRequestDetailPage = lazy(() => import("../panels/emdad/release-requests/detail"));
@@ -427,6 +428,7 @@ export function AppRouter() {
         <Route path="/panel/fund-manager/profit-split/detail" element={lazyElement(FundManagerProfitSplitDetailPage)} />
         <Route path="/panel/fund-manager/reports" element={lazyElement(FundManagerReportsPage)} />
 
+        <Route path="/panel/organization" element={lazyElement(OrganizationPanelPage)} />
         <Route path="/panel/emdad" element={lazyElement(EmdadDashboardPage)} />
         <Route path="/panel/emdad/release-requests" element={lazyElement(EmdadReleaseRequestsPage)} />
         <Route path="/panel/emdad/release-requests/detail" element={lazyElement(EmdadReleaseRequestDetailPage)} />

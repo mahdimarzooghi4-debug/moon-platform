@@ -329,6 +329,7 @@ const PANEL_RULES: Array<{ prefix: string; roles: string[] }> = [
   { prefix: "/panel/creative-house", roles: ["product_owner", "evaluator"] },
   { prefix: "/panel/fund-manager", roles: ["finance"] },
   { prefix: "/panel/emdad", roles: ["supervisor"] },
+  { prefix: "/panel/organization", roles: ["supervisor"] },
 ];
 
 export function canAccessPanelPath(roles: string[], pathname: string) {
