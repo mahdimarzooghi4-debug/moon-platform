@@ -424,41 +424,23 @@ try {
         return available?route.fulfill({status:200,contentType:"video/webm",body:heroFixture}):route.fulfill({status:404,body:""});
       });
       await page.goto(base+"/",{waitUntil:"domcontentloaded"});
-      const play=page.getByRole("button",{name:"پخش ویدئوی معرفی ماه",exact:true});
-      const video=page.locator(".mah-hero-video");
-      await play.waitFor();
-      assert.equal(await play.locator("svg path").count(),1);
-      assert.equal(await video.evaluate(v=>v.paused && v.currentTime===0 && !v.autoplay),true);
-      assert.equal(await page.locator("video[data-mah-managed-hero]").count(),0);
-      assert.equal(mediaRequests,0,"hero video must not load before click");
-      await play.click();
-      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
+      const intro=page.getByRole("button",{name:"نمایش معرفی ماه و وضعیت ویدئوی ۹۰ ثانیه‌ای",exact:true});
+      const media=page.locator(".mah-mobile-hero-media");
+      const cover=page.locator(".mah-hero-cover-copy");
+      await intro.waitFor();
+      await media.waitFor();
+      await cover.waitFor();
+      assert.equal(await cover.isVisible(),true);
+      assert.equal(await cover.locator(".mah-hero-cover-title").innerText(), "با ماه، فرصت‌های تازه\nبرای رشد می‌سازیم");
+      assert.equal(await cover.locator(".mah-hero-cover-subtitle").innerText(), "مسئولیت اجتماعی هوشمند");
+      assert.match(await media.evaluate(v=>getComputedStyle(v).backgroundImage), /landing\\.webp/);
+      assert.equal(await page.locator(".mah-hero-video").count(),0);
+      assert.equal(mediaRequests,0,"hero cover must not request video media");
+      await intro.click();
+      await page.getByRole("dialog").waitFor();
+      await page.getByRole("button",{name:"بستن معرفی ماه",exact:true}).click();
       assert.equal(await page.getByRole("dialog").count(),0);
-      assert.equal(await video.evaluate(v=>v.controls),true);
-      const close=page.getByRole("button",{name:"بستن ویدئو",exact:true});
-      const closeBox=await close.boundingBox();
-      const mediaBox=await page.locator(".mah-mobile-hero-media").boundingBox();
-      assert.ok(closeBox && mediaBox && closeBox.x>=mediaBox.x && closeBox.y>=mediaBox.y && closeBox.x+closeBox.width<=mediaBox.x+mediaBox.width+1 && closeBox.y+closeBox.height<=mediaBox.y+mediaBox.height+1,"hero close inside video frame "+width);
-      if(width<=768){assert.ok(closeBox.width>=44 && closeBox.height>=44,"mobile close touch area "+width);await close.tap();}
-      else await close.click();
-      await play.waitFor();
-      assert.equal(await video.evaluate(v=>v.paused),true);
-      await page.getByRole("button",{name:"معرفی ماه در ۹۰ ثانیه",exact:true}).click();
-      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
-      await page.getByRole("button",{name:"بستن ویدئو",exact:true}).click();
-      available=false;
-      await page.reload({waitUntil:"domcontentloaded"});
-      await page.locator(".mah-mobile-hero-media").waitFor();
-      await play.waitFor();
-      assert.equal(await video.count(),1);
-      await page.getByRole("button",{name:"معرفی ماه در ۹۰ ثانیه",exact:true}).waitFor();
-      await play.click();
-      await page.getByText("ویدئو در دسترس نیست؛ دوباره تلاش کنید.",{exact:true}).waitFor();
-      await play.waitFor();
-      assert.equal(await page.getByRole("dialog").count(),0);
-      available=true;
-      await play.click();
-      await page.waitForFunction(()=>{const v=document.querySelector(".mah-hero-video");return v && !v.paused && v.currentTime>0;});
+      assert.equal(mediaRequests,0,"intro dialog must not request video media");
     } finally {await page.close();}
   }
 
