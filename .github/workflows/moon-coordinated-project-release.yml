@@ -25,11 +25,11 @@ jobs:
           fetch-depth: 0
       - name: Validate the pinned project release and remote script
         env:
-          RELEASE_SHA: 83c522b40487fb987282f87fe0961dcf36cf7dd2
+          RELEASE_SHA: 0fd45130925f202fc9049bad5e08109e6de76feb
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = "e53b5af2b93e81d2a061ac5c20879aa297242238"
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = "8cc22c0c8cdc1268599b73baa2b2fb21ca21f839"
           git merge-base --is-ancestor 04c220e04dc8c7c2a2fe707476645f6e2894905d "$RELEASE_SHA"
           git diff --exit-code 04c220e04dc8c7c2a2fe707476645f6e2894905d "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production backend/keycloak
           bash -n .github/scripts/moon-coordinated-project-release-remote.sh
@@ -41,7 +41,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     env:
-      RELEASE_SHA: 83c522b40487fb987282f87fe0961dcf36cf7dd2
+      RELEASE_SHA: 0fd45130925f202fc9049bad5e08109e6de76feb
     steps:
       - uses: actions/checkout@v4
         with:
@@ -52,14 +52,14 @@ jobs:
         run: |
           set -euo pipefail
           git fetch --no-tags origin "$RELEASE_SHA"
-          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = "e53b5af2b93e81d2a061ac5c20879aa297242238"
+          test "$(git rev-parse "$RELEASE_SHA^{tree}")" = "8cc22c0c8cdc1268599b73baa2b2fb21ca21f839"
           git merge-base --is-ancestor 04c220e04dc8c7c2a2fe707476645f6e2894905d "$RELEASE_SHA"
           git diff --exit-code 04c220e04dc8c7c2a2fe707476645f6e2894905d "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production backend/keycloak
           # Exact candidate Release Verify run must be successful at dispatch, not merely a previous branch run.
           gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-verify.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.RELEASE_SHA and .event == "push")] | sort_by(.created_at) | last | .conclusion // "missing"' | grep -Fxq success
       - uses: actions/checkout@v4
         with:
-          ref: 83c522b40487fb987282f87fe0961dcf36cf7dd2
+          ref: 0fd45130925f202fc9049bad5e08109e6de76feb
           path: release-source
       - name: Build the reviewed API and Web images
         run: |
