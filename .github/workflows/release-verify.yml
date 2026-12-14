@@ -7,6 +7,7 @@ on:
       - feat/keycloak-central-sms-login
   push:
     branches:
+      - fix/bale-http-social-links-20261214
       - fix/emdad-seven-tabs-live
       - fix/emdad-project-and-release-tables
       - release/emdad-manager-on-current-production
