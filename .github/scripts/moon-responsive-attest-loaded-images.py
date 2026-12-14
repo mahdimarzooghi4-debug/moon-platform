@@ -7,7 +7,7 @@ import subprocess
 import sys
 import tarfile
 
-SHA = "84d5a8541e53a866732ee1ac820720cf3ef03bd4"
+SHA = "e486e371a770417bc4f529c2dfeaf892ad2c349f"
 # Digests originate from the exact candidate build in this workflow.
 EXPECTED = {
     f"moon-platform/web:{SHA}": "WEB_BUILD_CONFIG_DIGEST",

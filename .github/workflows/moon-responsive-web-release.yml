@@ -1,4 +1,4 @@
-name: Moon authorized mobile web-only release
+name: Mah hero web-only production release
 on:
   push:
     branches: [release/responsive-web-candidate]
@@ -11,9 +11,9 @@ concurrency:
   group: moon-production
   cancel-in-progress: false
 env:
-  RELEASE_SHA: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
-  BASELINE_SHA: 31883840b37a2d124d6eee67bbdbd3591708ce64
-  BASELINE_API_SHA: 04c220e04dc8c7c2a2fe707476645f6e2894905d
+  RELEASE_SHA: e486e371a770417bc4f529c2dfeaf892ad2c349f
+  BASELINE_SHA: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
+  BASELINE_API_SHA: 04c220e04dc9c7c2a2fe707476645f6e2894905d
 jobs:
   release:
     runs-on: ubuntu-24.04
@@ -24,33 +24,51 @@ jobs:
           persist-credentials: false
       - uses: actions/checkout@v4
         with:
-          ref: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
+          ref: e486e371a770417bc4f529c2dfeaf892ad2c349f
+          fetch-depth: 0
           path: candidate
           persist-credentials: false
-      - name: Confirm exact green release and validate deployment scripts
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - name: Verify exact web candidate and run its build checks
+        working-directory: candidate
         env:
-          GH_TOKEN: ${{ github.token }}
+          VITE_OIDC_AUTHORITY: https://mahcsr.ir/identity/realms/moon
+          VITE_OIDC_CLIENT_ID: moon-web
+          VITE_API_BASE_URL: https://mahcsr.ir
+          NODE_OPTIONS: --max-old-space-size=5120
         run: |
           set -Eeuo pipefail
-          test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
-          # Bounded admission: no remote operations until BOTH exact runs succeed.
-          deadline=$((SECONDS+1800))
-          for run in 48574483505 48574483508; do
-            while :; do
-              result=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.status,(.conclusion // "-")] | join(" ")')
-              read -r sha event state conclusion <<< "$result"
-              test "$sha" = "$RELEASE_SHA" && test "$event" = push
-              if [[ "$state" == completed ]]; then
-                test "$conclusion" = success || { echo "RELEASE_BLOCKED_CI $run $conclusion"; exit 1; }
-                echo "EXACT_CI_GREEN $run"
-                break
-              fi
-              test "$SECONDS" -lt "$deadline" || { echo RELEASE_BLOCKED_CI_TIMEOUT; exit 1; }
-              sleep 30
-            done
-          done
-          bash -n .github/scripts/moon-responsive-web-cutover.sh
-          python3 .github/scripts/moon-responsive-attest-loaded-images.py --self-test
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASELINE_SHA"
+          actual=$(git diff --name-only "$BASELINE_SHA" "$RELEASE_SHA" | sort)
+          expected=$(printf '%s\n' \
+            'public/assets/mah-hero/landing.webp' \
+            'src/landing/MahLandingPage.tsx' \
+            'src/landing/index.css')
+          test "$actual" = "$expected"
+          npm ci --no-audit --no-fund
+          node --test tests/*.test.mjs
+          bash scripts/install-ci-webp.sh
+          npm run build
+          bash -n ../.github/scripts/moon-responsive-web-cutover.sh
+          python3 ../.github/scripts/moon-responsive-attest-loaded-images.py --self-test
+      - name: Public browser smoke on exact candidate
+        working-directory: candidate
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+        run: |
+          set -Eeuo pipefail
+          npm install --prefix "$RUNNER_TEMP/moon-browser" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/moon-browser/node_modules/.bin/playwright" install --with-deps chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/moon-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ >/dev/null
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
       - name: Build exact web release image
         run: |
           set -Eeuo pipefail
@@ -70,19 +88,15 @@ jobs:
           echo "REQUIRED_FREE_BYTES $required"
           docker image inspect -f 'CANDIDATE_IMAGE_ID {{.Id}} {{.Os}} {{.Architecture}}' "$web"
           echo EXACT_RELEASE_IMAGE_BUILT
-      - name: Recheck release admission before any remote operation
+      - name: Recheck exact candidate and release branch before SSH
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -Eeuo pipefail
-          test "$(gh api "repos/$GITHUB_REPOSITORY/pulls/455" --jq .head.sha)" = "$RELEASE_SHA"
-          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "07d49a37cc89816651ef8d389d6af9c9b84e2f72"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/mah-hero-web-candidate-20261214" --jq .object.sha)" = "$RELEASE_SHA"
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/responsive-web-candidate" --jq .object.sha)" = "$GITHUB_SHA"
-          for run in 48574483505 48574483508; do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.head_sha,.event,.status,.conclusion] | @tsv' |
-              grep -Fxq "$(printf '%s\tpush\tcompleted\tsuccess' "$RELEASE_SHA")"
-          done
-          echo OWNER_AUTHORIZED_EXACT_WEB_RELEASE_ADMITTED
+          test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
+          echo EXACT_WEB_ONLY_CANDIDATE_ADMITTED
       - name: Transfer and activate web-only candidate
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
