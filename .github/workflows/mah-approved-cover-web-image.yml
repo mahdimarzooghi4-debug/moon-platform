@@ -1,0 +1,74 @@
+name: Mah approved cover web image
+on:
+  push:
+    branches: [release/mah-approved-cover-live-baseline-dec14]
+permissions:
+  contents: read
+jobs:
+  web-image:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - run: bash scripts/install-ci-webp.sh
+      - name: Build exact reviewed web source
+        env:
+          VITE_OIDC_AUTHORITY: https://mahcsr.ir/identity/realms/moon
+          VITE_OIDC_CLIENT_ID: moon-web
+          VITE_API_BASE_URL: https://mahcsr.ir
+          NODE_OPTIONS: --max-old-space-size=5120
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          npm ci --no-audit --no-fund
+          npm run build
+          git diff --quiet
+          git diff --cached --quiet
+          ctx="$RUNNER_TEMP/moon-web-context"
+          mkdir -p "$ctx/deploy"
+          mv dist "$ctx/dist"
+          cp deploy/nginx.conf "$ctx/deploy/nginx.conf"
+          python3 - "$ctx/Dockerfile" <<'PY'
+          from pathlib import Path
+          import sys
+          runtime = "FROM ghcr.io/nginx/nginx-unprivileged:stable-alpine AS runtime\n"
+          source = Path("Dockerfile").read_text()
+          assert source.count(runtime) == 1
+          actual = runtime + source.split(runtime, 1)[1].strip()
+          expected = (
+              runtime
+              + "COPY deploy/nginx.conf /etc/nginx/conf.d/default.conf\n"
+              + "COPY --from=build /app/dist /usr/share/nginx/html\n"
+              + "COPY --from=build /app/dist/assets/mah-hero/landing.webp /usr/share/nginx/html/assets/mah-hero/landing-0e973307.webp\n\n"
+              + "EXPOSE 8080"
+          )
+          assert actual == expected
+          Path(sys.argv[1]).write_text(actual.replace("COPY --from=build /app/dist", "COPY dist") + "\n")
+          PY
+          docker build --platform linux/amd64 -t "moon-platform/web:$GITHUB_SHA" "$ctx"
+      - name: Verify actual image and package immutable candidate
+        run: |
+          set -Eeuo pipefail
+          image="moon-platform/web:$GITHUB_SHA"
+          bash deploy/production/check-public-asset-cache.sh "$image"
+          bash .github/scripts/check-versioned-hero-asset.sh "$image"
+          out="$RUNNER_TEMP/moon-cover-web"
+          mkdir -p "$out"
+          docker image inspect -f '{{.Id}} {{.Os}} {{.Architecture}}' "$image" > "$out/image-identity.txt"
+          grep -Eq '^sha256:[a-f0-9]{64} linux amd64$' "$out/image-identity.txt"
+          printf '%s\n' "$GITHUB_SHA" > "$out/source-sha.txt"
+          docker save "$image" | gzip -1 > "$out/web-image.tar.gz"
+          (cd "$out" && sha256sum web-image.tar.gz image-identity.txt source-sha.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mah-cover-web-${{ github.sha }}
+          path: ${{ runner.temp }}/moon-cover-web/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
