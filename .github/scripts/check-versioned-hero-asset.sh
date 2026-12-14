@@ -12,7 +12,29 @@ trap cleanup EXIT
 cid="$(docker run -d -p 127.0.0.1::8080 "$image")"
 address="$(docker port "$cid" 8080/tcp)"
 base="http://$address"
-curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 5 "$base/healthz" >/dev/null
+# A listening published Docker port can reset connections while Nginx starts.
+# Retry readiness only; asset and identity checks remain strict.
+ready=0
+for attempt in $(seq 1 30); do
+  if [[ "$(docker inspect -f '{{.State.Running}}' "$cid")" != true ]]; then
+    echo "ISOLATED_WEB_EXITED" >&2
+    docker inspect -f 'exit={{.State.ExitCode}} oom={{.State.OOMKilled}}' "$cid" >&2
+    docker logs --tail 60 "$cid" >&2
+    exit 1
+  fi
+  if curl -fsS --connect-timeout 2 --max-time 5 "$base/healthz" >/dev/null 2>"$tmp/readiness-error"; then
+    ready=1
+    break
+  fi
+  sleep 2
+done
+if [[ "$ready" != 1 ]]; then
+  echo "ISOLATED_WEB_READINESS_FAILED" >&2
+  cat "$tmp/readiness-error" >&2
+  docker logs --tail 60 "$cid" >&2
+  exit 1
+fi
+echo "ISOLATED_WEB_READY"
 for name in landing-b45dda16.webp landing.webp landing-0e973307.webp; do
   curl -fsS -D "$tmp/$name.headers" -o "$tmp/$name" "$base/assets/mah-hero/$name"
   grep -Eqi '^Content-Type: image/webp' "$tmp/$name.headers"
