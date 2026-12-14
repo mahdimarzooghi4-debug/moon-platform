@@ -221,7 +221,7 @@ jobs:
           work=$(mktemp -d)
           trap 'rm -rf -- "$work"' EXIT
           case "$artifact_url" in https://*) ;; *) echo INVALID_GITHUB_ARTIFACT_URL; exit 1 ;; esac
-          curl --fail --silent --show-error --location --retry 3 --connect-timeout 15 --max-time 3600 "$artifact_url" -o "$work/artifact.zip"
+          curl --fail --silent --show-error --location --continue-at - --retry 30 --retry-all-errors --retry-delay 5 --retry-max-time 3900 --connect-timeout 30 --max-time 4200 "$artifact_url" -o "$work/artifact.zip"
           python3 - "$work/artifact.zip" "$work" <<'PY'
           import pathlib,sys,zipfile
           expected={"moon-web-image.tar.gz","moon-responsive-web-cutover.sh","moon-responsive-attest-loaded-images.py","pr428-migration-manifest.txt","SHA256SUMS"}
