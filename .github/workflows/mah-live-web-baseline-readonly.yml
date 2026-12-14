@@ -6,6 +6,7 @@ on:
       - '.github/workflows/mah-live-web-baseline-readonly.yml'
 permissions:
   contents: read
+  actions: read
 jobs:
   inspect:
     runs-on: ubuntu-24.04
@@ -13,12 +14,14 @@ jobs:
     steps:
       - name: Read live tags and health only (progress sample)
         env:
+          GH_TOKEN: ${{ github.token }}
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
           DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
           DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
         run: |
           set -Eeuo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/runs?status=in_progress&per_page=100" --jq '.workflow_runs[] | [.id,.name,.head_branch,.status,.event] | @tsv'
           test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
           umask 077
           dir=$(mktemp -d)
