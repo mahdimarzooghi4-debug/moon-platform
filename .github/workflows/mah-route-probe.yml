@@ -11,6 +11,10 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
       - name: Probe production routes and active image tags without changes
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
@@ -23,8 +27,8 @@ jobs:
           umask 077
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          printf '%s\\n' "$DEPLOY_KEY" > "$dir/key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
           ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15)
           expected_hero_sha=$(git show e486e371a770417bc4f529c2dfeaf892ad2c349f:public/assets/mah-hero/landing.webp | sha256sum | awk '{print $1}')
           ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$expected_hero_sha'" <<'REMOTE'
@@ -37,14 +41,14 @@ jobs:
           printf 'HERO_ASSET_HEADERS '
           curl -sSI --max-time 10 https://mahcsr.ir/assets/mah-hero/landing.webp | awk 'BEGIN{IGNORECASE=1} /^HTTP\\// || /^cache-control:/ || /^etag:/ || /^last-modified:/ || /^content-length:/ {printf "%s ", $0} END{print ""}'
           live_hero_sha=$(curl -fsS --max-time 30 https://mahcsr.ir/assets/mah-hero/landing.webp | sha256sum | awk '{print $1}')
-          printf 'HERO_ASSET_EXPECTED %s\\nHERO_ASSET_LIVE %s\\n' "$expected_hero_sha" "$live_hero_sha"
+          printf 'HERO_ASSET_EXPECTED %s\nHERO_ASSET_LIVE %s\n' "$expected_hero_sha" "$live_hero_sha"
           if [[ "$live_hero_sha" == "$expected_hero_sha" ]]; then echo HERO_ASSET_MATCH; else echo HERO_ASSET_MISMATCH; fi
           prod=/opt/moon/app/deploy/production
           for kind in api web keycloak; do
             id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
             docker inspect -f "ACTIVE $kind {{.Config.Image}} running={{.State.Running}}" "$id"
-            docker logs --since 2h --tail 3000 "$id" 2>&1 | python3 -c 'import collections,re,sys; lines=list(sys.stdin); hits=[x for x in lines if re.search(r"\\b500\\b|unhandled exception",x,re.I)]; routes=collections.Counter(f"{m.group(1)} {m.group(2)}" for x in hits if (m:=re.search(r"\\b(GET|POST|PUT|PATCH|DELETE)\\s+(/[^?\\s]+)",x))); kinds=collections.Counter(m.group(1).split(".")[-1] for x in hits if (m:=re.search(r"([A-Za-z0-9_.]+Exception)",x))); print("SANITIZED_500_SUMMARY",len(hits),sorted(routes.items()),sorted(kinds.items()))'
+            docker logs --since 2h --tail 3000 "$id" 2>&1 | python3 -c 'import collections,re,sys; lines=list(sys.stdin); hits=[x for x in lines if re.search(r"\b500\\b|unhandled exception",x,re.I)]; routes=collections.Counter(f"{m.group(1)} {m.group(2)}" for x in hits if (m:=re.search(r"\b(GET|POST|PUT|PATCH|DELETE)\s+(/[^?\s]+)",x))); kinds=collections.Counter(m.group(1).split(".")[-1] for x in hits if (m:=re.search(r"([A-Za-z0-9_.]+Exception)",x))); print("SANITIZED_500_SUMMARY",len(hits),sorted(routes.items()),sorted(kinds.items()))'
           done
-          df -PB1 /var/lib/docker | awk 'NR==2 {printf "DOCKER_FREE_BYTES %s\\n", $4}'
+          df -PB1 /var/lib/docker | awk 'NR==2 {printf "DOCKER_FREE_BYTES %s\n", $4}'
           docker image inspect -f 'STAGED_CANDIDATE {{.RepoTags}} {{.Id}}' moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f
           REMOTE
