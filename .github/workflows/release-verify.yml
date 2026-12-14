@@ -35,6 +35,7 @@ on:
       - fix/mobile-company-panel
       - fix/mobile-organization-panel
       - integration/mobile-responsive-qa
+      - release/mah-hero-web-only-candidate
   workflow_dispatch:
 
 jobs:
