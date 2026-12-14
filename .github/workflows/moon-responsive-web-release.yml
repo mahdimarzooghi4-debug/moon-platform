@@ -1,0 +1,253 @@
+name: Mah hero web-only production release
+on:
+  push:
+    branches: [release/responsive-web-candidate]
+    paths:
+      - '.github/workflows/moon-responsive-web-release.yml'
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+env:
+  RELEASE_SHA: e486e371a770417bc4f529c2dfeaf892ad2c349f
+  BASELINE_SHA: 84d5a8541e53a866732ee1ac820720cf3ef03bd4
+  BASELINE_API_SHA: 04c220e04dc8c7c2a2fe707476645f6e2894905d
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v4
+        with:
+          ref: e486e371a770417bc4f529c2dfeaf892ad2c349f
+          fetch-depth: 0
+          path: candidate
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: candidate/package-lock.json
+      - name: Verify exact web candidate and run its build checks
+        working-directory: candidate
+        env:
+          VITE_OIDC_AUTHORITY: https://mahcsr.ir/identity/realms/moon
+          VITE_OIDC_CLIENT_ID: moon-web
+          VITE_API_BASE_URL: https://mahcsr.ir
+          NODE_OPTIONS: --max-old-space-size=5120
+        run: |
+          set -Eeuo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          test "$(git rev-parse HEAD^)" = "$BASELINE_SHA"
+          actual=$(git diff --name-only "$BASELINE_SHA" "$RELEASE_SHA" | sort)
+          expected=$(printf '%s\n' \
+            'public/assets/mah-hero/landing.webp' \
+            'src/landing/MahLandingPage.tsx' \
+            'src/landing/index.css')
+          test "$actual" = "$expected"
+          npm ci --no-audit --no-fund
+          node --test tests/*.test.mjs
+          bash scripts/install-ci-webp.sh
+          export PATH="$RUNNER_TEMP/moon-webp-bin:$PATH"
+          npm run build
+          bash -n ../.github/scripts/moon-responsive-web-cutover.sh
+          python3 ../.github/scripts/moon-responsive-attest-loaded-images.py --self-test
+      - name: Public browser smoke on exact candidate
+        working-directory: candidate
+        env:
+          NODE_OPTIONS: --max-old-space-size=5120
+        run: |
+          set -Eeuo pipefail
+          npm install --prefix "$RUNNER_TEMP/moon-browser" --no-save --package-lock=false playwright@1.56.1
+          "$RUNNER_TEMP/moon-browser/node_modules/.bin/playwright" install --with-deps chromium
+          npm run preview -- --host 127.0.0.1 --port 4173 --strictPort > "$RUNNER_TEMP/moon-preview.log" 2>&1 &
+          preview=$!
+          trap 'kill "$preview" 2>/dev/null || true' EXIT
+          curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ >/dev/null
+          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node --input-type=module <<'NODE'
+          import assert from "node:assert/strict";
+          import { createRequire } from "node:module";
+          import { resolve } from "node:path";
+          const require = createRequire(resolve(process.env.MOON_BROWSER_TOOLS, "package.json"));
+          const { chromium } = require("playwright");
+          const browser = await chromium.launch({ headless: true });
+          try {
+            for (const width of [390, 768, 1440]) {
+              const page = await browser.newPage({ viewport: { width, height: 900 } });
+              await page.goto("http://127.0.0.1:4173/", { waitUntil: "domcontentloaded" });
+              const frame = page.locator(".mah-home-page .mah-mobile-hero-media");
+              await frame.waitFor({ state: "visible" });
+              const dimensions = await frame.evaluate(el => {
+                const r = el.getBoundingClientRect();
+                const image = new Image();
+                image.src = getComputedStyle(el).backgroundImage.match(/url\(["']?(.*?)["']?\)/)?.[1] ?? "";
+                return new Promise(resolve => {
+                  image.onload = () => resolve({ w: r.width, h: r.height, iw: image.naturalWidth, ih: image.naturalHeight });
+                  image.onerror = () => resolve({ w: r.width, h: r.height, iw: 0, ih: 0 });
+                });
+              });
+              assert.ok(dimensions.iw > 0 && dimensions.ih > 0, "hero cover loads at " + width);
+              assert.ok(Math.abs(dimensions.w / dimensions.h - 16 / 9) < 0.04, "hero frame is 16:9 at " + width);
+              assert.equal(await frame.evaluate(el => getComputedStyle(el).backgroundSize), "cover", "cover fills hero frame at " + width);
+              await page.getByRole("button", { name: "پخش ویدئوی معرفی ماه" }).waitFor({ state: "visible" });
+              console.log("Mah hero cover/frame smoke passed:", width, dimensions);
+              await page.close();
+            }
+          } finally {
+            await browser.close();
+          }
+          NODE
+      - name: Build exact web release image
+        run: |
+          set -Eeuo pipefail
+          cd candidate
+          docker build --tag "moon-platform/web:$RELEASE_SHA" \
+            --build-arg VITE_OIDC_AUTHORITY=https://mahcsr.ir/identity/realms/moon \
+            --build-arg VITE_OIDC_CLIENT_ID=moon-web \
+            --build-arg VITE_API_BASE_URL=https://mahcsr.ir \
+            --build-arg NODE_OPTIONS=--max-old-space-size=5120 .
+      - name: Report exact image size and build identity (local only)
+        run: |
+          set -Eeuo pipefail
+          web="moon-platform/web:$RELEASE_SHA"
+          web_size=$(docker image inspect -f '{{.Size}}' "$web")
+          required=$((2 * web_size + 3 * 1024 * 1024 * 1024))
+          echo "CANDIDATE_IMAGE_BYTES $web_size"
+          echo "REQUIRED_FREE_BYTES $required"
+          docker image inspect -f 'CANDIDATE_IMAGE_ID {{.Id}} {{.Os}} {{.Architecture}}' "$web"
+          echo EXACT_RELEASE_IMAGE_BUILT
+      - name: Package exact web image and guarded cutover files
+        env:
+          RELEASE_SHA: ${{ env.RELEASE_SHA }}
+        run: |
+          set -Eeuo pipefail
+          stage="$RUNNER_TEMP/mah-web-release"
+          mkdir -p "$stage"
+          cp .github/scripts/moon-responsive-web-cutover.sh .github/scripts/pr428-migration-manifest.txt "$stage/"
+          cp .github/scripts/moon-responsive-attest-loaded-images.py "$stage/"
+          python3 - "$stage" <<'PY'
+          import importlib.util,os,pathlib,subprocess,sys
+          p=pathlib.Path(".github/scripts/moon-responsive-attest-loaded-images.py")
+          spec=importlib.util.spec_from_file_location("attest",p)
+          m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
+          s=p.read_text()
+          tag="moon-platform/web:"+os.environ["RELEASE_SHA"]
+          with subprocess.Popen(["docker","image","save",tag],stdout=subprocess.PIPE) as proc:
+              digest,os_name,arch=m.archive_config(proc.stdout,tag)
+              assert proc.wait()==0 and (os_name,arch)==("linux","amd64")
+          s=s.replace("WEB_BUILD_CONFIG_DIGEST",digest)
+          (pathlib.Path(sys.argv[1])/p.name).write_text(s)
+          print("EXACT_BUILD_CONFIG",tag,digest,flush=True)
+          PY
+          docker image save "moon-platform/web:$RELEASE_SHA" | gzip -1 > "$stage/moon-web-image.tar.gz"
+          gzip -t "$stage/moon-web-image.tar.gz"
+          (cd "$stage" && sha256sum moon-web-image.tar.gz moon-responsive-web-cutover.sh moon-responsive-attest-loaded-images.py pr428-migration-manifest.txt > SHA256SUMS && sha256sum -c SHA256SUMS)
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mah-web-release-image
+          path: ${{ runner.temp }}/mah-web-release/
+          if-no-files-found: error
+          retention-days: 1
+          compression-level: 0
+      - name: Recheck exact candidate and release branch before SSH
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/mah-hero-web-candidate-20261214" --jq .object.sha)" = "$RELEASE_SHA"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/responsive-web-candidate" --jq .object.sha)" = "$GITHUB_SHA"
+          test "$(git -C candidate rev-parse HEAD)" = "$RELEASE_SHA"
+          echo EXACT_WEB_ONLY_CANDIDATE_ADMITTED
+      # The host fetches the signed GitHub artifact URL directly to avoid runner-to-host streaming.
+      # Fetch the signed artifact from GitHub after the exact image and all gates pass.
+      # Use only the artifact produced and verified by this exact run.
+      # Download from a signed GitHub artifact URL; keep the API and database untouched.
+      - name: Download GitHub artifact on server and activate web-only candidate
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER" && test -n "$GH_TOKEN"
+          artifact_id=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/artifacts" --jq '.artifacts[] | select(.name=="mah-web-release-image" and .expired==false) | .id' | head -n1)
+          test -n "$artifact_id"
+          artifact_url=$(curl --fail --silent --show-error --output /dev/null --write-out '%{redirect_url}' \
+            -H "Authorization: Bearer $GH_TOKEN" -H 'Accept: application/vnd.github+json' \
+            "https://api.github.com/repos/$GITHUB_REPOSITORY/actions/artifacts/$artifact_id/zip")
+          case "$artifact_url" in https://*) ;; *) echo INVALID_GITHUB_ARTIFACT_REDIRECT; exit 1 ;; esac
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          web="moon-platform/web:$RELEASE_SHA"
+          web_size=$(docker image inspect -f '{{.Size}}' "$web")
+          required=$((2 * web_size + 3 * 1024 * 1024 * 1024))
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$RELEASE_SHA' '$required' '$BASELINE_API_SHA'" <<'REMOTE'
+          set -Eeuo pipefail
+          prod=/opt/moon/app/deploy/production
+          root=$(docker info --format '{{.DockerRootDir}}')
+          free=$(df -PB1 "$root" | awk 'NR==2 {print $4}')
+          test "$free" -ge "$3" || { echo RELEASE_BLOCKED_DISK_CAPACITY; exit 1; }
+          for kind in api web; do
+            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
+            baseline="$1"
+            if [[ "$kind" == api ]]; then baseline="$4"; fi
+            test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$baseline"
+            test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
+            if [[ "$kind" == web ]] && docker image inspect "moon-platform/web:$2" >/dev/null 2>&1; then
+              echo CANDIDATE_IMAGE_ALREADY_STAGED_REQUIRES_ARTIFACT_ATTESTATION
+            fi
+          done
+          curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
+          echo LIVE_BASELINE_AND_CAPACITY_VERIFIED
+          REMOTE
+          {
+            printf '%s\n' "$artifact_url"
+            cat <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          work=$(mktemp -d)
+          trap 'rm -rf -- "$work"' EXIT
+          case "$artifact_url" in https://*) ;; *) echo INVALID_GITHUB_ARTIFACT_URL; exit 1 ;; esac
+          curl --fail --silent --show-error --location --continue-at - --retry 30 --retry-all-errors --retry-delay 5 --retry-max-time 3900 --connect-timeout 30 --max-time 4200 "$artifact_url" -o "$work/artifact.zip"
+          python3 - "$work/artifact.zip" "$work" <<'PY'
+          import pathlib,sys,zipfile
+          expected={"moon-web-image.tar.gz","moon-responsive-web-cutover.sh","moon-responsive-attest-loaded-images.py","pr428-migration-manifest.txt","SHA256SUMS"}
+          dest=pathlib.Path(sys.argv[2])
+          with zipfile.ZipFile(sys.argv[1]) as z:
+              seen=set()
+              for info in z.infolist():
+                  if info.is_dir(): continue
+                  p=pathlib.PurePosixPath(info.filename)
+                  name=p.name
+                  if name not in expected: continue
+                  if name in seen or ".." in p.parts: raise SystemExit("INVALID_ARTIFACT_CONTENTS")
+                  seen.add(name)
+                  (dest/name).write_bytes(z.read(info))
+          if seen != expected: raise SystemExit("INCOMPLETE_ARTIFACT")
+          PY
+          (cd "$work" && sha256sum --check --strict SHA256SUMS)
+          echo GITHUB_ARTIFACT_DOWNLOADED_AND_VERIFIED
+          candidate="moon-platform/web:$RELEASE_SHA"
+          if docker image inspect "$candidate" >/dev/null 2>&1; then
+            python3 "$work/moon-responsive-attest-loaded-images.py"
+            echo EXACT_STAGED_WEB_IMAGE_ATTESTED
+          else
+            gzip -dc "$work/moon-web-image.tar.gz" | docker load
+            python3 "$work/moon-responsive-attest-loaded-images.py"
+            echo EXACT_WEB_IMAGE_LOADED_AND_ATTESTED
+          fi
+          bash "$work/moon-responsive-web-cutover.sh"
+          REMOTE
+          } | ssh "${ssh_args[@]}" "$target" 'bash -c '\''IFS= read -r artifact_url; export artifact_url; bash -s'\'''

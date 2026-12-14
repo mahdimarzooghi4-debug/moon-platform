@@ -1,0 +1,54 @@
+name: Mah read-only route probe
+on:
+  push:
+    branches: [release/responsive-web-candidate]
+    paths:
+      - '.github/workflows/mah-route-probe.yml'
+permissions:
+  contents: read
+jobs:
+  probe:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Probe production routes and active image tags without changes
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        run: |
+          set -Eeuo pipefail
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS" && test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          umask 077
+          dir=$(mktemp -d)
+          trap 'rm -rf "$dir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15)
+          expected_hero_sha=$(git show e486e371a770417bc4f529c2dfeaf892ad2c349f:public/assets/mah-hero/landing.webp | sha256sum | awk '{print $1}')
+          ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" "bash -s -- '$expected_hero_sha'" <<'REMOTE'
+          set -u
+          expected_hero_sha=$1
+          for path in /health/live /health/ready / /projects/ /panel/admin /identity/realms/moon/.well-known/openid-configuration /api/v1/me; do
+            result=$(curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' "https://mahcsr.ir$path" 2>/dev/null || true)
+            printf 'ROUTE %-65s %s\n' "$path" "${result:-curl-error}"
+          done
+          printf 'HERO_ASSET_HEADERS '
+          curl -sSI --max-time 10 https://mahcsr.ir/assets/mah-hero/landing.webp | grep -Ei '^(HTTP/|cache-control:|etag:|last-modified:|content-length:)' | tr '\n' ' '; echo
+          live_hero_sha=$(curl -fsS --max-time 30 https://mahcsr.ir/assets/mah-hero/landing.webp | sha256sum | awk '{print $1}')
+          printf 'HERO_ASSET_EXPECTED %s\nHERO_ASSET_LIVE %s\n' "$expected_hero_sha" "$live_hero_sha"
+          if [[ "$live_hero_sha" == "$expected_hero_sha" ]]; then echo HERO_ASSET_MATCH; else echo HERO_ASSET_MISMATCH; fi
+          prod=/opt/moon/app/deploy/production
+          for kind in api web keycloak; do
+            id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
+            docker inspect -f "ACTIVE $kind {{.Config.Image}} running={{.State.Running}}" "$id"
+            docker logs --since 24h --tail 10000 "$id" 2>&1 | python3 -c 'import collections,re,sys; lines=list(sys.stdin); hits=[x for x in lines if "500" in x or "exception" in x.lower() or "fail:" in x.lower()]; routes=collections.Counter(f"{m.group(1)} {m.group(2)}" for x in hits if (m:=re.search(r"\\b(GET|POST|PUT|PATCH|DELETE)\\s+(/[^?\\s]+)",x))); kinds=collections.Counter(m.group(1).split(".")[-1] for x in hits if (m:=re.search(r"([A-Za-z0-9_.]+Exception)",x))); print("SANITIZED_ERROR_SUMMARY",len(hits),sorted(routes.items()),sorted(kinds.items()))'
+          done
+          df -PB1 /var/lib/docker | awk 'NR==2 {printf "DOCKER_FREE_BYTES %s\n", $4}'
+          docker image inspect -f 'STAGED_CANDIDATE {{.RepoTags}} {{.Id}}' moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f
+          REMOTE
