@@ -117,7 +117,11 @@ jobs:
           preview=$!
           trap 'kill "$preview" 2>/dev/null || true' EXIT
           curl -fsS --retry 15 --retry-connrefused --retry-delay 1 http://127.0.0.1:4173/ >/dev/null
-          MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
+          if [[ "$GITHUB_REF_NAME" == "release/mah-hero-web-only-candidate" ]]; then
+            MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-mah-hero-cover.mjs
+          else
+            MOON_BROWSER_TOOLS="$RUNNER_TEMP/moon-browser" node scripts/check-public-mobile.mjs
+          fi
       - name: Five-panel shared layout browser regression (local preview only)
         env:
           MOON_VISUAL_EVIDENCE_DIR: ${{ github.ref_name == 'integration/mobile-responsive-qa' && format('{0}/moon-responsive-evidence', runner.temp) || '' }}
