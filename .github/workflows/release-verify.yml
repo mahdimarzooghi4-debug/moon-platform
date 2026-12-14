@@ -8,6 +8,7 @@ on:
   push:
     branches:
       - codex/public-project-pages-polish
+      - release/mah-hero-web-only-candidate
   workflow_dispatch:
 
 jobs:
