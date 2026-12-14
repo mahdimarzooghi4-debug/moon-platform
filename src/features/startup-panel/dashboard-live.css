@@ -1,0 +1,10 @@
+.startup-panel-page.startup-live-dashboard{height:auto;min-height:900px;overflow:visible}
+.startup-live-dashboard .startup-dashboard-content{height:auto;min-height:900px;overflow:visible;display:flex;flex-direction:column;gap:16px}
+.startup-live-header{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.startup-live-header h1{font-size:24px;font-weight:700}
+.startup-live-header button,.startup-live-card a{padding:8px 12px;color:#1267a5}
+.startup-live-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px}
+.startup-live-grid article,.startup-live-card{background:white;border:1px solid #e4ebf1;border-radius:14px;padding:16px;display:flex;flex-direction:column;gap:8px;min-width:0;overflow-wrap:anywhere}
+.startup-live-grid strong{font-size:22px;color:#17324d}
+.startup-live-card h2{font-size:18px;font-weight:600}
+.startup-live-project{display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;border-top:1px solid #e4ebf1;padding:12px 0;gap:10px}
