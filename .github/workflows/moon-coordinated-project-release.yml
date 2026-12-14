@@ -72,7 +72,7 @@ jobs:
             --build-arg NODE_OPTIONS=--max-old-space-size=5120 \
             --tag "moon-platform/web:$RELEASE_SHA" release-source
           bash release-source/deploy/production/check-public-asset-cache.sh "moon-platform/web:$RELEASE_SHA"
-          bash release-source/.github/scripts/check-versioned-hero-asset.sh "moon-platform/web:$RELEASE_SHA"
+          bash .github/scripts/check-versioned-hero-asset.sh "moon-platform/web:$RELEASE_SHA"
           docker save "moon-platform/api:$RELEASE_SHA" "moon-platform/web:$RELEASE_SHA" | gzip -1 > "$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz"
           du -h "$RUNNER_TEMP/moon-project-$RELEASE_SHA.tar.gz"
       - name: Configure production SSH
