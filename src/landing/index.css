@@ -90,6 +90,59 @@ html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) [class~="z-[
   direction: ltr;
 }
 
+/* Branded 16:9 billboard text over the selected Mah cover artwork. */
+html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) .mah-hero-cover-copy {
+  position: absolute;
+  top: 24%;
+  right: 5%;
+  z-index: 21;
+  display: flex;
+  width: 43%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 9px;
+  color: #fff;
+  text-align: right;
+  pointer-events: none;
+  text-shadow: 0 2px 12px rgba(4, 22, 53, 0.62);
+}
+
+html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) .mah-hero-cover-title {
+  font-family: "Vazirmatn Variable", "Vazirmatn", sans-serif;
+  font-size: clamp(16px, 1.8vw, 23px);
+  font-weight: 800;
+  line-height: 1.55;
+  color: #fff;
+  white-space: normal;
+}
+
+html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) .mah-hero-cover-subtitle {
+  font-family: "Vazirmatn Variable", "Vazirmatn", sans-serif;
+  font-size: clamp(10px, 1vw, 14px);
+  font-weight: 600;
+  line-height: 1.6;
+  color: #fff;
+  white-space: normal;
+}
+
+@media (max-width: 760px) {
+  html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) .mah-hero-cover-copy {
+    top: 23%;
+    right: 4%;
+    width: 43%;
+    gap: 6px;
+  }
+
+  html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) .mah-hero-cover-title {
+    font-size: clamp(16px, 4.7vw, 20px);
+    line-height: 1.5;
+  }
+
+  html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) .mah-hero-cover-subtitle {
+    font-size: clamp(10px, 2.8vw, 12px);
+  }
+}
+
 /* Current Figma export for the hero play-circle. */
 html[dir="rtl"] body .main-container:has([class*="4T7A4AiY30.png"]) [class~="z-[24]"] {
   background-image: url("/assets/codia/Nn6705XhfS.svg") !important;
