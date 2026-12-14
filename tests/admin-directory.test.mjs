@@ -1,0 +1,20 @@
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+import {test} from "node:test";
+import ts from "typescript";
+const source=readFileSync(new URL("../src/features/admin-panel/organizations/directory-model.ts",import.meta.url),"utf8");
+const js=ts.transpileModule(source,{compilerOptions:{module:ts.ModuleKind.ESNext,target:ts.ScriptTarget.ES2022}}).outputText;
+const {directoryKind,filterDirectory,statusLabel}=await import("data:text/javascript;base64,"+Buffer.from(js).toString("base64"));
+test("directory separates actual registered types without remapping legacy roles",()=>{
+ const rows=[{organizationId:"1",name:"Company A",type:"company",status:"inactive"},{organizationId:"2",name:"Startup",type:"startup",status:"active"},{organizationId:"3",name:"Org",type:"supervisor",status:"active"},{organizationId:"4",name:"Pilot",type:"emdad",status:"active"},{organizationId:"5",name:"Fund",type:"fund_manager",status:"active"},{organizationId:"6",name:"House",type:"creative_house",status:"active"}];
+ assert.deepEqual(filterDirectory(rows,"companies","","").map(x=>x.organizationId),["1"]);
+ assert.deepEqual(filterDirectory(rows,"startups","","").map(x=>x.organizationId),["2"]);
+ assert.deepEqual(filterDirectory(rows,"organizations","","").map(x=>x.organizationId),["3","4"]);
+ assert.equal(directoryKind("fund_manager"),null);
+ assert.equal(filterDirectory(rows,"companies","","active").length,0);
+ assert.equal(filterDirectory(rows,"companies"," COMPANY ","inactive").length,1);
+ assert.equal(filterDirectory(rows,"companies","1","").length,1);
+ assert.equal(statusLabel("inactive"),"غیرفعال");
+ assert.equal(statusLabel("pending_activation"),"در انتظار فعال‌سازی");
+ assert.equal(statusLabel("unrecognized"),"unrecognized");
+});

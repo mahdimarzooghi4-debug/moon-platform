@@ -341,6 +341,10 @@ export function listAdminOrganizations() {
   return developmentFallback(adminRequest<AdminOrganization[]>("/api/v1/admin/organizations"), demoOrganizations);
 }
 
+export function listAdminDirectory(signal?: AbortSignal) {
+  return adminRequest<AdminOrganization[]>("/api/v1/admin/organization-directory", { cache: "no-store", signal });
+}
+
 export function createAdminOrganization(input: { name: string; type: string }) {
   return adminRequest<AdminOrganization>("/api/v1/admin/organizations", {
     method: "POST",

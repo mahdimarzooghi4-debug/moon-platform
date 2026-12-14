@@ -99,6 +99,20 @@ public static class AdminAccessEndpoints
             CancellationToken cancellationToken) =>
             Results.Ok(await adminAccess.ListOrganizationsAsync(cancellationToken)));
 
+        // Read-only directory for the three separate central-admin workspaces.
+        // Keep historical type codes unchanged; no access grants or status changes.
+        group.MapGet("/organization-directory", async Task<IResult> (
+            ClaimsPrincipal principal, HttpContext context, IIdentitySyncService identity,
+            IAdminAccessService adminAccess, CancellationToken cancellationToken) =>
+        {
+            var actor = await identity.GetCurrentAsync(principal, cancellationToken);
+            if (actor is not { IsActive: true } || !actor.IdentityRoles.Contains(SystemRoles.SystemAdmin, StringComparer.Ordinal))
+                return Results.Forbid();
+            context.Response.Headers.CacheControl = "no-store";
+            var items = await adminAccess.ListOrganizationsAsync(cancellationToken);
+            return Results.Ok(items.Where(x => x.Type is "company" or "startup" or "supervisor" or "emdad"));
+        });
+
         group.MapPost("/organizations", async Task<IResult> (
             CreateOrganizationRequest request,
             ClaimsPrincipal principal,

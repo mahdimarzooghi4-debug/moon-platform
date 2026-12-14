@@ -387,6 +387,8 @@ export function AppRouter() {
         <Route path="/panel/admin/users/:userId" element={lazyElement(AdminUserDetailPage)} />
         <Route path="/panel/admin/users" element={lazyElement(AdminUsersRolesPage)} />
         <Route path="/panel/admin/organizations/:organizationId" element={lazyElement(AdminOrganizationDetailPage)} />
+        <Route path="/panel/admin/companies" element={lazyElement(AdminOrganizationsPage)} />
+        <Route path="/panel/admin/startups" element={lazyElement(AdminOrganizationsPage)} />
         <Route path="/panel/admin/organizations" element={lazyElement(AdminOrganizationsPage)} />
         <Route path="/panel/admin/company-applications" element={lazyElement(CompanyApplicationsPage)} />
         <Route path="/panel/admin/projects/:projectId" element={lazyElement(AdminProjectDetailPage)} />
