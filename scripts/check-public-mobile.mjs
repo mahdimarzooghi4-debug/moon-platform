@@ -433,7 +433,7 @@ try {
       assert.equal(await cover.isVisible(),true);
       assert.equal(await cover.locator(".mah-hero-cover-title").innerText(), "با ماه، فرصت‌های تازه\nبرای رشد می‌سازیم");
       assert.equal(await cover.locator(".mah-hero-cover-subtitle").innerText(), "مسئولیت اجتماعی هوشمند");
-      assert.match(await media.evaluate(v=>getComputedStyle(v).backgroundImage), /landing\\.webp/);
+      assert.match(await media.evaluate(v=>getComputedStyle(v).backgroundImage), /landing\.webp/);
       assert.equal(await page.locator(".mah-hero-video").count(),0);
       assert.equal(mediaRequests,0,"hero cover must not request video media");
       await intro.click();
