@@ -56,7 +56,7 @@ jobs:
           git merge-base --is-ancestor 04c220e04dc8c7c2a2fe707476645f6e2894905d "$RELEASE_SHA"
           git diff --exit-code 04c220e04dc8c7c2a2fe707476645f6e2894905d "$RELEASE_SHA" -- backend/src/Moon.Platform.Api/Infrastructure/Persistence deploy/production backend/keycloak
           # Exact candidate Release Verify run must be successful at dispatch, not merely a previous branch run.
-          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-verify.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.RELEASE_SHA and .event == "workflow_dispatch")] | sort_by(.created_at) | last | .conclusion // "missing"' | grep -Fxq success
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/release-verify.yml/runs?head_sha=$RELEASE_SHA&event=push&per_page=20" --jq '[.workflow_runs[] | select(.head_sha == env.RELEASE_SHA and .event == "push")] | sort_by(.created_at) | last | .conclusion // "missing"' | grep -Fxq success
       - uses: actions/checkout@v4
         with:
           ref: 83c522b40487fb987282f87fe0961dcf36cf7dd2
