@@ -182,8 +182,8 @@ jobs:
           umask 077
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          printf '%s\\n' "$DEPLOY_KEY" > "$dir/key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
           ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
           target="$DEPLOY_USER@$DEPLOY_HOST"
           web="moon-platform/web:$RELEASE_SHA"
@@ -210,7 +210,7 @@ jobs:
           echo LIVE_BASELINE_AND_CAPACITY_VERIFIED
           REMOTE
           {
-            printf '%s\\n' "$artifact_url"
+            printf '%s\n' "$artifact_url"
             cat <<'REMOTE'
           set -Eeuo pipefail
           umask 077
