@@ -31,7 +31,7 @@ jobs:
           test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/release/responsive-web-candidate" --jq .object.sha)" = "$GITHUB_SHA"
           test "$(git show -s --format=%P "$RELEASE_SHA")" = "$BASELINE_SHA"
           actual=$(git diff --name-only "$BASELINE_SHA" "$RELEASE_SHA" | sort)
-          expected=$(printf '%s\\n' \
+          expected=$(printf '%s\n' \
             'public/assets/mah-hero/landing.webp' \
             'src/landing/MahLandingPage.tsx' \
             'src/landing/index.css')
@@ -63,8 +63,8 @@ jobs:
           umask 077
           dir=$(mktemp -d)
           trap 'rm -rf "$dir"' EXIT
-          printf '%s\\n' "$DEPLOY_KEY" > "$dir/key"
-          printf '%s\\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
+          printf '%s\n' "$DEPLOY_KEY" > "$dir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$dir/known_hosts"
           ssh_args=(-T -i "$dir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$dir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
           target="$DEPLOY_USER@$DEPLOY_HOST"
           ssh "${ssh_args[@]}" "$target" "bash -s -- '$BASELINE_SHA' '$BASELINE_API_SHA' '$RELEASE_SHA'" <<'PREFLIGHT'
