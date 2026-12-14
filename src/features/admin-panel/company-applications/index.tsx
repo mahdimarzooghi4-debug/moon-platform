@@ -6,7 +6,7 @@ import "../index.css";
 import "./layout.css";
 
 const path = (import.meta.env.VITE_API_BASE_URL ?? "").replace(/\/$/, "") + "/api/v1/admin/company-applications";
-type Summary = { id: string; name: string; trackingCode: string; status: string; submittedAtUtc: string };
+type Summary = { id: string; name: string; trackingCode: string; status: string; submittedAtUtc: string; representativeFirstName: string; representativeLastName: string; mobile: string };
 type Detail = Summary & Record<string,string|null>;
 const labels: Record<string,string> = {
  name:"نام شرکت",nationalIdentifier:"شناسه ملی",registrationNumber:"شماره ثبت",legalForm:"نوع شخصیت حقوقی",
@@ -29,6 +29,8 @@ export default function CompanyApplications() {
  const [detail,setDetail]=useState<Detail|null>(null);
  const [selected,setSelected]=useState("");
  const [page,setPage]=useState(1);
+ const [searchInput,setSearchInput]=useState("");
+ const [search,setSearch]=useState("");
  const [loading,setLoading]=useState(true);
  const [error,setError]=useState("");
  const [busy,setBusy]=useState(false);
@@ -38,10 +40,10 @@ export default function CompanyApplications() {
  useEffect(()=>{
    const controller=new AbortController();
    setItems([]);setDetail(null);setSelected("");setLoading(true);setError("");
-   request("?page="+page,controller.signal).then(r=>r.json()).then(data=>{if(!controller.signal.aborted)setItems(data);})
+   request("?"+new URLSearchParams({page:String(page),q:search}).toString(),controller.signal).then(r=>r.json()).then(data=>{if(!controller.signal.aborted)setItems(data);})
      .catch(e=>{if(!controller.signal.aborted)setError(e.message);}).finally(()=>{if(!controller.signal.aborted)setLoading(false);});
    return()=>controller.abort();
- },[page]);
+ },[page,search]);
  useEffect(()=>{
    if(!selected)return;
    const controller=new AbortController();setDetail(null);setError("");
@@ -75,7 +77,7 @@ export default function CompanyApplications() {
  }
  return <div className="admin-panel-shell admin-company-review-shell"><main dir="rtl" className="admin-company-review-main"><Link to="/panel/admin/organizations" className="text-sm text-[#1476b9]">بازگشت به سازمان‌ها</Link><h1 className="my-5 text-xl font-bold text-[#17324d]">درخواست‌های ثبت‌نام شرکت‌ها</h1><p className="mb-5 text-sm text-slate-600">بررسی پرونده و فعال‌سازی حساب فقط توسط مدیر سامانه ماه؛ این تأیید به معنی صدور گواهی ماده ۱۷۲ نیست.</p>
  {error&&<p role="alert" className="my-4 rounded-lg bg-red-50 p-3 text-red-700">{error}</p>}
- <section className="rounded-xl border bg-white p-5">{loading?<p role="status">در حال دریافت...</p>:!items.length?<p>{error?"فهرست در دسترس نیست.":"در این صفحه پرونده‌ای وجود ندارد."}</p>:<div className="grid gap-3">{items.map(item=><button key={item.id} type="button" disabled={busy} onClick={()=>setSelected(item.id)} className="flex flex-wrap justify-between gap-3 rounded-lg border p-4 text-right"><strong>{item.name}</strong><bdi>{toPersianLoginDigits(item.trackingCode)}</bdi><span>{item.status==="pending_review"?"در انتظار بررسی":item.status}</span><span className="text-[#1476b9]">مشاهده پرونده</span></button>)}</div>}
+ <section className="rounded-xl border bg-white p-5"><form className="mb-4 flex flex-wrap items-end gap-3" onSubmit={e=>{e.preventDefault();if(busy)return;setPage(1);setSearch(searchInput.trim());}}><label className="flex min-w-0 flex-1 flex-col gap-1 text-sm"><span>جست‌وجوی درخواست‌ها</span><input className="rounded-lg border p-2" value={searchInput} maxLength={200} disabled={busy} onChange={e=>setSearchInput(e.target.value)} placeholder="نام شرکت، نام نماینده یا موبایل"/></label><button type="submit" disabled={busy} className="rounded-lg bg-[#1476b9] px-4 py-2 text-white">جست‌وجو</button><button type="button" disabled={busy} className="rounded-lg border px-4 py-2" onClick={()=>{setSearchInput("");setSearch("");setPage(1);}}>پاک کردن</button></form>{loading?<p role="status">در حال دریافت...</p>:!items.length?<p>{error?"فهرست در دسترس نیست.":"در این صفحه پرونده‌ای وجود ندارد."}</p>:<div className="grid gap-3">{items.map(item=><button key={item.id} type="button" disabled={busy} onClick={()=>setSelected(item.id)} className="flex flex-wrap justify-between gap-3 rounded-lg border p-4 text-right"><strong className="min-w-0 break-words">{item.name}</strong><span className="min-w-0 break-words"><span className="block text-xs text-slate-500">نماینده</span>{[item.representativeFirstName,item.representativeLastName].filter(Boolean).join(" ")||"—"}</span><span><span className="block text-xs text-slate-500">موبایل</span><bdi dir="ltr">{item.mobile?toPersianLoginDigits(item.mobile):"—"}</bdi></span><span>{({pending_review:"در انتظار بررسی",pending_activation:"در انتظار فعال‌سازی",approved:"تأیید شده"} as Record<string,string>)[item.status]??item.status}</span><span className="text-[#1476b9]">مشاهده پرونده</span></button>)}</div>}
  <div className="mt-4 flex gap-4"><button disabled={page===1||loading||busy} onClick={()=>setPage(x=>x-1)}>صفحه قبل</button><span>{toPersianLoginDigits(String(page))}</span><button disabled={loading||busy||items.length<50} onClick={()=>setPage(x=>x+1)}>صفحه بعد</button></div></section>
  {selected&&!detail&&!error&&<p role="status" className="mt-4">در حال دریافت پرونده...</p>}
  {detail&&<section className="mt-5 rounded-xl border bg-white p-5"><div className="flex justify-between"><h2 className="font-bold">{detail.name}</h2><button disabled={busy} onClick={()=>{setSelected("");setDetail(null);}}>بستن پرونده</button></div><dl className="my-5 grid gap-4 sm:grid-cols-2">{Object.entries(labels).map(([key,label])=><div key={key} className="min-w-0"><dt className="text-xs text-slate-500">{label}</dt><dd className="break-words">{numeric.has(key)?toPersianLoginDigits(detail[key]??"—"):detail[key]||"—"}</dd></div>)}</dl><h3 className="font-bold">مدارک ثبت‌شده</h3><div className="mt-3 grid gap-3 sm:grid-cols-2">{Object.entries(docs).map(([key,label])=><button key={key} disabled={busy} onClick={()=>void download(key)} className="rounded-lg border p-3 text-[#1476b9]">دریافت {label}</button>)}</div>{(detail.status==="pending_review"||detail.status==="pending_activation")&&<div className="mt-6 border-t pt-4"><label className="flex items-start gap-2 text-sm"><input type="checkbox" disabled={busy} checked={confirmed} onChange={e=>setConfirmed(e.target.checked)}/>بررسی اطلاعات و مدارک انجام شده و فعال‌سازی حساب سازمانی را تأیید می‌کنم.</label><button type="button" disabled={busy||!confirmed} onClick={()=>void approve()} className="mt-3 rounded-xl bg-[#1476b9] px-5 py-3 text-white disabled:opacity-50">{detail.status==="pending_activation"?"تکمیل فعال‌سازی":"تأیید و فعال‌سازی حساب"}</button></div>}{detail.status==="approved"&&<p role="status" className="mt-4 text-green-700">حساب سازمانی فعال شده است.</p>}</section>}

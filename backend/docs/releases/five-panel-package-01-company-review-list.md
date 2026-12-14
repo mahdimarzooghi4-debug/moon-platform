@@ -1,0 +1,7 @@
+# Five-panel delivery — package 01: company application review list
+
+Business source: admin-panel-page-review.md, approved company application list change; DEC-0004. Main baseline 11d387975e9085778f613ea55126fd0b88c43326.
+
+Technical contract: existing GET /api/v1/admin/company-applications/ retains page size 50, stable ordering and existing summary fields for backward compatibility. Adds authoritative representativeFirstName, representativeLastName and mobile; optional q searches literal substring of company name, representative full name or stored mobile before pagination. Trim q, max 200 characters; normalize Persian/Arabic digits for mobile matching, case-insensitive Latin names. Search text is not recorded in audit metadata. Keep existing active system_admin + enabled review gate, no-store, existing list audit and protected detail/document/approval paths. UI displays representative and mobile rather than tracking code, which remains in detail; explicit search and clear reset page 1. No demo values. Missing values show unknown. No new rights, migration, provider or business policy.
+
+Backlog: P01 list API, UI, PostgreSQL regression, CI, code review, release approval. Pending: full five-panel visual review and other approved business capabilities. No independent Stage exists; automated verification precedes separately approved production release. Do not change public site or deploy this PR.
