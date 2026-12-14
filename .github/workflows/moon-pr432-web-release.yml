@@ -1,4 +1,5 @@
 name: Moon PR432 direct production release
+# Recheck live routes with explicit status output before the web-only switch.
 on:
   push:
     branches: [main]
