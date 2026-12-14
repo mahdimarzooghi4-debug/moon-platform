@@ -1,0 +1,153 @@
+name: Moon Aineh private backup restore rehearsal
+# Private logical backups and isolated restore rehearsal only; no production service changes.
+on:
+  pull_request:
+    branches: [main]
+    paths: ['.github/workflows/moon-aineh-backup-rehearsal-1be3b0c.yml']
+permissions:
+  contents: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  runtime-readiness:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/aineh-backup-rehearsal-1be3b0c' && github.event.pull_request.base.sha == '11d387975e9085778f613ea55126fd0b88c43326'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Create private backups and restore to disposable isolated databases
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          result=$(ssh -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes \
+            -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null \
+            -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 \
+            "$DEPLOY_USER@$DEPLOY_HOST" python3 - <<'PY'
+          import datetime, hashlib, json, os, pathlib, re, stat, subprocess, tempfile, time, uuid
+          
+          SHA = "1be3b0c4952e88576209c8ff83c99fa3a4529cad"
+          OLD = "f8bdad2639c043806f5ff9a09f8a4f87494045d2"
+          root = pathlib.Path("/opt/moon/.sms-transfer-" + SHA)
+          def require(ok, code):
+              if not ok:
+                  raise RuntimeError(code)
+          def run(*args, timeout=30, **kw):
+              return subprocess.check_output(args, timeout=timeout, stderr=subprocess.DEVNULL, text=True, **kw).strip()
+          def docker(*args, **kw):
+              return run("docker", *args, **kw)
+          def observe(service):
+              ids = docker("ps", "-a", "-q", "--no-trunc", "--filter", "label=com.docker.compose.project=moon-platform",
+                           "--filter", "label=com.docker.compose.service=" + service).splitlines()
+              require(len(ids)==1 and re.fullmatch("[0-9a-f]{64}", ids[0]), "SERVICE_ID_" + service)
+              image_id, image_ref, running, health = docker("inspect", "--format", "{{.Image}}|{{.Config.Image}}|{{.State.Running}}|{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}", ids[0]).split("|")
+              require(running=="true" and health in ("healthy","none") and re.fullmatch("sha256:[0-9a-f]{64}",image_id), "SERVICE_NOT_READY_" + service)
+              require(docker("image","inspect","--format","{{.Id}}",image_id)==image_id, "IMAGE_MISSING")
+              if service in ("api","web","keycloak"):
+                  require(image_ref=="moon-platform/"+service+":"+OLD, "BASELINE_CHANGED")
+              return ids[0], image_id
+          def dump_and_restore(service, user, db, current, dest):
+              cid, image = current[service]
+              archive = dest / (service+".dump")
+              fd = os.open(archive, os.O_CREAT|os.O_EXCL|os.O_WRONLY|os.O_NOFOLLOW, 0o600)
+              with os.fdopen(fd,"wb") as out:
+                  subprocess.run(["docker","exec",cid,"pg_dump","-Fc","-U",user,"-d",db],stdout=out,stderr=subprocess.DEVNULL,check=True,timeout=600)
+                  out.flush()
+                  os.fsync(out.fileno())
+              require(archive.stat().st_size>0, "EMPTY_BACKUP")
+              with archive.open("rb") as f:
+                  digest=hashlib.file_digest(f,"sha256").hexdigest()
+              with archive.open("rb") as f:
+                  subprocess.run(["docker","exec","-i",cid,"pg_restore","--list"],stdin=f,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=60)
+              # No published ports, external network, production bind mounts, or reuse of production volumes.
+              # This disposable DB only listens in its isolated network namespace.
+              name="moon-restore-rehearsal-"+uuid.uuid4().hex
+              test_id=docker("create","--pull","never","--network","none","--name",name,
+                             "--label","moon.rehearsal="+SHA,"--env","POSTGRES_HOST_AUTH_METHOD=trust",
+                             "--env","POSTGRES_DB=rehearsal",image)
+              require(re.fullmatch("[0-9a-f]{64}",test_id) and test_id not in {v[0] for v in current.values()},"INVALID_REHEARSAL_ID")
+              try:
+                  require(docker("inspect","--format","{{.HostConfig.NetworkMode}}",test_id)=="none","NETWORK_NOT_ISOLATED")
+                  require(docker("inspect","--format",'{{index .Config.Labels "moon.rehearsal"}}',test_id)==SHA,"LABEL_MISMATCH")
+                  docker("start",test_id)
+                  for attempt in range(60):
+                      probe=subprocess.run(["docker","exec",test_id,"pg_isready","-h","127.0.0.1","-U","postgres","-d","rehearsal"],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,timeout=5)
+                      if probe.returncode==0:
+                          break
+                      time.sleep(2)
+                  else:
+                      raise RuntimeError("REHEARSAL_DB_NOT_READY")
+                  with archive.open("rb") as f:
+                      require(hashlib.file_digest(f,"sha256").hexdigest()==digest,"BACKUP_CHANGED")
+                  with archive.open("rb") as f:
+                      subprocess.run(["docker","exec","-i",test_id,"pg_restore","--exit-on-error","--no-owner","--no-acl","-U","postgres","-d","rehearsal"],stdin=f,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL,check=True,timeout=900)
+                  require(docker("exec",test_id,"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U","postgres","-d","rehearsal","-c","SELECT 1")=="1","RESTORE_QUERY_FAILED")
+              finally:
+                  docker("rm","-fv",test_id,timeout=60)
+              print("ISOLATED_RESTORE_OK_"+service.upper().replace("-","_"),flush=True)
+              return {"service":service,"bytes":archive.stat().st_size,"sha256":digest,"restore":"passed_no_owner_no_acl"}
+          def main():
+              st=root.lstat()
+              require(stat.S_ISDIR(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o700,"STAGING_PATH_UNSAFE")
+              af=os.open(root/"artifact.zip",os.O_RDONLY|os.O_NOFOLLOW|os.O_NONBLOCK)
+              with os.fdopen(af,"rb") as a:
+                  st=os.fstat(a.fileno())
+                  require(stat.S_ISREG(st.st_mode) and st.st_uid==os.getuid() and stat.S_IMODE(st.st_mode)==0o600 and st.st_size==826718787,"ARTIFACT_UNSAFE")
+                  require(hashlib.file_digest(a,"sha256").hexdigest()=="c67a8e67cf712604fe86c211b5f75172ba5c57e8c0df166577bf99293d21021c","ARTIFACT_DIGEST")
+              services=("api","web","keycloak","gateway","moon-db","keycloak-db","moon-login-otp-db")
+              before={s:observe(s) for s in services}
+              targets=(("moon-db","moon","moon"),("keycloak-db","keycloak","keycloak"),("moon-login-otp-db","moon_login_otp_owner","moon_login_otp"))
+              # Sequential rehearsal; check available host disk against current aggregate database sizes before creating any dump.
+              sizes=[]
+              for service,user,db in targets:
+                  value=docker("exec",before[service][0],"psql","-X","-qAt","-v","ON_ERROR_STOP=1","-U",user,"-d",db,"-c","SELECT pg_database_size(current_database())")
+                  require(value.isdecimal() and int(value)>0,"DATABASE_SIZE_UNAVAILABLE")
+                  sizes.append(int(value))
+              fs=os.statvfs(root)
+              require(fs.f_bavail*fs.f_frsize>3*sum(sizes),"INSUFFICIENT_STAGING_DISK")
+              docker_root=docker("info","--format","{{.DockerRootDir}}")
+              fs=os.statvfs(docker_root)
+              require(fs.f_bavail*fs.f_frsize>3*max(sizes),"INSUFFICIENT_DOCKER_DISK")
+              dest=pathlib.Path(tempfile.mkdtemp(prefix="backup-rehearsal-",dir=root))
+              require(stat.S_IMODE(dest.stat().st_mode)==0o700,"BACKUP_DIR_UNSAFE")
+              result=[]
+              for service,user,db in targets:
+                  require({s:observe(s) for s in services}==before,"LIVE_BASELINE_DRIFT")
+                  result.append(dump_and_restore(service,user,db,before,dest))
+              require({s:observe(s) for s in services}==before,"LIVE_BASELINE_DRIFT")
+              manifest={"candidate":SHA,"source":OLD,"capturedAt":datetime.datetime.now(datetime.timezone.utc).isoformat(),"databases":result,"limitations":["separate database snapshots","no global roles or ACL restore","no candidate migration","not final release backup"]}
+              raw=(json.dumps(manifest,sort_keys=True,indent=2)+"\n").encode()
+              fd=os.open(dest/"manifest.json",os.O_WRONLY|os.O_CREAT|os.O_EXCL|os.O_NOFOLLOW,0o600)
+              with os.fdopen(fd,"wb") as f:
+                  f.write(raw); f.flush(); os.fsync(f.fileno())
+              dfd=os.open(dest,os.O_RDONLY|os.O_DIRECTORY)
+              try: os.fsync(dfd)
+              finally: os.close(dfd)
+              print("PRIVATE_REHEARSAL_MANIFEST_SHA256="+hashlib.sha256(raw).hexdigest())
+              print("PRIVATE_REHEARSAL_DIRECTORY="+str(dest))
+              print("BACKUP_REHEARSAL_COMPLETE")
+          try:
+              main()
+          except (RuntimeError, ValueError, OSError, subprocess.SubprocessError):
+              # No database data or stderr in the workflow logs.
+              raise SystemExit("BACKUP_REHEARSAL_BLOCKED; inspect private server state") from None
+          PY
+          )
+          printf '%s\n' "$result"
+          printf '%s\n' "$result" | grep -Fxq BACKUP_REHEARSAL_COMPLETE
+          echo "Private logical backup and isolated restore only. No production service replacement, role change or candidate migration."
