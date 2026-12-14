@@ -30,12 +30,13 @@ jobs:
           set -u
           for path in /health/live /health/ready / /projects/ /panel/admin /identity/realms/moon/.well-known/openid-configuration /api/v1/me; do
             result=$(curl -sS --connect-timeout 5 --max-time 10 -o /dev/null -w '%{http_code}' "https://mahcsr.ir$path" 2>/dev/null || true)
-            printf 'ROUTE %-65s %s\\n' "$path" "${result:-curl-error}"
+            printf 'ROUTE %-65s %s\n' "$path" "${result:-curl-error}"
           done
           prod=/opt/moon/app/deploy/production
           for kind in api web; do
             id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
             docker inspect -f "ACTIVE $kind {{.Config.Image}} running={{.State.Running}}" "$id"
           done
-          docker image inspect -f 'STAGED_CANDIDATE {{.Config.Image}} {{.Id}}' moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f
+          df -PB1 /var/lib/docker | awk 'NR==2 {printf "DOCKER_FREE_BYTES %s\\n", $4}'
+          docker image inspect -f 'STAGED_CANDIDATE {{.RepoTags}} {{.Id}}' moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f
           REMOTE
