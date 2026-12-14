@@ -21,6 +21,7 @@ jobs:
       - name: Validate the exact server-baseline release candidate
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_SHA: 4a34c5bb4fe037e03e1dcc88e300fca9d2aa234b
         run: |
           set -euo pipefail
           RELEASE_SHA=4a34c5bb4fe037e03e1dcc88e300fca9d2aa234b
