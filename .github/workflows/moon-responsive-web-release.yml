@@ -206,8 +206,7 @@ jobs:
             test "$(docker inspect -f '{{.Config.Image}}' "$id")" = "moon-platform/$kind:$baseline"
             test "$(docker inspect -f '{{.State.Running}}' "$id")" = true
             if [[ "$kind" == web ]] && docker image inspect "moon-platform/web:$2" >/dev/null 2>&1; then
-              echo RELEASE_BLOCKED_EXISTING_CANDIDATE_TAG
-              exit 1
+              echo CANDIDATE_IMAGE_ALREADY_STAGED_REQUIRES_ARTIFACT_ATTESTATION
             fi
           done
           curl -fsS --max-time 10 https://mahcsr.ir/health/ready >/dev/null
@@ -240,9 +239,15 @@ jobs:
           PY
           (cd "$work" && sha256sum --check --strict SHA256SUMS)
           echo GITHUB_ARTIFACT_DOWNLOADED_AND_VERIFIED
-          gzip -dc "$work/moon-web-image.tar.gz" | docker load
-          docker image inspect "moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f" >/dev/null
-          echo EXACT_WEB_IMAGE_LOADED
+          candidate="moon-platform/web:$RELEASE_SHA"
+          if docker image inspect "$candidate" >/dev/null 2>&1; then
+            python3 "$work/moon-responsive-attest-loaded-images.py"
+            echo EXACT_STAGED_WEB_IMAGE_ATTESTED
+          else
+            gzip -dc "$work/moon-web-image.tar.gz" | docker load
+            python3 "$work/moon-responsive-attest-loaded-images.py"
+            echo EXACT_WEB_IMAGE_LOADED_AND_ATTESTED
+          fi
           bash "$work/moon-responsive-web-cutover.sh"
           REMOTE
           } | ssh "${ssh_args[@]}" "$target" 'bash -c '\''IFS= read -r artifact_url; export artifact_url; bash -s'\'''
