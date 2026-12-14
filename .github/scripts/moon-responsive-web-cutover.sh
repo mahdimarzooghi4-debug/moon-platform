@@ -6,7 +6,7 @@ dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 prod=/opt/moon/app/deploy/production
 release=e486e371a770417bc4f529c2dfeaf892ad2c349f
 old=84d5a8541e53a866732ee1ac820720cf3ef03bd4
-api_baseline=04c220e04dc9c7c2a2fe707476645f6e2894905d
+api_baseline=04c220e04dc8c7c2a2fe707476645f6e2894905d
 env_file="$prod/.env.production"
 compose_file="$prod/compose.yaml"
 exec 9>/opt/moon/.web-release.lock
