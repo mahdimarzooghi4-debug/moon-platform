@@ -81,7 +81,7 @@ public static class FooterContactSettingsValidation
         normalized=value?.Trim();
         if(string.IsNullOrEmpty(normalized)){normalized=null;return true;}
         return normalized.Length<=500&&Uri.TryCreate(normalized,UriKind.Absolute,out var uri)
-            &&uri.Scheme==Uri.UriSchemeHttps&&!string.IsNullOrWhiteSpace(uri.Host)
-            &&string.IsNullOrEmpty(uri.UserInfo);
+            &&(uri.Scheme==Uri.UriSchemeHttps||uri.Scheme==Uri.UriSchemeHttp)
+            &&!string.IsNullOrWhiteSpace(uri.Host)&&string.IsNullOrEmpty(uri.UserInfo);
     }
 }
