@@ -11,7 +11,7 @@ concurrency:
 jobs:
   stage-web:
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 15
     steps:
       - uses: actions/checkout@v4
         with:
@@ -43,8 +43,12 @@ jobs:
           (cd "$dir" && sha256sum -c SHA256SUMS)
           test "$(cat "$dir/source-sha.txt")" = "$candidate"
           cp .github/scripts/mah-stage-approved-web.sh "$dir/stage.sh"
+          cp .github/scripts/mah-image-archive-config.py "$dir/archive-config.py"
+          cp .github/scripts/check-versioned-hero-asset.sh "$dir/check-versioned-hero-asset.sh"
+          gzip -dc "$dir/web-image.tar.gz" | python3 "$dir/archive-config.py" "$dir/expected-config.json"
+          (cd "$dir" && sha256sum expected-config.json image-identity.txt source-sha.txt archive-config.py stage.sh check-versioned-hero-asset.sh > verify-SHA256SUMS)
           bash -n "$dir/stage.sh"
-      - name: Stage candidate over existing verified SSH connection (no cutover)
+      - name: Re-attest already loaded image (no archive transfer or cutover)
         env:
           DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
           KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
@@ -59,5 +63,5 @@ jobs:
           printf '%s\n' "$DEPLOY_KEY" > "$sshdir/key"
           printf '%s\n' "$KNOWN_HOSTS" > "$sshdir/known_hosts"
           ssh_args=(-T -i "$sshdir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$sshdir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30)
-          tar -C "$RUNNER_TEMP/mah-cover-stage" -cf - web-image.tar.gz image-identity.txt source-sha.txt SHA256SUMS stage.sh |
+          tar -C "$RUNNER_TEMP/mah-cover-stage" -cf - image-identity.txt source-sha.txt expected-config.json verify-SHA256SUMS archive-config.py stage.sh check-versioned-hero-asset.sh |
             ssh "${ssh_args[@]}" "$DEPLOY_USER@$DEPLOY_HOST" 'set -eu; umask 077; work=$(mktemp -d /opt/moon/.cover-stage-XXXXXXXX); trap "rm -rf -- \"$work\"" EXIT; tar -xf - -C "$work"; bash "$work/stage.sh"'
