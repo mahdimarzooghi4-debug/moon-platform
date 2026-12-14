@@ -1,0 +1,56 @@
+name: Moon exact release operational files transfer
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - '.github/workflows/moon-ops-assets-0e96bc1f.yml'
+permissions: {}
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  transfer-only:
+    if: github.repository == 'mahdimarzooghi4-debug/moon-platform' && github.event.pull_request.number == 349 && github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.head.ref == 'ops/moon-transfer-0e96bc1f'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      RELEASE_SHA: 0e96bc1fee2b94768dc5d5a16e7f28e94df26610
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: 0e96bc1fee2b94768dc5d5a16e7f28e94df26610
+          persist-credentials: false
+      - name: Package exact reviewed operational assets
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$RELEASE_SHA"
+          umask 077
+          git archive --format=tar.gz "$RELEASE_SHA" deploy/production/compose.yaml deploy/production/compose.sms-candidate.yaml deploy/production/Caddyfile deploy/production/env.example deploy/production/sms-client-flow.py deploy/production/sms-proof-mapper.py deploy/production/sms-account-readiness.py deploy/production/sms-runtime-baseline.py deploy/production/sms-release-bundle.py deploy/production/validate-sms-candidate.py deploy/production/otp-db-init backend/keycloak/moon-realm-production.json backend/keycloak/sms-login/schema.sql > "$RUNNER_TEMP/moon-ops-assets.tar.gz"
+          sha256sum "$RUNNER_TEMP/moon-ops-assets.tar.gz"
+      - name: Transfer archive only; no installation or runtime changes
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          archive="$RUNNER_TEMP/moon-ops-assets.tar.gz"
+          digest=$(sha256sum "$archive" | cut -d ' ' -f1)
+          [[ "$digest" =~ ^[0-9a-f]{64}$ ]]
+          remote="/opt/moon/.sms-transfer-$RELEASE_SHA"
+          ssh -i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 "$DEPLOY_USER@$DEPLOY_HOST" "set -eu; umask 077; cd '$remote'; test -O .; test \$(stat -c %a .) = 700; f=ops-assets.tar.gz; t=\$(mktemp .ops-assets.XXXXXX); trap 'rm -f -- \"\$t\"' EXIT; cat > \"\$t\"; echo '$digest ' \"\$t\" | sha256sum -c -; if test -e \"\$f\" || test -L \"\$f\"; then test -f \"\$f\" && test ! -L \"\$f\" && test -O \"\$f\"; echo '$digest ' \"\$f\" | sha256sum -c -; else ln -- \"\$t\" \"\$f\"; fi; echo REMOTE_OPS_ASSETS_VERIFIED" < "$archive"
