@@ -53,6 +53,7 @@ jobs:
           npm ci --no-audit --no-fund
           node --test tests/*.test.mjs
           bash scripts/install-ci-webp.sh
+          export PATH="$RUNNER_TEMP/moon-webp-bin:$PATH"
           npm run build
           bash -n ../.github/scripts/moon-responsive-web-cutover.sh
           python3 ../.github/scripts/moon-responsive-attest-loaded-images.py --self-test
