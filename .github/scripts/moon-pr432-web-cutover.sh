@@ -4,7 +4,7 @@ set -Eeuo pipefail
 umask 077
 dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)
 prod=/opt/moon/app/deploy/production
-release=7eb10be86813b2ddfa85a41f3c553b153f027a2a
+release=03e2ba13a000cd1988e0c14dea0168cecebe7352
 old=0fd45130925f202fc9049bad5e08109e6de76feb
 api_baseline=0fd45130925f202fc9049bad5e08109e6de76feb
 env_file="$prod/.env.production"
