@@ -31,6 +31,7 @@ jobs:
           root=$(docker info --format '{{.DockerRootDir}}')
           printf 'DOCKER_ROOT %s\\n' "$root"
           df -PB1 "$root"
+          if docker image inspect "moon-platform/web:e486e371a770417bc4f529c2dfeaf892ad2c349f" >/dev/null 2>&1; then echo CANDIDATE_WEB_IMAGE_LOADED; else echo CANDIDATE_WEB_IMAGE_NOT_LOADED; fi
           for kind in api web; do
             id=$(docker compose --project-name moon-platform --project-directory "$prod" --env-file "$prod/.env.production" -f "$prod/compose.yaml" ps -q "$kind")
             printf 'SERVICE %s CONTAINER %s\\n' "$kind" "$id"
