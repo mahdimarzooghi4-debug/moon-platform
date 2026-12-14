@@ -308,6 +308,7 @@ app.MapSupportEndpoints();
 app.MapAdminAccessEndpoints();
 app.MapAdminManagementEndpoints();
 app.MapAdminNewsImageEndpoints();
+app.MapOrganizationPanelEndpoints();
 app.MapProjectEndpoints();
 app.MapEvaluationEndpoints();
 app.MapFundingEndpoints();

@@ -129,6 +129,7 @@ export default function EmdadSharedSidebar({ pathname }: Props) {
         <span className="emdad-shared-icon"><img src={certificateIcon} alt="" /></span>
       </button>
 
+      <a className="emdad-shared-nav" href="/panel/organization" style={{textDecoration:"none"}}><span>نمای مشترک سازمان</span></a>
       <div className="emdad-shared-spacer" />
 
       <button
