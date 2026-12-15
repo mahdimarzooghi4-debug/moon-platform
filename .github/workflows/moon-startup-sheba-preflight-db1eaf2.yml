@@ -1,0 +1,66 @@
+name: Moon startup and Sheba server preflight db1eaf2
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-startup-sheba-preflight-db1eaf2.yml'
+permissions: {}
+concurrency:
+  group: moon-production
+  cancel-in-progress: false
+jobs:
+  verify-and-back-up:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    env:
+      RELEASE_SHA: db1eaf22d70f1048a5f1605476a47684055624d5
+      VERIFIED_ZIP_DIGEST: 0091c660d202544f01d5dcc828cdf40f8495fd9c1c3ef98b86ea44b02b0ac5fd
+    steps:
+      - name: Verify the transferred package and back up the Moon database
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$RELEASE_SHA' '$VERIFIED_ZIP_DIGEST'" <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          sha="$1"
+          digest="$2"
+          [[ "$sha" =~ ^[0-9a-f]{40}$ && "$digest" =~ ^[0-9a-f]{64}$ ]]
+          bundle="/opt/moon/.sms-transfer-gh-$sha/artifact.zip"
+          test -f "$bundle" && test ! -L "$bundle"
+          printf '%s  %s\n' "$digest" "$bundle" | sha256sum -c -
+          for service in api web moon-db; do
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$service")
+            test "${#ids[@]}" -eq 1
+            docker inspect -f 'Live image: {{.Config.Image}}' "${ids[0]}"
+            if [ "$service" = moon-db ]; then db="${ids[0]}"; fi
+          done
+          df -h --output=avail,target /opt/moon
+          backup=$(mktemp -d "/opt/moon/backup-${sha:0:7}.XXXXXX")
+          trap 'rm -f -- "$backup/moon.dump.partial"' EXIT
+          docker exec "$db" pg_dump -U moon -d moon -Fc > "$backup/moon.dump.partial"
+          test -s "$backup/moon.dump.partial"
+          docker exec -i "$db" pg_restore --list < "$backup/moon.dump.partial" > "$backup/moon.toc"
+          test -s "$backup/moon.toc"
+          mv "$backup/moon.dump.partial" "$backup/moon.dump"
+          (cd "$backup" && sha256sum moon.dump > SHA256SUMS && sha256sum -c SHA256SUMS)
+          printf 'MOON_BACKUP_VERIFIED: %s\n' "$backup"
+          REMOTE

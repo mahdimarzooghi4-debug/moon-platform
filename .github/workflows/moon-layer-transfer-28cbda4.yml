@@ -1,0 +1,205 @@
+name: Moon layer install 28cbda4
+on:
+  push:
+    branches: [ops/moon-transfer-5df87f7]
+    paths:
+      - '.github/workflows/moon-layer-transfer-28cbda4.yml'
+permissions:
+  actions: read
+concurrency:
+  group: moon-production
+  cancel-in-progress: true
+jobs:
+  install:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      RELEASE_SHA: 28cbda4ba6c9dcfb26ce84bc48890c768e82d895
+      VERIFIED_ZIP_DIGEST: 615489fdcf4f5a1e7becd0e0deff8f12c76ef1c929232b500f10ef885ba4902a
+    steps:
+      - name: Download the exact CI artifact and verify its ZIP digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          dir="$RUNNER_TEMP/moon-ssh-transfer"
+          mkdir -m 700 "$dir"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/15713371536/zip" > "$dir/artifact.zip"
+          printf '%s  %s\n' "$VERIFIED_ZIP_DIGEST" "$dir/artifact.zip" | sha256sum -c -
+      - name: Prepare the verified API and web layers
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/moon-ssh-transfer"
+          unzip -p "$out/artifact.zip" "moon-sms-release-$RELEASE_SHA.tar.gz" | docker load
+          mkdir -m 700 "$out/layers"
+          docker image save "moon-platform/api:$RELEASE_SHA" "moon-platform/web:$RELEASE_SHA" | tar -xf - -C "$out/layers"
+          test -d "$out/layers/blobs/sha256" && test -s "$out/layers/manifest.json"
+          cd "$out/layers"
+          find . -type f ! -name SHA256SUMS -print0 | sort -z | xargs -0 sha256sum > SHA256SUMS
+      - name: Reuse matching layers already on the server
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          remote="/opt/moon/.sms-transfer-gh-$RELEASE_SHA/layers"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$remote'" <<'REMOTE'
+          set -euo pipefail
+          umask 077
+          dir=$1
+          mkdir -p "$dir"
+          test -d "$dir" && test ! -L "$dir" && test -O "$dir"
+          cd "$dir"
+          if [ ! -f .base-ready ]; then
+            docker image save moon-platform/api:921586f77f539d105153eae885f530476f053d40 moon-platform/web:921586f77f539d105153eae885f530476f053d40 \
+              | tar -xf - --wildcards -C "$dir" 'blobs/sha256/*'
+            touch .base-ready
+          fi
+          REMOTE
+          cd "$RUNNER_TEMP/moon-ssh-transfer/layers"
+          find blobs/sha256 -type f -print > "$RUNNER_TEMP/moon-blobs"
+          remote_rsync="ssh -i $keydir/key -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile=$keydir/known_hosts -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4"
+          rsync -r --ignore-existing --partial-dir=.rsync-partial --stats --timeout=150 --files-from="$RUNNER_TEMP/moon-blobs" -e "$remote_rsync" ./ "$target:$remote/"
+          rsync -r --exclude=blobs/ --stats --timeout=150 -e "$remote_rsync" ./ "$target:$remote/"
+      - name: Back up production and replace the verified API and Web
+        env:
+          DEPLOY_KEY: ${{ secrets.MOON_DEPLOY_SSH_KEY }}
+          KNOWN_HOSTS: ${{ secrets.MOON_DEPLOY_KNOWN_HOSTS }}
+          DEPLOY_HOST: ${{ secrets.MOON_DEPLOY_HOST }}
+          DEPLOY_USER: ${{ secrets.MOON_DEPLOY_USER }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          test -n "$DEPLOY_KEY" && test -n "$KNOWN_HOSTS"
+          test -n "$DEPLOY_HOST" && test -n "$DEPLOY_USER"
+          [[ "$DEPLOY_USER" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.-]*$ ]]
+          [[ "$DEPLOY_HOST" =~ ^[a-zA-Z0-9][a-zA-Z0-9.-]*$ ]]
+          keydir=$(mktemp -d)
+          trap 'rm -rf -- "$keydir"' EXIT
+          printf '%s\n' "$DEPLOY_KEY" > "$keydir/key"
+          printf '%s\n' "$KNOWN_HOSTS" > "$keydir/known_hosts"
+          chmod 600 "$keydir/key" "$keydir/known_hosts"
+          unset DEPLOY_KEY KNOWN_HOSTS
+          ssh_args=(-i "$keydir/key" -o IdentitiesOnly=yes -o StrictHostKeyChecking=yes -o "UserKnownHostsFile=$keydir/known_hosts" -o GlobalKnownHostsFile=/dev/null -o BatchMode=yes -o ConnectTimeout=15 -o ServerAliveInterval=30 -o ServerAliveCountMax=4)
+          target="$DEPLOY_USER@$DEPLOY_HOST"
+          ssh "${ssh_args[@]}" "$target" "bash -s -- '$RELEASE_SHA' '$VERIFIED_ZIP_DIGEST'" <<'REMOTE'
+          set -Eeuo pipefail
+          umask 077
+          sha="$1"
+          digest="$2"
+          old_api="moon-platform/api:921586f77f539d105153eae885f530476f053d40"
+          old_web="moon-platform/web:921586f77f539d105153eae885f530476f053d40"
+          new_api="moon-platform/api:$sha"
+          new_web="moon-platform/web:$sha"
+          directory="/opt/moon/.sms-transfer-gh-$sha"
+          
+          one() {
+            local -a ids
+            mapfile -t ids < <(docker ps -q --filter "label=com.docker.compose.service=$1")
+            test "${#ids[@]}" -eq 1
+            printf '%s\n' "${ids[0]}"
+          }
+          label() { docker inspect -f "{{index .Config.Labels \"$2\"}}" "$1"; }
+          probe() {
+            for route in / /panel/admin /panel/admin/organizations /panel/admin/reports /panel/startup /panel/startup/financing-fee /panel/creative-house/project-evaluations /health/live /health/ready; do
+              curl -fsS --retry 5 --retry-connrefused --retry-delay 2 --max-time 10 "https://mahcsr.ir$route" -o /dev/null
+              printf 'HTTP OK %s\n' "$route"
+            done
+          }
+          
+          api=$(one api)
+          web=$(one web)
+          db=$(one moon-db)
+          api_tag=$(docker inspect -f '{{.Config.Image}}' "$api")
+          web_tag=$(docker inspect -f '{{.Config.Image}}' "$web")
+          if [ "$api_tag" = "$new_api" ] && [ "$web_tag" = "$new_web" ]; then
+            probe
+            echo MOON_STARTUP_ALREADY_INSTALLED
+            exit 0
+          fi
+          test "$api_tag" = "$old_api" && test "$web_tag" = "$old_web"
+          prior_api_id=$(docker inspect -f '{{.Image}}' "$api")
+          prior_web_id=$(docker inspect -f '{{.Image}}' "$web")
+          docker image inspect "$old_api" "$old_web" >/dev/null
+          project=$(label "$web" com.docker.compose.project)
+          workdir=$(label "$web" com.docker.compose.project.working_dir)
+          configs=$(label "$web" com.docker.compose.project.config_files)
+          envs=$(label "$web" com.docker.compose.project.environment_file)
+          test -n "$project" && test -d "$workdir"
+          test -n "$configs" && test "$configs" != '<no value>'
+          test -n "$envs" && test "$envs" != '<no value>'
+          base=(docker compose --project-name "$project" --project-directory "$workdir")
+          IFS=, read -r -a env_files <<< "$envs"
+          for f in "${env_files[@]}"; do test -f "$f"; base+=(--env-file "$f"); done
+          IFS=, read -r -a config_files <<< "$configs"
+          for f in "${config_files[@]}"; do test -f "$f"; base+=(-f "$f"); done
+          for service in api web moon-db; do
+            from_compose=$("${base[@]}" ps -q "$service")
+            test -n "$from_compose"
+            test "$(docker inspect -f '{{.Id}}' "$from_compose")" = "$(docker inspect -f '{{.Id}}' "$(one "$service")")"
+          done
+          "${base[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2]' "$old_api" "$old_web"
+          echo ACTIVE_COMPOSE_VERIFIED
+          
+          release=$(mktemp -d "$directory/release.XXXXXX")
+          (
+            cd "$directory/layers"
+            sha256sum --quiet -c SHA256SUMS
+            test -s manifest.json
+            sed -E 's/^[0-9a-f]{64}  //' SHA256SUMS | tar -cf - -T - | docker load
+          )
+          docker image inspect "$new_api" "$new_web" >/dev/null
+          echo MATCHING_LAYERS_VERIFIED
+          available=$(docker exec "$db" df -Pk /var/lib/postgresql | awk 'END {print $4}')
+          test "$available" -ge 524288
+          backup=$(mktemp -d "/opt/moon/backup-28cbda4.XXXXXX")
+          docker exec "$db" pg_dump -U moon -d moon -Fc > "$backup/moon.dump"
+          docker exec -i "$db" pg_restore -l < "$backup/moon.dump" >/dev/null
+          (cd "$backup" && sha256sum moon.dump > SHA256SUMS && sha256sum -c SHA256SUMS)
+          printf 'BACKUP VERIFIED: %s\n' "$backup"
+          printf '{"services":{"api":{"image":"%s","environment":{"Projects__AutomaticPublicationEnabled":"true"}},"web":{"image":"%s"},"migrate":{"image":"%s"}}}\n' \
+            "$new_api" "$new_web" "$new_api" > "$release/release-overlay.json"
+          next=("${base[@]}" -f "$release/release-overlay.json")
+          "${next[@]}" config --format json | python3 -c 'import json,sys; s=json.load(sys.stdin)["services"]; assert s["api"]["image"]==sys.argv[1] and s["web"]["image"]==sys.argv[2] and str(s["api"]["environment"]["Projects__AutomaticPublicationEnabled"]).lower()=="true"' "$new_api" "$new_web"
+          rollback() {
+            code=$?
+            trap - ERR
+            if "${base[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web \
+              && test "$(docker inspect -f '{{.Image}}' "$(one api)")" = "$prior_api_id" \
+              && test "$(docker inspect -f '{{.Image}}' "$(one web)")" = "$prior_web_id" \
+              && probe; then
+              echo MOON_API_WEB_ROLLBACK_VERIFIED
+            else
+              echo MOON_API_WEB_ROLLBACK_REQUIRES_OPERATOR >&2
+            fi
+            exit "$code"
+          }
+          trap rollback ERR
+          "${next[@]}" up -d --no-deps --no-build --pull never --wait --wait-timeout 120 api web
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one api)")" = "$new_api"
+          test "$(docker inspect -f '{{.Config.Image}}' "$(one web)")" = "$new_web"
+          probe
+          trap - ERR
+          printf 'RELEASE_OVERLAY: %s\n' "$release/release-overlay.json"
+          echo MOON_STARTUP_INSTALL_VERIFIED
+          REMOTE
