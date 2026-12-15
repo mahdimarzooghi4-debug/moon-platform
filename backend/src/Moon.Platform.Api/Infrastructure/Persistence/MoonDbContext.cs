@@ -1,4 +1,5 @@
 using Moon.Platform.Api.Modules.Support;
+using Moon.Platform.Api.Modules.AdminManagement;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Moon.Platform.Api.Common.Auditing;
@@ -18,6 +19,7 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
     public DbSet<StartupApplication> StartupApplications => Set<StartupApplication>();
     public DbSet<CompanyApplication> CompanyApplications => Set<CompanyApplication>();
     public DbSet<Organization> Organizations => Set<Organization>();
+    public DbSet<AdminUserProvisioningRequest> AdminUserProvisioningRequests => Set<AdminUserProvisioningRequest>();
     public DbSet<AppUser> Users => Set<AppUser>();
     public DbSet<Role> Roles => Set<Role>();
     public DbSet<Membership> Memberships => Set<Membership>();
@@ -123,6 +125,22 @@ public sealed class MoonDbContext(DbContextOptions<MoonDbContext> options) : DbC
             entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Organization>().WithMany().HasForeignKey(x => x.OrganizationId).OnDelete(DeleteBehavior.Restrict);
             entity.HasOne<Role>().WithMany().HasForeignKey(x => x.RoleId).OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AdminUserProvisioningRequest>(entity =>
+        {
+            entity.ToTable("admin_user_provisioning_requests");
+            entity.HasKey(x => x.Id);
+            entity.Property(x => x.Id).ValueGeneratedNever();
+            entity.Property(x => x.PayloadDigest).HasMaxLength(64).IsRequired();
+            entity.Property(x => x.CreatedBySubject).HasMaxLength(200).IsRequired();
+            entity.Property(x => x.Status).HasMaxLength(32).IsRequired();
+            entity.Property(x => x.KeycloakSubject).HasMaxLength(36);
+            entity.HasIndex(x => x.KeycloakSubject).IsUnique();
+            entity.HasIndex(x => x.UserId).IsUnique();
+            entity.HasIndex(x => x.Status);
+            entity.HasOne<AppUser>().WithMany().HasForeignKey(x => x.UserId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
 
         modelBuilder.Entity<Project>(entity =>

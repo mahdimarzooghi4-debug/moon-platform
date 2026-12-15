@@ -147,3 +147,25 @@ public sealed record SaveAdminNewsRequest(
     string Title,
     string Summary,
     string Status);
+
+ 
+public sealed class AdminUserProvisioningRequest
+{
+    public Guid Id { get; set; }
+    public string PayloadDigest { get; set; } = string.Empty;
+    public string CreatedBySubject { get; set; } = string.Empty;
+    public string Status { get; set; } = "PENDING";
+    public string? KeycloakSubject { get; set; }
+    public Guid? UserId { get; set; }
+    public DateTimeOffset CreatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+    public DateTimeOffset UpdatedAtUtc { get; set; } = DateTimeOffset.UtcNow;
+}
+
+public sealed record ProvisionAdminUser(
+    Guid RequestId,
+    Guid OrganizationId,
+    string RoleCode,
+    string Mobile,
+    string DisplayName,
+    string Email,
+    bool ConfirmAccess);
