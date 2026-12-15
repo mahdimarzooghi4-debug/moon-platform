@@ -7,7 +7,9 @@
 .mah-public-project-badges{display:flex;gap:8px;justify-content:space-between;flex-wrap:wrap;font-size:12px;color:#1476b9}
 .mah-public-project-funding{display:grid;gap:8px;margin-top:auto;font-size:13px}
 .mah-public-project-funding>div{display:flex;justify-content:space-between;gap:8px;flex-wrap:wrap}
-.mah-public-project-funding progress{width:100%;height:10px;accent-color:#2094e3}
+.mah-public-project-progress{position:relative;width:100%;height:8px;overflow:hidden;border-radius:999px;background:#e4ebf1}
+.mah-public-project-progress>span{position:absolute;inset-block:0;right:0;border-radius:inherit;background:#2094e3}
+.mah-public-project-funding>small{justify-self:end;color:#2094e3;font-size:12px}
 .mah-public-project-primary{display:inline-flex;justify-content:center;background:#2094e3!important;color:#fff!important;border-radius:12px;padding:11px 20px;text-decoration:none;border:0;font-weight:600}
 .mah-public-project-filters{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;background:white;border:1px solid #e4ebf1;padding:24px;border-radius:16px}
 .mah-public-project-filters label{display:grid;gap:6px;min-width:0;font-size:13px}
@@ -43,7 +45,7 @@
 
 /* Keep a small number of published projects balanced instead of pinned to the RTL edge. */
 .mah-public-project-grid.is-sparse {
-  grid-template-columns: minmax(0, 420px) !important;
+  grid-template-columns: minmax(0, 520px) !important;
   justify-content: center;
 }
 .mah-public-project-highlights {
@@ -55,16 +57,115 @@
   }
 }
 
+/* Figma project cards: consistent image, facts, funding and action hierarchy. */
+.mah-project-list-card {
+  height: auto;
+  min-height: 567px;
+  gap: 16px;
+  padding: 24px;
+}
+.mah-project-list-card .mah-project-cover {
+  height: 180px;
+  flex: 0 0 180px;
+  align-items: flex-end;
+  border-radius: 16px;
+}
+.mah-project-cover.has-image {
+  display: block;
+  padding: 0;
+  background: #eaf1f5;
+}
+.mah-project-cover.has-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.mah-project-card-heading {
+  display: grid;
+  gap: 8px;
+}
+.mah-project-card-heading h2 {
+  margin: 0;
+  line-height: 1.6;
+}
+.mah-project-list-card .mah-public-project-meta {
+  gap: 8px;
+}
+.mah-project-card-status {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  padding: 3px 9px;
+  background: #e8f6ef;
+  color: #26734d;
+  font-size: 11px;
+  font-weight: 700;
+}
+.mah-project-card-status.is-closed {
+  background: #f1f3f5;
+  color: #60758a;
+}
+.mah-project-card-facts {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px 16px;
+  margin: 0;
+}
+.mah-project-card-facts > div {
+  display: grid;
+  gap: 3px;
+  min-width: 0;
+}
+.mah-project-card-facts dt {
+  color: #60758a;
+  font-size: 12px;
+}
+.mah-project-card-facts dd {
+  margin: 0;
+  color: #17324d;
+  font-size: 14px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+.mah-project-list-card .mah-public-project-funding {
+  width: 100%;
+  margin-top: auto;
+}
+.mah-project-list-card > .mah-public-project-primary {
+  width: 100%;
+  min-height: 46px;
+  box-sizing: border-box;
+  align-items: center;
+  margin-top: 0;
+}
+.mah-project-list-card .mah-public-project-funding > div:first-child {
+  direction: ltr;
+  align-items: flex-start;
+}
+.mah-project-list-card .mah-public-project-funding > div:first-child > * {
+  text-align: right;
+}
+@media (max-width: 900px) {
+  .mah-project-list-card { min-height: 520px; }
+}
+@media (max-width: 560px) {
+  .mah-project-list-card { min-height: 0; padding: 18px; }
+  .mah-project-card-facts { grid-template-columns: minmax(0, 1fr); }
+}
+
 /* Project detail hierarchy and visible route into the participation flow. */
 .mah-project-detail-hero {
   grid-template-columns: minmax(0, 1fr) minmax(360px, 0.9fr);
-  align-items: stretch;
+  align-items: start;
   gap: 24px;
 }
 .mah-project-detail-cover {
-  min-height: 100%;
+  align-self: start;
+  width: 100%;
+  aspect-ratio: 1.45;
   height: auto;
-  min-height: 420px;
+  min-height: 0;
   align-items: flex-start;
   justify-content: flex-start;
   padding: clamp(24px, 4vw, 48px);
@@ -73,6 +174,23 @@
     radial-gradient(circle at 18% 22%, #ffffffb8 0 7%, transparent 7.5%),
     radial-gradient(circle at 84% 78%, #2094e329 0 18%, transparent 18.5%),
     linear-gradient(140deg, #edf6fb 0%, #dcecf2 52%, #d5e9df 100%);
+}
+.mah-project-detail-cover.has-image {
+  display: block;
+  padding: 0;
+  background: #eaf1f5;
+}
+.mah-project-detail-cover.has-image img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: cover;
+  border-radius: inherit;
+}
+.mah-project-detail-cover.has-image:before,
+.mah-project-detail-cover.has-image:after {
+  display: none;
 }
 .mah-project-detail-cover:before {
   width: 340px;

@@ -250,6 +250,24 @@ public sealed class ProjectService(MoonDbContext dbContext, IAuditWriter auditWr
         dbContext.ProjectVersions.Add(nextVersion);
         await dbContext.SaveChangesAsync(cancellationToken);
 
+        // A cover belongs to a version, so carry it forward when a draft gets a
+        // new version. The startup can replace it on that new version afterward.
+        var currentCover = await dbContext.ProjectCoverImages.AsNoTracking()
+            .SingleOrDefaultAsync(x => x.ProjectVersionId == currentVersion.Id, cancellationToken);
+        if (currentCover is not null)
+        {
+            dbContext.ProjectCoverImages.Add(new ProjectCoverImage
+            {
+                ProjectVersionId = nextVersion.Id,
+                FileName = currentCover.FileName,
+                ContentType = currentCover.ContentType,
+                SizeBytes = currentCover.SizeBytes,
+                ImageData = currentCover.ImageData.ToArray(),
+                UpdatedAtUtc = currentCover.UpdatedAtUtc
+            });
+            await dbContext.SaveChangesAsync(cancellationToken);
+        }
+
         await auditWriter.AppendAsync(new AuditWriteRequest(
             actorSubject,
             "project.version.created",

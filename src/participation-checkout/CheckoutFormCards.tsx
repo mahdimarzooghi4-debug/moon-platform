@@ -6,7 +6,6 @@ export default function CheckoutFormCards({
   amount,
   project,
   onEditAmount,
-  onChangeAmount,
   onHowItWorks,
   onTerms,
   onPrivacy,
@@ -16,7 +15,6 @@ export default function CheckoutFormCards({
   amount: number;
   project: PublicProject;
   onEditAmount: () => void;
-  onChangeAmount: (amount: number) => void;
   onHowItWorks: () => void;
   onTerms: () => void;
   onPrivacy: () => void;
@@ -39,22 +37,6 @@ export default function CheckoutFormCards({
           <span className="text-[14px] text-[#60758a]" dir="rtl">{amountInWords(amount)}</span>
           <strong className="text-[24px] leading-[38px] text-[#2094e3]" dir="rtl">{formatAmount(amount)}</strong>
         </div>
-        <fieldset id="participation-amount-options" className="m-0 grid w-full gap-3 border-0 p-0">
-          <legend className="mb-1 text-right text-[13px] font-bold text-[#17324d]">مبلغ مشارکت را انتخاب کنید</legend>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            {[500_000, 1_000_000, 5_000_000, 10_000_000].map((option) => (
-              <button
-                key={option}
-                type="button"
-                aria-pressed={amount === option}
-                onClick={() => onChangeAmount(option)}
-                className={`min-h-11 cursor-pointer rounded-xl border px-3 py-2 text-[12px] font-bold transition ${amount === option ? "border-[#2094e3] bg-[#eaf5fd] text-[#1476b9]" : "border-[#e4ebf1] bg-white text-[#60758a]"}`}
-              >
-                {amountInWords(option)}
-              </button>
-            ))}
-          </div>
-        </fieldset>
         <div className="flex w-full flex-col items-start gap-3 text-right" dir="rtl">
           <strong className="w-full text-right text-[14px]">مشارکت شما به کجا اختصاص می‌یابد؟</strong>
           <p className="m-0 w-full text-right text-[13px] leading-[22px] text-[#60758a]">این مشارکت برای پروژهٔ «{project.title}» ثبت می‌شود و برای سازمان دریافت‌کنندهٔ «{project.receivingOrganization ?? "تعیین‌نشده"}» در نظر گرفته شده است. اجرای پروژه بر عهدهٔ استارتاپ «{project.startup}» است؛ گزارش پیشرفت و نحوهٔ تخصیص منابع از مسیر سامانه ماه پیگیری می‌شود.</p>
